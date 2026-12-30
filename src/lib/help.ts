@@ -804,7 +804,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). With the Finances mod, Add to Finances turns a repeating event into a subscription there. On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {

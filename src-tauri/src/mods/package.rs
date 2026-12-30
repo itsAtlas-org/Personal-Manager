@@ -110,6 +110,9 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &["map.tiles", "people.places", "ca
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
 pub const PEOPLE_PLACES: &str = "people.places";
 
+/// The repeating events of a calendar that the person hands it.
+pub const CALENDAR_PICK: &str = "calendar.pick";
+
 /// All a manifest that asks for [`PEOPLE_PLACES`] may ask for beside it. A list of what may, not of
 /// what may not: a permission added later is shut out until someone puts it here on purpose.
 pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];

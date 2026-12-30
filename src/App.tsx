@@ -118,6 +118,7 @@ import {
   type View,
 } from "./lib/nav";
 import { useModRows } from "./lib/modRows";
+import { useAddToMod } from "./lib/addToMod";
 import { useShowPlace } from "./lib/showPlace";
 import { usePilotHandover } from "./lib/pilotHandover";
 
@@ -399,6 +400,12 @@ export default function App() {
   const { loaded: modsLoaded } = useModRows();
   // "Show on map" on a record in People: the press waits here for the map's tab to open.
   const showPlace = useShowPlace({
+    view,
+    open: storeOpen && !locked,
+    onOpen: setView,
+  });
+  // "Add to" on a repeating event in the Calendar, the same way.
+  const addToMod = useAddToMod({
     view,
     open: storeOpen && !locked,
     onOpen: setView,
@@ -1590,6 +1597,7 @@ export default function App() {
                     <CalendarView
                       onOpenProject={openProject}
                       onOpenMod={setView}
+                      addToMod={addToMod.offer}
                       onPopOut={() => void openCalendarWindow().catch(() => {})}
                       reveal={calendarReveal}
                       onRevealTaken={() => setCalendarReveal(null)}
@@ -1825,8 +1833,8 @@ export default function App() {
                   view={view}
                   onOpenMods={() => setView("mods")}
                   onOpenSettings={(tab) => openSettings(tab)}
-                  held={showPlace.held}
-                  onPlaceTaken={showPlace.taken}
+                  held={showPlace.held ?? addToMod.held}
+                  onHeldTaken={showPlace.held ? showPlace.taken : addToMod.taken}
                 />
               </ModPageHooksHost>
 
