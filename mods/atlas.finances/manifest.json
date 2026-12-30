@@ -2,7 +2,7 @@
   "id": "atlas.finances",
   "name": "Finances",
   "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "apiVersion": { "min": "1.6", "target": "1.6" },
   "publisher": {
     "tier": "first",
@@ -44,7 +44,7 @@
       {
         "id": "finances-import",
         "title": "From a calendar",
-        "body": "If you already keep subscriptions in a calendar, press Bring in from a calendar. PM opens a list of its own: pick the calendar, tick the events that are subscriptions and hand them over. Yearly ones are in it too.\nFinances gets only the ticked ones: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.\nA calendar doesn't say what something costs, so what you brought in waits at the top until you have typed the amount. Nothing changes in the calendar itself."
+        "body": "If you already keep subscriptions in a calendar, press Bring in from a calendar. PM opens a list of its own: pick the calendar, tick the events that are subscriptions and hand them over. Yearly ones are in it too.\nFinances gets only the ticked ones: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.\nOr press a repeating event on PM's Calendar and choose Add to Finances: this tab opens with that one.\nA calendar doesn't say what something costs, so what you brought in waits at the top until you have typed the amount. Nothing changes in the calendar itself."
       },
       {
         "id": "finances-statements",
@@ -59,7 +59,7 @@
       {
         "id": "finances-calendar",
         "title": "On PM's Calendar",
-        "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. A day that is in Google Calendar too shows once.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
+        "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. A day that is in a calendar of yours too shows once: that event has the amount, the name Finances and its colour, and its details open this tab. It is still your own event.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
       },
       {
         "id": "finances-google",

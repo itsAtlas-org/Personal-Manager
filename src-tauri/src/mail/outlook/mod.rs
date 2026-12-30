@@ -157,6 +157,8 @@ pub struct Listed {
     /// With the folders it is in: `Trips/Porto`.
     pub name: String,
     pub role: Role,
+    /// How many mails Outlook says are in it.
+    pub mails: usize,
 }
 
 /// Where PM stands in a folder's changes, as an address Graph gave.
@@ -254,7 +256,7 @@ impl<A: Ask> Client<A> {
                 &steps,
                 &[
                     ("$top", "100"),
-                    ("$select", "id,displayName,childFolderCount"),
+                    ("$select", "id,displayName,childFolderCount,totalItemCount"),
                 ],
             )?;
             for f in self.all::<RawFolder>(first, &[LASTING]).await? {
@@ -280,6 +282,7 @@ impl<A: Ask> Client<A> {
                     id: f.id,
                     name,
                     role,
+                    mails: usize::try_from(f.total_item_count.unwrap_or(0)).unwrap_or(0),
                 });
                 if out.len() > MOST_FOLDERS {
                     return Err(DIDNT_UNDERSTAND);
@@ -416,6 +419,7 @@ struct RawFolder {
     kind: Option<String>,
     display_name: Option<String>,
     child_folder_count: Option<i64>,
+    total_item_count: Option<i64>,
 }
 
 #[derive(Deserialize)]

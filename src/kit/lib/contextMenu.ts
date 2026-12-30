@@ -60,6 +60,8 @@ export interface OpenMenu {
    *  opened with the mouse takes focus itself and starts with no row lit that the pointer never
    *  touched. */
   viaKeyboard: boolean;
+  /** What the search field above the rows asks for, where the surface wanted one. */
+  search?: string;
 }
 
 /** What a surface may ask of `openContextMenu` beyond its own items. */
@@ -67,6 +69,9 @@ export interface ContextMenuOptions {
   /** Add the fallback's Copy (for selected text) and Open link / Copy link (for a link) after the
    *  surface's own items, so a row of selectable text or links keeps them. */
   withFallback?: boolean;
+  /** For a long list: a field above the rows that leaves only those with the typed words in them. This
+   *  is what it says while it is empty, such as "Find a folder". */
+  search?: string;
 }
 
 /** What the fallback's items do. The host registers these once (it is the one place that knows how
@@ -156,6 +161,7 @@ export function openContextMenu(
     read: typeof source === "function" ? () => whole(source()) : undefined,
     returnFocus: active instanceof HTMLElement ? active : null,
     viaKeyboard,
+    search: options.search,
   };
   emit();
 }
@@ -253,6 +259,15 @@ export function tidy(items: MenuItem[]): MenuItem[] {
   }
   while (out.length && last().kind === "separator") out.pop();
   return out;
+}
+
+/** The rows a search leaves: those whose label has every typed word somewhere in it. */
+export function searchMenu(items: MenuItem[], typed: string): MenuItem[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return items;
+  return items.filter(
+    (i) => i.kind !== "separator" && words.every((w) => i.label.toLowerCase().includes(w)),
+  );
 }
 
 /** Whether right-clicking `target` should leave the system menu alone: it's in text you can type

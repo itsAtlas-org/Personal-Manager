@@ -70,13 +70,13 @@ describe("calendarNavKey", () => {
   });
 
   // Month and Year run their periods down the screen, so ↑ and ↓ page them as ← and → do; the day
-  // grids and the agenda scroll with ↑ and ↓, so they get nothing.
+  // grids and the agenda scroll with them.
   it("pages with ↑ and ↓ only where the view says its periods run vertically", () => {
     expect(calendarNavKey(key("ArrowUp"), false, true)).toBe("prev");
     expect(calendarNavKey(key("ArrowDown"), false, true)).toBe("next");
-    expect(calendarNavKey(key("ArrowUp"), false)).toBeNull();
-    expect(calendarNavKey(key("ArrowDown"), false)).toBeNull();
-    expect(calendarNavKey(key("ArrowUp"), false, false)).toBeNull();
+    expect(calendarNavKey(key("ArrowUp"), false)).toBe("scroll-up");
+    expect(calendarNavKey(key("ArrowDown"), false)).toBe("scroll-down");
+    expect(calendarNavKey(key("ArrowUp"), false, false)).toBe("scroll-up");
     // ← and → are the same either way.
     expect(calendarNavKey(key("ArrowLeft"), false, true)).toBe("prev");
     expect(calendarNavKey(key("ArrowRight"), false, true)).toBe("next");
@@ -95,33 +95,8 @@ describe("calendarNavKey", () => {
     }
   });
 
-  // Google's keys: j or n for the next period, k or p for the previous, in every view ← and → page.
-  it("pages with Google's j n k p in every view, ↑ and ↓ or not", () => {
-    for (const vertical of [false, true]) {
-      for (const k of ["j", "n"]) expect(calendarNavKey(key(k), false, vertical)).toBe("next");
-      for (const k of ["k", "p"]) expect(calendarNavKey(key(k), false, vertical)).toBe("prev");
-    }
-    // Caps Lock types the capital, as it does for `t`.
-    expect(calendarNavKey(key("J"), false)).toBe("next");
-    expect(calendarNavKey(key("P"), false)).toBe("prev");
-  });
-
-  it("gives j n k p the same gates as the arrows", () => {
-    for (const k of ["j", "n", "k", "p"]) {
-      expect(calendarNavKey(key(k, { target: el("BUTTON") }), true)).toBeNull();
-      // Ctrl+K is the command palette's, Ctrl+N and Ctrl+P the system's.
-      expect(calendarNavKey(key(k, { ctrlKey: true }), false)).toBeNull();
-      expect(calendarNavKey(key(k, { metaKey: true }), false)).toBeNull();
-      expect(calendarNavKey(key(k, { altKey: true }), false)).toBeNull();
-      for (const tag of ["INPUT", "TEXTAREA", "SELECT"]) {
-        expect(calendarNavKey(key(k, { target: el(tag) }), false)).toBeNull();
-      }
-      expect(calendarNavKey(key(k, { target: el("DIV", true) }), false)).toBeNull();
-    }
-  });
-
   it("leaves the other letters alone", () => {
-    for (const k of ["a", "d", "m", "w", "y", "x", "Tab", "ArrowUpX"]) {
+    for (const k of ["j", "k", "n", "p", "J", "a", "d", "m", "w", "y", "x", "Tab", "ArrowUpX"]) {
       expect(calendarNavKey(key(k), false, true)).toBeNull();
     }
   });
@@ -139,23 +114,23 @@ describe("calendarNavKey", () => {
 describe("pageKeyHint", () => {
   it("names the keys for a tooltip and for aria-keyshortcuts", () => {
     expect(pageKeyHint("prev", false)).toEqual({
-      glyphs: "←, k or p",
-      shortcuts: "ArrowLeft k p",
+      glyphs: "←",
+      shortcuts: "ArrowLeft",
     });
     expect(pageKeyHint("next", false)).toEqual({
-      glyphs: "→, j or n",
-      shortcuts: "ArrowRight j n",
+      glyphs: "→",
+      shortcuts: "ArrowRight",
     });
   });
 
   it("adds ↑ and ↓ where the periods run down the screen", () => {
     expect(pageKeyHint("prev", true)).toEqual({
-      glyphs: "←, ↑, k or p",
-      shortcuts: "ArrowLeft ArrowUp k p",
+      glyphs: "← or ↑",
+      shortcuts: "ArrowLeft ArrowUp",
     });
     expect(pageKeyHint("next", true)).toEqual({
-      glyphs: "→, ↓, j or n",
-      shortcuts: "ArrowRight ArrowDown j n",
+      glyphs: "→ or ↓",
+      shortcuts: "ArrowRight ArrowDown",
     });
   });
 
@@ -174,9 +149,9 @@ describe("pageKeyHint", () => {
 // WCAG 2.2 SC 2.1.4: with single-key shortcuts turned off (Settings → Accessibility → Keyboard) every
 // character-key shortcut does nothing, and the arrows, which are named keys, still page.
 describe("calendarNavKey with single-key shortcuts off", () => {
-  it("ignores t, c, Shift+C, j, k, n and p, in either case", () => {
+  it("ignores t, c and Shift+C, in either case", () => {
     for (const vertical of [false, true]) {
-      for (const k of ["t", "T", "c", "C", "j", "J", "k", "K", "n", "N", "p", "P"]) {
+      for (const k of ["t", "T", "c", "C"]) {
         expect(calendarNavKey(key(k), false, vertical, false), k).toBeNull();
         expect(calendarNavKey(key(k, { shiftKey: true }), false, vertical, false), k).toBeNull();
       }
@@ -188,13 +163,12 @@ describe("calendarNavKey with single-key shortcuts off", () => {
     expect(calendarNavKey(key("ArrowRight"), false, false, false)).toBe("next");
     expect(calendarNavKey(key("ArrowUp"), false, true, false)).toBe("prev");
     expect(calendarNavKey(key("ArrowDown"), false, true, false)).toBe("next");
-    expect(calendarNavKey(key("ArrowUp"), false, false, false)).toBeNull();
-    expect(calendarNavKey(key("ArrowDown"), false, false, false)).toBeNull();
+    expect(calendarNavKey(key("ArrowUp"), false, false, false)).toBe("scroll-up");
+    expect(calendarNavKey(key("ArrowDown"), false, false, false)).toBe("scroll-down");
   });
 
   it("is on unless told otherwise", () => {
     expect(calendarNavKey(key("t"), false, false)).toBe("today");
-    expect(calendarNavKey(key("j"), false, true)).toBe("next");
     expect(calendarNavKey(key("t"), false, false, true)).toBe("today");
     expect(calendarNavKey(key("C", { shiftKey: true }), false, false, true)).toBe("quick-create");
   });
@@ -234,15 +208,15 @@ describe("what Today and the add button say of their keys", () => {
   });
 });
 
-describe("pageKeyHint with single-key shortcuts off", () => {
+describe("pageKeyHint", () => {
   it("names the arrows only", () => {
-    expect(pageKeyHint("prev", false, false)).toEqual({ glyphs: "←", shortcuts: "ArrowLeft" });
-    expect(pageKeyHint("next", false, false)).toEqual({ glyphs: "→", shortcuts: "ArrowRight" });
-    expect(pageKeyHint("prev", true, false)).toEqual({
+    expect(pageKeyHint("prev", false)).toEqual({ glyphs: "←", shortcuts: "ArrowLeft" });
+    expect(pageKeyHint("next", false)).toEqual({ glyphs: "→", shortcuts: "ArrowRight" });
+    expect(pageKeyHint("prev", true)).toEqual({
       glyphs: "← or ↑",
       shortcuts: "ArrowLeft ArrowUp",
     });
-    expect(pageKeyHint("next", true, false)).toEqual({
+    expect(pageKeyHint("next", true)).toEqual({
       glyphs: "→ or ↓",
       shortcuts: "ArrowRight ArrowDown",
     });
@@ -251,7 +225,7 @@ describe("pageKeyHint with single-key shortcuts off", () => {
   it("only names keys that page", () => {
     for (const vertical of [false, true]) {
       for (const nav of ["prev", "next"] as const) {
-        for (const k of pageKeyHint(nav, vertical, false).shortcuts.split(" ")) {
+        for (const k of pageKeyHint(nav, vertical).shortcuts.split(" ")) {
           expect(calendarNavKey(key(k), false, vertical, false)).toBe(nav);
         }
       }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Focus tab's "Upcoming" card. Two display modes, chosen from the header toggle:
-//   • "list"  — the plain agenda: the next handful of events, one per row (the long-standing default).
+//   • "list"  — the plain agenda: what is next, one per row (the long-standing default).
 //   • "week"  — a compact few-day time grid, reusing the exact Calendar Week engine (TimeGridView),
 //               capped to 1–4 days so it fits the Focus column at the same width. ‹ / › step the
 //               window one day at a time; the window starts at today each time the tab opens and holds
@@ -21,26 +21,54 @@
 //
 // The list uses the focus agenda feed the parent already loads; the grid lazily pulls the mirror
 // (listAllCalendarEvents) for the months around the days it shows, so days either side of today are
-// populated. Synced events only — the same set the agenda shows — with no first-party overlays
-// (milestones live on the Calendar tab).
+// populated. Both also show what the Calendar tab lays over the events: open tasks, milestones and the
+// dates mods add (`lib/upcoming`, read by the parent, which shows this card when there is any of it).
+// A click goes where it goes there: the task's editor, the milestone's project, the mod's tab.
 
 import { useEffect, useMemo, useState } from "react";
-import type { AgendaEvent, Calendar, CalendarEvent } from "../lib/types";
+import type { AgendaEvent, Calendar, CalendarEvent, Task } from "../lib/types";
 import { listAllCalendarEvents, onCalendarSynced } from "../lib/ipc";
 import { keepSame } from "../lib/keepSame";
 import { nextWindow, windowAround, windowRead, type MonthWindow } from "../lib/calendarWindow";
 import { useHorizontalWheelShift } from "../lib/useHorizontalWheelShift";
 import { resolveRangeBounds } from "../lib/calendarGeom";
 import { readHidden, swipeDays, type CalendarRange, type RangeBounds } from "../lib/calendarPrefs";
-import { addDays, dayKey, occurrenceKey, startOfDay } from "../lib/calendar-layout";
+import {
+  addDays,
+  dayKey,
+  isMilestoneEvent,
+  isModEvent,
+  isPinboardEvent,
+  isTaskEvent,
+  MILESTONE_CALENDAR_ID,
+  milestoneOverlayId,
+  occurrenceKey,
+  PINBOARD_CALENDAR_ID,
+  startOfDay,
+  TASK_CALENDAR_ID,
+  taskIdOfEvent,
+} from "../lib/calendar-layout";
+import { otherMods, overlayTab } from "../lib/calendarOverlays";
+import type { ModView } from "../lib/nav";
+import { upcomingRows, type UpcomingOverlays } from "../lib/upcoming";
 import { markDeclined } from "../lib/calendarEdit/rsvp";
-import { sourceColors, useSameDateAcrossZones, useTheme, useUserTime } from "../theme";
+import {
+  milestoneColor,
+  modColors,
+  pinboardColor,
+  sourceColors,
+  taskColor,
+  useSameDateAcrossZones,
+  useTheme,
+  useUserTime,
+} from "../theme";
 import { formatEventWhen } from "../lib/format";
-import { SegmentedControl, cn } from "./ui";
+import { Button, SegmentedControl, cn } from "./ui";
 import { TimeGridView } from "./calendar/views/TimeGridView";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
 import { RangeControl } from "./calendar/RangeControl";
+import { TaskEditor } from "./tasks/TaskEditor";
 import {
   FOCUS_UPCOMING_DAY_CHOICES,
   FOCUS_UPCOMING_RANGES,
@@ -77,11 +105,24 @@ interface Props {
   /** The connected calendars — for colouring the grid, naming the owning calendar in the detail
    *  popover, and applying the same `quiet`/hidden exclusions the agenda feed already applies. */
   calendars: Calendar[];
-  /** Threaded to the popover so an event linked to a milestone can jump to its project. */
+  /** The tasks, milestones and mods' dates laid over the events (`useUpcomingOverlays`). */
+  overlays: UpcomingOverlays;
+  /** Opens a milestone's project, also from the popover of an event linked to one. */
   onOpenProject?: (project: string) => void;
+  /** Opens a mod's tab, for a date it added. */
+  onOpenMod?: (view: ModView) => void;
+  /** Given when no calendar is connected: where to connect one. */
+  onConnectCalendar?: () => void;
 }
 
-export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
+export function FocusUpcoming({
+  listEvents,
+  calendars,
+  overlays,
+  onOpenProject,
+  onOpenMod,
+  onConnectCalendar,
+}: Props) {
   const { system, accent, colorblind } = useTheme();
   // `deviceZone`: the zone the grid is drawn in, re-read each minute and on focus (#1172).
   const { coords, deviceZone } = useUserTime();
@@ -102,8 +143,7 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
   useSameDateAcrossZones(deviceZone, setAnchor);
   const [allEvents, setAllEvents] = useState<CalendarEvent[]>(() => cachedAllEvents);
   // The open detail popup, anchored at the clicked row/card (null = closed). Same component and same
-  // behaviour as the Calendar tab — but with none of its overlay routing, because this card injects
-  // no milestone/pinboard pseudo-events, so every event here is a real synced one.
+  // behaviour as the Calendar tab.
   const [eventPopup, setEventPopup] = useState<{ ev: CalendarEvent; anchor: DOMRect } | null>(null);
   // The swipe target for the days grid — the hook listens on the window and hit-tests this box, so
   // this ref only ever has to say WHICH element the gesture belongs to. Not while the popup is open:
@@ -113,7 +153,22 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
     (dir) => setAnchor((a) => addDays(a, dir * swipeDays(days))),
     mode === "week" && eventPopup === null,
   );
-  const onEventClick = (ev: CalendarEvent, anchor: DOMRect) => setEventPopup({ ev, anchor });
+  const [editing, setEditing] = useState<Task | null>(null);
+  // As on the Calendar tab: what PM lays over the calendars opens where it lives, an event its popup.
+  function onEventClick(ev: CalendarEvent, anchor: DOMRect) {
+    if (isModEvent(ev)) {
+      const to = overlayTab(overlays.mods, ev);
+      if (to) onOpenMod?.(to.view);
+    } else if (isMilestoneEvent(ev)) {
+      const m = overlays.milestones.find((x) => milestoneOverlayId(x.id) === ev.id);
+      if (m) onOpenProject?.(m.project_name);
+    } else if (isTaskEvent(ev)) {
+      const id = taskIdOfEvent(ev);
+      setEditing(overlays.tasks.find((t) => t.id === id) ?? null);
+    } else {
+      setEventPopup({ ev, anchor });
+    }
+  }
 
   function changeMode(next: FocusUpcomingMode) {
     setMode(next);
@@ -222,13 +277,29 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
       out.push(e);
     }
     const address = new Map(calendars.map((c) => [c.id, c.remote_id]));
-    return markDeclined(out, copies, (id) => address.get(id) ?? null);
-  }, [allEvents, calendars]);
+    return [...markDeclined(out, copies, (id) => address.get(id) ?? null), ...overlays.events];
+  }, [allEvents, calendars, overlays.events]);
+  const rows = useMemo(
+    () => upcomingRows(listEvents, overlays.events, overlays.today),
+    [listEvents, overlays.events, overlays.today],
+  );
 
   const colorOf = useMemo(() => {
     const map = sourceColors(calendarIds, system, accent, colorblind);
-    return (calendarId: string) => map.get(calendarId) ?? "var(--ink4)";
-  }, [calendarIds, system, accent, colorblind]);
+    const mods = modColors(
+      otherMods(overlays.mods).map((o) => o.source),
+      calendars,
+      system,
+      accent,
+      colorblind,
+    );
+    return (calendarId: string) => {
+      if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system);
+      if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system);
+      if (calendarId === TASK_CALENDAR_ID) return taskColor(system);
+      return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
+    };
+  }, [calendarIds, calendars, overlays.mods, system, accent, colorblind]);
 
   const visibleBounds = useMemo(
     () => resolveRangeBounds(range, bounds, coords, anchor),
@@ -262,7 +333,7 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
       </div>
 
       {mode === "list" ? (
-        <AgendaList events={listEvents} onEventClick={onEventClick} />
+        <AgendaList rows={rows} colorOf={colorOf} onEventClick={onEventClick} />
       ) : (
         // The days strip isn't a scroll container — it renders a window of N days chosen by state —
         // so the app-wide wheel normaliser can do nothing here and a trackpad swipe did nothing at
@@ -341,6 +412,12 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
         </div>
       )}
 
+      {onConnectCalendar && (
+        <Button variant="tertiary" size="sm" className="mt-2" onClick={onConnectCalendar}>
+          Connect a calendar to see its events here
+        </Button>
+      )}
+
       {eventPopup && (
         <CalendarEventPopover
           event={eventPopup.ev}
@@ -360,47 +437,58 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
           describeSeries={describeSeries}
         />
       )}
+      {/* A save fires `tasks://changed`, which reads the lists again. */}
+      <TaskEditor open={editing !== null} task={editing} onClose={() => setEditing(null)} />
     </section>
   );
 }
 
-/** The agenda list — the next handful of events, one per row. An event that already ended today stays
- *  listed (a real day stays visible until its own midnight) but greyed.
+/** Rows shown before "more". */
+const LIST_ROWS = 10;
+
+/** What a row is, when it isn't an event. Another mod's date already ends in the mod's name. */
+function kindOf(ev: CalendarEvent): string | null {
+  if (isTaskEvent(ev)) return "Task";
+  if (isMilestoneEvent(ev)) return "Milestone";
+  if (isPinboardEvent(ev)) return "Pinboard";
+  return null;
+}
+
+/** The agenda list — what is next, one per row. An event that already ended today stays listed (a real
+ *  day stays visible until its own midnight) but greyed. Tasks, milestones and mods' dates come after
+ *  the events of their day, and say what they are. The dot is the row's colour on the Calendar.
  *
  *  The name WRAPS rather than truncating. This card is ~22rem wide next to a 8rem time column, so
  *  "…" swallowed most real meeting titles — and a title you can't read is the one thing the row is
  *  for. The time stays on one line as a fixed gutter, and the name/location column wraps under it. */
 function AgendaList({
-  events,
+  rows,
+  colorOf,
   onEventClick,
 }: {
-  events: AgendaEvent[];
+  rows: (AgendaEvent | CalendarEvent)[];
+  colorOf: (calendarId: string) => string;
   onEventClick: (ev: CalendarEvent, anchor: DOMRect) => void;
 }) {
-  const shown = events.slice(0, 8);
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, LIST_ROWS);
   return (
     <>
       <ul className="pm-rows pm-ruled flex flex-col gap-1.5">
-        {shown.map((e) => (
-          // AgendaEvent extends CalendarEvent, so a row passes straight to the popover. Its v40
-          // detail columns (organiser, attendees, conferencing, recurrence) come back defaulted from
-          // the agenda query, so a list-mode popover shows the core detail and simply omits those.
-          <li key={e.id}>
-            <div
-              className="flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface"
-              role="button"
-              tabIndex={0}
-              onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}
-              onKeyDown={(ev) => {
-                if (ev.key === "Enter" || ev.key === " ") {
-                  ev.preventDefault();
-                  onEventClick(e, ev.currentTarget.getBoundingClientRect());
-                }
-              }}
-            >
+        {shown.map((e) => {
+          const kind = kindOf(e);
+          const ended = "ended" in e && e.ended;
+          const declined = "declined" in e && e.declined;
+          const row = (
+            <>
               <span className="w-32 shrink-0 font-num text-sm leading-5 text-ink3">
                 {formatEventWhen(e.start, e.all_day)}
               </span>
+              <span
+                aria-hidden
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ background: colorOf(e.calendar_id) }}
+              />
               <span className="min-w-0 flex-1">
                 {/* `break-words` so a single unbroken token (a long URL-ish title) still folds rather
                   than forcing the card to scroll sideways. Struck through when the user declined
@@ -409,24 +497,59 @@ function AgendaList({
                   className={cn(
                     "break-words",
                     // Over: quieter, and it says "ended" beside it.
-                    e.ended ? "text-ink3" : "text-ink2",
-                    e.declined && "line-through",
+                    ended ? "text-ink3" : "text-ink2",
+                    declined && "line-through",
                   )}
                 >
                   {e.summary}
                 </span>
-                {e.declined && <span className="sr-only">, declined</span>}
+                {declined && <span className="sr-only">, declined</span>}
                 {e.location && (
                   <span className="ml-2 break-words text-xs text-ink3">{e.location}</span>
                 )}
-                {e.ended && <span className="ml-2 whitespace-nowrap text-xs text-ink3">ended</span>}
+                {kind && <span className="ml-2 whitespace-nowrap text-xs text-ink3">{kind}</span>}
+                {ended && <span className="ml-2 whitespace-nowrap text-xs text-ink3">ended</span>}
               </span>
-            </div>
-          </li>
-        ))}
+            </>
+          );
+          // AgendaEvent extends CalendarEvent, so a row passes straight to the popover. Its v40
+          // detail columns (organiser, attendees, conferencing, recurrence) come back defaulted from
+          // the agenda query, so a list-mode popover shows the core detail and simply omits those.
+          return (
+            <li key={e.id}>
+              {e.inert ? (
+                // A mod's date with no tab to open.
+                <div className="flex items-baseline gap-3 text-sm">{row}</div>
+              ) : (
+                <div
+                  className="flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface"
+                  role="button"
+                  tabIndex={0}
+                  onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      onEventClick(e, ev.currentTarget.getBoundingClientRect());
+                    }
+                  }}
+                >
+                  {row}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
-      {events.length > shown.length && (
-        <p className="mt-2 text-xs text-ink3">+{events.length - shown.length} more</p>
+      {rows.length > LIST_ROWS && (
+        <Button
+          variant="tertiary"
+          size="sm"
+          className="mt-2"
+          aria-expanded={all}
+          onClick={() => setAll((on) => !on)}
+        >
+          {all ? "Show fewer" : `Show ${rows.length - LIST_ROWS} more`}
+        </Button>
       )}
     </>
   );

@@ -341,6 +341,10 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ],
   ["src-tauri/src/commands/mail.rs", "the Mail tab's commands: whether an account has a password"],
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
+  [
+    "src-tauri/src/commands/event_people.rs",
+    "who is coming to a calendar event, by name, for its details and the reminder on Focus: the user's own eyes",
+  ],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
   [
     "src-tauri/src/commands/icloud.rs",

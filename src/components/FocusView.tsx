@@ -36,8 +36,10 @@ import { FocusUpcoming } from "./FocusUpcoming";
 import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
+import type { CalendarAsk } from "../lib/calendarAsk";
 import { FocusLead } from "./FocusLead";
 import { FocusModPanel } from "./FocusModPanel";
+import { EventReminders } from "./EventReminders";
 import { FocusStrip } from "./FocusStrip";
 import { FocusSection } from "./FocusSection";
 import { useFocusDrag } from "./useFocusDrag";
@@ -110,6 +112,7 @@ import {
   type FocusPanel,
   type FocusStep,
 } from "../lib/focusPrefs";
+import { upcomingRows, useUpcomingOverlays } from "../lib/upcoming";
 import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
 
@@ -118,6 +121,8 @@ interface Props {
   onOpenProject: (project: string) => void;
   /** Route a question typed in the focus box to a fresh, flag-grounded general chat (board card 9). */
   onAsk: (text: string) => void;
+  /** Take what a line in the Focus box asks of the calendar to the Calendar tab. */
+  onCalendar?: (ask: CalendarAsk) => void;
   /** Open Settings at the time zone, from the notice that this tab's "today" follows another zone
    *  than the Upcoming grid (#1172). */
   onOpenTimeZoneSettings?: () => void;
@@ -176,6 +181,7 @@ const readArrangements = () => ({
 export function FocusView({
   onOpenProject,
   onAsk,
+  onCalendar,
   onOpenTimeZoneSettings,
   owed = NO_MEETINGS,
   zone,
@@ -208,6 +214,12 @@ export function FocusView({
    *  them, needs `quiet` to honour the same exclusion the agenda feed applies, and the event detail
    *  popover names the owning calendar. */
   const [calendars, setCalendars] = useState<Calendar[]>([]);
+  // What Upcoming shows beside them: tasks, milestones and mods' dates.
+  const overlays = useUpcomingOverlays(!!onOpenMod);
+  const hasUpcoming = useMemo(
+    () => upcomingRows(events, overlays.events, overlays.today).length > 0,
+    [events, overlays],
+  );
   // The briefing is owned by the app-scope provider (it has up to three surfaces mounted at once);
   // this view only needs to re-trigger it when a flag is resolved.
   const { refresh: regenerateBriefing } = useBriefing();
@@ -603,6 +615,7 @@ export function FocusView({
         onAsk(text);
       }}
       onOpenProject={onOpenProject}
+      onCalendar={onCalendar}
       onResolved={onFlagResolved}
     />
   );
@@ -792,23 +805,29 @@ export function FocusView({
       />
     ),
     actions: !minimal && focusBox,
-    upcoming:
-      events.length > 0 ? (
-        <FocusUpcoming listEvents={events} calendars={calendars} onOpenProject={onOpenProject} />
-      ) : (
-        noCalendar &&
-        onConnectCalendar && (
-          <section className="pm-sec mb-6">
-            <h2 className="pm-h2">Upcoming</h2>
-            <p className="mb-2 mt-1 text-sm text-ink3">
-              Connect a calendar to see what is coming up.
-            </p>
-            <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
-              Connect a calendar
-            </Button>
-          </section>
-        )
-      ),
+    upcoming: hasUpcoming ? (
+      <FocusUpcoming
+        listEvents={events}
+        calendars={calendars}
+        overlays={overlays}
+        onOpenProject={onOpenProject}
+        onOpenMod={onOpenMod}
+        onConnectCalendar={noCalendar ? onConnectCalendar : undefined}
+      />
+    ) : (
+      noCalendar &&
+      onConnectCalendar && (
+        <section className="pm-sec mb-6">
+          <h2 className="pm-h2">Upcoming</h2>
+          <p className="mb-2 mt-1 text-sm text-ink3">
+            Connect a calendar to see what is coming up.
+          </p>
+          <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
+            Connect a calendar
+          </Button>
+        </section>
+      )
+    ),
     projects: projectList,
   };
   for (const p of modPanels) {
@@ -1041,6 +1060,7 @@ export function FocusView({
                 {error}
               </Callout>
             )}
+            <EventReminders onOpenPerson={onOpenPerson} />
             {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>

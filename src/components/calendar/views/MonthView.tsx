@@ -34,6 +34,7 @@ import {
   type UIEvent,
 } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import {
   addDays,
   clampSpanToRange,
@@ -628,7 +629,9 @@ export function MonthView({
                                     key={ev.id}
                                     // The event's own colour when it has one; the shape stays its
                                     // calendar's.
-                                    color={eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id)}
+                                    color={
+                                      eventColour(ev.color_id)?.hex ?? colorOf(drawnSource(ev))
+                                    }
                                     shapeIndex={shapeOf?.(ev.calendar_id)}
                                     ghost={note !== null}
                                     className="h-2 w-2"
@@ -644,7 +647,9 @@ export function MonthView({
                                     className="order-first inline-flex shrink-0"
                                   >
                                     {dot}
-                                    <span className="sr-only">{spokenName(note, ev.summary)}</span>
+                                    <span className="sr-only">
+                                      {spokenName(note, drawnTitle(ev))}
+                                    </span>
                                   </span>
                                 );
                               })}
@@ -663,8 +668,8 @@ export function MonthView({
                             {chips.map((ev) => (
                               <EventChip
                                 key={ev.id}
-                                summary={ev.summary}
-                                color={colorOf(ev.calendar_id)}
+                                summary={drawnTitle(ev)}
+                                color={colorOf(drawnSource(ev))}
                                 own={eventColour(ev.color_id)}
                                 timeLabel={ev.all_day ? "" : formatClockIso(ev.start)}
                                 showTime={showMeta}
@@ -710,7 +715,7 @@ export function MonthView({
                     style={{ top: `${heights.num + heights.pad}px` }}
                   >
                     {week.bands.map((b) => {
-                      const color = colorOf(b.ev.calendar_id);
+                      const color = colorOf(drawnSource(b.ev));
                       const own = eventColour(b.ev.color_id);
                       const leftPct = (b.startIdx / 7) * 100;
                       const widthPct = ((b.endIdx - b.startIdx + 1) / 7) * 100;
@@ -745,7 +750,7 @@ export function MonthView({
                             borderTopRightRadius: b.continuesRight ? 0 : "var(--radius-sm)",
                             borderBottomRightRadius: b.continuesRight ? 0 : "var(--radius-sm)",
                           }}
-                          title={b.ev.summary}
+                          title={drawnTitle(b.ev)}
                           // A band's name is its text; the ghost's says first that it's the new event,
                           // and a declined one's says so last.
                           aria-label={
@@ -753,7 +758,10 @@ export function MonthView({
                               ? declinedName(
                                   spokenName(
                                     draft,
-                                    [b.ev.all_day ? "" : formatClockIso(b.ev.start), b.ev.summary]
+                                    [
+                                      b.ev.all_day ? "" : formatClockIso(b.ev.start),
+                                      drawnTitle(b.ev),
+                                    ]
                                       .filter(Boolean)
                                       .join(", "),
                                   ),
@@ -790,7 +798,7 @@ export function MonthView({
                               </span>
                             )}
                             <span className={declined ? "line-through" : undefined}>
-                              {b.ev.summary}
+                              {drawnTitle(b.ev)}
                             </span>
                           </span>
                         </div>
@@ -801,7 +809,7 @@ export function MonthView({
                     {ghost && ghostHere && (
                       <DragGhost
                         ghost={ghost}
-                        color={colorOf(ghost.event.calendar_id)}
+                        color={colorOf(drawnSource(ghost.event))}
                         band
                         box={{
                           top: 0,
