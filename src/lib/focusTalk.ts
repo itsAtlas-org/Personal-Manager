@@ -6,14 +6,18 @@
 // answer must go on being written. Each window has its own copy and reads it again when PM says that
 // something changed, so the Focus tab and the small briefing window show the same.
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   askInFocus,
   clearFocusTalk,
   focusTalk,
+  lookUp,
   onFocusTalk,
+  onLookedUp,
   putFocusAnswerAway,
+  retryLookup,
   stopFocusAnswer,
+  stopLookup,
 } from "./ipc";
 import { formatDateOnly } from "./format";
 import type { FocusExchange, FocusTalk } from "./types";
@@ -23,7 +27,7 @@ export interface TalkState extends FocusTalk {
   words: string;
 }
 
-const NOTHING: TalkState = { exchanges: [], running: null, words: "" };
+const NOTHING: TalkState = { exchanges: [], running: null, lookups: [], words: "" };
 
 let state = NOTHING;
 const readers = new Set<() => void>();
@@ -80,7 +84,7 @@ export async function ask(
     const exchange = await send((words) => set({ words: state.words + words }));
     if (exchange) {
       const others = state.exchanges.filter((e) => e.id !== exchange.id);
-      take({ exchanges: [exchange, ...others], running: null });
+      take({ ...state, exchanges: [exchange, ...others], running: null });
     }
     return exchange !== null;
   } finally {
@@ -93,6 +97,27 @@ export async function ask(
 export const stop = () => stopFocusAnswer();
 export const putAway = async () => take(await putFocusAnswerAway());
 export const clearAll = async () => take(await clearFocusTalk());
+
+/** Have a chat look the line up on the web. The box is free again at once. */
+export const startLookup = async (text: string, words: string | null, pressed: boolean) =>
+  take(await lookUp(text, words, pressed));
+export const endLookup = async (id: number) => take(await stopLookup(id));
+export const lookUpAgain = async (id: number) => take(await retryLookup(id));
+
+/** Whether a lookup came back while the person was elsewhere in PM. `here`: they are looking at the box. */
+export function useLookedUpElsewhere(here: boolean): boolean {
+  const [waiting, setWaiting] = useState(false);
+  // Seen, as soon as they come to it.
+  if (here && waiting) setWaiting(false);
+  useEffect(() => {
+    if (here) return;
+    const listening = onLookedUp(() => setWaiting(true));
+    return () => {
+      void listening.then((stop) => stop()).catch(() => {});
+    };
+  }, [here]);
+  return waiting && !here;
+}
 
 /** The words of an answer that is still being written, without the ids PM turns into links at the end, and
  *  without the start of one. */

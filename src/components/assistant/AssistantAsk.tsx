@@ -20,9 +20,12 @@ type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
 export function AssistantAsk({
   proposed,
   onYes,
+  onNow,
   onDone,
 }: {
   proposed: AssistantProposed;
+  /** How it stands after each press, for a host that has to show it again later. */
+  onNow?: (now: AssistantProposed) => void;
   /** The person says yes. Called first, for a host that lists what waits: these stop waiting. */
   onYes?: () => void;
   /** The person said no, or put away what is done: the strip can go. */
@@ -33,6 +36,11 @@ export function AssistantAsk({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const stands = (entries: AssistantEntry[], offer: boolean) => {
+    setEntries(entries);
+    setOffer(offer);
+    onNow?.({ ...proposed, entries, offer });
+  };
   /** What didn't go through, by the change's id. */
   const [held, setHeld] = useState<Record<number, Held>>({});
 
@@ -57,7 +65,10 @@ export function AssistantAsk({
           : await undoAssistantChanges(ids, anyway);
       const state = action === "yes" ? "applied" : "undone";
       const done = new Set(outcomes.filter((o) => o.result === "done").map((o) => o.id));
-      setEntries((all) => all.map((e) => (done.has(e.id) ? { ...e, state } : e)));
+      stands(
+        entries.map((e) => (done.has(e.id) ? { ...e, state } : e)),
+        offer,
+      );
       setHeld(
         Object.fromEntries(
           outcomes.filter((o) => o.result !== "done").map((o) => [o.id, { action, outcome: o }]),
@@ -106,7 +117,7 @@ export function AssistantAsk({
           entry={entries[0]}
           onCancel={() => setEditing(false)}
           onSaved={(entry) => {
-            setEntries([entry]);
+            stands([entry], offer);
             setHeld({});
             setEditing(false);
           }}
@@ -170,7 +181,7 @@ export function AssistantAsk({
               onClick={() =>
                 void run(async () => {
                   await setAssistantSmall(atOnce);
-                  setOffer(false);
+                  stands(entries, false);
                 })
               }
             >
