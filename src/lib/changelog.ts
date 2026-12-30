@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.300.0-alpha",
+    version: "3.307.0-alpha",
     date: "2026-12-30",
     highlights: [
       "The Focus box can look things up on the web. With the assistant on and a Brave key saved, type something like “trains to Ghent tomorrow” and press Search the web. A chat does the search and the answer comes back to Focus, with links to the pages. The box is free meanwhile, and three lines can be looked up at once.",
