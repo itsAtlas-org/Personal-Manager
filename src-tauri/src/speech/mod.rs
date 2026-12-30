@@ -13,7 +13,10 @@
 //! and whether it has the model, is about the computer.
 
 pub mod catalogue;
+pub mod dictation;
 pub mod download;
+pub mod microphone;
+mod resample;
 pub mod trial;
 
 use std::collections::BTreeSet;
@@ -565,7 +568,6 @@ impl Speech {
 
     /// Begin listening with the chosen model, in the chosen language. **Blocking**, for a few seconds when
     /// the model isn't loaded. What the user hasn't downloaded isn't fetched here.
-    #[allow(dead_code)] // PM's microphone is the next step of #1268.
     pub fn listen(&self) -> Result<Session, Trouble> {
         let model = self.model();
         if !self.is_here(model) {

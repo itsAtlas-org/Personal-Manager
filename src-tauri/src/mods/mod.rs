@@ -97,6 +97,7 @@ pub mod store;
 pub mod suspend;
 pub mod tab;
 pub mod updater;
+pub mod voice;
 pub mod watchdog;
 
 use std::path::Path;
@@ -518,6 +519,10 @@ fn build_window_with(
         builder.on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Started {
                 crate::unsaved::page_started(&reload_app);
+                // Nobody is left to show that PM listens, or to take the words.
+                if let Some(dictation) = reload_app.try_state::<crate::speech::dictation::Dictation>() {
+                    dictation.drop_any();
+                }
                 if let Some(runtime) = reload_app.try_state::<ModRuntime>() {
                     runtime.close_all();
                 }

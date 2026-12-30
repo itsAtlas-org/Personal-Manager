@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
+import { useVoiceInputOn } from "../lib/dictation/on";
 import { useMcpOffered } from "../lib/mcpOffered";
 import { BackupSettings } from "./BackupSettings";
 import { AttentionDot } from "./Sidebar";
@@ -92,7 +93,11 @@ export function SettingsView({
   // The Local AI switch (D7). It decides whether the Local AI tab exists.
   const localAi = useLocalAiSwitch();
   // Whether this computer offers connected apps: the rail leaves that page out where it doesn't.
-  const features = { localAi: localAiShown(localAi), apps: useMcpOffered() };
+  const features = {
+    localAi: localAiShown(localAi),
+    apps: useMcpOffered(),
+    voice: useVoiceInputOn(),
+  };
   const [error, setError] = useState<string | null>(null);
   // Indexing speed: "fast" (default) or "gentle" (paced for low-end machines).
   const [indexingSpeed, setIndexingSpeedState] = useState<"fast" | "gentle">("fast");
@@ -437,7 +442,7 @@ export function SettingsView({
 
                   {tab === "search" && <SearchSettings />}
 
-                  {tab === "voice" && <VoiceSettings />}
+                  {tab === "voice" && features.voice && <VoiceSettings />}
 
                   {tab === "connectors" && (
                     <ConnectorsSettings

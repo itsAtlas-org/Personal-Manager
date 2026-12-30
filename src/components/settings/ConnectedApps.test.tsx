@@ -113,7 +113,7 @@ describe("whether it is shown", () => {
 
   it("leaves the rail's page out exactly when it is not offered", () => {
     const rail = (apps: boolean) =>
-      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps }).flatMap((g) =>
+      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps, voice: false }).flatMap((g) =>
         g.tabs.map((t) => t.id),
       );
     expect(rail(true)).toContain("apps");

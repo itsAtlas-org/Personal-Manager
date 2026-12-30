@@ -64,7 +64,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::utils::config::{ScrollBarStyle, WindowConfig};
-use tauri::webview::DownloadEvent;
+use tauri::webview::{DownloadEvent, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Url, WebviewWindow, WebviewWindowBuilder, Wry};
 
 /// The three engines PM ships on. Each serves PM and mods from different origins and lets the
@@ -1414,6 +1414,14 @@ pub fn seal_builder<'a>(
                 eprintln!("webview: refused a download of a {}: URL", url.scheme());
             }
             false
+        })
+        // No page has a use for them, and a mod's frame asks from this same window. PM's own voice input
+        // records in Rust (`speech/microphone.rs`, I-48). Everything else stays as each engine has it.
+        .on_permission_request(|_, kind| match kind {
+            PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {
+                PermissionResponse::Deny
+            }
+            _ => PermissionResponse::Default,
         })
         .initialization_script(top_frame_script(Platform::current(), is_dev))
         .initialization_script_for_all_frames(WEBRTC_OFF_SCRIPT)

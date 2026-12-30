@@ -26,6 +26,7 @@ import type {
   TimeZoneSetting,
   VaultFault,
   ComparedPlan,
+  DictationEvent,
   DayPlanState,
   MailAccount,
   MailAfter,
@@ -2791,6 +2792,25 @@ export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_m
 
 export const setVoiceLanguage = (language: string) =>
   invoke<VoiceStatus>("set_voice_language", { language });
+
+// ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
+// the sound stay in Rust; the page gets words. ----
+
+/** Whether text boxes have a microphone: the Voice mod runs. */
+export const voiceInputOn = () => invoke<boolean>("voice_input_on");
+/** Fires in every window when {@link voiceInputOn} may answer differently. */
+export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("voice://changed", () => handler());
+/** Opens the microphone. Resolves with the number to end it by; `onEvent` ends with `over`. */
+export const startDictation = (onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<number>("start_dictation", { onEvent: channel });
+};
+/** Closes the microphone. The last words still come. */
+export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
+/** Closes the microphone, and nothing more comes. */
+export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */

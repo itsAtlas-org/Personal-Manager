@@ -632,12 +632,15 @@ export interface SettingsFeatures {
   localAi: boolean;
   /** Whether PM offers connected apps on this computer (`mcpOffered`, decided in Rust). */
   apps: boolean;
+  /** Voice input is on: the Voice mod runs. */
+  voice: boolean;
 }
 
 /** Whether a tab is on the rail with these features. */
 export function tabShown(id: SettingsTab, features: SettingsFeatures): boolean {
   if (id === "localai") return features.localAi;
   if (id === "apps") return features.apps;
+  if (id === "voice") return features.voice;
   return true;
 }
 
