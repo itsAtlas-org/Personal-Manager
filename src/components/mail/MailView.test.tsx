@@ -6,9 +6,14 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MailAccount, MailRow, OpenedMail } from "../../lib/types";
+import type { MailAccount, MailDraft, MailDraftEdit, MailRow, OpenedMail } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
+  assistantState: vi.fn(),
+  mailForWords: vi.fn(),
+  helpWriteMail: vi.fn(),
+  stopMailWriting: vi.fn(async () => {}),
+  letAssistantReadMail: vi.fn(async () => {}),
   mailOverview: vi.fn(),
   mailLists: vi.fn(),
   putMailWaiting: vi.fn(async () => {}),
@@ -77,6 +82,7 @@ const account = (address: string, first: number): MailAccount => ({
   can_file: true,
   can_send: false,
   can_rule: false,
+  assistant: null,
   live,
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
@@ -112,10 +118,11 @@ const opened = (r: MailRow, over: Partial<OpenedMail["mail"]> = {}): OpenedMail 
 });
 
 const onLinkAccount = vi.fn();
-async function show() {
+const onAsked = vi.fn();
+async function show(ask: string | null = null) {
   const view = render(
     <ThemeProvider>
-      <MailView onLinkAccount={onLinkAccount} />
+      <MailView ask={ask} onAsked={onAsked} onLinkAccount={onLinkAccount} />
       <ContextMenuHost />
     </ThemeProvider>,
   );
@@ -137,6 +144,7 @@ beforeEach(async () => {
   ipc.setPref.mockResolvedValue(undefined);
   ipc.mailDrafts.mockResolvedValue([]);
   ipc.mailTidyMoves.mockResolvedValue([]);
+  ipc.assistantState.mockResolvedValue({ on: false, contacts: true, small: "ask" });
   ipc.mailLists.mockResolvedValue({ you: 1, others: 2, newsletters: 3, tags: [], coming: false });
   ipc.syncMailIfDue.mockResolvedValue(undefined);
   ipc.syncMailNow.mockResolvedValue(undefined);
@@ -1009,5 +1017,93 @@ describe("tidying up a large inbox", () => {
       "shop.example",
     );
     expect(rule.getByRole("button", { name: /Travel/ })).toBeTruthy();
+  });
+});
+
+describe("the assistant's help", () => {
+  const TOM = { name: "Tom Reyes", address: "tom@pier4.example" };
+  const LEE = { name: "Tom Lee", address: "lee@pier4.example" };
+  const draft = (over: Partial<MailDraft> = {}): MailDraft => ({
+    id: 5,
+    source_id: `mail:${SAM}`,
+    kind: "new",
+    about: null,
+    from_name: "",
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: "",
+    text: "",
+    quote: null,
+    state: "draft",
+    said: null,
+    came_from: null,
+    files: [],
+    files_left: 0,
+    changed_at: "2026-12-30T10:00:00Z",
+    ...over,
+  });
+  const allowed = [SAM, WORK].map((a, at) => ({ ...account(a, at * 10 + 1), assistant: true }));
+
+  beforeEach(() => {
+    ipc.assistantState.mockResolvedValue({ on: true, contacts: true, small: "ask" });
+    ipc.mailOverview.mockResolvedValue(allowed);
+    ipc.startMailDraft.mockImplementation(async (o: { kind: "new"; about?: number }) =>
+      draft({ kind: o.kind, about: o.about ?? null, to: o.about ? [TOM] : [] }),
+    );
+    ipc.saveMailDraft.mockImplementation((async (id: number, e: MailDraftEdit) =>
+      draft({ id, ...e })) as never);
+    ipc.helpWriteMail.mockResolvedValue({
+      text: "Thursday works.",
+      subject: null,
+      told: [],
+      unsaid: [],
+      missing: null,
+    });
+  });
+  const written = async () => {
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    return (screen.getByLabelText("Your text") as HTMLTextAreaElement).value;
+  };
+
+  it("asks once for each account, one at a time, and only with the assistant on", async () => {
+    ipc.mailOverview.mockResolvedValue([account(SAM, 1), account(WORK, 11)]);
+    const view = await show();
+    expect(screen.getAllByText(/May the assistant read the mail of/)).toHaveLength(1);
+    await press("Don’t allow");
+    expect(ipc.letAssistantReadMail).toHaveBeenCalledWith(`mail:${SAM}`, false);
+    ipc.mailOverview.mockResolvedValue([
+      { ...account(SAM, 1), assistant: false },
+      account(WORK, 11),
+    ]);
+    act(() => mail.changed());
+    await screen.findByText(/May the assistant read the mail of studio@me.com/);
+    view.unmount();
+    ipc.assistantState.mockResolvedValue({ on: false, contacts: true, small: "ask" });
+    await show();
+    expect(screen.queryByText(/May the assistant/)).toBeNull();
+  });
+
+  it("answers the mail a line from the Focus box means", async () => {
+    ipc.mailForWords.mockResolvedValue({ about: 1, to: [], pick: [] });
+    await show("reply to Tom that Thursday works");
+    expect(ipc.openMail).toHaveBeenCalledWith(1);
+    expect(ipc.startMailDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "reply", about: 1 }),
+    );
+    expect(await written()).toBe("Thursday works.");
+    expect(ipc.helpWriteMail).toHaveBeenCalledTimes(1);
+    expect(ipc.helpWriteMail).toHaveBeenCalledWith(5, "reply to Tom that Thursday works");
+    expect(onAsked).toHaveBeenCalled();
+  });
+
+  it("begins a mail to whom the line means, or asks which of them", async () => {
+    ipc.mailForWords.mockResolvedValue({ about: null, to: [], pick: [TOM, LEE] });
+    await show("email Tom that Thursday works");
+    expect(ipc.startMailDraft).not.toHaveBeenCalled();
+    await press("Tom Lee <lee@pier4.example>");
+    expect(ipc.saveMailDraft).toHaveBeenCalledWith(5, expect.objectContaining({ to: [LEE] }));
+    expect(await written()).toBe("Thursday works.");
+    expect(screen.queryByRole("group", { name: "Who do you mean?" })).toBeNull();
   });
 });

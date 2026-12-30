@@ -14,9 +14,9 @@
 //! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
 //! in the Focus box, which the assistant answers from the same look-up (#1446), [`for_app`] one that another app
 //! on this computer asks, answered only from what that app may read, and [`about_pm`] one about PM
-//! itself, which has none of the person's things in it (#1478). [`lookup`] is what passes between the box and a chat that
+//! itself, which has none of the person's things in it (#1478). [`letters`] is help with writing a mail (#1498). [`lookup`] is what passes between the box and a chat that
 //! looks something up on the web for it. Nothing here calls a model or sends anything;
-//! `commands/assistant_report.rs`, `assistant_focus.rs`, `assistant_lookup.rs` and `assistant_about_pm.rs` do.
+//! `commands/assistant_report.rs`, `assistant_focus.rs`, `assistant_lookup.rs`, `assistant_about_pm.rs` and `mail_writing.rs` do.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
@@ -37,6 +37,7 @@ pub mod focus;
 pub mod for_app;
 pub mod for_chat;
 pub mod gather;
+pub mod letters;
 pub mod lookup;
 mod mod_data;
 pub mod orders;

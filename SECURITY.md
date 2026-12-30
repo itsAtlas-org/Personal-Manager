@@ -227,6 +227,12 @@ haven't sent, with a copy of the files you attach, are in the encrypted database
 in Settings stops PM from sending; Google's or Microsoft's permission itself ends when you remove the account
 there.
 
+**Help with writing a mail.** The assistant reads the mail of an account only after you allowed it for that account,
+and only when you ask it to write one. Then the conversation, what you typed and the few things your words call
+for go to the model you chose for the assistant, which may be a service on the internet: when you are free on the
+days in question, an event you named, a contact's detail you asked for. PM lists what it used. Nothing a mail says
+can add to that. The assistant can't send, and doesn't choose who gets the mail.
+
 **Files in mail.** PM fetches a file that came with a mail only when you press Save on it, or when you hand that
 mail on. It never opens one. A saved file lies unencrypted where you put it, and is marked as downloaded from the
 internet, so that Windows and macOS warn before a program in it runs.

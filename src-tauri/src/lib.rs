@@ -914,6 +914,8 @@ pub struct AppState {
     pub briefing_refresh: tokio::sync::Mutex<()>,
     /// The question typed in the Focus box that the assistant is answering (#1446).
     pub focus_talk: commands::FocusTalk,
+    /// The mail the assistant is writing words for (#1498).
+    pub mail_writing: commands::MailWriting,
     /// What chats are looking up on the web for the Focus box (#1446).
     pub lookups: commands::Lookups,
     /// Set when something that feeds the briefing changes (a calendar sync landing events, a
@@ -1210,6 +1212,7 @@ impl AppState {
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
             focus_talk: commands::FocusTalk::default(),
+            mail_writing: commands::MailWriting::default(),
             lookups: commands::Lookups::default(),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
@@ -2997,6 +3000,10 @@ pub fn run() {
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,
             commands::mail_rules_there,
+            commands::let_assistant_read_mail,
+            commands::help_write_mail,
+            commands::stop_mail_writing,
+            commands::mail_for_words,
             commands::mail_tidy_piles,
             commands::mail_tidy_mails,
             commands::mail_tidy_moves,

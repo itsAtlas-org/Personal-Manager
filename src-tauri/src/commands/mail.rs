@@ -54,6 +54,8 @@ pub struct MailAccount {
     pub can_send: bool,
     /// They let PM make rules that run at its provider.
     pub can_rule: bool,
+    /// Whether the assistant may read its mail. Nothing until they were asked.
+    pub assistant: Option<bool>,
     pub live: Live,
 }
 
@@ -80,6 +82,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             can_file: filed::can_file(&a),
             can_send: a.sign_in.sends,
             can_rule: a.sign_in.rules,
+            assistant: a.sign_in.assistant,
             address: a.sign_in.address,
             source_id: a.source_id,
             provider: a.provider,

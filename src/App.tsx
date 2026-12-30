@@ -1037,6 +1037,9 @@ export default function App() {
     setView("calendar");
   }
 
+  /** The mail a line in the Focus box asks for, until the Mail tab has it. */
+  const [mailAsk, setMailAsk] = useState<string | null>(null);
+
   /** What a line in the Focus box asks of the calendar, after the person's yes there. */
   function toCalendar(ask: CalendarAsk) {
     const nonce = Date.now();
@@ -1496,6 +1499,10 @@ export default function App() {
                       onOpenProject={openProject}
                       onAsk={askInChat}
                       onCalendar={toCalendar}
+                      onMail={(text) => {
+                        setMailAsk(text);
+                        setView("mail");
+                      }}
                       onOpenDocuments={() => setView("documents")}
                       onOpenMod={setView}
                       onConnectCalendar={() => openSettings("connectors")}
@@ -1547,6 +1554,8 @@ export default function App() {
                 ) : view === "mail" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <MailView
+                      ask={mailAsk}
+                      onAsked={() => setMailAsk(null)}
                       onLinkAccount={(provider) => {
                         // Unfold its group first, or the link lands on a group folded to nothing.
                         const [group, anchor] = {

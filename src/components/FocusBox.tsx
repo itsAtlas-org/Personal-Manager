@@ -114,6 +114,7 @@ export function FocusBox({
   onOpenProject,
   onResolved,
   onCalendar,
+  onMail,
   className = "",
   compact = false,
 }: {
@@ -122,6 +123,8 @@ export function FocusBox({
   onResolved: () => void;
   /** Take a line about the calendar to the Calendar tab. Absent where there is none (I-22). */
   onCalendar?: (ask: CalendarAsk) => void;
+  /** Take a line that asks for a mail to the Mail tab. Absent where there is none (I-22). */
+  onMail?: (text: string) => void;
   className?: string;
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
@@ -196,6 +199,13 @@ export function FocusBox({
           break;
         case "change":
           show(route.text, await changeFromFocus(route.text, route.flag));
+          break;
+        case "mail":
+          if (onMail) {
+            set({ text: "" });
+            onMail(route.text);
+          } else
+            set({ note: "PM's own window can write mail, this small one can't. Ask it there." });
           break;
         case "unclear":
           set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });

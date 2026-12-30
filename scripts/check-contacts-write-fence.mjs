@@ -215,6 +215,7 @@ const PLACE_CALLS = "src-tauri/src/mods/api/place_calls.rs";
 const FOR_ASSISTANT = "src-tauri/src/people/for_assistant.rs";
 const GATHER = "src-tauri/src/assistant/gather.rs";
 const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
+const LETTERS = "src-tauri/src/assistant/letters.rs";
 
 /** The one thing each of these may take from the address book, scrubbed from the text before the rules
  *  read it, so it can't stand in for more:
@@ -228,6 +229,8 @@ const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
  *    only reads;
  *  - a chat that may see contacts reads whoever its question is about (#1442), or how many there are, and
  *    asks first when the question names somebody;
+ *  - a mail the assistant writes for the person (#1498) gets who they told it to write to, and of others the
+ *    details they asked for;
  *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
  *    says People changed: no contact value either way. */
 const MAY_NAME_PEOPLE = new Map([
@@ -243,6 +246,7 @@ const MAY_NAME_PEOPLE = new Map([
     FOR_CHAT,
     /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
   ],
+  [LETTERS, /\bcrate::people::for_assistant::(for_a_letter|whom_to_write|Letter)\b/g],
 ]);
 
 /** What may name `for_mods`: the module that declares it, itself, and the call. */
@@ -264,12 +268,14 @@ const NO_WAY_OUT = [
   [/\.\s*(fetch\w*|hops|run|begin\w*)\s*(::<[^>]*>)?\(/, "something that fetches"],
 ];
 
-/** What may name `for_assistant`: the module that declares it, itself, the gatherer and what a chat is given. */
+/** What may name `for_assistant`: the module that declares it, itself, the gatherer, what a chat is given and
+ *  what a mail is written from. */
 const NAMES_FOR_ASSISTANT = new Set([
   "src-tauri/src/people/mod.rs",
   FOR_ASSISTANT,
   GATHER,
   FOR_CHAT,
+  LETTERS,
 ]);
 /** What the assistant's read may not hold: a way to write, a way out, or a model to hand it to. (A Rust set's
  *  own `insert` is no statement, so the words are read as SQL has them.) */
@@ -822,7 +828,8 @@ export function scan(root) {
     );
   }
 
-  // 10. The two reads a model has, through the assistant's gatherer and what a chat is given. What ships is read, comments aside.
+  // 10. The three reads a model has: the assistant's gatherer, what a chat is given and what a mail is written
+  //     from. What ships is read, comments aside.
   for (const [path, text] of rust) {
     const code = codeOf(text);
     if (!NAMES_FOR_ASSISTANT.has(path)) {
@@ -830,12 +837,12 @@ export function scan(root) {
       if (at) {
         problems.push(
           `${at} names \`people::for_assistant\`, what the assistant may read of the address book; ` +
-            `only ${GATHER} and ${FOR_CHAT} may`,
+            `only ${GATHER}, ${FOR_CHAT} and ${LETTERS} may`,
         );
       }
     }
     if (ALSO_KEPT_OFF(path)) {
-      const at = where(path, code, /\bassistant::(\{|gather\b|bundle\b|for_chat\b)/);
+      const at = where(path, code, /\bassistant::(\{|gather\b|bundle\b|for_chat\b|letters\b)/);
       if (at) {
         problems.push(
           `${at} is a mod's or the MCP server's Rust and names the assistant's gatherer, which holds ` +

@@ -123,6 +123,8 @@ interface Props {
   onAsk: (text: string) => void;
   /** Take what a line in the Focus box asks of the calendar to the Calendar tab. */
   onCalendar?: (ask: CalendarAsk) => void;
+  /** Write a mail the box was asked for, in the Mail tab. */
+  onMail?: (text: string) => void;
   /** Open Settings at the time zone, from the notice that this tab's "today" follows another zone
    *  than the Upcoming grid (#1172). */
   onOpenTimeZoneSettings?: () => void;
@@ -182,6 +184,7 @@ export function FocusView({
   onOpenProject,
   onAsk,
   onCalendar,
+  onMail,
   onOpenTimeZoneSettings,
   owed = NO_MEETINGS,
   zone,
@@ -616,6 +619,7 @@ export function FocusView({
       }}
       onOpenProject={onOpenProject}
       onCalendar={onCalendar}
+      onMail={onMail}
       onResolved={onFlagResolved}
     />
   );
