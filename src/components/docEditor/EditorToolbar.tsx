@@ -272,8 +272,8 @@ export function EditorToolbar({ now, linking, finding, onPress, onTable, onLeave
           key={group[0].key}
           className={
             g === 0
-              ? "flex items-center gap-0.5"
-              : "ml-1.5 flex items-center gap-0.5 border-l border-border2 pl-1.5"
+              ? "flex items-center gap-px"
+              : "ml-1 flex items-center gap-px border-l border-border2 pl-1"
           }
         >
           {group.map((b) => {

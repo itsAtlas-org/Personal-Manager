@@ -2161,6 +2161,13 @@ fn a_new_document_always_has_a_title() {
     assert_eq!(titled(" Mine\n too ", ""), "Mine  too");
     assert_eq!(titled("", "\n\n## The plan\n\nText"), "The plan");
     assert_eq!(titled(" ", "#\n\n  \n"), "Untitled document");
+    // Its words, not how they look.
+    let centred = "<div align=\"center\">\n\n# The <span style=\"color:#c5221f\">red</span> <u>plan</u>\n\n</div>";
+    assert_eq!(titled("", centred), "The red plan");
+    assert_eq!(
+        titled("", "a <b> is no tag of ours"),
+        "a <b> is no tag of ours"
+    );
     assert_eq!(titled("", ""), "Untitled document");
     assert_eq!(titled("", &"x".repeat(500)).chars().count(), 81);
     let most = "é".repeat(MAX_TITLE_CHARS);
