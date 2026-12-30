@@ -138,7 +138,7 @@ fn a_name_and_the_scopes_are_checked_and_a_refusal_leaves_nothing() {
     assert!(refused(&"x".repeat(61), &["tasks.read"]));
     assert!(refused("Desk", &[]));
     assert!(refused("Desk", &["calendar.details"]));
-    assert!(refused("Desk", &["tasks.read", "tasks.write"]));
+    assert!(refused("Desk", &["tasks.read", "calendar.write"]));
     assert!(refused("Desk", &["TASKS.READ"]));
     assert_eq!(rows(&host), 0, "a refusal left a row");
     assert!(!here.dir().join(device::DEVICE_FILE).exists());
@@ -152,7 +152,7 @@ fn a_name_and_the_scopes_are_checked_and_a_refusal_leaves_nothing() {
         .unwrap();
     assert_eq!(host.sql(|c| list(c, &here))[0].name, "Desk");
     // Every scope that is offered can be given, and nothing else is offered.
-    assert_eq!(SCOPES.len(), 6);
+    assert_eq!(SCOPES.len(), 8);
     assert!(!SCOPES.contains(&"calendar.details"));
     host.sql(|c| mint(c, &here, "All", &scopes(&SCOPES)))
         .unwrap();
@@ -174,6 +174,19 @@ fn asking_the_assistant_takes_something_to_read() {
     ] {
         host.sql(|c| mint(c, &here, "Desk", &scopes(fine))).unwrap();
     }
+}
+
+#[test]
+fn changing_milestones_takes_the_projects_they_are_in() {
+    let (host, here) = rig();
+    let refused = host.sql(|c| {
+        let alone = ["milestones.write", "tasks.read"];
+        mint(c, &here, "Desk", &scopes(&alone)).unwrap_err()
+    });
+    assert!(matches!(refused, Fault::Refused(why) if why.contains("Projects and milestones")));
+    let fine = ["milestones.write", "projects.read"];
+    host.sql(|c| mint(c, &here, "Desk", &scopes(&fine)))
+        .unwrap();
 }
 
 #[test]

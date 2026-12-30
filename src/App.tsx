@@ -47,6 +47,7 @@ import { RetrievalExplainPanel } from "./components/RetrievalExplainPanel";
 import { DevView } from "./components/DevView";
 import { DocumentsView } from "./components/DocumentsView";
 import { FocusView } from "./components/FocusView";
+import type { CalendarAsk } from "./lib/calendarAsk";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { OpenTargets } from "./components/OpenTargets";
 import { LockScreen } from "./components/LockScreen";
@@ -163,6 +164,7 @@ import {
 } from "./lib/ipc";
 import type {
   CalendarEvent,
+  EventAt,
   Conversation,
   OwedMeeting,
   Settings,
@@ -290,7 +292,15 @@ export default function App() {
   // What the palette's "Do" rows asked for, each taken once by what draws it: a new task's title,
   // and a new event's and a new person's for their tabs.
   const [newTask, setNewTask] = useState<string | null>(null);
-  const [eventAdd, setEventAdd] = useState<{ title: string; nonce: number } | null>(null);
+  const [eventAdd, setEventAdd] = useState<{ title: string; at?: EventAt; nonce: number } | null>(
+    null,
+  );
+  // An event the Focus box moves after a yes there (#1447): the Calendar tab does it, once.
+  const [eventMove, setEventMove] = useState<{
+    event: CalendarEvent;
+    at: EventAt;
+    nonce: number;
+  } | null>(null);
   const [personAdd, setPersonAdd] = useState<{ name: string; nonce: number } | null>(null);
   // An event not yet opened (the calendars were still being read) goes with the Calendar: it must
   // not open on a later visit, when nobody asked.
@@ -1098,6 +1108,14 @@ export default function App() {
     setView("calendar");
   }
 
+  /** What a line in the Focus box asks of the calendar, after the person's yes there. */
+  function toCalendar(ask: CalendarAsk) {
+    const nonce = Date.now();
+    if (ask.kind === "add") setEventAdd({ title: ask.title, at: ask.at, nonce });
+    else setEventMove({ event: ask.event, at: ask.at, nonce });
+    setView("calendar");
+  }
+
   // A chat citation clicked anywhere opens that archived conversation in the global chat view,
   // scrolled to the cited turn (board card 7E PR3). The cited chat may be any conversation (general
   // or another project's), so it always lands in the global chat, not the current project pane. The
@@ -1548,6 +1566,7 @@ export default function App() {
                     <FocusView
                       onOpenProject={openProject}
                       onAsk={askInChat}
+                      onCalendar={toCalendar}
                       onOpenDocuments={() => setView("documents")}
                       onOpenMod={setView}
                       onConnectCalendar={() => openSettings("connectors")}
@@ -1582,6 +1601,8 @@ export default function App() {
                       onRevealTaken={() => setCalendarReveal(null)}
                       add={eventAdd}
                       onAddTaken={() => setEventAdd(null)}
+                      move={eventMove}
+                      onMoveTaken={() => setEventMove(null)}
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />

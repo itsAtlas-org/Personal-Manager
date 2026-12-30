@@ -201,6 +201,7 @@ import type {
   PullProgress,
   PullSnapshot,
   LanguageOptions,
+  ICloudDrive,
   LocalFolder,
   LocalFolderSyncState,
   LocalSubfolder,
@@ -230,6 +231,9 @@ import type {
   ImportResult,
   DupesReport,
   EventGuests,
+  CreatedEvent,
+  DueEventReminder,
+  EventKept,
   EventProject,
   EventProjectReach,
   InteractionDraft,
@@ -2426,6 +2430,39 @@ export const projectMeetings = (project: string) =>
 export const onEventProjectsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://projects-changed", () => handler());
 
+// Who is coming to an event, and when PM reminds of it. Kept in PM: nobody is invited, and nothing is
+// read from or written to the calendar's provider. Main window or the pop-out Calendar.
+
+/** Who is on the event, and its reminder. `eventId` is PM's own id for the row. */
+export const eventKept = (eventId: string) => invoke<EventKept>("event_kept", { eventId });
+
+/** Put someone on an event, or take them off (`coming` false). Resolves to how it reads now. */
+export const putPersonOnEvent = (
+  eventId: string,
+  person: number,
+  coming: boolean,
+  reach: EventProjectReach,
+) => invoke<EventKept>("put_person_on_event", { eventId, person, coming, reach });
+
+/** Remind of an event so many days before it (0: on the day), or not (null). */
+export const remindOfEvent = (eventId: string, days: number | null, reach: EventProjectReach) =>
+  invoke<EventKept>("remind_of_event", { eventId, days, reach });
+
+/** Keep what a new event was made with: `made` is the permanent ID its create answered with. */
+export const keepForNewEvent = (made: string, people: number[], days: number | null) =>
+  invoke<void>("keep_for_new_event", { made, people, days });
+
+/** The reminders due today, soonest first. */
+export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
+
+/** "Got it": quiet until the event's next time, if it has one. */
+export const dismissEventReminder = (eventId: string) =>
+  invoke<void>("dismiss_event_reminder", { eventId });
+
+/** Fire when who is on an event, or its reminder, may read differently, in any window. */
+export const onEventKeptChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://kept-changed", () => handler());
+
 // Repeat rules (#884, C11): pure reads for the editor's Repeat row. They change nothing.
 
 /** The repeat menu's ready-made rules for an event starting on `day` (YYYY-MM-DD); none when the day
@@ -2503,7 +2540,7 @@ export const createCalendarEvent = (
   notify: Notify | null = null,
   asked: GuestNotice | null = null,
 ) =>
-  invoke<WriteOutcome>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
+  invoke<CreatedEvent>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
 
 /** Delete a mirrored event after an Undo window held by the backend. It goes to Google when the
  *  window ends, only if Google still holds what the user saw (`seen`); `onCalendarDeleteSettled`
@@ -2801,6 +2838,14 @@ export const listLocalSubfolders = (key: string, rel: string | null) =>
  *  {@link syncLocalFolder} — newly-excluded files soft-remove, un-excluded ones re-index. */
 export const setLocalExcludes = (key: string, exclude: string[]) =>
   invoke<void>("set_local_excludes", { key, exclude });
+
+/** Whether PM downloads a folder's files that are only in the cloud. Apply a yes with a
+ *  {@link syncLocalFolder}. */
+export const setLocalDownload = (key: string, download: boolean) =>
+  invoke<void>("set_local_download", { key, download });
+
+/** iCloud Drive's folder on this computer. Added with {@link addLocalFolder}, like any other. */
+export const icloudDrive = () => invoke<ICloudDrive>("icloud_drive");
 
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */

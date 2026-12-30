@@ -76,8 +76,8 @@ export function WatchDialog({
           </p>
           <p className="mt-2">
             To compare, PM keeps the entries on this computer, encrypted. Stop at any time and they
-            are deleted. A few entries a day go to the assistant&apos;s model with the daily plan,
-            to pick the line on top of Focus.
+            are deleted. A few entries go to the assistant&apos;s model with the daily plan, to pick
+            the line on top of Focus, and with a question in Focus that they fit.
           </p>
           <fieldset className="mt-3">
             <legend className="font-medium text-ink">New entries and your projects</legend>

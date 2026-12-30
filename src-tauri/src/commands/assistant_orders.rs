@@ -5,18 +5,23 @@
 //! this asks the assistant's model and hands the drafts to [`changes::propose`], which shows them, or makes a
 //! small one at once where the person said so. What the page shows then is `assistant_changes.rs`'s.
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::assistant::changes::{self, Change, Draft, From, Now, Origin, Proposed};
+use crate::assistant::events::{self, At};
 use crate::assistant::focus;
 use crate::assistant::orders::{self, Asked, Before, Outcome};
 use crate::assistant::{Small, Switches};
 use crate::blocking::spawn_blocking_result;
+use crate::calendar::CalendarEvent;
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, LlmOutcome, Role};
+use crate::openrouter::ChatMessage;
+use crate::reply_shape::ReplyShape;
 use crate::{clock, flags, AppState};
 
 use super::assistant_changes::{require_changes_window, require_on, ASSISTANT_CHANGED};
@@ -32,6 +37,10 @@ pub enum Ordered {
     Proposed { proposed: Proposed },
     /// The line fits several things. The person picks one ([`pick_focus_change`]).
     Which { options: Vec<Pick> },
+    /// A new event, for the Calendar tab's own form. Nothing is saved before the person does that there.
+    NewEvent { title: String, at: At },
+    /// An event at another time, or each the line may mean. The Calendar tab moves it after the person's yes.
+    MoveEvent { events: Vec<CalendarEvent>, at: At },
     /// Nothing was changed, and why.
     Nothing { why: String },
 }
@@ -99,42 +108,19 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
         };
         return propose(app, typed, vec![draft], true).await;
     }
-    let state = app.state::<AppState>();
-    let device = crate::location::commands::this_device(app)?;
-    let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
-        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
-        .while_somebody_waits();
+    // It leaves this function only as something to show: no calendar is changed from here (I-22).
+    if events::plainly_calendar(&typed) {
+        return for_the_calendar(app, typed).await;
+    }
     let asked = {
-        let (app, typed) = (app.clone(), typed.clone());
-        spawn_blocking_result("the Focus box", move || {
-            let state = app.state::<AppState>();
-            let conn = state.conn()?;
-            require_on(Switches::read(&conn, &device)?)?;
-            let now = Utc::now();
-            Asked::read(&conn, &typed, before(&conn)?, now, resolve_zone(&conn))
+        let typed = typed.clone();
+        read(app, move |conn, now, zone| {
+            Asked::read(conn, &typed, before(conn)?, now, zone)
         })
         .await?
     };
-    let shape = orders::shape();
-    let LlmOutcome { completion, meta } =
-        llm_gateway::complete(app, &plan, &asked.messages(), false, Some(&shape)).await?;
-    let model = completion
-        .model
-        .as_deref()
-        .or(Some(plan.primary_model_id()));
-    log_usage(
-        &*state.conn()?,
-        "background",
-        model,
-        &completion.usage,
-        &meta,
-    );
-    // A reply that stopped halfway may have left out the half that matters.
-    let Some(outcome) = completion.usable_text().and_then(|t| asked.outcome(t)) else {
-        return Err(Error::Other(
-            "The assistant's reply can't be used, so nothing was changed. Try again.".into(),
-        ));
-    };
+    let reply = ask(app, &asked.messages(), &orders::shape()).await?;
+    let outcome = reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)?;
     match outcome {
         Outcome::Changes(drafts) => propose(app, typed, drafts, asked.plain()).await,
         Outcome::Which(options) => Ok(Ordered::Which {
@@ -143,14 +129,81 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
                 .map(|(label, draft)| Pick { label, draft })
                 .collect(),
         }),
-        Outcome::Calendar => Ok(Ordered::Nothing {
-            why: "PM can't change your calendar from this box yet. Nothing was changed.".into(),
-        }),
+        Outcome::Calendar => for_the_calendar(app, typed).await,
         Outcome::Nothing => Ok(Ordered::Nothing {
             why: "PM didn't find what to change. Name the task or milestone as it is called in PM."
                 .into(),
         }),
     }
+}
+
+/// A line about the calendar: what it asks for, to be shown.
+async fn for_the_calendar(app: &AppHandle, typed: String) -> Result<Ordered> {
+    let asked = read(app, move |conn, now, zone| {
+        events::Asked::read(conn, &typed, now, zone)
+    })
+    .await?;
+    let reply = ask(app, &asked.messages(), &events::shape()).await?;
+    let nothing = |why: &str| Ordered::Nothing { why: why.into() };
+    Ok(
+        match reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)? {
+            events::Outcome::New { title, at } => Ordered::NewEvent { title, at },
+            events::Outcome::Move { events, at } => Ordered::MoveEvent { events, at },
+            events::Outcome::Other => nothing(
+                "From this box PM can add an event or move one. For anything else, open it in the Calendar.",
+            ),
+            events::Outcome::Nothing => nothing(
+                "PM didn't find which event you mean, or when. Name it as it is called in your calendar, with the new \
+                 day or time.",
+            ),
+        },
+    )
+}
+
+/// Read the vault for a line, off the main thread.
+async fn read<T: Send + 'static>(
+    app: &AppHandle,
+    find: impl FnOnce(&Connection, DateTime<Utc>, Tz) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let device = crate::location::commands::this_device(app)?;
+    let app = app.clone();
+    spawn_blocking_result("the Focus box", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        require_on(Switches::read(&conn, &device)?)?;
+        find(&conn, Utc::now(), resolve_zone(&conn))
+    })
+    .await
+}
+
+/// Ask the assistant's model. `None` where the reply stopped halfway: it may have left out the half that
+/// matters.
+async fn ask(
+    app: &AppHandle,
+    messages: &[ChatMessage],
+    shape: &ReplyShape,
+) -> Result<Option<String>> {
+    let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
+        .while_somebody_waits();
+    let LlmOutcome { completion, meta } =
+        llm_gateway::complete(app, &plan, messages, false, Some(shape)).await?;
+    let model = completion
+        .model
+        .as_deref()
+        .or(Some(plan.primary_model_id()));
+    log_usage(
+        &*app.state::<AppState>().conn()?,
+        "background",
+        model,
+        &completion.usage,
+        &meta,
+    );
+    Ok(completion.usable_text().map(str::to_owned))
+}
+
+fn unusable() -> Error {
+    Error::Other("The assistant's reply can't be used, so nothing was changed. Try again.".into())
 }
 
 /// What the line may go on from: the last change asked for here, or the last answer, whichever came later.

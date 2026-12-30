@@ -64,6 +64,7 @@ const createCalendarEvent =
   vi.fn<
     (calendarId: string, draft: NewEventDraft, token: Scope, ...told: Told) => Promise<WriteOutcome>
   >();
+const keepForNewEvent = vi.fn<(...a: [string, number[], number | null]) => Promise<void>>();
 const writeLastCreate = vi.fn<(calendarId: string) => void>();
 const getSeriesSummary = vi.fn<(eventId: string) => Promise<string | null>>();
 const setMilestoneEvent =
@@ -85,6 +86,7 @@ vi.mock("../../../lib/calendarPrefs", async (importOriginal) => ({
 vi.mock("../../../lib/ipc", () => ({
   // Every argument passes through, so an extra one, or a dropped token, shows in the calls.
   createCalendarEvent: (...a: [string, NewEventDraft, Scope, ...Told]) => createCalendarEvent(...a),
+  keepForNewEvent: (...a: [string, number[], number | null]) => keepForNewEvent(...a),
   getSeriesSummary: (eventId: string) => getSeriesSummary(eventId),
   setMilestoneEvent: (id: number, uid: string | null, date: string | null, only: string | null) =>
     setMilestoneEvent(id, uid, date, only),
@@ -1657,6 +1659,30 @@ describe("creating an event", () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(hook.result.current.notices.map((n) => n.tone)).toEqual(["warn", "error"]);
+  });
+
+  it("keeps who is coming beside a new event once it has an id, and says when it couldn't", async () => {
+    const { mod, hook, act } = await load();
+    const kept = { people: [{ id: 4, name: "Sam Okafor" }], days: 7 };
+    const made = { ...savedOutcome(), made: "abc@google.com" };
+    keepForNewEvent.mockResolvedValueOnce(undefined);
+    await act(async () => mod.noteCreateResult({ ...sent, kept }, null, made, shown));
+    expect(keepForNewEvent.mock.calls).toEqual([["abc@google.com", [4], 7]]);
+    expect(hook.result.current.notices).toHaveLength(1);
+    // No id in the answer, or the store refused: the event is there all the same.
+    keepForNewEvent.mockRejectedValueOnce("locked");
+    await act(async () => mod.noteCreateResult({ ...sent, kept }, null, made, shown));
+    await act(async () => mod.noteCreateResult({ ...sent, kept }, null, savedOutcome(), shown));
+    expect(keepForNewEvent).toHaveBeenCalledTimes(2);
+    const words =
+      "PM couldn't keep the people and reminder of “Dentist”. Open the event to add them again.";
+    expect(hook.result.current.notices.filter((n) => n.text === words)).toHaveLength(2);
+    // Not made, or nothing to keep: nothing is asked.
+    await act(async () =>
+      mod.noteCreateResult({ ...sent, kept }, null, { outcome: "failed", message: "No." }, shown),
+    );
+    await act(async () => mod.noteCreateResult(sent, null, made, shown));
+    expect(keepForNewEvent).toHaveBeenCalledTimes(2);
   });
 
   it("keeps an ambiguous create with Check again, for good, holding what was sent", async () => {

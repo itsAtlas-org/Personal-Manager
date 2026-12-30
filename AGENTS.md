@@ -163,13 +163,15 @@ release remain the open post-v1 work.
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
     of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
-    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
+    gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
     Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
     on and before a plan is made: it asks the source for its word for the text (a checksum or a time), and
     fetches the text only when that changed. No model is asked. Another document to read again and again joins it there, named by
     `assistant/source.rs`'s key; don't write a second reader.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
-    `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
+    `decide` makes them on the person's yes, `record` makes what a connected app was allowed to
+    change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
     things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
@@ -183,7 +185,8 @@ release remain the open post-v1 work.
     What needs the web a chat looks up (I-17): `assistant/lookup.rs` (what passes between the two) and
     `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
     A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
-    `changes::propose` (I-46).
+    `changes::propose` (I-46). One about the calendar is read by `assistant/events.rs`, shown by
+    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22).
     Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
@@ -260,7 +263,9 @@ release remain the open post-v1 work.
     join the answer's sources after their own files, behind the same fences (`send_message` is its only
     caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
-    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
+    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
+    too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
+    computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
@@ -270,6 +275,9 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
+    `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
+    same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
+    `commands/event_people.rs` is the commands, and no model path reads either);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
     and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it
@@ -322,12 +330,13 @@ release remain the open post-v1 work.
     same question cores: it does not go through the dispatcher, so the grant check lives in two
     places (a frame's grants in `api/`, an app's scopes in `mcp/`) over one `Projection` and one core
     per call (`task_calls::list_core` and the like, which the frame handlers wrap), and `Authorised`
-    is never reused for an app. `mods/mcp/` changes nothing, is off per device (`data_dir/mods-mcp.json`),
+    is never reused for an app. `mods/mcp/` is off per device (`data_dir/mods-mcp.json`),
     and reached by an app through `PM --mcp` (`mcp_shim.rs`); the Settings section is offered in a
     release build on Linux only (`mcp::commands::OFFERED_OSES`, after its live test); another OS is
     added to that list only after its own live test. An app's question to the assistant is answered from
     that app's own reads and nothing else (`mcp/to_assistant.rs`, `assistant/for_app.rs`), and what it suggests
-    waits for a yes.
+    waits for a yes. With a tick of its own an app adds and changes tasks or milestones (`mcp/writes.rs`), through
+    `assistant/changes.rs`'s `record`, and never deletes one.
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a

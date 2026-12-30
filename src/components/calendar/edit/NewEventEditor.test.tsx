@@ -72,6 +72,7 @@ vi.mock("./useEventWrites", () => ({
 // The repeat menu's two reads, answered as the test says.
 vi.mock("../../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  searchPeople: async () => [{ id: 4, display_name: "Sam Okafor", is_me: false }],
   recurrencePresets: (day: string) => recurrencePresets(day),
   describeRecurrence: (rule: RepeatRule, start: RepeatStart) => describeRecurrence(rule, start),
 }));
@@ -369,6 +370,28 @@ describe("NewEventEditor", () => {
   it("puts focus on the title when it opens", () => {
     open();
     expect(document.activeElement).toBe(title());
+  });
+
+  it("people and PM's reminder go beside the event, never in it, and are asked about on closing", async () => {
+    createEvent.mockResolvedValue(saved);
+    const { onClose } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "sam" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Sam Okafor" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Remind me in PM" }), {
+      target: { value: "7" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    fireEvent.change(title(), { target: { value: "Concert" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(JSON.stringify(createEvent.mock.calls)).not.toMatch(/Okafor|kept/);
+    expect(noteCreateResult.mock.calls[0][0].kept).toEqual({
+      people: [{ id: 4, name: "Sam Okafor" }],
+      days: 7,
+    });
   });
 
   it("Save creates and closes on saved, remembering the calendar", async () => {

@@ -32,6 +32,7 @@ pub mod daily;
 pub mod drafts;
 mod entries;
 pub mod entry_filing;
+pub mod events;
 pub mod focus;
 pub mod for_app;
 pub mod for_chat;
@@ -44,6 +45,7 @@ pub mod question;
 pub mod report;
 pub mod source;
 pub mod watch;
+pub mod watch_lines;
 pub mod work_log;
 
 use rusqlite::Connection;
