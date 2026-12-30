@@ -34,20 +34,25 @@ import { TONE_MIX, TONE_TOKEN } from "../ui/tone";
 import { VisuallyHidden } from "../ui/VisuallyHidden";
 import type { Dictating, Dictation } from "./controller";
 import { fieldOf, type Field } from "./field";
-import { HOLD_MS, isDictationKey, isReleaseOf, meansWhileListening } from "./keys";
+import { HOLD_MS, isDictationKey, isReleaseOf, isUndoKey, meansWhileListening } from "./keys";
 import { isPage, keepClear, spotFor, type Spot } from "./place";
 
 const KEYS = `${MOD}${SHIFT}D`;
+/** Brings back what was said, too, while the clean text is the last thing that went into the box. The host does
+ *  that itself: a box's own undo may take the words along, or be a whole board's. */
+const UNDO = `${MOD}Z`;
 
 const WORDS: Record<Dictating["phase"], string> = {
   opening: "Opening the microphone…",
   listening: "Listening",
   ending: "Writing the last words…",
+  tidying: "Tidying up…",
 };
 
 /** What the sign says. Speech that leaves this computer is said for as long as it does. */
 function saying({ phase, company, live }: Dictating): string {
   if (!company || phase === "opening") return WORDS[phase];
+  if (phase === "tidying") return `Tidying up, through ${company}…`;
   if (phase === "ending") return live ? WORDS.ending : `${company} is writing it down…`;
   return live
     ? `Listening, through ${company}`
@@ -78,7 +83,7 @@ export interface DictationHostProps {
 }
 
 export function DictationHost({ dictation, settings }: DictationHostProps) {
-  const { now, trouble, words, unsent } = useSyncExternalStore(
+  const { now, trouble, words, unsent, tidied } = useSyncExternalStore(
     dictation.subscribe,
     dictation.state,
   );
@@ -94,8 +99,20 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
   // Why it ended is said beside its box, and goes with it.
   useEffect(() => dictation.dismiss, [dictation, focused]);
 
+  // An editor changes its text without a word when it undoes something, so a key counts too.
+  useEffect(() => {
+    if (!tidied) return;
+    const names = ["input", "keyup"] as const;
+    names.forEach((name) => document.addEventListener(name, dictation.look, true));
+    return () => names.forEach((name) => document.removeEventListener(name, dictation.look, true));
+  }, [dictation, tidied]);
+
   const place = useCallback(() => {
-    if (!field?.isConnected) return setSpot(null);
+    if (!field?.isConnected) {
+      // WebKit doesn't say that the box the cursor was in is gone.
+      if (field) dictation.keep();
+      return setSpot(null);
+    }
     const size = host.current?.querySelector("button")?.offsetWidth || 24;
     // It can be read only for a moment, while what was in it is being sent.
     const next = fieldOf(field) ? spotFor(field, size, host.current) : null;
@@ -104,7 +121,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
         ? was
         : next,
     );
-  }, [field]);
+  }, [field, dictation]);
 
   useLayoutEffect(() => {
     place();
@@ -141,20 +158,51 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
     return () => names.forEach((name) => el.removeEventListener(name, keep));
   }, [dialog]);
 
+  /** The microphone is open, or the words it heard are still coming. */
+  const busy = now !== null && now.phase !== "tidying";
   const press = () => {
-    if (now) dictation.stop();
+    if (busy) dictation.stop();
     else if (field) dictation.start(field);
   };
 
+  const sign = now && (
+    <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+      {busy && <Loudness level={now.phase === "listening" ? now.level : 0} />}
+      <span className="min-w-0">{now.hint ?? saying(now)}</span>
+      {now.phase !== "ending" && (
+        <Button
+          variant="tertiary"
+          size="xs"
+          tabIndex={-1}
+          onClick={() => (busy ? dictation.stop() : dictation.leave())}
+          className="-mr-2"
+        >
+          {busy ? "Stop" : "Leave as spoken"}
+        </Button>
+      )}
+    </span>
+  );
+  const why = trouble && (
+    <Trouble text={trouble} dictation={dictation} settings={settings?.() ?? null} />
+  );
+  // Its box may be gone, or was in the page of a mod that is.
+  const beside = field?.isConnected ? field : null;
+
   const view = (
     <div ref={host} data-dictation-host="" className="contents">
-      <VisuallyHidden role="status">{now ? `${saying(now)} ${now.hint ?? ""}` : ""}</VisuallyHidden>
+      <VisuallyHidden role="status">
+        {now
+          ? `${saying(now)} ${now.hint ?? ""}`
+          : tidied
+            ? `Tidied up. ${UNDO} brings back what you said.`
+            : ""}
+      </VisuallyHidden>
       {field && spot && (
         <IconButton
-          label={now ? "Stop listening" : "Speak"}
-          title={now ? `Stop (${KEYS})` : `Speak instead of typing (${KEYS}, or hold it)`}
-          aria-pressed={now !== null}
-          variant={now ? "pressed" : "ghost"}
+          label={busy ? "Stop listening" : "Speak"}
+          title={busy ? `Stop (${KEYS})` : `Speak instead of typing (${KEYS}, or hold it)`}
+          aria-pressed={busy}
+          variant={busy ? "pressed" : "ghost"}
           // The box has the keyboard, and the shortcut does the same.
           tabIndex={-1}
           onClick={press}
@@ -164,32 +212,17 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
           <MicrophoneIcon />
         </IconButton>
       )}
-      {field && now && (
-        <Beside field={field}>
-          <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
-            <Loudness level={now.phase === "listening" ? now.level : 0} />
-            <span className="min-w-0">{now.hint ?? saying(now)}</span>
-            {now.phase !== "ending" && (
-              <Button
-                variant="tertiary"
-                size="xs"
-                tabIndex={-1}
-                onClick={() => dictation.stop()}
-                className="-mr-2"
-              >
-                Stop
-              </Button>
-            )}
-          </span>
+      {beside && sign && <Beside field={beside}>{sign}</Beside>}
+      {beside && tidied && !trouble && (
+        <Beside field={beside}>
+          <TidiedUp dictation={dictation} />
         </Beside>
       )}
-      {field && trouble && (
-        <Beside field={field}>
-          <Trouble text={trouble} dictation={dictation} settings={settings?.() ?? null} />
-        </Beside>
-      )}
-      {(words || unsent) && (
+      {beside && why && <Beside field={beside}>{why}</Beside>}
+      {(words || unsent || (!beside && (sign || why))) && (
         <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex flex-col items-center gap-2">
+          {!beside && sign}
+          {!beside && why}
           {unsent && <Unsent why={unsent.why} dictation={dictation} />}
           {words && <Unplaced text={words} dictation={dictation} />}
         </div>
@@ -203,6 +236,9 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
 function Beside({ field, children }: { field: Field; children: React.ReactNode }) {
   const { top, bottom, left, right } = field.getBoundingClientRect();
   const above = top > 72;
+  // On screen for as long as PM listens, also when the box has been scrolled away.
+  const inWindow = (at: number, room: number) =>
+    Math.max(8, Math.min(at, window.innerHeight - room));
   // From its other end when it is near the window's left side, where the sign would have no room.
   const near = right < 320;
   return (
@@ -211,12 +247,39 @@ function Beside({ field, children }: { field: Field; children: React.ReactNode }
       style={{
         ...(near ? { left: Math.max(8, left) } : { right: Math.max(8, window.innerWidth - right) }),
         ...(above
-          ? { bottom: Math.min(window.innerHeight - top + 6, window.innerHeight - 40) }
-          : { top: Math.min(bottom + 34, window.innerHeight - 48) }),
+          ? { bottom: inWindow(window.innerHeight - top + 6, 40) }
+          : { top: inWindow(bottom + 34, 48) }),
       }}
     >
       {children}
     </div>
+  );
+}
+
+/** The clean text has taken the place of what was said. */
+function TidiedUp({ dictation }: { dictation: Dictation }) {
+  return (
+    <span className="pm-paper pointer-events-auto flex items-center gap-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+      <span>Tidied up</span>
+      <Button
+        variant="tertiary"
+        size="xs"
+        tabIndex={-1}
+        title={`Back to what I said (${UNDO})`}
+        onClick={() => dictation.untidy()}
+      >
+        Back to what I said
+      </Button>
+      <Button
+        variant="tertiary"
+        size="xs"
+        tabIndex={-1}
+        onClick={() => dictation.keep()}
+        className="-mr-2"
+      >
+        Keep
+      </Button>
+    </span>
   );
 }
 
@@ -257,14 +320,14 @@ function Unsent({ why, dictation }: { why: string; dictation: Dictation }) {
   );
 }
 
-/** What was said for a box the user has left since. */
+/** What was said for a box the user has left since, or that has something else in it by now. */
 function Unplaced({ text, dictation }: { text: string; dictation: Dictation }) {
   return (
     <div
       role="status"
       className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
     >
-      <span className="text-xs text-ink3">What you said, for the box you left</span>
+      <span className="text-xs text-ink3">What you said</span>
       <span className="max-h-40 select-text overflow-y-auto [overflow-wrap:anywhere]">{text}</span>
       <span className="flex justify-end gap-2">
         <Button
@@ -349,7 +412,7 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>, dictation:
         if (!dictation.isOn() && !field) return;
         swallow();
         letter = "down";
-        if (dictation.isOn()) {
+        if (dictation.isOn() && !dictation.isTidying()) {
           held = null;
           dictation.stop();
         } else if (field) {
@@ -358,13 +421,23 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>, dictation:
         }
         return;
       }
-      if (!dictation.isOn()) return;
+      if (!dictation.isOn()) {
+        if (isUndoKey(e) && dictation.undoes()) {
+          swallow();
+          dictation.untidy();
+        }
+        // It may be on its way, and then the box is empty.
+        if (e.key === "Enter") dictation.keep();
+        return;
+      }
       // In another box by now, with only the words still to come: the key is that box's.
       if (fieldOf(document.activeElement) !== dictation.field()) return dictation.leave();
       switch (meansWhileListening(e)) {
         case "stop":
           swallow();
-          dictation.stop();
+          // Escape is out of the tidying up too. Enter waits for it.
+          if (dictation.isTidying() && e.key === "Escape") dictation.leave();
+          else dictation.stop();
           break;
         case "drop":
           dictation.leave();

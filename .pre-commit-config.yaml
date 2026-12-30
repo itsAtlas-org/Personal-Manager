@@ -112,6 +112,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: document-write-fence
+        name: only the document editor can change a file of the person's
+        entry: just document-write-fence
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: tasks-emit
         name: the task list's change event has one emit
         entry: just tasks-emit

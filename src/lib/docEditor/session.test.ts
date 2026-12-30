@@ -29,7 +29,6 @@ import {
   beforeLosingText,
   closeEditor,
   editDocument,
-  editElsewhere,
   editorShown,
   newDocument,
 } from "./shown";
@@ -685,7 +684,7 @@ describe("a file that lives elsewhere", () => {
     type(s, "Hi ");
     expect(s.dirty()).toBe(true);
     await s.save();
-    expect(f.save).toHaveBeenCalledExactlyOnceWith(s.rich!.state.doc);
+    expect(f.save).toHaveBeenCalledExactlyOnceWith(s.rich!.state.doc, false);
     expect(s.dirty()).toBe(false);
     expect(s.notice?.text).toBe("Saved");
     expect(ipc.saveDocumentText).not.toHaveBeenCalled();
@@ -694,11 +693,10 @@ describe("a file that lives elsewhere", () => {
   });
 
   it("has no Markdown to switch to, and needs no document engine", async () => {
+    ipc.sidecarStatus.mockClear();
     ipc.sidecarStatus.mockResolvedValue({ state: "missing" });
-    await editElsewhere("Notes", async () => file());
-    const shown = editorShown();
-    if (shown.state !== "open") throw new Error(shown.state);
-    const { session } = shown;
+    const session = DocumentSession.elsewhere(file());
+    await session.checkEngine();
     session.showMarkdown(true);
     expect(session.rich).not.toBeNull();
     expect(session.engine.state).toBe("ready");

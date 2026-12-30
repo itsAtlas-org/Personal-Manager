@@ -3,6 +3,16 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.5.2
+
+- When PM has tidied up what you said, the sign beside the note says so, with "Back to what I said".
+
+## 1.5.1
+
+- Words that come after you have gone on somewhere else in PM are saved too: a milestone's name lost its last
+  ones.
+- "Listening" stays on screen when the note you speak into is scrolled off the board.
+
 ## 1.5.0
 
 - Speak instead of typing. With the Voice mod on, the microphone is on every text box of the board (notes,

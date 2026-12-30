@@ -102,6 +102,7 @@ pub(crate) static LIVE: Protocol = Protocol {
     by: CloudProvider::OpenAi,
     model: LIVE_MODEL,
     rate: 24_000,
+    longest: 60,
     call: |http, key, _| call_at(http, LIVE_ENDPOINT, key),
     greeting: Some(session),
     says_ready: false,

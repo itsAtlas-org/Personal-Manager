@@ -48,6 +48,7 @@ export const TABLE_ACTIONS: { action: TableAction; label: string }[] = [
 export const tabInTable: Command = (state, dispatch) => {
   if (!isInTable(state)) return false;
   if (goToNextCell(1)(state, dispatch)) return true;
+  if (selectedRect(state).table.attrs.fixed) return true;
   if (!dispatch) return true;
   addRowAfter(state, (tr) => {
     const next = state.apply(tr);
@@ -160,12 +161,18 @@ export const lineAboveTable: Command = (state, dispatch) => {
   return leaveBlock(state, dispatch, tablePos, rect.table, -1);
 };
 
+/** Not in a file's table with joined cells: PM can't put rows and columns into one of those. */
+const unlessFixed =
+  (cmd: Command): Command =>
+  (state, dispatch, view) =>
+    isInTable(state) && selectedRect(state).table.attrs.fixed ? false : cmd(state, dispatch, view);
+
 /** A column change that also keeps the table's per-column alignments lined up with its columns. */
 function columnChange(
   cmd: Command,
   edit: (aligns: string[], left: number, right: number) => void,
 ): Command {
-  return (state, dispatch) => {
+  return unlessFixed((state, dispatch) => {
     if (!dispatch || !isInTable(state)) return cmd(state);
     const { table, tableStart, left, right, map } = selectedRect(state);
     return cmd(state, (tr) => {
@@ -175,7 +182,7 @@ function columnChange(
       tr.setNodeAttribute(tableStart - 1, "aligns", aligns);
       dispatch(tr);
     });
-  };
+  });
 }
 
 /** A row or column delete that leaves the cursor in the cell that took the deleted one's place.
@@ -200,11 +207,11 @@ function stayInTable(cmd: Command, axis: "row" | "col"): Command {
 }
 
 export const TABLE_COMMANDS: Record<TableAction, Command> = {
-  rowAbove: addRowBefore,
-  rowBelow: addRowAfter,
+  rowAbove: unlessFixed(addRowBefore),
+  rowBelow: unlessFixed(addRowAfter),
   colLeft: columnChange(addColumnBefore, (a, left) => a.splice(left, 0, "none")),
   colRight: columnChange(addColumnAfter, (a, _left, right) => a.splice(right, 0, "none")),
-  deleteRow: stayInTable(deleteRow, "row"),
+  deleteRow: unlessFixed(stayInTable(deleteRow, "row")),
   deleteCol: columnChange(stayInTable(deleteColumn, "col"), (a, left, right) =>
     a.splice(left, right - left),
   ),

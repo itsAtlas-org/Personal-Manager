@@ -335,7 +335,7 @@ describe("Google", () => {
     expect(steps().slice(0, 3)).toEqual([
       "✓How many Google accounts will you link?",
       "✓Make a Google project",
-      "Turn on the Drive and Sheets APIs",
+      "Turn on the Drive, Sheets and Docs APIs",
     ]);
   });
 

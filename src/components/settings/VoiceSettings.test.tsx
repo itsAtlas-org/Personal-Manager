@@ -18,6 +18,8 @@ const ipc = vi.hoisted(() => ({
   setVoiceLanguage: vi.fn(),
   setVoiceBy: vi.fn(),
   setVoiceCloudModel: vi.fn(),
+  setVoiceTidy: vi.fn(),
+  voiceTidiedBy: vi.fn(),
   voiceCloudModels: vi.fn(),
   voiceKey: vi.fn(),
   saveVoiceKey: vi.fn(),
@@ -57,6 +59,7 @@ const nothing: VoiceStatus = {
   language: "auto",
   by: "here",
   cloudModel: null,
+  tidy: false,
   ready: false,
   job: null,
   trouble: null,
@@ -122,6 +125,47 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();
   ipc.voiceKey.mockResolvedValue(noKey);
+  ipc.voiceTidiedBy.mockResolvedValue(null);
+});
+
+describe("tidying up what was said", () => {
+  const name = /Take out/;
+  const toggle = () => screen.getByRole("switch", { name }) as HTMLButtonElement;
+
+  it("is off, and says which model would do it and who reads the words", async () => {
+    ipc.voiceTidiedBy.mockResolvedValue({ model: "haiku", sentTo: "Anthropic" });
+    ipc.setVoiceTidy.mockResolvedValue({ ...here, tidy: true });
+    await open(here);
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    expect(words()).toContain("haiku does it");
+    expect(words()).toContain("Your words go to Anthropic for that.");
+    await act(async () => void fireEvent.click(toggle()));
+    expect(ipc.setVoiceTidy).toHaveBeenCalledWith(true);
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("says so when the words stay on this computer", async () => {
+    ipc.voiceTidiedBy.mockResolvedValue({ model: "gemma", sentTo: null });
+    await open(here);
+    expect(words()).toContain("gemma does it on this computer");
+    expect(words()).not.toContain("Your words go to");
+  });
+
+  it("can be turned on while the model for it rests", async () => {
+    ipc.voiceTidiedBy.mockResolvedValue({ model: null, sentTo: null });
+    await open(here);
+    expect(words()).toContain("Your Background model can’t be asked right now.");
+    expect(toggle().disabled).toBe(false);
+  });
+
+  it("needs a Background model, but can always be turned off", async () => {
+    await open(here);
+    expect(words()).toContain("Needs a Background model");
+    expect(toggle().disabled).toBe(true);
+    cleanup();
+    await open({ ...here, tidy: true });
+    expect(toggle().disabled).toBe(false);
+  });
 });
 afterEach(() => {
   cleanup();
@@ -338,6 +382,12 @@ describe("Settings → Voice", () => {
     ipc.voiceKey.mockResolvedValue(noKey);
     await press("Remove ElevenLabs key");
     expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(screen.queryByTestId("daily-limit-elevenlabs")).toBeNull();
+    // The field stays for this visit: the focus is in it, and beside it is that the key is gone.
+    expect(document.activeElement).toBe(screen.getByLabelText("ElevenLabs API key"));
+    expect(screen.getByText("Key removed").getAttribute("role")).toBe("status");
+    cleanup();
+    await open(nothing);
     expect(screen.queryByLabelText("ElevenLabs API key")).toBeNull();
   });
 

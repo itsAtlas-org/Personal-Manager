@@ -46,6 +46,7 @@ mod cloud_sync;
 mod commands;
 mod commands_dev;
 mod components;
+mod connected_edit;
 mod connector_schedule;
 mod connector_sync;
 mod connector_text;
@@ -2656,6 +2657,8 @@ pub fn run() {
             commands::set_voice_by,
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
+            commands::set_voice_tidy,
+            commands::voice_tidied_by,
             commands::voice_key,
             commands::save_voice_key,
             commands::clear_voice_key,
@@ -2673,6 +2676,8 @@ pub fn run() {
             commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
+            commands::leave_dictation,
+            commands::tidy_dictation,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,
@@ -3159,6 +3164,9 @@ pub fn run() {
             commands::document_locations,
             commands::read_document_image,
             commands::view_document,
+            commands::allow_connected_editing,
+            commands::open_connected_document,
+            commands::save_connected_document,
             commands::view_document_pages,
             commands::close_document_view,
             commands::open_url,

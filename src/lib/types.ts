@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { EditBlock } from "./docEditor/connectedTypes";
+import type { Picture } from "./docView";
+
 export interface Conversation {
   id: number;
   title: string;
@@ -402,12 +405,22 @@ export interface VoiceStatus {
   by: VoiceBy;
   /** OpenRouter's id for its chosen speech model. */
   cloudModel: string | null;
+  /** Whether what is said into a text box is tidied up. */
+  tidy: boolean;
   /** The chosen model and the engine are both on this computer. */
   ready: boolean;
   job: VoiceJob | null;
   /** How the last job went wrong, until the next one begins. */
   trouble: string | null;
   trial: VoiceTrial | null;
+}
+
+/** The model that tidies up what was said (Rust `commands::voice::TidiedBy`). */
+export interface VoiceTidiedBy {
+  /** Null when one is chosen and can't be asked right now. */
+  model: string | null;
+  /** Who reads the words for that, or null when they stay on this computer. */
+  sentTo: string | null;
 }
 
 /** Listening that has begun (Rust `commands::voice::Begun`). */
@@ -427,6 +440,11 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
+  /** The last words are out, and a model tidies them up. Who reads them for that, or null when they stay on
+   *  this computer. */
+  | { kind: "tidying"; sent_to: string | null }
+  /** The clean text, in place of all the words. */
+  | { kind: "tidied"; text: string }
   /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };
@@ -1233,6 +1251,15 @@ export interface Document {
 export interface DocumentEditPolicy {
   mode: "in_place" | "copy_only" | "none";
   reason: string;
+  /** A connected document, edited where it lives: `openConnectedDocument` opens it. */
+  elsewhere?: DocumentElsewhere;
+}
+
+export interface DocumentElsewhere {
+  kind: "word" | "google_doc" | "markdown" | "text";
+  home: "computer" | "google_drive" | "one_drive";
+  /** PM may change files there. If not, `allowConnectedEditing` asks Google or Microsoft first. */
+  allowed: boolean;
 }
 
 /** What the document editor opens with. */
@@ -1267,7 +1294,13 @@ export type DocumentRefusal =
   /** The policy says no; `message` is its reason. */
   | "not_editable"
   /** The document has been deleted. Save as keeps the text. */
-  | "gone";
+  | "gone"
+  /** A connected document: Google or Microsoft hasn't let PM change files yet. */
+  | "needs_permission"
+  /** Another app on this computer has the file open. */
+  | "open_elsewhere"
+  /** Some of it can't look in the file as it does in the editor. Saving with `anyway` does it. */
+  | "looks_different";
 
 /** What `saveDocumentText` and `createDocument` came to. `message` is ready to show. A failure
  *  part-way is a rejection instead, and its words say what state it left. */
@@ -1281,6 +1314,37 @@ export type DocumentWrite =
       changed: boolean;
       /** A copy whose original had been deleted by the time it was made. */
       original_gone: boolean;
+    }
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** A connected document for the editor, as it is where it lives. */
+export interface ConnectedOpened {
+  kind: DocumentElsewhere["kind"];
+  /** Names exactly what was opened. A save sends it back, and is refused when the file is another now. */
+  mark: string;
+  /** The text of a Markdown or text file. */
+  body: string | null;
+  /** The blocks of a Word file or a Google Doc (`sidecar/pm_edit.py`). */
+  page: { blocks: EditBlock[]; pictures: Picture[]; tracked?: boolean } | null;
+}
+
+export type ConnectedOpen =
+  | ({ status: "open"; title: string; policy: DocumentEditPolicy } & ConnectedOpened)
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
+export type ConnectedChange =
+  { kind: "text"; text: string } | { kind: "page"; was: EditBlock[]; now: EditBlock[] };
+
+export type ConnectedWrite =
+  | {
+      status: "saved";
+      document: Document;
+      /** The file as it is now: what the next save is made on. */
+      opened: ConnectedOpened;
+      changed: boolean;
+      came_back_different: boolean;
+      /** Search has the new text. Otherwise the next sync brings it. */
+      indexed: boolean;
     }
   | { status: "refused"; because: DocumentRefusal; message: string };
 

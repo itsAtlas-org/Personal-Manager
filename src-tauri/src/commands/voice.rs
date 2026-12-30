@@ -6,6 +6,7 @@
 //! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`],
 //! and [`start_mod_dictation`] for one in a mod's page, open the microphone, and only while the Voice mod runs.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
@@ -14,16 +15,16 @@ use tauri::{AppHandle, Manager, Webview, Window};
 
 use crate::daily_limit::{self, LimitView};
 use crate::error::{Error, Result};
-use crate::llm_gateway::{self, CloudProvider, KeyPresence};
+use crate::llm_gateway::{self, CloudProvider, KeyPresence, LlmOutcome, Role};
 use crate::mods;
 use crate::mods::voice::{self, Switch};
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
 use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
-use crate::speech::dictation::{Dictation, Event, Listener};
+use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Waiting};
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Recorder};
-use crate::speech::{Speech, Status, Trouble};
+use crate::speech::{tidy, Speech, Status, Trouble};
 use crate::AppState;
 use crate::{elevenlabs_speech, openai_speech, secrets};
 
@@ -202,6 +203,7 @@ pub async fn save_voice_key(key: String) -> Result<()> {
     crate::blocking::spawn_blocking_result("voice", move || {
         let held = |k: &str| {
             llm_gateway::is_a_stored_key_of_another_provider(CloudProvider::ElevenLabs, k)
+                || secrets::is_the_web_search_key(k)
         };
         // Before anything is sent: another company's key must not go to this one.
         if !elevenlabs_speech::well_formed(tried.expose()) || held(tried.expose()) {
@@ -236,6 +238,112 @@ pub async fn clear_voice_key(app: AppHandle) -> Result<Status> {
         _ => Ok(()),
     })
     .await
+}
+
+/// Whether what is said into a text box is tidied up from now on.
+#[tauri::command]
+pub async fn set_voice_tidy(app: AppHandle, on: bool) -> Result<Status> {
+    then_status(app, move |speech| speech.choose_tidy(on)).await
+}
+
+/// The model that would tidy up now.
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TidiedBy {
+    /// `None` when there are some and none can be asked now: a server that rests, a daily limit.
+    model: Option<String>,
+    /// Who reads the words for that, or `None` when they stay on this computer.
+    sent_to: Option<&'static str>,
+}
+
+/// Who tidies up, for the switch: PM's Background model, the first that can answer. `None` when none is
+/// chosen.
+#[tauri::command]
+pub async fn voice_tidied_by(app: AppHandle) -> Result<Option<TidiedBy>> {
+    let asked = app.clone();
+    let plan = crate::blocking::spawn_blocking_result("voice", move || {
+        llm_gateway::resolve_plan(&asked, Role::Background)
+    })
+    .await?;
+    let Some(plan) = plan else { return Ok(None) };
+    let rt = &app.state::<AppState>().local_ai;
+    let first = llm_gateway::first_asked(&plan, rt, &[]).await;
+    let by = first.filter(|first| first.held_back().is_none());
+    Ok(Some(by.map_or_else(TidiedBy::default, |first| TidiedBy {
+        model: Some(first.model().to_owned()),
+        sent_to: first.sent_to(),
+    })))
+}
+
+/// What makes a clean text of what was said, when the user wants one.
+fn tidier(app: &AppHandle) -> Option<Tidy> {
+    if !app.state::<Speech>().tidies() {
+        return None;
+    }
+    let app = app.clone();
+    let epoch = app.state::<AppState>().store_epoch();
+    Some(Box::new(move |said, mut waiting| {
+        if !tidy::is_worth_it(&said) {
+            return;
+        }
+        let clean = tauri::async_runtime::block_on(tidied(&app, epoch, &said, &mut waiting));
+        if let Some(clean) = clean.transpose() {
+            waiting.done(clean.map_err(|why| {
+                format!("PM couldn't tidy that up, so it stays as you said it. {why}")
+            }));
+        }
+    }))
+}
+
+/// Ask PM's Background model for the clean text of `said`, once, and only while somebody waits for it who
+/// has been told who reads it. `None` when nobody does.
+async fn tidied(
+    app: &AppHandle,
+    epoch: u64,
+    said: &str,
+    waiting: &mut Waiting,
+) -> Result<Option<String>> {
+    let state = app.state::<AppState>();
+    let plan = llm_gateway::resolve_plan(app, Role::Background)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Background)))?;
+    let messages = tidy::ask(said);
+    let model = llm_gateway::first_asked(&plan, &state.local_ai, &messages)
+        .await
+        .ok_or_else(|| {
+            Error::Other("None of your Background models can be asked right now.".into())
+        })?;
+    model.held_back().map_or(Ok(()), Err)?;
+    if !waiting.show(model.sent_to()).await {
+        return Ok(None);
+    }
+    state.check_same_vault(epoch)?;
+    let asking = model.ask(
+        &state.local_ai,
+        &messages,
+        tidy::patience(said),
+        tidy::tokens(said),
+    );
+    let LlmOutcome { completion, meta } = if model.can_be_given_up() {
+        // This computer's only model, which a chat may want next.
+        tokio::select! {
+            answer = asking => answer?,
+            () = waiting.gone() => return Ok(None),
+        }
+    } else {
+        asking.await?
+    };
+    {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        let used = completion.model.as_deref().or(Some(model.model()));
+        super::log_usage(&conn, "background", used, &completion.usage, &meta);
+    }
+    let answer = completion
+        .usable_text()
+        .ok_or_else(|| Error::Other("Your Background model's answer couldn't be used.".into()))?;
+    tidy::kept(said, answer)
+        .map(Some)
+        .ok_or_else(|| Error::Other("Your Background model changed too much.".into()))
 }
 
 /// Puts what speech cost in the log of the vault that is open now, and in no other.
@@ -373,9 +481,9 @@ fn listen(
     let by = app.state::<Speech>().by();
     let dictation = app.state::<Dictation>();
     let id = match again {
-        None => dictation.begin(Microphone::open, ears(app)?, tell),
+        None => dictation.begin(Microphone::open, ears(app)?, tidier(app), tell),
         Some(id) => dictation
-            .again(id, late_ears(app)?, tell)
+            .again(id, late_ears(app)?, tidier(app), tell)
             .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?,
     };
     Ok(Begun {
@@ -404,23 +512,35 @@ pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) 
 
 /// Listen for a text box in a mod's page (`voice.start`): the same, but the words go to the frame of
 /// `session` as `voice.heard`. PM's page calls it once the dispatcher has allowed the call and the user has
-/// just pressed something; `again` is a number that frame was given.
+/// just pressed something; `again` is a number that frame was given. `on_left` hears what is still to come
+/// when the user has left that frame ([`leave_dictation`]).
 #[tauri::command]
 pub async fn start_mod_dictation(
     webview: Webview,
     session: String,
     again: Option<u64>,
+    on_left: Channel<Event>,
 ) -> Result<Begun> {
     mods::main_only(&webview)?;
     let app = webview.app_handle().clone();
     crate::blocking::spawn_blocking_result("voice", move || {
         // What is told says whose it is, and nothing is told before that is known.
         let number = Arc::new(OnceLock::new());
+        let left = AtomicBool::new(false);
         let tell = {
             let (app, number) = (app.clone(), number.clone());
             move |event| {
                 at_work(&app, &event);
-                mods::api::tell_heard(&app, &session, *number.wait(), &event)
+                let id = *number.wait();
+                if app.state::<Dictation>().was_left(id) {
+                    // The frame may come back into view before it goes. For it this one is over.
+                    if !left.swap(true, Ordering::SeqCst) {
+                        let (why, again) = (None, None);
+                        mods::api::tell_heard(&app, &session, id, &Event::Over { why, again });
+                    }
+                    return on_left.send(event).is_ok();
+                }
+                mods::api::tell_heard(&app, &session, id, &event)
             }
         };
         let begun = listen(&app, again, tell)?;
@@ -457,6 +577,19 @@ pub fn stop_dictation(app: AppHandle, id: u64) {
 #[tauri::command]
 pub fn drop_dictation(app: AppHandle, id: u64) {
     app.state::<Dictation>().drop_it(id);
+}
+
+/// The page shows who tidies the words up, as `tidying` told it: they are asked only after this.
+#[tauri::command]
+pub fn tidy_dictation(app: AppHandle, id: u64) {
+    app.state::<Dictation>().tidy(id);
+}
+
+/// The user left the tab of the mod it was for. The microphone closes, and the last words go to PM's own page,
+/// which shows them to copy. Whether anything is still to come.
+#[tauri::command]
+pub fn leave_dictation(app: AppHandle, id: u64) -> bool {
+    app.state::<Dictation>().leave(id)
 }
 
 #[cfg(test)]

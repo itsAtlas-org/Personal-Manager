@@ -40,6 +40,8 @@ const LEAST: usize = SAMPLE_RATE / 10;
 const MOST: usize = SAMPLE_RATE;
 /// This many seconds without anybody speaking, and the meeting is over: somebody forgot to stop.
 const QUIET: f64 = 15.0 * 60.0;
+/// The words aren't behind while no more sound than this waits for them.
+const LATE: usize = 5 * SAMPLE_RATE;
 /// The longest there is.
 const LONGEST: usize = 8 * 60 * 60 * SAMPLE_RATE;
 /// Sound without the least noise in it, for this long, isn't a quiet room.
@@ -211,10 +213,44 @@ struct State {
     whole: bool,
     /// How many samples were listened to.
     here: usize,
+    /// How many those were when words last came. `None` while there were none, and always for a company:
+    /// that gives them minutes later, so nobody can tell from them whether somebody speaks now.
+    spoke: Option<usize>,
+    /// The microphone is there and has given nothing so far. Apart from `why`, because the words of the others
+    /// in a call come nevertheless, and mustn't take that away.
+    deaf: bool,
     why: Option<String>,
     /// Why it ended by itself. Unlike `why` it is still worth knowing when all went well.
     ended: Option<String>,
     sound: bool,
+}
+
+impl State {
+    /// Whether there were words, and none for so long that nobody speaks any more. Words that are behind the
+    /// `all` samples there are, or don't come at all, say nothing about that.
+    fn no_words(&self, all: usize) -> bool {
+        let since = |spoke| self.here.saturating_sub(spoke) as f64 / SAMPLE_RATE as f64;
+        all.saturating_sub(self.here) <= LATE
+            && self.spoke.is_some_and(|spoke| since(spoke) >= QUIET)
+    }
+}
+
+/// Whether nobody has spoken for so long that the meeting is over.
+#[derive(Default)]
+struct Silence {
+    /// In the microphone's own sound: a steady noise from the computer turns that down in the whole, and would
+    /// hide there that somebody speaks.
+    own: Pauses,
+    /// And with what the computer plays, where there may be the others in a call.
+    whole: Pauses,
+}
+
+impl Silence {
+    /// Music from the computer isn't quiet. Then the words have to agree that nobody speaks: somebody who only
+    /// listens to the others isn't cut off.
+    fn is_over(&self, no_words: impl FnOnce() -> bool) -> bool {
+        self.own.quiet_for() >= QUIET && (self.whole.quiet_for() >= QUIET || no_words())
+    }
 }
 
 struct Meeting {
@@ -474,6 +510,8 @@ impl Meeting {
                 saying: String::new(),
                 whole: false,
                 here: 0,
+                spoke: None,
+                deaf: false,
                 why,
                 ended: None,
                 sound: stage == Stage::Done,
@@ -510,7 +548,11 @@ impl Meeting {
             computer: state.computer.clone(),
             words: state.words[from..].iter().map(|p| p.text.clone()).collect(),
             saying: state.saying.clone(),
-            why: state.why.clone().or_else(|| state.ended.clone()),
+            why: if state.deaf {
+                Some(format!("Nothing comes from the microphone. {ALLOW}"))
+            } else {
+                state.why.clone().or_else(|| state.ended.clone())
+            },
             document: kept.document,
             sound: state.sound,
         }
@@ -550,6 +592,7 @@ impl Meeting {
         {
             let mut state = self.state.lock().unwrap();
             state.stage = Stage::Writing;
+            state.deaf = false;
             state.level = 0.0;
             state.computer = Computer::Off;
             state.ended = ended;
@@ -572,7 +615,7 @@ impl Meeting {
             Some(computer) => computer.with(&mic),
             None => mic,
         };
-        let mut pauses = Pauses::default();
+        let mut silence = Silence::default();
         let mut nothing = Some(0);
         // Whether this microphone gave any sound. One that is there and gives none isn't opened again and
         // again.
@@ -600,33 +643,37 @@ impl Meeting {
                     }
                 }
             };
+            if let Some(computer) = computer.filter(|_| !gave) {
+                computer.catch_up();
+            }
             gave = true;
             let silent = sound.iter().all(|s| *s == 0);
+            // The page shows with it that the microphone hears something, which the others mustn't hide.
+            let level = loudness(&sound);
+            silence.own.take(&sound);
             let sound = whole(sound);
             if let Err(e) = self.tape.add(&sound) {
                 return Some(format!(
                     "PM stopped recording, because it couldn't write to the disk: {e}"
                 ));
             }
-            pauses.take(&sound);
+            silence.whole.take(&sound);
             {
                 let mut state = self.state.lock().unwrap();
-                state.level = loudness(&sound);
+                state.level = level;
                 state.computer = computer.map_or(Computer::Off, SystemSound::how);
                 if let Some(so_far) = nothing.as_mut() {
                     if !silent {
                         nothing = None;
-                        state.why = None;
+                        state.deaf = false;
                     } else {
                         *so_far += sound.len();
-                        if *so_far >= NOTHING {
-                            state.why = Some(format!("Nothing comes from the microphone. {ALLOW}"));
-                        }
+                        state.deaf = *so_far >= NOTHING;
                     }
                 }
             }
             self.tell_sometimes();
-            if pauses.quiet_for() >= QUIET {
+            if silence.is_over(|| self.state.lock().unwrap().no_words(self.tape.len())) {
                 return Some("PM stopped recording: nobody spoke for 15 minutes.".into());
             }
             if self.tape.len() >= LONGEST {
@@ -713,7 +760,8 @@ impl Meeting {
     /// Listen from the end of the last passage on, until the tape has ended.
     fn listen(&self) -> Result<(), Failed> {
         let from = {
-            let state = self.state.lock().unwrap();
+            let mut state = self.state.lock().unwrap();
+            state.spoke = None;
             let end = state.words.last().map_or(0.0, |p| p.end);
             (end * SAMPLE_RATE as f64).ceil() as usize
         };
@@ -741,23 +789,24 @@ impl Meeting {
             let sound = self.tape.read(here, MOST).map_err(read)?;
             if sound.is_empty() {
                 let heard = ears.listener.finish().map_err(by)?;
-                self.heard(heard, from, here);
+                self.heard(heard, from, here, paid);
                 self.state.lock().unwrap().whole = true;
                 return Ok(());
             }
             here += sound.len();
             let heard = ears.listener.hear(&sound).map_err(by)?;
-            self.heard(heard, from, here);
+            self.heard(heard, from, here, paid);
             self.tell_sometimes();
         }
     }
 
-    fn heard(&self, heard: Heard, from: usize, here: usize) {
+    fn heard(&self, heard: Heard, from: usize, here: usize, paid: bool) {
         let from = from as f64 / SAMPLE_RATE as f64;
         let mut state = self.state.lock().unwrap();
         if !heard.done.is_empty() || !heard.text.is_empty() {
             // They come again.
             state.why = None;
+            state.spoke = (!paid).then_some(here);
         }
         state.words.extend(heard.done.into_iter().map(|p| Passage {
             text: p.text,

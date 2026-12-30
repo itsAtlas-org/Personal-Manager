@@ -87,10 +87,31 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
-(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file has
+no text here to write (it is changed where it lives, below); the others can only be saved as a new document. A new title goes in the same write as the
 text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
+
+**A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
+file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Its home is
+the truth and PM keeps no copy that could win over it. The one path is `commands::connected_edit` →
+`connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
+place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
+API, the permissions to write, the document engine's three calls) is named only there, no module on a
+model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
+
+- It reads the file again first. If that isn't, to the letter, what was opened, nothing is written.
+  Google is told the revision the change was made on and OneDrive the version (`If-Match`), so an edit
+  that lands in between is refused there too. A file on disk is looked at once more right before it is
+  replaced, and the replacement is one step (`vault::replace_a_persons_file`): between those two, another
+  program's save can still be lost.
+- Only the change goes in. A Word file's other paragraphs and parts stay as they are, a Google Doc is sent
+  only the difference, a text file keeps its encoding and line ends.
+- What would lose formatting is said before anything is written, and what can't be carried over at all is
+  refused. After a save the file is read again, and the page takes over what is really there.
+- An account is asked for the permission to write on the first Edit, never at sign-in. The permission
+  isn't enough: the person's own yes is kept beside it (`document_editing_allowed`) and goes when the
+  account goes.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
 imported file is named by the hash of the text it arrived with and keeps that name through every edit.
@@ -1004,9 +1025,12 @@ still typing.
 
 ProseMirror, the document editor's view, does parse HTML when left to itself: the clipboard's, on a paste
 or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` takes `paste`, a `drop` from
-elsewhere and a `beforeinput` paste over before the library does and gives it text only
-(`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
-the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
+elsewhere and a `beforeinput` paste over before the library does, and hands it nodes that are ready
+(`lib/docEditor/clipboard.ts`). The formatting of a paste is read by `lib/docEditor/pastedHtml.ts`: the same
+tokenizer, and the document's own nodes made from the tags on its lists. No element is made, no attribute or
+style is carried over but a colour as `#rrggbb`, a side and a link `canOpenLink` takes, and what is too deep,
+too long or unknown comes in as its words. A new way in (another DOM event, `pasteHTML`) is taken over the
+same way; the "nothing but words and formatting" test in `DocumentEditor.test.tsx` holds the ones there are.
 
 The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
 colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter
@@ -1878,6 +1902,13 @@ reached the screen, and never from a row PM could not build (no key, not turned 
 person is, too long for the model's window, remembered as down), which is passed over and said, not
 sent to. So a list of any length bills at most the one attempt that was sent.
 
+Tidying up what the person dictated, which is off until they turn it on, is one request too: to the first model of
+their Background list that can answer, with no walk and no second attempt (`FirstAsked::ask`; `tidied` in
+`commands/voice.rs`). It holds the words they spoke into that box and nothing else of PM's, and it is made only once
+the page has said that its sign names who reads them (`Dictation::tidy`): no answer within two seconds, a box the
+person has left for another place in PM or a word they typed since, and nothing is sent. The answer is untrusted: PM takes it only when it
+still says what they did (`speech::tidy::kept`), and what they said stays one press away.
+
 Where the person lets PM decide when to search the web, a chat message makes one request of its own
 before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
 would ask first, with no walk, no fallback after a failure and nothing remembered about how it went.
@@ -2294,13 +2325,16 @@ model read mail for anything else (a chat, the daily plan) changes this entry on
 - **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
   `voice.words`, which only an Atlas mod may ask for, can have PM listen for that box
   (`mods/api/voice_calls.rs`). PM's page begins it only while a press or a key in that frame is fresh
-  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins). The words go to that one frame, and
-  for each of them PM asks again whether it still may have them (`events::emit_with`); when it may not, or it is
-  gone, the microphone closes.
+  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins, and a press in PM's own page isn't
+  one in the frame). The words go to that one frame, and for each of them PM asks again whether it still may have
+  them (`events::emit_with`); when it may not, or it is gone, the microphone closes. Words a company was still
+  writing down when the person left the tab go to PM's own page, which shows them to copy, and to no other frame
+  (`Dictation::leave`).
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
-  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page. For a
+  box in a mod's page, somewhere else is also PM around it (`ModFrame.tsx`).
 - **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
   the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
   of what was said. What couldn't be sent to a company stays in memory for "Try again", until the person closes that
@@ -2314,19 +2348,27 @@ model read mail for anything else (a chat, the daily plan) changes this entry on
 - **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
   presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **A model rewrites what was said only when the person turned that on**, on each computer anew, and only what goes
+  into a text box. The words are in the box first, as they were spoken; the sign names whoever reads them for it
+  before they are sent, the tidy text takes their place, and one press brings them back (`speech/tidy.rs`, I-41).
 - **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
   tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
   (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
-  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. Its
+  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. What
+  the computer plays counts too: a video, or anything else with speech in it, is somebody speaking, and Stop is
+  what ends that. Sound without words, such as music that was left playing, ends it as well, but only when for
+  those 15 minutes the microphone alone heard nobody and no words came although PM had listened to all there was.
+  Words that are behind, that never came, or that a company writes down minutes later, decide nothing. Its
   sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
   (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
   (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
 - **What the computer plays is heard for a meeting, and for nothing else.** In an online call the others are in
   there. A switch beside Record says so and can be turned off before each one; it is on, because a call without the
-  others is half a meeting. PM takes the whole of it, music and other programs too, while that recording runs, and
-  the page says whether it hears any (`speech/system_sound.rs`). It goes into the same sound as the microphone's
-  and is kept or deleted with it. `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same
-  test. No text box and no mod gets it.
+  others is half a meeting. PM takes all of it, music and other programs too, while that recording runs: on a Mac
+  what goes to any output, on Windows and Linux only what goes to the one the system uses. A call on another one
+  is missing there. The page says whether PM hears any, and what to do while it hears none
+  (`speech/system_sound.rs`). It goes into the same sound as the microphone's and is kept or deleted with it.
+  `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same test. No text box and no mod gets it.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2334,7 +2376,7 @@ model read mail for anything else (a chat, the daily plan) changes this entry on
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `speech/line.rs`,
+**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/tidy.rs`, `speech/cloud.rs`, `speech/line.rs`,
 `openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.

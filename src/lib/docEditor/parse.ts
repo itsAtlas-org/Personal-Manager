@@ -639,7 +639,7 @@ function topBlocks(ctx: Ctx, tree: MdNode, header: number, asText: (index: numbe
 
 /** The most table rows a page is made of. The parser takes four times as long for twice as many: about
  *  a second to open this many, and half a minute for eight times that. */
-const TABLE_ROWS = 1000;
+export const TABLE_ROWS = 1000;
 
 const UNDER_HEADER = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 

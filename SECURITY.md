@@ -53,7 +53,9 @@ you press its button or shortcut and shows it while it is open, and doesn't save
 record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
 it is written down), what you say into
 PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
-cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
+cloud accounts you connect (Google Drive, Google Sheets, OneDrive), which PM changes in one case only:
+you open a document from there for editing, allow it for that account when PM asks, and press Save (Google's
+Docs API, `docs.googleapis.com`, joins the hosts then), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
 which stays when you stop using the folder and which you can delete once no PM backs up there,
@@ -84,7 +86,11 @@ Google account with that on holds a token that can change and permanently delete
 its address book, not only the ones PM made. Turning sending off or stopping syncing stops PM
 using it at once but doesn't narrow what Google granted, which is removed only when nothing else of
 PM's (Calendar, Google Drive, backups) uses that account, or when you remove PM at
-myaccount.google.com/permissions. At rest, the **SQLCipher store** (settings, search index) is encrypted with
+myaccount.google.com/permissions. **So does editing documents in Google Drive or OneDrive:** neither
+company offers a permission for the one file you edit, so an account you allowed it for holds a token that
+can change and delete every file it can reach. PM asks on your first Edit there and never at sign-in. It
+uses the token for the document you save and nothing else (`INVARIANTS.md` I-43), and disconnecting the
+account ends it in PM. At rest, the **SQLCipher store** (settings, search index) is encrypted with
 a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
 your content (project names, calendar ids, the cloud accounts you back up to, the Google account you
@@ -149,6 +155,13 @@ what you send unless you turn that off in your account, which PM says before you
 ElevenLabs key by opening a connection and sending no sound. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
+
+If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
+spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under
+the terms of whoever runs that model: the switch says who that is now, and "Tidying up" beside the box names them
+each time, before anything is sent. If you have typed on or gone to another place in PM by then, nothing is. Going
+to another program only ends the listening, and the words are still tidied up. Keep a Background model on your
+computer, and the words stay there too.
 
 A recorded meeting goes the same way, by the same choice, in pieces while it is recorded. Its sound is kept on
 your computer, encrypted, until its document is there, and then deleted unless you chose to keep it. If you ask
