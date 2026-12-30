@@ -207,7 +207,9 @@ describe("calendar write fence", () => {
       problems({
         "src-tauri/src/commands/calendar_edit.rs": `pub async fn update_calendar_event() {}`,
       }),
-    ).toMatch(/no longer declares `mod google_io`[\s\S]*no longer declares `mod outlook_io`[\s\S]*no longer declares `mod icloud_events`/);
+    ).toMatch(
+      /no longer declares `mod google_io`[\s\S]*no longer declares `mod outlook_io`[\s\S]*no longer declares `mod icloud_events`/,
+    );
   });
 
   it("refuses a second Calendar writer outside the write commands", () => {
