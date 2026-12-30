@@ -209,7 +209,8 @@ pub async fn meeting_status(app: AppHandle) -> Result<View> {
         // A line that can't be read has no key to give.
         let kept = kept.and_then(|line| serde_json::from_str::<Kept>(&line).ok());
         if let Some(kept) = kept {
-            recorder.take_up(&dir(app)?, kept, Arc::new(desk));
+            let took = recorder.take_up(&dir(app)?, kept, Arc::new(desk));
+            took.map_err(other)?;
         }
         Ok(())
     })

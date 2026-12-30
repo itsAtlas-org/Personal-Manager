@@ -63,7 +63,8 @@ impl Tape {
         Ok(Self::of(path, id, key, file, Vec::new(), 0, false))
     }
 
-    /// One that was left behind. A piece that was being written when PM ended isn't in it.
+    /// One that was left behind. What was being written when PM ended isn't in it, or when the power went:
+    /// then the end of a file can be there without what was in it.
     pub fn open(dir: &Path, id: &str, key: Key) -> io::Result<Self> {
         let path = path(dir, id);
         let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
@@ -75,7 +76,7 @@ impl Tape {
             file.seek(SeekFrom::Start(here))?;
             file.read_exact(&mut length)?;
             let length = u32::from_le_bytes(length);
-            if length > MOST || here + 4 + u64::from(length) > whole {
+            if length == 0 || length > MOST || here + 4 + u64::from(length) > whole {
                 break;
             }
             at.push((here + 4, length));
@@ -85,8 +86,17 @@ impl Tape {
         {
             let mut inner = tape.inner.lock().unwrap();
             // Only the last can be short, so the others needn't be read to know how long it all is.
-            if let Some(last) = inner.at.len().checked_sub(1) {
-                inner.written = last * PIECE + tape.piece(&mut inner, last)?.len();
+            while let Some(last) = inner.at.len().checked_sub(1) {
+                match tape.piece(&mut inner, last).map(<[i16]>::len) {
+                    Ok(samples) => {
+                        inner.written = last * PIECE + samples;
+                        break;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::InvalidData && last > 0 => {
+                        inner.at.pop();
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         }
         Ok(tape)
@@ -291,10 +301,18 @@ mod tests {
             .unwrap();
         file.write_all(&9_000u32.to_le_bytes()).unwrap();
         file.write_all(&[1; 500]).unwrap();
+        let after_a_crash = || {
+            let tape = Tape::open(dir.path(), "a", KEY).unwrap();
+            assert!(tape.ended());
+            assert_eq!(all(&tape, 1600), sound[..2 * PIECE]);
+        };
+        after_a_crash();
+        // The room for two more, which the power's end left without what was in it: noise, then nothing.
+        file.write_all(&[1; 8_500]).unwrap();
+        after_a_crash();
+        file.write_all(&[0; 5_000]).unwrap();
+        after_a_crash();
         drop(file);
-        let tape = Tape::open(dir.path(), "a", KEY).unwrap();
-        assert!(tape.ended());
-        assert_eq!(all(&tape, 1600), sound[..2 * PIECE]);
         // The wrong key opens nothing, and neither does another recording's name.
         assert!(Tape::open(dir.path(), "a", [8; 32]).is_err());
         std::fs::rename(path(dir.path(), "a"), path(dir.path(), "b")).unwrap();

@@ -261,7 +261,9 @@ fn a_sound_that_is_kept_waits_for_the_user() {
     let kept = room.pm.kept.lock().unwrap().clone().unwrap();
     assert_eq!(kept.document, Some(42));
     let later = Recorder::default();
-    assert!(later.take_up(room.dir.path(), kept, room.pm.clone()));
+    assert!(later
+        .take_up(room.dir.path(), kept, room.pm.clone())
+        .unwrap());
     let view = later.view();
     assert_eq!(
         (view.stage, view.document, view.sound),
@@ -343,7 +345,8 @@ fn what_a_crash_left_is_written_down_later() {
     drop(tape);
     assert!(room
         .recorder
-        .take_up(room.dir.path(), kept, room.pm.clone()));
+        .take_up(room.dir.path(), kept, room.pm.clone())
+        .unwrap());
     let view = room.recorder.view();
     assert_eq!((view.stage, view.seconds), (Stage::Stuck, 5.0));
     room.recorder.go_on();
@@ -354,7 +357,9 @@ fn what_a_crash_left_is_written_down_later() {
     let recorder = Recorder::default();
     let kept = room.kept(false, false);
     *room.pm.kept.lock().unwrap() = Some(kept.clone());
-    assert!(!recorder.take_up(room.dir.path(), kept, room.pm.clone()));
+    assert!(!recorder
+        .take_up(room.dir.path(), kept, room.pm.clone())
+        .unwrap());
     assert_eq!(*room.pm.kept.lock().unwrap(), None);
     assert_eq!(recorder.view().stage, Stage::None);
 }
@@ -421,7 +426,8 @@ fn another_vault_closes_the_microphone_and_leaves_the_rest() {
     }
     assert!(room
         .recorder
-        .take_up(room.dir.path(), kept, room.pm.clone()));
+        .take_up(room.dir.path(), kept, room.pm.clone())
+        .unwrap());
     assert!(room.recorder.view().seconds >= 5.0);
 }
 

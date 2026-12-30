@@ -14,6 +14,7 @@
 //! One at a time for the app. Where the words, the summary and the document come from is a [`Desk`], which
 //! is PM in the app and a made-up one in a test.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
@@ -270,19 +271,23 @@ impl Recorder {
     }
 
     /// Take up what was left behind when PM ended, or when the vault was closed. Whether there was any.
-    pub fn take_up(&self, dir: &Path, kept: Kept, desk: Arc<dyn Desk>) -> bool {
+    pub fn take_up(&self, dir: &Path, kept: Kept, desk: Arc<dyn Desk>) -> Result<bool, String> {
         let mut now = self.0.lock().unwrap();
         if now.is_some() {
-            return true;
+            return Ok(true);
         }
-        let tape = kept
-            .key()
-            .and_then(|key| Tape::open(dir, &kept.id, key).ok());
-        let Some(tape) = tape.filter(|tape| tape.len() > 0) else {
-            // Nothing to be made of it: a backup that was put back, or a file that is gone.
-            let _ = std::fs::remove_file(super::tape::path(dir, &kept.id));
-            let _ = desk.keep(None);
-            return false;
+        let tape = match kept.key().map(|key| Tape::open(dir, &kept.id, key)) {
+            Some(Ok(tape)) if tape.len() > 0 => tape,
+            // A disk that doesn't answer now may do so later, and it is still somebody's meeting.
+            Some(Err(e)) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {
+                return Err(format!("PM couldn't open the last recording: {e}"));
+            }
+            _ => {
+                // Nothing to be made of it: a backup that was put back, or a file that is gone.
+                let _ = std::fs::remove_file(super::tape::path(dir, &kept.id));
+                let _ = desk.keep(None);
+                return Ok(false);
+            }
         };
         let (stage, why) = if kept.document.is_some() {
             (Stage::Done, None)
@@ -294,7 +299,7 @@ impl Recorder {
         *now = Some(meeting.clone());
         drop(now);
         meeting.tell();
-        true
+        Ok(true)
     }
 
     fn now(&self) -> Option<Arc<Meeting>> {
