@@ -65,10 +65,33 @@ export const MAIL_PROVIDER: Record<MailAccount["provider"], string> = {
 export const gmailApiOff = (error: string | null | undefined) =>
   /Gmail API isn.t turned on/i.test(error ?? "");
 
+const count = (n: number) => n.toLocaleString("en-GB");
+
+/** `about 25 minutes`, `about 2 hours`. */
+function roughly(minutes: number): string {
+  if (minutes < 90) return minutes <= 1 ? "about a minute" : `about ${minutes} minutes`;
+  return `about ${Math.round(minutes / 60)} hours`;
+}
+
+/** How far the first copy of the mailboxes is, all together. Null when nothing is being copied. */
+export function copyingNow(
+  accounts: readonly Pick<MailAccount, "live">[],
+): { part: number; words: string } | null {
+  const now = accounts.flatMap((a) => (a.live.copying && a.live.reading ? [a.live.copying] : []));
+  const of = now.reduce((n, c) => n + c.of, 0);
+  const have = now.reduce((n, c) => n + c.have, 0);
+  if (of === 0 || have >= of) return null;
+  // They are copied side by side: the slowest says when it is done.
+  const left = now.map((c) => (c.have >= c.of ? 0 : c.minutes_left));
+  const minutes = left.some((m) => m === null) ? null : Math.max(...left.map((m) => m ?? 0));
+  const time = minutes === null ? "" : `, ${roughly(minutes)} left`;
+  return { part: have / of, words: `${count(have)} of ${count(of)} mails copied${time}` };
+}
+
 /** One mailbox's state on its row in Settings. */
 export const mailboxState = (m: Pick<MailAccount, "live" | "last_synced_at">): string =>
-  m.live.reading && m.live.more
-    ? "Copying your mail…"
+  m.live.reading && (m.live.more || copyingNow([m]))
+    ? (copyingNow([m])?.words ?? "Copying your mail…")
     : (m.live.error ??
       (m.last_synced_at ? `Last read ${formatWhen(m.last_synced_at)}` : "Not read yet"));
 
@@ -84,15 +107,21 @@ export function statusLine(accounts: readonly MailAccount[]): string {
   const live = accounts.filter((a) => !a.needs_reconnect);
   if (live.length === 0) return "";
   if (live.some((a) => a.live.reading))
-    return live.some((a) => a.live.reading && a.live.more)
+    return live.some((a) => a.live.reading && a.live.more) || copyingNow(live)
       ? "Copying your mail…"
       : "Checking for new mail…";
   if (live.some((a) => a.live.offline)) return "Offline";
   if (live.some((a) => a.live.error)) return "The last check didn’t finish";
+  const last = lastChecked(live);
+  return last === null ? "Not read yet" : `Checked ${formatWhen(last)}`;
+}
+
+/** When PM last looked for new mail: of the account that waits longest, which says how old what is on
+ *  screen can be. Null while one was never read. */
+export function lastChecked(accounts: readonly MailAccount[]): string | null {
+  const live = accounts.filter((a) => !a.needs_reconnect);
   const times = live.map((a) => a.last_synced_at).filter((t): t is string => t !== null);
-  if (times.length < live.length) return "Not read yet";
-  // The one that waits longest says how old what is on screen can be.
-  return `Checked ${formatWhen(times.sort()[0])}`;
+  return times.length < live.length ? null : (times.sort()[0] ?? null);
 }
 
 /** What to say of mails PM went past. Null when there are none. */
@@ -121,6 +150,11 @@ export function whereWords(
 export const filingFolders = (account: MailAccount | undefined): MailFolder[] =>
   account?.folders.filter((f) => f.role === "other" || f.role === "archive") ?? [];
 
+/** Where an account's mail goes to be out of the inbox and in no other folder. Gmail has no folder for
+ *  that: such a mail is only in All mail. */
+export const archiveOf = (account: MailAccount | undefined): MailFolder | undefined =>
+  account?.folders.find((f) => f.role === (account.provider === "gmail" ? "all" : "archive"));
+
 /** The folders a typed name finds: those of mail like this one first, then by name. A folder is found by
  *  any part of its name, one whose name begins that way before the rest. */
 export function foldersFor(
@@ -131,7 +165,9 @@ export function foldersFor(
   const words = typed.trim().toLowerCase();
   const rank = (f: MailFolder) => {
     const at = likely.indexOf(f.id);
-    return at < 0 ? likely.length : at;
+    if (at >= 0) return at;
+    // Back to the inbox is the way out of a wrong folder, so it isn't looked for among the rest.
+    return f.role === "inbox" ? likely.length : likely.length + 1;
   };
   const begins = (f: MailFolder) => {
     const name = f.name.toLowerCase();
@@ -161,17 +197,17 @@ export function guessWords(guess: MailGuess): string {
 const mails = (n: number) => `${n} ${n === 1 ? "mail" : "mails"}`;
 
 /** What a press did, in a line. `folder` is where to, when it was one folder. */
-export function filedWords(done: MailFiled, folder: string | null): string {
+export function filedWords(done: MailFiled, folder: string | null, archived = false): string {
   const said: string[] = [];
   const moved = done.moved.length;
-  if (moved > 0)
+  if (moved > 0 && archived) said.push("Archived.");
+  else if (moved > 0)
     said.push(
       folder && moved === 1
         ? `Moved to ${folder}.`
         : `Moved ${mails(moved)}${folder ? ` to ${folder}` : ""}.`,
     );
-  if (done.missing > 0)
-    said.push(`${mails(done.missing)} had already left the inbox somewhere else.`);
+  if (done.missing > 0) said.push(`${mails(done.missing)} had already been moved somewhere else.`);
   if (done.stopped) said.push(done.stopped);
   return said.join(" ") || "Nothing to move.";
 }

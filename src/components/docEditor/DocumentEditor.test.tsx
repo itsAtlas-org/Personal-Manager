@@ -24,6 +24,7 @@ const ipc = vi.hoisted(() => ({
   saveDocumentText: vi.fn(),
   createDocument: vi.fn(),
   getDocument: vi.fn(),
+  setDocumentMetadata: vi.fn(),
   openUrl: vi.fn(async () => {}),
   listProjects: vi.fn(async () => ["Kitchen", "Garden", "Unsorted"]),
   listEntities: vi.fn(async () => [{ canonical_name: "Garden", aliases: ["Allotment"] }]),
@@ -65,6 +66,7 @@ import {
   editorShown,
   newDocument,
 } from "../../lib/docEditor/shown";
+import { formatDateTime } from "../../lib/format";
 import { ReaderProvider, useReader } from "../../lib/reader";
 import { setVaultChange } from "../../lib/vaultChange";
 import { ThemeProvider } from "../../theme";
@@ -301,6 +303,17 @@ describe("the toolbar", () => {
   it("adds a table, and inside one offers its rows and columns", async () => {
     await openDocument();
     fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    // Escape puts the squares away, and only those.
+    const grid = () => screen.queryByRole("slider", { name: "Table size, columns by rows" });
+    expect(document.activeElement).toBe(grid());
+    press("Escape");
+    expect(grid()).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Notes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(grid()!.getAttribute("aria-valuetext")).toBe("3 columns, 3 rows");
+    press("ArrowRight");
+    press("Enter");
+    expect(session().text()).toContain("|     |     |     |     |\n| --- | --- | --- | --- |");
     const button = screen.getByRole("button", { name: "Table: rows and columns" });
     fireEvent.click(button);
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete table" }));
@@ -415,7 +428,8 @@ describe("the text", () => {
   it("opens a long document as Markdown with one line saying so", async () => {
     await openDocument({ body: "word ".repeat(70_000).trim() });
     expect(screen.getAllByText(/This is a long document/).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("toolbar")).toBeNull();
+    // It has its buttons all the same.
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>("switch", { name: "Markdown" }).disabled).toBe(true);
   });
 
@@ -543,7 +557,9 @@ describe("saving", () => {
     expect(ipc.saveDocumentText).not.toHaveBeenCalled();
     expect(screen.getAllByText(/^PM hasn't saved this: Markdown can't say/).length).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Look at the Markdown" }));
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("<!-- note \n\nAfter");
+    expect(
+      screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes, as Markdown" }).value,
+    ).toBe("<!-- note \n\nAfter");
     expect(screen.queryByRole("button", { name: "Save anyway" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
     await act(async () => void press("s", { ctrlKey: true }));
@@ -1076,28 +1092,244 @@ describe("a quit the backend holds", () => {
 });
 
 describe("a new document", () => {
-  it("asks for its title and project the first time it is saved, then saves in place", async () => {
+  const start = async () => {
     ipc.createDocument.mockResolvedValue(saved({ id: 9, title: "Hello", project: "Garden" }));
-    ipc.saveDocumentText.mockResolvedValue(saved({ id: 9, title: "Hello" }));
     await mount();
     await act(async () => {
       await newDocument("Garden");
     });
     await screen.findByRole("textbox", { name: "New document, text" }, WAIT);
-    expect((footer("Save…") as HTMLButtonElement).disabled).toBe(true);
+  };
+  const title = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Title" });
+
+  it("is saved from the window itself, with the title and project at its top", async () => {
+    await start();
+    ipc.saveDocumentText.mockResolvedValue(saved({ id: 9, title: "Mine", project: "Garden" }));
+    expect((footer("Save") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save as…" })).toBeNull();
-    type("Hello");
-    press("s", { ctrlKey: true });
-    await act(async () => {});
-    const form = screen.getByRole("dialog", { name: "Save the new document" });
-    expect(within(form).getByText("Leave it empty to use the first line.")).toBeTruthy();
-    expect(within(form).getByRole<HTMLInputElement>("combobox", { name: "Project" }).value).toBe(
+    expect(title().value).toBe("");
+    expect(title().placeholder).toBe("New document");
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Project" }).value).toBe(
       "Garden",
     );
-    await act(async () => void fireEvent.click(within(form).getByRole("button", { name: "Save" })));
+    type("Hello");
+    // The same key as Save as makes no second one.
+    await act(async () => void press("S", { ctrlKey: true, shiftKey: true }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    // Without a title it is called by its first line, which PM says.
     expect(ipc.createDocument).toHaveBeenCalledWith("", "Garden", "Hello", null);
-    type("x");
+    expect(title().value).toBe("Hello");
+    expect(document.activeElement).toBe(page());
+    fireEvent.change(title(), { target: { value: "Mine" } });
     await act(async () => void press("s", { ctrlKey: true }));
-    expect(ipc.saveDocumentText).toHaveBeenCalledWith(9, "h2", "xHello");
+    expect(ipc.saveDocumentText).toHaveBeenCalledWith(9, "h2", "Hello", "Mine");
+  });
+
+  it("says it is the person's own, and when it was made once it is", async () => {
+    await start();
+    const made = "2026-07-30T09:00:00Z";
+    expect(screen.getByText("Author").textContent).toBe("Author You");
+    expect(screen.queryByText("Created")).toBeNull();
+    ipc.createDocument.mockResolvedValue(
+      saved({ id: 9, source_id: "doc:x", ingested_at: made, pm_refreshed_at: null }),
+    );
+    type("Hello");
+    await act(async () => void press("s", { ctrlKey: true }));
+    expect(screen.getByText("Created").textContent).toBe(`Created ${formatDateTime(made)}`);
+    expect(screen.getByText("Last edited").textContent).toBe(`Last edited ${formatDateTime(made)}`);
+    expect(screen.getByText("Author").textContent).toBe("Author You");
+  });
+
+  it("asks what Markdown can't say in the window, and Save anyway makes it", async () => {
+    await start();
+    act(() => session().setPlain(""));
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    act(() => session().setPlain("<!-- note -->\n\nAfter"));
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    act(() => {
+      const { state } = session().rich!;
+      session().setState(state.apply(state.tr.delete(11, 14)));
+    });
+    await act(async () => void press("s", { ctrlKey: true }));
+    expect(ipc.createDocument).not.toHaveBeenCalled();
+    await act(
+      async () => void fireEvent.click(screen.getByRole("button", { name: "Save anyway" })),
+    );
+    expect(ipc.createDocument).toHaveBeenCalledWith("", "Garden", "<!-- note \n\nAfter", null);
+  });
+});
+
+describe("the title and the project", () => {
+  const title = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Title" });
+  const project = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Project" });
+
+  it("changes the title where it stands, with Enter on to the text", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved({ title: "Plans" }));
+    await openDocument();
+    fireEvent.change(title(), { target: { value: "Plans" } });
+    expect(screen.getByText("Not saved yet")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Plans" })).toBeTruthy();
+    title().focus();
+    press("Enter", { isComposing: true });
+    expect(document.activeElement).toBe(title());
+    press("Enter");
+    expect(document.activeElement).toBe(page());
+    await act(async () => void fireEvent.click(footer("Save")));
+    expect(ipc.saveDocumentText).toHaveBeenCalledWith(7, "h1", edit().body, "Plans");
+    expect(screen.getAllByText("Saved").length).toBeGreaterThan(0);
+  });
+
+  it("puts back a title that was only emptied", async () => {
+    await openDocument();
+    title().focus();
+    fireEvent.change(title(), { target: { value: " " } });
+    fireEvent.blur(title());
+    expect(title().value).toBe("Notes");
+    expect(session().dirty()).toBe(false);
+  });
+
+  it("files the document somewhere else, and says what a new name does", async () => {
+    ipc.getDocument.mockResolvedValue(row());
+    ipc.setDocumentMetadata.mockResolvedValue(row({ project: "Attic" }));
+    await openDocument();
+    expect(project().value).toBe("Kitchen");
+    fireEvent.change(project(), { target: { value: "Attic" } });
+    expect(screen.getByText("PM makes a new project called “Attic”.")).toBeTruthy();
+    await act(async () => void press("s", { ctrlKey: true }));
+    // The text is as it was, so only the filing is written.
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    expect(ipc.setDocumentMetadata).toHaveBeenCalledWith(7, "Attic", [], [], undefined);
+    expect(session().dirty()).toBe(false);
+  });
+
+  it("offers every project there is, whatever is in the box", async () => {
+    await openDocument();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Choose a project" }));
+    expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
+      "Unsorted",
+      "✓Kitchen",
+      "Garden",
+    ]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Garden" }));
+    expect(project().value).toBe("Garden");
+    expect(session().refiled).toBe(true);
+  });
+
+  it("a press on the project chooses all of it, and a second one puts the cursor there", async () => {
+    await openDocument();
+    /** Whether the end of the press is left to the browser, which puts the cursor there. */
+    const press = () => {
+      fireEvent.mouseDown(project());
+      project().focus();
+      return fireEvent.mouseUp(project());
+    };
+    expect(press()).toBe(false);
+    expect(project().selectionEnd! - project().selectionStart!).toBe("Kitchen".length);
+    expect(press()).toBe(true);
+  });
+
+  it("says a name is too long beside its own box, and saves nothing", async () => {
+    await openDocument();
+    fireEvent.change(title(), { target: { value: "x".repeat(201) } });
+    expect(screen.getByRole("alert").textContent).toMatch(/^That title is too long/);
+    expect((footer("Save") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => void press("s", { ctrlKey: true }));
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    fireEvent.change(title(), { target: { value: "Notes" } });
+    fireEvent.change(project(), { target: { value: "x".repeat(201) } });
+    expect(screen.getByRole("alert").textContent).toMatch(/^That project name is too long/);
+  });
+
+  it("only shows them where PM won't write over the document", async () => {
+    await openDocument({ policy: { mode: "copy_only", reason: "From a PDF." } });
+    expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Notes" })).toBeTruthy();
+    expect(screen.getByText("Project").textContent).toBe("Project Kitchen");
+  });
+});
+
+describe("the Markdown view", () => {
+  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: /, as Markdown$/ });
+  const start = async (body: string, from: number, to = from) => {
+    await openDocument({ body });
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    box().focus();
+    box().setSelectionRange(from, to);
+    fireEvent.select(box());
+  };
+  const chosen = () => box().value.slice(box().selectionStart, box().selectionEnd);
+
+  it("has the same buttons, which write the marks and show which are on", async () => {
+    await start("one two", 4, 7);
+    const bold = screen.getByRole("button", { name: "Bold" });
+    expect(bold.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(bold);
+    expect(box().value).toBe("one **two**");
+    expect(session().text()).toBe("one **two**");
+    expect(chosen()).toBe("two");
+    expect(document.activeElement).toBe(box());
+    expect(bold.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Checklist" }));
+    expect(box().value).toBe("- [ ] one **two**");
+  });
+
+  it("types into the box where the engine lets it, so its own Undo knows", async () => {
+    const typed = vi.fn(() => true);
+    document.execCommand = typed;
+    try {
+      await start("one two", 4, 7);
+      fireEvent.click(screen.getByRole("button", { name: "Large heading" }));
+      expect(typed).toHaveBeenCalledWith("insertText", false, "# ");
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(typed).toHaveBeenLastCalledWith("undo");
+    } finally {
+      delete (document as { execCommand?: unknown }).execCommand;
+    }
+  });
+
+  it("has the same keys", async () => {
+    await start("- a", 3);
+    press("Enter", { keyCode: 13 });
+    expect(box().value).toBe("- a\n- ");
+    press("Tab", { keyCode: 9 });
+    expect(box().value).toBe("- a\n  - ");
+    // The first item has nowhere to go, and the key stays the list's.
+    box().setSelectionRange(3, 3);
+    expect(press("Tab", { keyCode: 9 })).toBe(false);
+    box().setSelectionRange(2, 3);
+    press("b", { ctrlKey: true });
+    expect(box().value).toBe("- **a**\n  - ");
+    press("F10");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo" }));
+    press("Escape");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("makes a link of the words chosen, until the text under the panel changes", async () => {
+    await start("one two", 4, 7);
+    press("k", { ctrlKey: true });
+    const address = () => screen.queryByRole("textbox", { name: "Link" });
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Text" }).value).toBe("two");
+    fireEvent.change(address()!, { target: { value: "example.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(box().value).toBe("one [two](https://example.org)");
+    expect(address()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    expect(address()).toBeTruthy();
+    act(() => session().setPlain("other"));
+    expect(address()).toBeNull();
+  });
+
+  it("adds a table of the size chosen", async () => {
+    await start("one", 1);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    const grid = screen.getByRole("slider", { name: "Table size, columns by rows" });
+    fireEvent.keyDown(grid, { key: "ArrowLeft" });
+    fireEvent.keyDown(grid, { key: "ArrowUp" });
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(box().value).toBe("one\n\n|     |     |\n| --- | --- |\n|     |     |");
   });
 });

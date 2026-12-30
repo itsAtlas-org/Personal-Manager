@@ -81,7 +81,7 @@ export function BriefingPanel({
       )}
       <p role="status" className={cn("text-sm text-ink2", state.writing === null && "sr-only")}>
         {state.writing !== null
-          ? `Writing ${NAME[state.writing]}. It can take a minute. Stay in News until it is ready, or the answer is lost.`
+          ? `Writing ${NAME[state.writing]}. It can take a minute, and goes on if you leave this tab.`
           : asked && current && error === null && `${capital(NAME[span])} is ready.`}
       </p>
       {/* One button from the first press to the last, so the focus stays on it throughout. */}

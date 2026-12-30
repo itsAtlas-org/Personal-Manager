@@ -84,6 +84,89 @@ export function ChevronDownIcon() {
   );
 }
 
+/** A closed envelope with a dot on its corner: mark a mail unread. */
+export function UnreadIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M14 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6" />
+      <path d="m2.5 7.5 9.5 6 5-3.2" />
+      <circle cx="19.5" cy="5.5" r="2.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Lines of text: the words of a mail without its formatting. */
+export function WordsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M4 6h16" />
+      <path d="M4 12h16" />
+      <path d="M4 18h10" />
+    </svg>
+  );
+}
+
+/** A page with a picture and text: a mail as its sender made it. */
+export function FormattedIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M7 7.5h4v4H7z" />
+      <path d="M14.5 8H17" />
+      <path d="M14.5 11H17" />
+      <path d="M7 16h10" />
+    </svg>
+  );
+}
+
+/** A box with an arrow going in: put a mail away, out of the inbox. */
+export function ArchiveIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" />
+      <rect x="3" y="3" width="18" height="5" rx="1" />
+      <path d="M12 11v6" />
+      <path d="m9 14.5 3 3 3-3" />
+    </svg>
+  );
+}
+
 /** An i in a circle: what is known about this. */
 export function InfoIcon() {
   return (

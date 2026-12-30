@@ -30,6 +30,7 @@ pub mod cite;
 pub mod daily;
 pub mod drafts;
 mod entries;
+pub mod events;
 pub mod focus;
 pub mod for_app;
 pub mod for_chat;
@@ -40,7 +41,7 @@ pub mod orders;
 pub mod pick;
 pub mod question;
 pub mod report;
-mod source;
+pub mod source;
 pub mod watch;
 pub mod work_log;
 

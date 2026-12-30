@@ -177,7 +177,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.8.
+This PM serves mod API 1.10.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -201,6 +201,8 @@ This PM serves mod API 1.8.
   no call for them.
 - **1.8** added `voice.meetings` in the manifest, for PM's own Meetings mod: while it runs, PM has a Meetings
   tab that records a meeting and writes it down. The same holds: no mod is given any of it.
+- **1.10** added an answer that waits for your mod (`keep` on `ai.complete`, and `ai.kept`,
+  [below](#an-answer-that-waits-for-your-mod)), for any mod that may use AI.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -287,15 +289,32 @@ something unsaved sets `"answersSuspend": true` in its manifest and calls `host.
 has saved; PM waits for that, up to a deadline of its own. A mod that does not say so is taken down
 at once.
 
+### An answer that waits for your mod
+
+Your page ends when the person goes to another tab, and an answer still being written ends with it,
+though it may have cost them something. To get it anyway, name it:
+
+1. Store what you will need to read the answer, then call
+   `ai.complete({ messages, maxTokens, keep: "day.42" })`. The name is yours: 1 to 64 letters, digits,
+   dots, dashes or underscores. If your page is still open, the call answers as always.
+2. When your page opens again, call `ai.kept({ keep: "day.42" })`. It answers `{ running: true }` while
+   the model is still writing (ask again every few seconds), then what `ai.complete` would have given,
+   or refuses the way that call was refused. `null` means that PM holds nothing under that name.
+
+PM keeps one answer for each mod, the latest one asked for, in memory only. It is gone when PM closes or
+locks, and when your mod is paused, updated or removed. The first-use question and the monthly limit are
+the same as for any `ai.complete`; when PM still has to ask the person something, nothing is kept.
+
 ## Experimental surfaces
 
-Twenty-four surfaces are outside the API's stability promise. They may change in any minor version, and
+Twenty-five surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
 | Surface | Permission | What it does |
 |---------|------------|--------------|
 | `ai.complete` | `ai` | Ask an AI model. May cost money; PM asks the person first, and by name before it uses their own OpenAI, Google Gemini or Anthropic key (not zero data retention). After a no, a local model above that key still answers; without one, or on battery when PM sends work to the cloud instead, the call is refused with `MOD-5004`. |
+| `ai.kept` | `ai` | Fetch the answer of an `ai.complete` that finished after your page had closed ([above](#an-answer-that-waits-for-your-mod)). Asks no model and costs nothing. |
 | `net.fetch` | `internet` | Fetch from a site the manifest names (`internetHosts`). |
 | `secrets.set` | `internet` | Ask PM to show its own field where the person types a key for one of the manifest's named slots. |
 | `notify` | `notify` | Show a short notice inside PM. |
@@ -383,6 +402,9 @@ What they ticked comes to the page that asked as `calendar.picked`, in one or mo
 ```
 { events: [{ uid, title, next, repeat }] }
 ```
+
+The same event comes when the person presses "Add to <your mod>" on a repeating event in PM's Calendar: PM
+opens your tab and hands it that one. So listen for it from the start, not only after asking.
 
 - `next` is the day of the next one (`YYYY-MM-DD`, today included). `repeat` is `{ every, unit }`, with
   `unit` one of `week`, `month` and `year`, or `null` when PM can't tell how often from the days it knows:

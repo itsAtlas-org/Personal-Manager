@@ -5,7 +5,7 @@
 //! everything PM knows of them: the people who matter now, for the assistant ([`who_matters`], #1441), and
 //! the people a question is about, for chat ([`asked_about`], #1442). Atlas decided on 29-12-2026 that both
 //! may read every contact and every detail, on a cloud model as well as a local one, so a line may leave
-//! this computer. The Assistant tab says so beside the switches that stop it.
+//! this computer. The Assistant page in Settings says so beside the switches that stop it.
 //!
 //! `scripts/check-contacts-write-fence.mjs` holds this file to that (rule 10): it writes nothing, it names
 //! nothing that reaches the network or a model, and only `assistant/gather.rs` and `assistant/for_chat.rs`

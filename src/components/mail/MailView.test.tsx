@@ -193,6 +193,16 @@ describe("the inboxes", () => {
     expect(ticked(SAM)).toBe("false");
     expect(boxes().queryByRole("button", { name: /^sam@/ })).toBeNull();
     expect(boxes().getByRole("button", { name: /^studio@me/ })).toBeTruthy();
+    // Typing leaves what was asked for, also after a tick.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find an inbox or folder" }), {
+      target: { value: "stud" },
+    });
+    const found = menu.getAllByRole("menuitemcheckbox").map((x) => x.textContent);
+    expect(found.every((x) => x?.includes(WORK))).toBe(true);
+    fireEvent.click(menu.getByText(WORK));
+    await act(async () => {});
+    expect(ticked(WORK)).toBe("false");
+    expect(menu.queryByText(SAM)).toBeNull();
   });
 
   it("offer the list of entries on All inboxes, which can't be hidden itself", async () => {
@@ -455,9 +465,89 @@ describe("finding and keeping up", () => {
     expect(ipc.syncMailIfDue).toHaveBeenCalledTimes(1);
     fireEvent.focus(window);
     expect(ipc.syncMailIfDue).toHaveBeenCalledTimes(2);
-    await press("Check now");
+    await press("Refresh");
     expect(ipc.syncMailNow).toHaveBeenCalledTimes(1);
   });
+
+  it("has the Calendar's Refresh, which waits while PM looks and not while it copies old mail", async () => {
+    const [a, b] = [account(SAM, 1), account(WORK, 11)];
+    ipc.mailOverview.mockResolvedValue([{ ...a, live: { ...live, reading: true } }, b]);
+    await show();
+    const refresh = () => screen.getByRole("button", { name: "Refresh" });
+    expect(refresh().getAttribute("aria-busy")).toBe("true");
+    await press("Refresh");
+    expect(ipc.syncMailNow).not.toHaveBeenCalled();
+    ipc.mailOverview.mockResolvedValue([{ ...a, live: { ...live, reading: true, more: true } }, b]);
+    cleanup();
+    await show();
+    expect(refresh().getAttribute("aria-busy")).toBeNull();
+    await press("Refresh");
+    expect(ipc.syncMailNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the folders every inbox has", () => {
+  const two = () => {
+    const [a, b] = [account(SAM, 1), account(WORK, 11)];
+    a.folders.push({ id: 3, name: "Sent", role: "sent", unread: 0 });
+    a.folders.push({ id: 4, name: "Spam", role: "junk", unread: 2 });
+    b.folders.push({ id: 14, name: "Spam", role: "junk", unread: 3, coming: true });
+    return [a, b];
+  };
+  const together = () => within(boxes().getByRole("list", { name: "Folders of All emails" }));
+
+  it("stand together above each inbox's own, and fold and hide", async () => {
+    ipc.mailOverview.mockResolvedValue(two());
+    await show();
+    const names = together()
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(names).toEqual(["Starred", "Sent", "Spam5 unread", "All mail"]);
+    await act(async () => fireEvent.click(together().getByRole("button", { name: /Spam/ })));
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "role", role: "junk" } }),
+    );
+    // Whose each mail is still has to be said.
+    expect(list().getByRole("button", { name: /Subject 2/ }).textContent).toContain(WORK);
+    await act(async () => fireEvent.click(together().getByRole("button", { name: "Starred" })));
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "flagged" } }),
+    );
+    fireEvent.click(boxes().getByRole("button", { name: "Folders of All emails" }));
+    expect(boxes().queryByRole("list", { name: "Folders of All emails" })).toBeNull();
+  });
+
+  it("aren't there twice for one inbox", async () => {
+    ipc.mailOverview.mockResolvedValue([two()[0]]);
+    await show();
+    expect(boxes().queryByText("All emails")).toBeNull();
+  });
+
+  it("say when they are empty that mail is still coming, and only then", async () => {
+    ipc.mailOverview.mockResolvedValue(two());
+    ipc.listMail.mockResolvedValue({ rows: [], next: null });
+    await show();
+    await act(async () => fireEvent.click(together().getByRole("button", { name: /Spam/ })));
+    expect(screen.getByText(/still copying your mail/)).toBeTruthy();
+    await act(async () => fireEvent.click(together().getByRole("button", { name: "Sent" })));
+    expect(screen.getByText("Nothing here.")).toBeTruthy();
+  });
+});
+
+it("shows how far the copying is, of all inboxes together", async () => {
+  const at = (have: number, minutes_left: number | null) => ({
+    ...live,
+    reading: true,
+    copying: { have, of: 4000, minutes_left },
+  });
+  ipc.mailOverview.mockResolvedValue([
+    { ...account(SAM, 1), live: at(3000, 5) },
+    { ...account(WORK, 11), live: at(1000, 45) },
+  ]);
+  await show();
+  const bar = screen.getByRole("progressbar", { name: "Copying your mail" });
+  expect(bar.getAttribute("aria-valuenow")).toBe("50");
+  expect(screen.getByText("4,000 of 8,000 mails copied, about 45 minutes left")).toBeTruthy();
 });
 
 describe("a Gmail account", () => {
@@ -485,7 +575,8 @@ describe("a Gmail account", () => {
     expect(mail()).not.toContain("Boat");
     expect(mail()).toContain("Bills");
     // All mail has the inbox's unread mail in it again, so it counts none.
-    expect(boxes().getByRole("button", { name: "All mail" }).textContent).toBe("All mail");
+    const own = within(boxes().getByRole("list", { name: `Folders of ${GMAIL}` }));
+    expect(own.getByRole("button", { name: "All mail" }).textContent).toBe("All mail");
   });
 
   it("names Gmail as the place for what PM can't show", async () => {

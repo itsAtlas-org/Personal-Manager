@@ -33,6 +33,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
       local_configured: false,
     }),
     getSettings: async () => null,
+    dueEventReminders: async () => [],
     routeFocusInput: async (text: string) => ({ kind: "ask", text }),
     onMainNavigate: async (handler: (to: { view: string; question?: string }) => void) => {
       m.navigate.mockImplementation(handler);

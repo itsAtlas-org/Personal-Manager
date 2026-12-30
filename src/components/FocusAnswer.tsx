@@ -3,7 +3,7 @@
 
 // What stands under the Focus box (#1446): the last question with the assistant's answer, and the ones
 // before it folded behind one small button. Or, for who likes it better (Atlas, 29-12-2026), all of them above
-// the box like messages: a choice in the Assistant tab. The same exchanges either way. The words are a model's,
+// the box like messages: a choice in the Assistant page in Settings. The same exchanges either way. The words are a model's,
 // written from everything PM holds, so only PM's own links work in them (`links="pm"`). What a chat looked up
 // on the web says so, and the pages it cites stand under it by the addresses the search returned.
 

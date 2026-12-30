@@ -17,7 +17,6 @@ import {
   formatState,
   linkAt,
   linkTarget,
-  newTable,
   openLinkPanel,
   removeLink,
   setLink,
@@ -31,6 +30,7 @@ import {
   arrowInTable,
   deleteSelectedTable,
   enterInTable,
+  insertTable,
   TABLE_COMMANDS,
   tabInTable,
 } from "./tables";
@@ -201,7 +201,7 @@ describe("tables", () => {
   const TABLE = "| A | B |\n|---|---|\n| on‸e | two |";
 
   it("puts a new one in, with the cursor in its first cell", () => {
-    expect(run("Text‸", newTable, type("Name"))).toBe(
+    expect(run("Text‸", insertTable(3, 3), type("Name"))).toBe(
       "Text\n\n| Name |     |     |\n| ---- | --- | --- |\n|      |     |     |\n|      |     |     |",
     );
   });

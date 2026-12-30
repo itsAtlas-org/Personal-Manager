@@ -22,7 +22,7 @@ use crate::sidecar::SidecarStatus;
 use crate::vault::hold::{HeldFor, VaultHold};
 use crate::{chat, db, index_only, pathguard, AppState, IndexHolder};
 
-use super::connectors::reindex_index_only_core;
+use super::connectors::{refuse_if_left_in_cloud, reindex_index_only_core};
 
 /// Marker for a rebuild started but not cleanly finished (crash-resume) — the ingest sibling of
 /// `DRIVE_SYNC_PENDING_KEY`. Written before the rebuild's first destructive statement and cleared
@@ -767,7 +767,8 @@ where
 /// the ones that restored a summary. Best-effort: a per-item failure is reported and counted, never fatal.
 /// Returns `(upgraded, skipped, failed)`.
 ///
-/// **What a failure leaves behind, honestly.** An item PM can't re-fetch (offline source, expired auth) is
+/// **What a failure leaves behind, honestly.** An item PM can't re-fetch (offline source, expired auth, a
+/// file only in the cloud whose folder may not download: [`refuse_if_left_in_cloud`]) is
 /// left exactly as it was — which since #371 means it keeps its existing full-body chunks rather than being
 /// knocked down to its ~500-char summary first. That is strictly better to search, but it does mean the
 /// next connector Sync will NOT heal it the way it used to: `summary_indexed` only fires for a row that
@@ -818,7 +819,11 @@ async fn upgrade_index_only_to_full_body(
             });
             continue;
         }
-        let outcome = match reindex_index_only_core(app, doc_id).await {
+        let read = match refuse_if_left_in_cloud(app, doc_id).await {
+            Ok(()) => reindex_index_only_core(app, doc_id).await,
+            Err(e) => Err(e),
+        };
+        let outcome = match read {
             Ok(_) => {
                 let state = app.state::<AppState>();
                 // Claim it for this pass in the same breath as loading it back. A transient failure here
@@ -1107,17 +1112,23 @@ pub async fn document_edit_text(app: AppHandle, doc_id: i64) -> Result<DocumentE
 }
 
 /// Save the editor's text over the document's own vault file. `base_hash` is the one the text was
-/// opened with (or the last save answered with).
+/// opened with (or the last save answered with); `title` a new title for it, if it is given one.
 #[tauri::command]
 pub async fn save_document_text(
     app: AppHandle,
     doc_id: i64,
     base_hash: String,
     text: String,
+    title: Option<String>,
 ) -> Result<DocumentWrite> {
     spawn_blocking_result("document save", move || {
-        let done =
-            ingest::edit::save_document_text(&app.state::<AppState>(), doc_id, &base_hash, &text)?;
+        let done = ingest::edit::save_document_text(
+            &app.state::<AppState>(),
+            doc_id,
+            &base_hash,
+            &text,
+            title.as_deref(),
+        )?;
         if let DocumentWrite::Saved { changed: true, .. } = &done {
             // What the last check said about this document it said about the old text.
             crate::duplicates::forget_document(&app, doc_id);

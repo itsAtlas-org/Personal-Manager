@@ -29,11 +29,13 @@ import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
 import { MICROSOFT_APPS } from "../lib/providerPages";
+import { syncItem, useSyncEnd, useSyncFailure, type SyncItem } from "../lib/syncQueue";
 import { useBusyRun } from "../lib/useBusyRun";
+import { SyncButton } from "./connectors/SyncButton";
 import type { TileTone } from "./connectors/AccountCard";
 import {
   AddByBrowser,
-  PartFoot,
+  PartBar,
   ServiceParts,
   SignInFirst,
   type AccountPart,
@@ -131,7 +133,7 @@ export function CalendarConnection({
   const meta = PROVIDER_META[provider];
   const { devMode } = useDevMode();
   const [overview, setOverview] = useState<CalendarOverview | null>(null);
-  const { busy, error, setError, run: runBusy } = useBusyRun();
+  const { busy, error: ownError, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
 
@@ -236,12 +238,15 @@ export function CalendarConnection({
     setNote,
   });
 
-  const sync = () =>
-    run("sync", async () => {
-      const n = await syncCalendar();
-      setNote(`Synced ${n} event${n === 1 ? "" : "s"}.`);
-      await refresh();
-    });
+  // "Sync now" goes through the queue, which reads each account by itself.
+  useSyncEnd("calendar", () => void refresh());
+  const failure = useSyncFailure(
+    "calendar",
+    accounts.map((a) => a.id),
+  );
+  const error = ownError ?? failure;
+  const syncOf = (a: CalendarAccount) =>
+    configured ? syncItem("calendar", a.id, `${meta.label} (${a.email ?? a.label})`) : undefined;
 
   // A connected Google account can still 403 because the Calendar API isn't enabled in the user's
   // Cloud project — surface that as an actionable enable-link rather than a raw wall of text.
@@ -265,7 +270,8 @@ export function CalendarConnection({
           attention: needs.join(". ") || null,
           // This row's own accounts: `overview.last_sync` can be another source's.
           lastSync: newest(accounts.map((a) => a.last_synced_at)),
-          syncing: busy === "sync" || syncing,
+          syncing,
+          syncs: accounts.flatMap((a) => syncOf(a) ?? []),
         },
   );
 
@@ -281,7 +287,7 @@ export function CalendarConnection({
           }
         : editingOf(a) === "needs_consent"
           ? { status: "Needs permission", tone: "attention" }
-          : busy === "sync" || syncing
+          : syncing
             ? { status: "Syncing…", tone: "busy" }
             : { status: shownWords(calendarsFor(a.id)), tone: "ok" };
 
@@ -293,17 +299,18 @@ export function CalendarConnection({
       : accounts.map((a) => ({
           account: a.email ?? a.label,
           ...tile(a),
+          sync: syncOf(a),
           body: (
             <AccountBlock
               account={a}
               calendars={calendarsFor(a.id)}
               configured={configured}
               busy={busy != null}
-              syncing={busy === "sync" || syncing}
+              syncing={syncing}
+              sync={syncOf(a)}
               onToggle={toggle}
               onToggleQuiet={toggleQuiet}
               onSetKind={setKind}
-              onSync={sync}
               onDisconnect={() => setConfirmEmail(a.email)}
             >
               {configured && a.email != null && (
@@ -491,7 +498,7 @@ function AccountBlock({
   onToggle,
   onToggleQuiet,
   onSetKind,
-  onSync,
+  sync,
   onDisconnect,
   children,
 }: {
@@ -504,7 +511,7 @@ function AccountBlock({
   onToggle: (cal: Calendar, on: boolean) => void;
   onToggleQuiet: (cal: Calendar, on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
-  onSync: () => void;
+  sync: SyncItem | undefined;
   onDisconnect: () => void;
   children?: ReactNode;
 }) {
@@ -515,6 +522,25 @@ function AccountBlock({
   const unreachable = account.state !== "ok";
   return (
     <>
+      <PartBar
+        status={
+          configured &&
+          (account.last_synced_at
+            ? `Last synced ${formatWhen(account.last_synced_at)}`
+            : "Not synced yet")
+        }
+      >
+        {sync && <SyncButton item={sync} syncing={syncing} disabled={busy} />}
+        <Button
+          variant="tertiary"
+          size="sm"
+          onClick={onDisconnect}
+          disabled={busy || account.email == null}
+          className="hover:text-st-due"
+        >
+          Disconnect
+        </Button>
+      </PartBar>
       {/* An account left from a sign-in that has since been cleared (an older PM cleared the Microsoft
           client without removing Outlook calendars) can't sync, and still has to be removable.
           Disconnect needs no client. */}
@@ -535,39 +561,18 @@ function AccountBlock({
                 ". The last sync didn’t reach the end of this calendar. Nothing was removed, and the next sync picks up the rest."}
             </p>
           )}
-          <CalendarPicks
-            calendars={calendars}
-            busy={busy}
-            onToggle={onToggle}
-            onToggleQuiet={onToggleQuiet}
-            onSetKind={onSetKind}
-          />
-          {children}
+          <div className="conn-body">
+            <CalendarPicks
+              calendars={calendars}
+              busy={busy}
+              onToggle={onToggle}
+              onToggleQuiet={onToggleQuiet}
+              onSetKind={onSetKind}
+            />
+            {children}
+          </div>
         </>
       )}
-      <PartFoot
-        status={
-          configured &&
-          (account.last_synced_at
-            ? `Last synced ${formatWhen(account.last_synced_at)}`
-            : "Not synced yet")
-        }
-      >
-        {configured && (
-          <Button size="sm" onClick={onSync} disabled={busy || syncing}>
-            {syncing ? "Syncing…" : "Sync now"}
-          </Button>
-        )}
-        <Button
-          variant="tertiary"
-          size="sm"
-          onClick={onDisconnect}
-          disabled={busy || account.email == null}
-          className="hover:text-st-due"
-        >
-          Disconnect
-        </Button>
-      </PartFoot>
     </>
   );
 }

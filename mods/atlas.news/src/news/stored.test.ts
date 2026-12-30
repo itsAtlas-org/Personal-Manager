@@ -269,9 +269,25 @@ describe("briefings", () => {
 
   it("come back as they were written", () => {
     const week = briefing({ cutShort: true, model: "" });
-    const all = { day: briefing(), week, tried: { day: NOW, week: NOW - 1 } };
+    const all = { day: briefing(), week, tried: { day: NOW, week: NOW - 1 }, asked: null };
     expect(value(readBriefings(stored(writeBriefings(all))))).toEqual(all);
     expect(value(readBriefings({ v: 1 }))).toEqual(NO_BRIEFINGS);
+  });
+
+  it("say which one the model was asked for, only when every story of it can be read", () => {
+    const stories = briefing().points[0].refs;
+    const asked = { span: "day" as const, at: NOW, stories };
+    const all = { ...NO_BRIEFINGS, asked };
+    expect(value(readBriefings(stored(writeBriefings(all))))).toEqual(all);
+    for (const wrong of [
+      null,
+      { ...asked, span: "month" },
+      { ...asked, at: "now" },
+      { ...asked, stories: "eff" },
+      { ...asked, stories: [...stories, { ...stories[0], url: "https://example.org/a" }] },
+    ]) {
+      expect(value(readBriefings({ v: 1, asked: wrong }))).toEqual(NO_BRIEFINGS);
+    }
   });
 
   it("have not been tried when what says so is nonsense", () => {

@@ -13,6 +13,7 @@ import {
   PmAnswerError,
   PmError,
   complete,
+  keptCompletion,
   connectPm,
   fetchText,
   getStored,
@@ -161,7 +162,23 @@ describe("complete", () => {
   });
 
   it("refuses an answer without text", async () => {
-    await memoryPm({ answers: { "ai.complete": { truncated: false } } });
+    await memoryPm({ answers: { "ai.complete": { truncated: false }, "ai.kept": {} } });
     expect(await failure(complete(messages, 50))).toBeInstanceOf(PmAnswerError);
+    expect(await failure(keptCompletion("day.1"))).toBeInstanceOf(PmAnswerError);
+  });
+
+  it("names an answer PM is to keep, and gets it by that name", async () => {
+    const text = { text: "Something.", truncated: false, model: "a/model" };
+    const pm = await memoryPm({ answers: { "ai.complete": text, "ai.kept": { running: true } } });
+    await complete(messages, 50, "day.1");
+    expect(await keptCompletion("day.1")).toBe("running");
+    expect(pm.calls.map((c) => c.args)).toEqual([
+      { messages, maxTokens: 50, keep: "day.1" },
+      { keep: "day.1" },
+    ]);
+    pm.answer("ai.kept", text);
+    expect(await keptCompletion("day.1")).toEqual(text);
+    pm.answer("ai.kept", null);
+    expect(await keptCompletion("day.1")).toBeNull();
   });
 });

@@ -19,7 +19,6 @@ import {
   linkGoogleContacts,
   stopContactsSyncing,
   switchContactsToCopyOnce,
-  syncContactsNow,
 } from "../lib/ipc";
 import { canSendTo, providerCompany } from "../lib/contactsProvider";
 import {
@@ -51,9 +50,11 @@ import type {
   ContactsSyncStatus,
 } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
+import { useSyncEnd } from "../lib/syncQueue";
 import { ContactsListsChoice } from "./ContactsListsChoice";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
-import { contactsTile } from "./connectors/tiles";
+import { SyncButton } from "./connectors/SyncButton";
+import { contactsSync, contactsTile } from "./connectors/tiles";
 import { useOnBoard } from "./connectors/board";
 import {
   AddByBrowser,
@@ -166,11 +167,7 @@ export function ContactsConnection({
       contacts.reload();
     });
 
-  const syncNow = (email: string) =>
-    run(`sync:${email}`, async () => {
-      await syncContactsNow(email);
-      contacts.reloadSettling();
-    });
+  useSyncEnd("google-contacts", contacts.reloadSettling);
 
   const asks = useContactsAsks({
     provider: "google",
@@ -214,6 +211,7 @@ export function ContactsConnection({
               .join(". ") || null,
           lastSync: newest(linked.map((a) => statusOf(a)?.last_synced_at)),
           syncing: statuses.some((s) => s.syncing),
+          syncs: configured ? linked.flatMap((a) => contactsSync(a, statusOf(a)) ?? []) : [],
         },
   );
 
@@ -221,7 +219,8 @@ export function ContactsConnection({
     loaded || error
       ? accounts.map((a) => ({
           account: a.email,
-          ...contactsTile(a, statusOf(a), busy),
+          ...contactsTile(a, statusOf(a)),
+          sync: configured ? contactsSync(a, statusOf(a)) : undefined,
           body: (
             <AccountBlock
               account={a}
@@ -236,7 +235,6 @@ export function ContactsConnection({
               onSendOn={() => asks.turnOn(a, a.sending === "paused")}
               onAskAgain={() => asks.turnOn(a, false)}
               onSendOff={() => asks.sendOff(a.email)}
-              onSync={() => syncNow(a.email)}
               onPause={(paused) => asks.setPaused(a, paused)}
               onLists={(mode) => asks.listsChosen(a, mode)}
               onRemove={() => setRemoving(a)}
@@ -255,7 +253,7 @@ export function ContactsConnection({
     >
       <ServiceParts
         service="contacts"
-        title="Contacts"
+        title="Google Contacts"
         about={{ title: "What does Contacts do?", body: <p>{CONTACTS_BLURB}</p> }}
         parts={parts}
         add={(account) =>
@@ -412,7 +410,6 @@ export function AccountBlock({
   onSendOn,
   onAskAgain,
   onSendOff,
-  onSync,
   onPause,
   onLists,
   onRemove,
@@ -438,7 +435,6 @@ export function AccountBlock({
   onSendOn?: () => void;
   onAskAgain?: () => void;
   onSendOff?: () => void;
-  onSync: () => void;
   /** The Sync switch: `true` to pause. */
   onPause: (paused: boolean) => void;
   onLists: (mode: ContactsListsMode) => void;
@@ -459,12 +455,13 @@ export function AccountBlock({
   // Two providers' rows at one address must not share a radio group.
   const radios = `contacts-mode-${google ? "" : `${a.provider}-`}${a.email}`;
   const paused = a.paused_since !== null;
+  const sync = configured ? contactsSync(a, status) : undefined;
   const syncId = `contacts-sync-${a.provider}-${a.email}`;
   return (
     <div>
-      <div className="mt-1 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          {title && <span className="block truncate text-sm text-ink2">{title}</span>}
+      {title && <h4 className="text-sm font-semibold text-ink">{title}</h4>}
+      <div className="conn-bar">
+        <div className="min-w-0 flex-1 basis-40">
           {/* Status lines are never folded: a sign-out or an offline account must be seen. */}
           {line && (
             <p
@@ -487,11 +484,7 @@ export function AccountBlock({
               {busy === `link:${a.email}` ? waitingFor : "Reconnect"}
             </Button>
           )}
-          {live && !reconnect && !paused && (
-            <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onSync}>
-              {busy === `sync:${a.email}` || status?.syncing ? "Syncing…" : "Sync now"}
-            </Button>
-          )}
+          {sync && <SyncButton item={sync} syncing={status?.syncing} disabled={anyBusy} />}
           <Popover
             ariaLabel={`Actions for ${a.email}`}
             trigger={({ open, toggle }) => (
@@ -556,102 +549,111 @@ export function AccountBlock({
         </div>
       )}
 
-      {live && (
-        <div className="conn-row">
-          <span id={syncId} className="text-sm text-ink2">
-            Sync
-          </span>
-          <span className="flex shrink-0 items-center gap-2">
-            <span className="text-xs text-ink3">{paused ? SYNC_WORDS.paused : SYNC_WORDS.on}</span>
-            <Toggle
-              checked={!paused}
-              aria-labelledby={syncId}
-              // Not `disabled` while busy, here and at the other switch and choices: a question that
-              // was answered gives focus back to them as the work begins.
-              busy={anyBusy}
-              disabled={reconnect}
-              onChange={(next) => onPause(!next)}
-            />
-          </span>
-        </div>
-      )}
-
-      {a.mode !== null && (
-        <ContactsModeChoice
-          name={radios}
-          provider={a.provider}
-          legend="How PM uses them"
-          current={a.mode}
-          onSelect={onSwitchMode}
-          // Only where the choice can be made: without Google sign-in set up it is disabled.
-          liveNote={
-            a.mode === "once" && configured
-              ? switchingToLive
-                ? waitingFor
-                : apple
-                  ? passwordHeld
-                    ? undefined
-                    : APPLE_LIVE_NEEDS_PASSWORD
-                  : signsInAgainWords(a.provider)
-              : undefined
-          }
-          busy={anyBusy}
-          onceDisabled={reconnect && a.mode === "live"}
-          liveDisabled={!configured}
-        />
-      )}
-
-      {a.mode !== null && <ContactsListsChoice account={a} busy={anyBusy} onChoose={onLists} />}
-
-      {live && a.signed_in && canSendTo(a.provider) && (
-        <div
-          className="conn-group"
-          data-help={apple ? "settings-apple-writing" : "settings-contacts-writing"}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-1">
-              <span id={labelId} className="text-sm text-ink2">
-                {sendSwitchWords(a.provider)}
+      <div className="conn-body">
+        <div>
+          {live && (
+            <div className="conn-row">
+              <span id={syncId} className="text-sm text-ink2">
+                Sync
               </span>
-              <Explain title="What does PM send?">
-                <p>{consentNote(a.provider)}</p>
-              </Explain>
-            </span>
-            <span className="flex shrink-0 items-center gap-2">
-              <span className="text-xs text-ink3">{SENDING_WORDS[sending]}</span>
-              <Toggle
-                checked={sending === "on" || sending === "needs_consent"}
-                aria-labelledby={labelId}
-                busy={anyBusy}
-                disabled={reconnect || paused}
-                onChange={(next) => (next ? onSendOn?.() : onSendOff?.())}
-              />
-            </span>
-          </div>
-          {paused && <p className="text-xs text-ink3">{SENDING_WAITS}</p>}
-          {sending === "needs_consent" && !paused && (
-            <div>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-disabled={anyBusy || undefined}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                onClick={() => {
-                  if (!anyBusy) onAskAgain?.();
-                }}
-              >
-                {busy === `sending:${a.email}` ? "Waiting for Google…" : "Ask Google again…"}
-              </Button>
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="text-xs text-ink3">
+                  {paused ? SYNC_WORDS.paused : SYNC_WORDS.on}
+                </span>
+                <Toggle
+                  checked={!paused}
+                  aria-labelledby={syncId}
+                  // Not `disabled` while busy, here and at the other switch and choices: a question that
+                  // was answered gives focus back to them as the work begins.
+                  busy={anyBusy}
+                  disabled={reconnect}
+                  onChange={(next) => onPause(!next)}
+                />
+              </span>
             </div>
           )}
-          {/* Beside the switch, never folded: it is what turning it on lets PM do. The whole list is
-              behind the ?. */}
-          <p className="text-xs text-ink3">
-            {!apple && sending !== "on" && `${GOOGLE_WILL_ASK} `}
-            {consentShort(a.provider)}
-          </p>
+
+          {a.mode !== null && (
+            <ContactsModeChoice
+              name={radios}
+              provider={a.provider}
+              legend="How PM uses them"
+              current={a.mode}
+              onSelect={onSwitchMode}
+              // Only where the choice can be made: without Google sign-in set up it is disabled.
+              liveNote={
+                a.mode === "once" && configured
+                  ? switchingToLive
+                    ? waitingFor
+                    : apple
+                      ? passwordHeld
+                        ? undefined
+                        : APPLE_LIVE_NEEDS_PASSWORD
+                      : signsInAgainWords(a.provider)
+                  : undefined
+              }
+              busy={anyBusy}
+              onceDisabled={reconnect && a.mode === "live"}
+              liveDisabled={!configured}
+            />
+          )}
         </div>
-      )}
+        {a.mode !== null && (
+          <div>
+            <ContactsListsChoice account={a} busy={anyBusy} onChoose={onLists} />
+
+            {live && a.signed_in && canSendTo(a.provider) && (
+              <div
+                className="conn-group"
+                data-help={apple ? "settings-apple-writing" : "settings-contacts-writing"}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span id={labelId} className="text-sm text-ink2">
+                      {sendSwitchWords(a.provider)}
+                    </span>
+                    <Explain title="What does PM send?">
+                      <p>{consentNote(a.provider)}</p>
+                    </Explain>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs text-ink3">{SENDING_WORDS[sending]}</span>
+                    <Toggle
+                      checked={sending === "on" || sending === "needs_consent"}
+                      aria-labelledby={labelId}
+                      busy={anyBusy}
+                      disabled={reconnect || paused}
+                      onChange={(next) => (next ? onSendOn?.() : onSendOff?.())}
+                    />
+                  </span>
+                </div>
+                {paused && <p className="text-xs text-ink3">{SENDING_WAITS}</p>}
+                {sending === "needs_consent" && !paused && (
+                  <div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-disabled={anyBusy || undefined}
+                      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                      onClick={() => {
+                        if (!anyBusy) onAskAgain?.();
+                      }}
+                    >
+                      {busy === `sending:${a.email}` ? "Waiting for Google…" : "Ask Google again…"}
+                    </Button>
+                  </div>
+                )}
+                {/* Beside the switch, never folded: it is what turning it on lets PM do. The whole list is
+              behind the ?. */}
+                <p className="text-xs text-ink3">
+                  {!apple && sending !== "on" && `${GOOGLE_WILL_ASK} `}
+                  {consentShort(a.provider)}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

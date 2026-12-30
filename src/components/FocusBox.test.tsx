@@ -9,7 +9,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AssistantProposed,
+  CalendarEvent,
   FocusExchange,
+  FocusOrdered,
   FocusRoute,
   FocusTalk,
   PmGuide,
@@ -116,7 +118,9 @@ import { ThemeProvider } from "../theme";
 const onAsk = vi.fn<(text: string) => void | Promise<void>>();
 const onOpenProject = vi.fn<(project: string) => void | Promise<void>>();
 const onResolved = vi.fn();
+const onCalendar = vi.fn();
 
+/** The small briefing window has no Calendar to go to. */
 const show = (compact = false) =>
   render(
     <ThemeProvider>
@@ -124,6 +128,7 @@ const show = (compact = false) =>
         onAsk={onAsk}
         onOpenProject={onOpenProject}
         onResolved={onResolved}
+        onCalendar={compact ? undefined : onCalendar}
         compact={compact}
       />
     </ThemeProvider>,
@@ -294,6 +299,66 @@ describe("the Focus box", () => {
     await type("add something else", change("add something else"));
     expect(screen.getByRole("group", { name: /Something else/ })).toBeTruthy();
     expect(screen.queryByText(/left out/)).toBeNull();
+  });
+
+  describe("a line about the calendar (#1447)", () => {
+    const event = (id: string, summary: string) =>
+      ({
+        id,
+        summary,
+        start: "2031-01-02T15:30:00",
+        end: "2031-01-02T16:00:00",
+        all_day: false,
+      }) as CalendarEvent;
+    const at = { day: "2031-01-03", start: "10:00", end: null };
+    const move = (...events: CalendarEvent[]): FocusOrdered => ({
+      result: "move_event",
+      events,
+      at,
+    });
+
+    it("shows where the event would go, and the Calendar moves it after a yes", async () => {
+      m.ordered = move(event("e1", "Dentist"));
+      show();
+      await type("move the dentist to Friday at 10", change("move the dentist to Friday at 10"));
+      const yes = await screen.findByRole("button", { name: "Move it" });
+      const said = screen.getAllByText(/^Move/)[0].textContent;
+      expect(said).toMatch(/02-01-2031 .*3:30.* → 03-01-2031 .*10:00/);
+      expect(onCalendar).not.toHaveBeenCalled();
+      await act(async () => void fireEvent.click(yes));
+      expect(onCalendar).toHaveBeenCalledWith({ kind: "move", event: event("e1", "Dentist"), at });
+      expect(line().value).toBe("");
+      expect(screen.queryByRole("button", { name: "Move it" })).toBeNull();
+    });
+
+    it("asks which event, and does nothing after a no", async () => {
+      m.ordered = move(event("e1", "Harbour meeting"), event("e2", "Garden meeting"));
+      show();
+      await type("move the meeting", change("move the meeting"));
+      const garden = await screen.findByRole("button", { name: /^Garden meeting/ });
+      await act(async () => void fireEvent.click(garden));
+      expect(screen.getByText("Garden meeting")).toBeTruthy();
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "No" })));
+      expect(screen.queryByText("Garden meeting")).toBeNull();
+      expect(onCalendar).not.toHaveBeenCalled();
+    });
+
+    it("opens a new event in the Calendar, and saves nothing itself", async () => {
+      m.ordered = { result: "new_event", title: "Lunch", at };
+      show();
+      await type("add an event lunch", change("add an event lunch"));
+      const open = await screen.findByRole("button", { name: "Open in Calendar" });
+      await act(async () => void fireEvent.click(open));
+      expect(onCalendar).toHaveBeenCalledWith({ kind: "add", title: "Lunch", at });
+    });
+
+    it("sends the small window's person to PM's own", async () => {
+      m.ordered = move(event("e1", "Dentist"));
+      show(true);
+      await type("move the dentist", change("move the dentist"));
+      expect(screen.getByRole("status").textContent).toMatch(/this small one can't/);
+      expect(screen.queryByRole("button", { name: "Move it" })).toBeNull();
+    });
   });
 
   it("keeps the line, and says why, when the question was refused", async () => {
@@ -599,7 +664,7 @@ describe("a question for the assistant", () => {
     show();
     await screen.findByText("Rest.");
     expect(screen.queryByRole("log")).toBeNull();
-    // As the Assistant tab does it, with this box still on the page.
+    // As the Assistant page in Settings does it, with this box still on the page.
     act(() => writeFocusReplies("texting"));
     const messages = screen.getByRole("log");
     expect(messages.textContent).toMatch(/what is due\?.*The budget\..*and then\?.*Rest\./);

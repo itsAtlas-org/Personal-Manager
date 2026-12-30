@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { assistantWaiting, decideAssistantChanges, onAssistantChanged } from "../../lib/ipc";
 import type { AssistantEntry } from "../../lib/types";
-import { Button, Callout, Card } from "../ui";
+import { Button, Callout, SectionLabel } from "../ui";
 import { canEdit, ChangeEditor } from "./ChangeEditor";
 import { ChangeText, MovedOn } from "./ChangeText";
 import { origin } from "./changeWords";
@@ -17,7 +17,7 @@ const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
     title: "Tasks",
     has: ({ change }) => change.kind.endsWith("_task") || change.kind === "task_status",
   },
-  { title: "Milestones", has: ({ change }) => change.kind.startsWith("milestone_") },
+  { title: "Milestones", has: ({ change }) => /^(add_)?milestone/.test(change.kind) },
   { title: "Reminders", has: ({ change }) => /^(quiet_|resolve_)/.test(change.kind) },
 ];
 
@@ -61,24 +61,36 @@ export function AssistantWaiting() {
 
   if (entries.length === 0) return error ? <Callout size="md">{error}</Callout> : null;
   return (
-    <section aria-labelledby="assistant-waiting" aria-busy={busy} data-help="assistant-waiting">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id="assistant-waiting" className="pm-h2 mr-auto">
-          Waiting for your yes <span className="font-num text-ink3">{entries.length}</span>
-        </h2>
-        {entries.length > 1 && (
-          <>
-            <Button variant="primary" disabled={busy} onClick={() => void decide(entries, true)}>
-              Yes to all
-            </Button>
-            <Button variant="tertiary" disabled={busy} onClick={() => void decide(entries, false)}>
-              No to all
-            </Button>
-          </>
-        )}
-      </div>
+    <section
+      id="sec-assistant-waiting"
+      data-settings-section
+      aria-labelledby="assistant-waiting"
+      aria-busy={busy}
+      data-help="assistant-waiting"
+    >
+      <SectionLabel
+        id="assistant-waiting"
+        action={
+          entries.length > 1 && (
+            <div className="flex gap-2">
+              <Button variant="primary" disabled={busy} onClick={() => void decide(entries, true)}>
+                Yes to all
+              </Button>
+              <Button
+                variant="tertiary"
+                disabled={busy}
+                onClick={() => void decide(entries, false)}
+              >
+                No to all
+              </Button>
+            </div>
+          )
+        }
+      >
+        Waiting for your yes <span className="font-num text-ink3">{entries.length}</span>
+      </SectionLabel>
       {error && <Callout className="mt-3">{error}</Callout>}
-      <Card className="mt-3 divide-y divide-rule px-4">
+      <div className="mt-3 divide-y divide-rule">
         {GROUPS.map(({ title, has }) => {
           const group = entries.filter(has);
           if (group.length === 0) return null;
@@ -152,7 +164,7 @@ export function AssistantWaiting() {
             </div>
           );
         })}
-      </Card>
+      </div>
     </section>
   );
 }

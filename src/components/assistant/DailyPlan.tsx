@@ -21,7 +21,7 @@ import { limitFieldText, parseLimit } from "../../lib/dailyLimit";
 import { formatClock, formatDateTime, shortModel } from "../../lib/format";
 import type { ComparedPlan, DayPlanState, RouteRow } from "../../lib/types";
 import { DayPlan } from "../DayPlan";
-import { Button, Callout, Card, Input, Select, Skeleton } from "../ui";
+import { Button, Callout, Card, Input, SectionLabel, Select, Skeleton } from "../ui";
 
 /** The hours a day can begin at. */
 const HOURS = Array.from({ length: 12 }, (_, h) => h);
@@ -62,17 +62,27 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
   const first = now !== null && now.plan === null;
   const failed = error ?? (now?.plan?.current ? null : now?.error);
   return (
-    <section aria-labelledby="assistant-plan" aria-busy={busy} data-help="assistant-plan">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 id="assistant-plan" className="pm-h2 mr-auto">
-          Daily plan
-        </h2>
-        {now && !first && (
-          <Button variant="tertiary" disabled={busy || !now.estimate} onClick={() => void plan()}>
-            {busy ? "Planning…" : "Plan again"}
-          </Button>
-        )}
-      </div>
+    <section
+      id="sec-assistant-plan"
+      className="@container"
+      data-settings-section
+      aria-labelledby="assistant-plan"
+      aria-busy={busy}
+      data-help="assistant-plan"
+    >
+      <SectionLabel
+        id="assistant-plan"
+        action={
+          now &&
+          !first && (
+            <Button variant="tertiary" disabled={busy || !now.estimate} onClick={() => void plan()}>
+              {busy ? "Planning…" : "Plan again"}
+            </Button>
+          )
+        }
+      >
+        Daily plan
+      </SectionLabel>
       {failed && (
         <Callout size="md" className="mt-3">
           {failed}
@@ -80,7 +90,7 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
       )}
       {!now && !error && <Skeleton className="mt-3 h-40 w-full" />}
       {now && (
-        <Card className="mt-3 grid gap-4 p-4">
+        <div className="mt-3 grid gap-4">
           {now.plan ? (
             <div>
               <DayPlan plan={now.plan} />
@@ -114,7 +124,7 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
             </p>
             <Choices now={now} disabled={busy} onChange={(h, l) => take(setAssistantPlan(h, l))} />
           </div>
-        </Card>
+        </div>
       )}
       {devMode && now?.estimate && <Compare />}
     </section>

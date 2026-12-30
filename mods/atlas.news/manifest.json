@@ -2,8 +2,8 @@
   "id": "atlas.news",
   "name": "News",
   "description": "News on the topics you choose, read straight from each publisher, with optional AI briefings. Fetches only while its tab is open.",
-  "version": "1.3.0",
-  "apiVersion": { "min": "1.5", "target": "1.5" },
+  "version": "1.4.0",
+  "apiVersion": { "min": "1.10", "target": "1.10" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -52,7 +52,7 @@
       {
         "id": "news-briefing",
         "title": "AI briefings",
-        "body": "A briefing sums up the last day or week in a few lines, and each line links to the stories it came from. It is written by your Background model (Settings > AI & Models), so it can be wrong: open the story before you rely on it.\nThe model is given headlines and short summaries from Global Voices, GOV.UK, EFF and arXiv, the sources whose licences allow it. Stories from Press Information Bureau and TLDR are never sent to it.\nBriefings are off until you turn them on, when you first choose your topics or later under Sources. You can write one when you want it, or have News write them by itself when you open this tab: it tries at most once a day for today's and once in 7 days for the week's. If your model is a paid one, each try can cost a little, even when no briefing comes of it."
+        "body": "A briefing sums up the last day or week in a few lines, and each line links to the stories it came from. It is written by your Background model (Settings > AI & Models), so it can be wrong: open the story before you rely on it.\nThe model is given headlines and short summaries from Global Voices, GOV.UK, EFF and arXiv, the sources whose licences allow it. Stories from Press Information Bureau and TLDR are never sent to it.\nBriefings are off until you turn them on, when you first choose your topics or later under Sources. You can write one when you want it, or have News write them by itself when you open this tab: it tries at most once a day for today's and once in 7 days for the week's. You can leave this tab while one is being written: PM keeps the answer until you open News again, or until PM closes or locks. If your model is a paid one, each try can cost a little, even when no briefing comes of it."
       }
     ]
   },
