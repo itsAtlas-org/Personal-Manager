@@ -14,6 +14,10 @@ export const HOLD_MS = 500;
 export const isDictationKey = (e: KeyboardEvent): boolean =>
   (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && isLetterKey(e, "d");
 
+/** Undo, as every text box has it. */
+export const isUndoKey = (e: KeyboardEvent): boolean =>
+  (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && isLetterKey(e, "z");
+
 export const isReleaseOf = (e: KeyboardEvent): boolean =>
   e.key === "Control" || e.key === "Meta" || e.key === "Shift" || isLetterKey(e, "d");
 

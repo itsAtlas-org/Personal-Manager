@@ -1017,7 +1017,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-voice-tidy": {
     title: "Tidy up what you said",
-    body: "Off until you turn it on. After you stop speaking into a text box, your Background model takes out “um”s and repeated words and mends punctuation and broken sentences. The line under the switch says which model that is, and who reads your words when it is in the cloud. ‘Back to what I said’ beside the box undoes it, and so does undoing in the box itself. Typing on before it is ready leaves your words as they are. Kept on this computer only.",
+    body: "Off until you turn it on. After you stop speaking into a text box, your Background model takes out “um”s and repeated words and mends punctuation and broken sentences. The line under the switch says which model that is, and who reads your words when it is in the cloud. ‘Back to what I said’ beside the box undoes it, and so does Ctrl+Z (⌘Z on a Mac) right after it. Typing on before it is ready leaves your words as they are. Kept on this computer only.",
   },
   "settings-voice-model": {
     title: "Speech model on this computer",

@@ -60,6 +60,8 @@ export class Writer {
   private all = "";
   /** The same as it was spoken, once a clean text has its place. */
   private spoken: string | null = null;
+  /** All that stood in the box right after that. */
+  private then = "";
   /** Where it begins, in a typed box, and what stands before the first word. */
   private readonly from: number;
   private readonly first: string;
@@ -101,13 +103,16 @@ export class Writer {
     return true;
   }
 
-  /** Puts a clean text in the place of all that was said. False when that isn't there any more. */
+  /** Puts a clean text in the place of all that was said. False when that isn't there any more, or was clean
+   *  already. */
   tidy(text: string): boolean {
     const clean = this.first + this.hold(oneLine(text))[0];
-    if (!this.wrote || !this.fits(clean) || !this.replace(this.all, clean)) return false;
+    if (!this.wrote || clean === this.all || !this.fits(clean)) return false;
+    if (!this.replace(this.all, clean)) return false;
     this.spoken = this.all;
     this.all = clean;
     this.tail = "";
+    this.then = this.text();
     return true;
   }
 
@@ -119,7 +124,14 @@ export class Writer {
   /** Whether the box's own undo has brought back what was said. */
   get isUndone(): boolean {
     const { spoken, all } = this;
-    return spoken !== null && this.places(all).length === 0 && this.places(spoken).length > 0;
+    if (spoken === null || this.places(spoken).length === 0) return false;
+    // The clean text may be a piece of the other.
+    return spoken.includes(all) || this.places(all).length === 0;
+  }
+
+  /** Nothing in the box has changed since the clean text went in. */
+  get isLatest(): boolean {
+    return this.spoken !== null && this.text() === this.then;
   }
 
   /** Puts back what was said, wherever the user is in the box by now, and leaves them there. False when the
@@ -128,8 +140,10 @@ export class Writer {
     const { field, spoken, all } = this;
     const at = spoken !== null && this.fits(spoken) ? this.place() : null;
     if (spoken === null || !at) return false;
-    const moved = (offset: number) =>
-      offset >= at.from + all.length ? offset + spoken.length - all.length : null;
+    const moved = (offset: number) => {
+      if (offset <= at.from) return offset;
+      return offset >= at.from + all.length ? offset + spoken.length - all.length : null;
+    };
     if (isTyped(field)) {
       const { selectionStart: start, selectionEnd: end } = field;
       field.setSelectionRange(at.from, at.from + all.length);
@@ -139,14 +153,14 @@ export class Writer {
     } else if (at.node) {
       const selection = field.ownerDocument.getSelection();
       const cursor = this.cursor();
-      const to = cursor?.node === at.node ? moved(cursor.offset) : null;
-      const length = at.node.length + spoken.length - all.length;
+      const here = cursor?.node === at.node;
+      const to = cursor && here ? moved(cursor.offset) : (cursor?.offset ?? null);
+      const node = cursor?.node ?? at.node;
+      const length = node.length + (here ? spoken.length - all.length : 0);
       selection?.setBaseAndExtent(at.node, at.from, at.node, at.from + all.length);
       this.insert(spoken);
-      // Where the editor has kept its text as one.
-      if (to !== null && at.node.isConnected && at.node.length === length) {
-        selection?.collapse(at.node, to);
-      }
+      // Where the editor has kept that text as one.
+      if (to !== null && node.isConnected && node.length === length) selection?.collapse(node, to);
     }
     this.all = spoken;
     this.spoken = null;
@@ -189,7 +203,9 @@ export class Writer {
 
   /** The words are over: a space, when they went in right before a word. */
   end(): void {
-    if (this.wrote && /^[\p{L}\p{N}]/u.test(this.after())) this.insert(" ");
+    // The user may have put the cursor somewhere else since.
+    const behind = this.wrote && this.before().endsWith(this.all);
+    if (behind && /^[\p{L}\p{N}]/u.test(this.after())) this.insert(" ");
   }
 
   /** In a box of one line (a title, a search) a full stop at the end is left out until more follows. */
@@ -239,6 +255,10 @@ export class Writer {
       .getSelection()
       ?.setBaseAndExtent(at.node, at.offset - back, at.node, at.offset);
     return true;
+  }
+
+  private text(): string {
+    return isTyped(this.field) ? this.field.value : plain(this.field.textContent ?? "");
   }
 
   private before(): string {

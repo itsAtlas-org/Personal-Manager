@@ -148,7 +148,6 @@ class Session {
     }
     // Ended before Rust had given it a number.
     if (this.asked) this.tell(this.asked);
-    if (this.tidying && this.asked !== "drop") this.tell("tidy");
   }
 
   /** Go on with the one Rust has under this number, which is at its last words. */
@@ -382,7 +381,14 @@ export class Dictation {
     this.putAway();
   };
 
-  /** The box's own undo does the same as {@link untidy}, and then there is nothing to go back to. */
+  /** Whether undoing, in the box the user is in, means {@link untidy}: the clean text is the last thing that
+   *  went into it. */
+  readonly undoes = (): boolean => {
+    const { tidied } = this.board.state;
+    return tidied !== null && isIn(tidied.field) && tidied.isLatest;
+  };
+
+  /** The box's own undo may do the same, and then there is nothing to go back to. */
   readonly look = (): void => {
     if (this.board.state.tidied?.isUndone) this.keep();
   };

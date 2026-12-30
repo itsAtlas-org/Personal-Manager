@@ -1875,7 +1875,7 @@ Tidying up what the person dictated, which is off until they turn it on, is one 
 their Background list that can answer, with no walk and no second attempt (`FirstAsked::ask`; `tidied` in
 `commands/voice.rs`). It holds the words they spoke into that box and nothing else of PM's, and it is made only once
 the page has said that its sign names who reads them (`Dictation::tidy`): no answer within two seconds, a box the
-person has left or a word they typed since, and nothing is sent. The answer is untrusted: PM takes it only when it
+person has left for another place in PM or a word they typed since, and nothing is sent. The answer is untrusted: PM takes it only when it
 still says what they did (`speech::tidy::kept`), and what they said stays one press away.
 
 Where the person lets PM decide when to search the web, a chat message makes one request of its own

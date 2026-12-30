@@ -608,14 +608,55 @@ describe("tidying up what was said", () => {
     box("Other").select();
     say({ kind: "over", why: null, again: null });
     expect(box("Other").value).toBe("A title");
+    expect(box().value).toBe("um call the the bankers");
   });
 
-  it("needs no button for the way back: the box's own undo is one, and says so", async () => {
+  it("asks nobody while the cursor is in another box", async () => {
+    await open();
+    await begin();
+    say({ kind: "level", level: 0.5 });
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "words", done: ["um call the the bank"], text: "" });
+    // Without a word to the page, as a box that takes the cursor by itself.
+    const other = box("Other");
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(other);
+    say({ kind: "tidying", sent_to: "Anthropic" });
+    expect(ipc.tidyDictation).not.toHaveBeenCalled();
+    expect(ipc.dropDictation).toHaveBeenCalledWith(1);
+  });
+
+  it("says nothing when there was nothing to tidy up", async () => {
+    await speak();
+    say({ kind: "tidied", text: "um call the the bank" });
+    say({ kind: "over", why: null, again: null });
+    expect(back()).toBeNull();
+    expect(screen.queryByText(/Tidied up/)).toBeNull();
+  });
+
+  it("goes back with Ctrl+Z, whatever that does in the box, until something else is typed", async () => {
     await speak();
     say({ kind: "tidied", text: "Call the bank" });
     say({ kind: "over", why: null, again: null });
     expect(back()!.title).toContain("Ctrl+Z");
     expect(screen.getByText("Tidied up. Ctrl+Z brings back what you said.")).toBeTruthy();
+    // The page around the box may have an undo of its own.
+    const undo = vi.fn((e: Event) => e.defaultPrevented);
+    window.addEventListener("keydown", undo);
+    const typed = "Call the bank today";
+    fireEvent.input(box(), { target: { value: typed } });
+    await key("keyDown", { key: "z", code: "KeyZ", ctrlKey: true });
+    expect([box().value, undo.mock.calls.length]).toEqual([typed, 1]);
+    fireEvent.input(box(), { target: { value: "Call the bank" } });
+    await key("keyDown", { key: "z", code: "KeyZ", ctrlKey: true });
+    expect([box().value, undo.mock.calls.length]).toEqual(["um call the the bank", 1]);
+    expect(back()).toBeNull();
+    window.removeEventListener("keydown", undo);
+  });
+
+  it("knows when the box's own undo was used", async () => {
+    await speak();
+    say({ kind: "tidied", text: "Call the bank" });
+    say({ kind: "over", why: null, again: null });
     fireEvent.input(box(), { target: { value: "um call the the bank" } });
     expect(back()).toBeNull();
   });

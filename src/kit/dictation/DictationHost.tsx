@@ -34,11 +34,12 @@ import { TONE_MIX, TONE_TOKEN } from "../ui/tone";
 import { VisuallyHidden } from "../ui/VisuallyHidden";
 import type { Dictating, Dictation } from "./controller";
 import { fieldOf, type Field } from "./field";
-import { HOLD_MS, isDictationKey, isReleaseOf, meansWhileListening } from "./keys";
+import { HOLD_MS, isDictationKey, isReleaseOf, isUndoKey, meansWhileListening } from "./keys";
 import { isPage, keepClear, spotFor, type Spot } from "./place";
 
 const KEYS = `${MOD}${SHIFT}D`;
-/** The clean text went in as typing does, so the box's own undo brings back what was said. */
+/** Brings back what was said, too, while the clean text is the last thing that went into the box. The host does
+ *  that itself: a box's own undo may take the words along, or be a whole board's. */
 const UNDO = `${MOD}Z`;
 
 const WORDS: Record<Dictating["phase"], string> = {
@@ -421,6 +422,10 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>, dictation:
         return;
       }
       if (!dictation.isOn()) {
+        if (isUndoKey(e) && dictation.undoes()) {
+          swallow();
+          dictation.untidy();
+        }
         // It may be on its way, and then the box is empty.
         if (e.key === "Enter") dictation.keep();
         return;
