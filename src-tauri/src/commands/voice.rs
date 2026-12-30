@@ -3,17 +3,18 @@
 
 //! Settings → Voice (#1268): what of the speech engine is on this computer, its download, and "Try it on
 //! this computer". A command that begins something returns at once with how things stand, and the page
-//! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`] is
-//! the one command that opens the microphone, and only while the Voice mod runs.
+//! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`],
+//! and [`start_mod_dictation`] for one in a mod's page, open the microphone, and only while the Voice mod runs.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Window};
+use tauri::{AppHandle, Manager, Webview, Window};
 
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider};
+use crate::mods;
 use crate::mods::voice::{self, Switch};
 use crate::openai_speech::FILES_MODEL;
 use crate::openrouter::{self, SpeechModel};
@@ -288,49 +289,79 @@ fn for_a_text_box(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Open the microphone, or with the number of one whose words couldn't be fetched ask for those again, by
+/// whatever the user has chosen now and with the microphone closed.
+fn listen(
+    app: &AppHandle,
+    again: Option<u64>,
+    tell: impl Fn(Event) -> bool + Send + 'static,
+) -> Result<Begun> {
+    for_a_text_box(app)?;
+    let by = app.state::<Speech>().by();
+    let dictation = app.state::<Dictation>();
+    let id = match again {
+        None => dictation.begin(Microphone::open, ears(app)?, tell),
+        Some(id) => dictation
+            .again(id, late_ears(app)?, tell)
+            .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?,
+    };
+    Ok(Begun {
+        id,
+        company: by.company().map(CloudProvider::display_name),
+        live: again.is_none() && by != By::OpenRouter,
+    })
+}
+
 /// Open the microphone and send the words to the window that asked, until [`stop_dictation`] or
 /// [`drop_dictation`] with the number this returns.
 #[tauri::command]
 pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
-    crate::blocking::spawn_blocking_result("voice", move || {
-        for_a_text_box(&app)?;
-        let by = app.state::<Speech>().by();
-        let listen = ears(&app)?;
-        let id = app
-            .state::<Dictation>()
-            .begin(Microphone::open, listen, tell);
-        Ok(Begun {
-            id,
-            company: by.company().map(CloudProvider::display_name),
-            live: by != By::OpenRouter,
-        })
-    })
-    .await
+    crate::blocking::spawn_blocking_result("voice", move || listen(&app, None, tell)).await
 }
 
-/// Ask again for the words of what the one with number `id` couldn't send, by whatever the user has chosen
-/// now. The microphone stays closed.
+/// Ask again for the words of what the one with number `id` couldn't send. The microphone stays closed.
 #[tauri::command]
 pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
+    crate::blocking::spawn_blocking_result("voice", move || listen(&app, Some(id), tell)).await
+}
+
+/// Listen for a text box in a mod's page (`voice.start`): the same, but the words go to the frame of
+/// `session` as `voice.heard`. PM's page calls it once the dispatcher has allowed the call and the user has
+/// just pressed something; `again` is a number that frame was given.
+#[tauri::command]
+pub async fn start_mod_dictation(
+    webview: Webview,
+    session: String,
+    again: Option<u64>,
+) -> Result<Begun> {
+    mods::main_only(&webview)?;
+    let app = webview.app_handle().clone();
     crate::blocking::spawn_blocking_result("voice", move || {
-        for_a_text_box(&app)?;
-        let by = app.state::<Speech>().by();
-        let listen = late_ears(&app)?;
-        let id = app
-            .state::<Dictation>()
-            .again(id, listen, tell)
-            .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?;
-        Ok(Begun {
-            id,
-            company: by.company().map(CloudProvider::display_name),
-            live: false,
-        })
+        // What is told says whose it is, and nothing is told before that is known.
+        let number = Arc::new(OnceLock::new());
+        let tell = {
+            let (app, number) = (app.clone(), number.clone());
+            move |event| {
+                at_work(&app, &event);
+                mods::api::tell_heard(&app, &session, *number.wait(), &event)
+            }
+        };
+        let begun = listen(&app, again, tell)?;
+        let _ = number.set(begun.id);
+        Ok(begun)
     })
     .await
+}
+
+/// Somebody who speaks is at work, as somebody who types is.
+fn at_work(app: &AppHandle, event: &Event) {
+    if matches!(event, Event::Words { .. }) {
+        app.state::<AppState>().mark_user_activity();
+    }
 }
 
 /// Tells the window that asked, for as long as it is there.
@@ -338,10 +369,7 @@ fn teller(window: &Window, on_event: Channel<Event>) -> impl Fn(Event) -> bool +
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
     move |event| {
-        if matches!(event, Event::Words { .. }) {
-            // Somebody who speaks is at work, as somebody who types is.
-            app.state::<AppState>().mark_user_activity();
-        }
+        at_work(&app, &event);
         app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
     }
 }

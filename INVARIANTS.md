@@ -2205,6 +2205,12 @@ yes) changes this entry on purpose, in the same pull request.
   recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
   (`package::permission_fault`).
+- **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
+  `voice.words`, which only an Atlas mod may ask for, can have PM listen for that box
+  (`mods/api/voice_calls.rs`). PM's page begins it only while a press or a key in that frame is fresh
+  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins). The words go to that one frame, and
+  for each of them PM asks again whether it still may have them (`events::emit_with`); when it may not, or it is
+  gone, the microphone closes.
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
@@ -2238,7 +2244,7 @@ the program that has it.
 
 **Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
-`mods/engine.rs`, `tray.rs`, `DictationHost.tsx`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
+`mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
 this entry on purpose, in the same pull request.
 

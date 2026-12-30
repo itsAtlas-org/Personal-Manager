@@ -21,6 +21,7 @@ import secondReadRs from "../../../src-tauri/src/mods/api/second_read.rs?raw";
 import tableRs from "../../../src-tauri/src/mods/api/table.rs?raw";
 import taskCallsRs from "../../../src-tauri/src/mods/api/task_calls.rs?raw";
 import taskListTs from "../../../src/kit/tasks/TaskList.tsx?raw";
+import { VOICE_CALL, VOICE_EVENT, VOICE_PERMISSION } from "../../../src/kit/dictation/modVoice";
 import manifest from "../manifest.json";
 import { frameTaskData } from "./frame/taskData";
 import { frameThemeStore } from "./frame/theme";
@@ -51,9 +52,9 @@ const callClass = new Map<string, string>(
   ).map((m) => [m[1], m[2]]),
 );
 const eventRows = new Map<string, string | null>(
-  Array.from(tableBody.matchAll(/\bevent\(\s*"([\w.]+)",\s*(?:Some\("([\w.]+)"\)|None)/g)).map(
-    (m) => [m[1], m[2] ?? null],
-  ),
+  Array.from(
+    tableBody.matchAll(/\b(?:experimental_)?event\(\s*"([\w.]+)",\s*(?:Some\("([\w.]+)"\)|None)/g),
+  ).map((m) => [m[1], m[2] ?? null]),
 );
 
 /** `second_read.rs`'s rules: a write call's reads, and the reads it needs only when it names its
@@ -288,7 +289,14 @@ describe("what the page does is covered by what the manifest asks for", () => {
     // `calendar.read` gates no call: it adds fields to answers the page already asks for. It counts as
     // used only while the code (not a comment) reads those fields, and the view tests draw them.
     if (usesCalendarFields()) used.add("calendar.read");
+    // `voice.words` is the kit's: the calls are made by the microphone the page mounts.
+    if (/<ModDictation\b/.test(codeOf(RAW["./frame/App.tsx"]))) used.add(VOICE_PERMISSION);
     expect([...declared].sort()).toEqual([...used].sort());
+  });
+
+  it("voice.words is what the microphone's calls and events need", () => {
+    for (const call of Object.values(VOICE_CALL)) expect(callRows.get(call)).toBe(VOICE_PERMISSION);
+    for (const e of Object.values(VOICE_EVENT)) expect(eventRows.get(e)).toBe(VOICE_PERMISSION);
   });
 
   it("calendar.read is used: the page shows the event a task is linked to, which only it grants", () => {

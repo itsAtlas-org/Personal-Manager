@@ -6,7 +6,7 @@
 // Press the shortcut and speak, press it again to stop. Or hold it, speak, and let go. The letter's own
 // release never comes on a Mac while Cmd is down, so letting go of any key of the three counts.
 
-import { isLetterKey } from "../letterKey";
+import { isLetterKey } from "../lib/letterKey";
 
 /** Held this long, letting go means stop. */
 export const HOLD_MS = 500;

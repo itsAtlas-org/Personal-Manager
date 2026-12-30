@@ -354,7 +354,7 @@ release remain the open post-v1 work.
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
     the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places` and `voice.words` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -459,9 +459,11 @@ release remain the open post-v1 work.
   Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
   passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
   **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
-  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
-  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
-  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  and the words, one at a time for the app (I-48). `src/kit/dictation/` puts one microphone button on
+  whichever text box has the cursor and writes the words in as typing does: `components/DictationHost.tsx`
+  mounts it in every window of PM's (`src/lib/dictation/`), and `ModDictation` in a page of a mod that may ask for
+  `voice.words` (first party only; `mods/api/voice_calls.rs`, and `components/mods/frameVoice.ts`, which starts
+  nothing without the person's own press). A mod gets the words, never the sound. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
   confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
   `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
   development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
