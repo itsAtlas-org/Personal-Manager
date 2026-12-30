@@ -30,6 +30,7 @@ import {
   confirmWipeIdentity,
   destroyBriefingWindow,
   destroyCalendarWindow,
+  destroyMeetingPill,
   launchUninstaller,
   listOldVaults,
   revealAppInFinder,
@@ -285,6 +286,11 @@ export function RemovePmData({ biometricAvailable }: Props) {
         // the data it shows.
         try {
           await destroyCalendarWindow();
+        } catch {
+          /* as above */
+        }
+        try {
+          await destroyMeetingPill();
         } catch {
           /* as above */
         }

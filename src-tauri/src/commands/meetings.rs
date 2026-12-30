@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use chrono_tz::Tz;
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
@@ -25,11 +26,13 @@ use crate::speech::dictation::Dictation;
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Desk, Ears, Kept, Recorder, Stage, View};
 use crate::speech::system_sound::SystemSound;
-use crate::speech::{minutes, Passage, Trouble};
-use crate::{db, paths, AppState};
+use crate::speech::{minutes, Passage, Speech, Trouble};
+use crate::{db, paths, pill, AppState};
 
 /// Sent to every window with a [`View`], a few times a second while PM records.
 const MEETING_STATUS: &str = "meeting://status";
+/// Sent to every window with a [`Pill`] when the user has changed something about it.
+const MEETING_PILL: &str = "meeting://pill";
 /// Whose recording a line of the settings is about: a vault can be open on another computer too, and the
 /// sound is only on this one.
 const DEVICE_DOMAIN: &str = "pm-meeting-recording-v1";
@@ -180,6 +183,9 @@ impl Desk for PmDesk {
             self.app.state::<AppState>().mark_user_activity();
         }
         crate::tray::say_recording(&self.app, view.stage == Stage::Recording);
+        if view.stage != Stage::Recording && pill::is_there(&self.app) {
+            tauri::async_runtime::spawn(follow_with_pill(self.app.clone()));
+        }
         let _ = self.app.emit(MEETING_STATUS, view);
     }
 }
@@ -264,9 +270,73 @@ pub async fn start_meeting(
         let computer = computer.then_some(move || SystemSound::open(headphones));
         recorder
             .begin(&dir(app)?, kept, Arc::new(desk), Microphone::open, computer)
-            .map_err(other)
+            .map_err(other)?;
+        // Nobody waits for it: the recording runs already.
+        tauri::async_runtime::spawn(follow_with_pill(app.clone()));
+        Ok(())
     })
     .await
+}
+
+/// The pill that floats above the other windows while PM records, as the user chose it on this computer.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Pill {
+    on: bool,
+    words: bool,
+    /// Whether it can stay above them here.
+    stays: bool,
+}
+
+#[tauri::command]
+pub async fn meeting_pill(app: AppHandle) -> Pill {
+    let chosen = app.state::<Speech>().pill();
+    Pill {
+        on: chosen.on,
+        words: chosen.words,
+        stays: pill::stays_above().await,
+    }
+}
+
+/// Also while PM records: then it comes, goes or changes at once.
+#[tauri::command]
+pub async fn set_meeting_pill(app: AppHandle, on: bool, words: bool) -> Result<Pill> {
+    app.state::<Speech>()
+        .change_pill(|p| (p.on, p.words) = (on, words))
+        .map_err(|e| other(e.to_string()))?;
+    let now = meeting_pill(app.clone()).await;
+    let _ = app.emit(MEETING_PILL, now);
+    follow_with_pill(app).await;
+    Ok(now)
+}
+
+/// Destroy the pill before "Remove PM data" clears the webview store, as `destroy_calendar_window`.
+#[tauri::command]
+pub fn destroy_meeting_pill(app: AppHandle) {
+    pill::destroy(&app);
+}
+
+/// Show the pill or take it away, whichever the recording and the user's choice say now. One at a time: a
+/// window takes a moment to come, and the recording can be over by then.
+async fn follow_with_pill(app: AppHandle) {
+    // Where the pill was put.
+    static ONE: tokio::sync::Mutex<Option<pill::Corner>> = tokio::sync::Mutex::const_new(None);
+    let mut put = ONE.lock().await;
+    let speech = app.state::<Speech>();
+    let wanted = || speech.pill().on && app.state::<Recorder>().view().stage == Stage::Recording;
+    if wanted() {
+        let chosen = speech.pill();
+        match pill::show(&app, chosen.words, chosen.at).await {
+            Ok(at) => *put = at.or(*put),
+            Err(e) => eprintln!("[pill] it couldn't be shown: {e}"),
+        }
+    }
+    if !wanted() {
+        let at = pill::close(&app).await;
+        // Only when the person moved it: the next one may be on another screen.
+        if at.is_some() && at != *put {
+            let _ = speech.change_pill(|p| p.at = at);
+        }
+    }
 }
 
 /// Close the microphone, and write down what there is.

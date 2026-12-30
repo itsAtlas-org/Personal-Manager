@@ -1109,8 +1109,8 @@ Rust tests (`keys.rs`, `api/table.rs`), not repeated here.
 ### I-26 · Every PM window is built through `mods::build_window` — **Held**
 
 The main window (`tauri.conf.json` says `"create": false`, and `setup()` builds it through
-`mods::build_main_window`), the briefing panel (`tray.rs`) and the pop-out Calendar (`popout.rs`) are
-each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
+`mods::build_main_window`), the briefing panel (`tray.rs`), the pop-out Calendar (`popout.rs`) and
+the pill of a meeting's recording (`pill.rs`) are each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
 (`src-tauri/src/mods/mod.rs`). It adds the navigation guard, the download refusal, the top-frame and
 WebRTC init scripts, WebView2's browser args (which point at PM's sinkhole proxy, or at a dead port
 when the sinkhole couldn't be bound), on Windows PM's one WebView2 environment (which carries those
@@ -2335,7 +2335,10 @@ yes) changes this entry on purpose, in the same pull request.
 - **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
   tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
   (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
-  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. What
+  instead (`tray.rs`). Who wants one gets a pill above the other windows too, with the time, a wave that moves
+  when PM hears something, and Stop, and the last words if they ask for them (`pill.rs`, `PillRoot.tsx`). It is
+  one more sign and never the only one: hiding it changes nothing about the recording, and the sign in the title
+  bar stays. It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. What
   the computer plays counts too: a video, or anything else with speech in it, is somebody speaking, and Stop is
   what ends that. Sound without words, such as music that was left playing, ends it as well, but only when for
   those 15 minutes the microphone alone heard nobody and no words came although PM had listened to all there was.
@@ -2359,7 +2362,7 @@ the program that has it.
 
 **Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/tidy.rs`, `speech/cloud.rs`, `speech/line.rs`,
 `openai_speech.rs`, `elevenlabs_speech.rs`,
-`speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
+`speech/recorder.rs`, `speech/tape.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
 the same pull request.

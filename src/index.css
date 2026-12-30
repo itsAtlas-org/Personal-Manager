@@ -811,6 +811,61 @@ body {
   border-radius: var(--radius);
 }
 
+/* The window of the recording pill (PillRoot.tsx): round, so what is around it has to be clear, and as large
+ * in every text size, which only its words follow. */
+html[data-window="pill"] {
+  font-size: 16px;
+}
+html[data-window="pill"] body {
+  background-color: transparent;
+}
+.pm-pill-words {
+  font-size: calc(13px * var(--font-scale, 1));
+  line-height: 1.4;
+  mask-image: linear-gradient(transparent, black 18px);
+}
+
+/* Its wave. `--loud` comes four times a second, and glides from one to the next. */
+@property --loud {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.pm-wave {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  overflow: hidden;
+  transition: --loud 250ms linear;
+}
+.pm-wave > * {
+  width: 3px;
+  height: 100%;
+  flex: none;
+  border-radius: 2px;
+  background: var(--ink4);
+  transform: scaleY(calc(0.13 + 0.87 * var(--loud) * var(--share)));
+}
+.pm-wave[data-hears] > * {
+  background: var(--accent);
+  animation: pm-wave 1.05s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pm-wave {
+    0%,
+    100% {
+      opacity: 0.55;
+      transform: scaleY(calc(0.13 + 0.4 * var(--loud) * var(--share)));
+    }
+    50% {
+      opacity: 1;
+      transform: scaleY(calc(0.13 + 0.87 * var(--loud) * var(--share)));
+    }
+  }
+}
+
 /* Accessibility: in-app reduced-motion override. The OS `prefers-reduced-motion` path above is the
  * default; when the user forces "Reduced" in Settings, applyTheme() stamps data-reduced-motion="on"
  * and we near-eliminate every animation/transition regardless of the OS setting. This also catches

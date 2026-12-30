@@ -31,6 +31,7 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { PillSwitches } from "./PillSwitches";
 
 /** Words that are this many seconds behind are worth saying. */
 const LATE = 30;
@@ -215,6 +216,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
         >
           {(a11y) => <Toggle {...a11y} checked={keep} onChange={setKeep} />}
         </SettingRow>
+        <PillSwitches />
       </div>
       <Callout tone="warning" size="md" body="ink">
         Tell everyone first that you are recording. In many places they have to agree.
@@ -261,6 +263,9 @@ function Recording({ meeting, busy, run }: { meeting: Meeting; busy: boolean; ru
           lost; the document takes a little longer.
         </p>
       )}
+      <div>
+        <PillSwitches />
+      </div>
     </section>
   );
 }
