@@ -87,6 +87,7 @@ use super::shared::{require_calendar_window, resolve_zone};
 use super::vaults::require_vault_owner;
 
 mod icloud_events;
+mod mod_sync;
 mod outlook_io;
 mod service;
 
@@ -120,6 +121,8 @@ pub struct CalendarEditState {
     /// one has settled a save (plan A23). A second caller waits, then runs; the change check
     /// ([`super::check_google_calendars`]) never waits, it skips.
     pub(crate) sync_lock: tokio::sync::Mutex<()>,
+    /// One run of a mod's sync at a time ([`mod_sync`]): held across its requests, and taken alone.
+    mod_sync: tokio::sync::Mutex<()>,
     /// What the change check knows about each Google calendar (F3). Lock order: the DB, then this;
     /// never held across an await.
     pub(crate) fresh: Mutex<crate::calendar_fresh::Freshness>,
@@ -10183,6 +10186,250 @@ fn series_key(remote_calendar: &str, master_id: &str) -> String {
     format!("series\u{1f}{remote_calendar}\u{1f}{master_id}")
 }
 
+// --- a mod's list in Google Calendar (#1405) ---
+
+/// The mod `mod_id` when its list may go to Google Calendar: installed, running, and allowed to ask. Its
+/// name, as PM shows it.
+fn syncing_mod(app: &AppHandle, conn: &Connection, mod_id: &str) -> Result<Option<String>> {
+    use crate::mods::api::Host as _;
+    crate::mods::api::may_sync_calendar(conn, mod_id, app.engine_sealed())
+}
+
+/// What PM's window shows of the sync of `mod_id`: its list as PM will write it, the calendars it could go
+/// to and why not to some, and what the last run came to. `calendar_id` is the one the person is looking
+/// at, for the events of theirs that are in it already. Reads PM's store alone.
+#[tauri::command]
+pub async fn mod_calendar_sync_view(
+    app: AppHandle,
+    window: tauri::Window,
+    mod_id: String,
+    calendar_id: Option<String>,
+) -> Result<mod_sync::SyncView> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let state = app.state::<AppState>();
+    let (mut view, targets) = {
+        let conn = state.conn()?;
+        let name = syncing_mod(&app, &conn, &mod_id)?.ok_or_else(not_a_syncing_mod)?;
+        let today = crate::clock::today_sql_in(resolve_zone(&conn));
+        let view = mod_sync::view(&conn, &mod_id, &name, calendar_id.as_deref(), &today)?;
+        let mut targets = Vec::new();
+        for (target, account) in mod_sync::targets(&conn)? {
+            let choice = target.service.choice(&conn, &target.email)?;
+            targets.push((target, account, choice));
+        }
+        (view, targets)
+    };
+    // Keychain reads, with no lock held.
+    view.calendars = targets
+        .into_iter()
+        .map(|(target, account, choice)| {
+            let editing = target.service.editing(choice, &target.token_key);
+            mod_sync::SyncCalendar {
+                blocked: mod_sync::blocked(&target, editing).map(str::to_string),
+                id: target.calendar_id,
+                name: target.name,
+                account,
+            }
+        })
+        .collect();
+    Ok(view)
+}
+
+fn not_a_syncing_mod() -> Error {
+    Error::Other("This mod isn't running, or may not ask for this.".into())
+}
+
+/// The person pressed the button in that window: keep `mod_id`'s list in `calendar_id` from now on, and
+/// write it now. `shown` is the fingerprint of the list they were shown, so nothing else is ever written on
+/// this yes; `own` are the items that go into the events they already have. Answers whether it was turned
+/// on: not when the list has changed since.
+#[tauri::command]
+pub async fn turn_on_mod_calendar_sync(
+    app: AppHandle,
+    window: tauri::Window,
+    mod_id: String,
+    calendar_id: String,
+    shown: String,
+    own: Vec<String>,
+) -> Result<bool> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let state = app.state::<AppState>();
+    let _one = state.calendar_edit.mod_sync.lock().await;
+    let (name, target, choice, today) = {
+        let conn = state.conn()?;
+        let name = syncing_mod(&app, &conn, &mod_id)?.ok_or_else(not_a_syncing_mod)?;
+        let items = crate::mod_calendar_sync::items(&conn, &mod_id)?.unwrap_or_default();
+        if crate::mod_calendar_sync::digest(&items) != shown
+            || crate::mod_calendar_sync::state(&conn, &mod_id)?.is_some()
+        {
+            return Ok(false);
+        }
+        let target = resolve_calendar(&conn, &calendar_id, NO_LONGER_CONNECTED)?
+            .map_err(|why| Error::Other(read_only_message(why).into()))?;
+        let choice = target.service.choice(&conn, &target.email)?;
+        let today = crate::clock::today_sql_in(resolve_zone(&conn));
+        (name, target, choice, today)
+    };
+    let editing = target.service.editing(choice, &target.token_key);
+    if let Some(why) = mod_sync::blocked(&target, editing) {
+        return Err(Error::Other(why.into()));
+    }
+    let wire = GoogleWire(&target.token_key);
+    let ctx = mod_sync::Sync {
+        wire: &wire,
+        host: &app,
+        calendar: &target.calendar_id,
+        remote: &target.remote_calendar,
+        mod_id: &mod_id,
+        name: &name,
+        new_id: plan::client_event_id,
+    };
+    mod_sync::turn_on(&ctx, &own.into_iter().collect(), &today).await?;
+    let _ = mod_sync::run(&ctx, false).await?;
+    tell_of_mod_sync(&app, &mod_id, &target.calendar_id);
+    Ok(true)
+}
+
+const NO_LONGER_CONNECTED: &str = "That calendar is no longer connected.";
+
+/// Bring Google Calendar and the lists of the mods whose sync is on together: `mod_id`'s, or every one's.
+/// The main window asks when a mod's list changed and after PM read the calendars again. `yes`: the person
+/// said that the deletes that waited may go. Answers whether anything was sent.
+#[tauri::command]
+pub async fn run_mod_calendar_sync(
+    app: AppHandle,
+    window: tauri::Window,
+    mod_id: Option<String>,
+    yes: bool,
+) -> Result<bool> {
+    require_calendar_window(&window)?;
+    // Not the owner of a shared vault: nothing to do here, and no error to show for it.
+    if require_owner(&app).is_err() {
+        return Ok(false);
+    }
+    let state = app.state::<AppState>();
+    let _one = state.calendar_edit.mod_sync.lock().await;
+    let ids = match mod_id {
+        Some(id) => vec![id],
+        None => crate::mod_calendar_sync::all_on(&*state.conn()?)?,
+    };
+    let mut wrote = false;
+    for id in ids {
+        wrote |= run_one_mod_sync(&app, &id, yes).await?;
+    }
+    Ok(wrote)
+}
+
+async fn run_one_mod_sync(app: &AppHandle, mod_id: &str, yes: bool) -> Result<bool> {
+    let state = app.state::<AppState>();
+    let (name, target, choice) = {
+        let conn = state.conn()?;
+        let Some(on) = crate::mod_calendar_sync::state(&conn, mod_id)? else {
+            return Ok(false);
+        };
+        // Paused, or it may not ask any more: its events stay as they are.
+        let Some(name) = syncing_mod(app, &conn, mod_id)? else {
+            return Ok(false);
+        };
+        let target = match resolve_calendar(&conn, &on.calendar, NO_LONGER_CONNECTED) {
+            Ok(Ok(target)) => target,
+            _ => {
+                let problem = "The calendar isn't connected to PM any more.".to_string();
+                let on = crate::mod_calendar_sync::State {
+                    problem: Some(problem),
+                    ..on
+                };
+                crate::mod_calendar_sync::set_state(&conn, mod_id, &on)?;
+                return Ok(false);
+            }
+        };
+        let choice = target.service.choice(&conn, &target.email)?;
+        (name, target, choice)
+    };
+    let editing = target.service.editing(choice, &target.token_key);
+    if let Some(why) = mod_sync::blocked(&target, editing) {
+        let conn = state.conn()?;
+        if let Some(on) = crate::mod_calendar_sync::state(&conn, mod_id)? {
+            let on = crate::mod_calendar_sync::State {
+                problem: Some(why.into()),
+                ..on
+            };
+            crate::mod_calendar_sync::set_state(&conn, mod_id, &on)?;
+        }
+        return Ok(false);
+    }
+    let wire = GoogleWire(&target.token_key);
+    let ctx = mod_sync::Sync {
+        wire: &wire,
+        host: app,
+        calendar: &target.calendar_id,
+        remote: &target.remote_calendar,
+        mod_id,
+        name: &name,
+        new_id: plan::client_event_id,
+    };
+    let ran = mod_sync::run(&ctx, yes).await?;
+    if ran.wrote || ran.news {
+        tell_of_mod_sync(app, mod_id, &target.calendar_id);
+    }
+    Ok(ran.wrote)
+}
+
+/// Stop keeping `mod_id`'s list in Google Calendar. `remove`: take PM's events out as well, and PM's lines
+/// out of the person's own; without it they stay, and PM forgets them. Answers whether it is off: not
+/// while an event is still there.
+#[tauri::command]
+pub async fn turn_off_mod_calendar_sync(
+    app: AppHandle,
+    window: tauri::Window,
+    mod_id: String,
+    remove: bool,
+) -> Result<bool> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let state = app.state::<AppState>();
+    let _one = state.calendar_edit.mod_sync.lock().await;
+    let calendar = {
+        let conn = state.conn()?;
+        let Some(mut on) = crate::mod_calendar_sync::state(&conn, &mod_id)? else {
+            return Ok(true);
+        };
+        on.leaving = remove;
+        let calendar = on.calendar.clone();
+        if remove {
+            crate::mod_calendar_sync::set_state(&conn, &mod_id, &on)?;
+        } else {
+            crate::mod_calendar_sync::forget_state(&conn, &mod_id)?;
+        }
+        calendar
+    };
+    if remove {
+        run_one_mod_sync(&app, &mod_id, true).await?;
+    }
+    let off = {
+        let conn = state.conn()?;
+        match crate::mod_calendar_sync::state(&conn, &mod_id)? {
+            Some(on) if !on.links.is_empty() => false,
+            _ => {
+                crate::mod_calendar_sync::forget_state(&conn, &mod_id)?;
+                true
+            }
+        }
+    };
+    tell_of_mod_sync(&app, &mod_id, &calendar);
+    Ok(off)
+}
+
+/// A sync was turned on or off, or a run came to something: the mod asks again what became of its list, and
+/// the Calendar draws a synced day once ([`crate::mods::overlay`]). Called with no lock held.
+fn tell_of_mod_sync(app: &AppHandle, mod_id: &str, calendar_id: &str) {
+    crate::mods::announce_calendar_sync(app, mod_id);
+    crate::mods::overlay::announce_changed(app);
+    Host::landed(app, calendar_id);
+}
+
 /// The only code that sends a calendar write to Google. Private, so nothing outside this module can
 /// call it, and the fence script keeps its name out of every model path.
 mod google_io {
@@ -10377,6 +10624,7 @@ mod google_io {
 #[cfg(test)]
 mod tests {
     mod icloud;
+    mod mod_sync;
     mod outlook;
 
     use super::*;

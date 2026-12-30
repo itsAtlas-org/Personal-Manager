@@ -33,6 +33,32 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.312.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod reads bank statements: add a CSV file from your bank, say once which column is what, and see what went out and came in each month. Files can overlap, because no payment is counted twice.",
+      "Payments that look like a subscription are suggested, and none is added without you.",
+      "A mod can keep some of what it stores from PM's assistant. Finances does that with your bank payments.",
+    ],
+  },
+  {
+    version: "3.311.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod can put your subscriptions in Google Calendar, as one repeating event each. It is off until you turn it on: you pick the calendar, PM shows every event it will write, and it writes nothing until you press the button. The mod itself never reaches your calendar, and no AI model is involved.",
+      "The amounts can stay out of Google. A payment that is in a calendar you can see shows once on PM's Calendar.",
+      "Change or delete one of those events in Google Calendar and Finances offers you the change. It is never applied by itself. PM changes and deletes only the events it made, or one of your own that you let it use.",
+    ],
+  },
+  {
+    version: "3.310.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can ask you for repeating events from your calendar. PM shows its own list: you pick the calendar and tick the events, yearly ones too, and the mod gets only those: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.",
+      "The new Finances mod uses it to bring in the subscriptions you already have in a calendar.",
+    ],
+  },
+  {
     version: "3.303.0-alpha",
     date: "2026-12-30",
     highlights: [

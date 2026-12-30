@@ -606,6 +606,10 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
     );
     if !keep_content {
         sql.push_str(" + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines)");
+        sql.push_str(&format!(
+            " + (SELECT count(*) FROM settings WHERE {})",
+            crate::mod_calendar_sync::ANY_SETTING
+        ));
     }
     let mut left: i64 = conn.query_row(&sql, [], |r| r.get(0))?;
     // An unsigned, uninstalled mod's rows are all its ledger rows with no signature to keep; a
@@ -722,6 +726,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
             {
                 crate::mods::ledger::prune_calendar_hidden(&tx, &mod_id)?;
             }
+            crate::mod_calendar_sync::forget(&tx, mod_id.as_str())?;
         }
     }
     for table in MOD_CHILD_TABLES {
@@ -766,6 +771,14 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     if !keep_content {
         tx.execute("DELETE FROM mod_kv", [])?;
         tx.execute("DELETE FROM mod_focus_lines", [])?;
+        // Their lists for Google Calendar say what those rows say.
+        tx.execute(
+            &format!(
+                "DELETE FROM settings WHERE {}",
+                crate::mod_calendar_sync::ANY_SETTING
+            ),
+            [],
+        )?;
     }
     tx.commit()?;
 

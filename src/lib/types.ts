@@ -1412,7 +1412,8 @@ export interface CalendarOverlay {
   source: string;
   label: string;
   tab: string | null;
-  entries: { id: string; date: string; label: string }[];
+  /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
+  entries: { id: string; date: string; label: string; twin?: string }[];
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
