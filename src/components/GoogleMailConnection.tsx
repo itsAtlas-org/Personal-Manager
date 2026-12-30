@@ -16,7 +16,16 @@ import { newest, useConnectorSummary } from "./connectorSummary";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
+import { mailTile } from "./connectors/tiles";
+import { useOnBoard } from "./connectors/board";
+import {
+  AddByBrowser,
+  PartFoot,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Button, Callout, ConfirmDialog } from "./ui";
 
 const GmailApiLink = () => (
   <a
@@ -46,6 +55,7 @@ export function GoogleMailConnection({
   const [readError, setReadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const { busy, error, run: runBusy } = useBusyRun();
+  const onBoard = useOnBoard();
 
   const refresh = useCallback(async () => {
     try {
@@ -105,51 +115,49 @@ export function GoogleMailConnection({
         },
   );
 
-  return (
-    <div id={CONNECTOR_ANCHORS.googleMail} data-settings-section data-help="settings-gmail">
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Gmail</h4>
-        <Explain title="How Gmail works">
-          <p>
-            PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it,
-            and the text of the last 90 days, encrypted on this computer and in no backup. It never
-            deletes or sends anything.
-          </p>
-          <p>
-            Google asks you to let PM view your messages and see your labels. Leave both ticked.
-          </p>
-          <p>
-            Turn on filing lets PM move a mail to a label when you press it in the Mail tab. Google
-            then also asks to let PM change your mail&rsquo;s labels and make new ones. Until then
-            PM only reads.
-          </p>
-        </Explain>
-      </div>
-
-      {accounts === null && readError === null && <Skeleton className="mt-2 h-7 w-full" />}
-
-      {list.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
-          {list.map((a) => (
-            <li
-              key={a.source_id}
-              className="flex flex-wrap items-center justify-between gap-2 py-2"
-            >
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="truncate text-sm text-ink">{a.address}</p>
-                <p className={`text-xs ${a.needs_reconnect ? "text-st-due" : "text-ink3"}`}>
-                  {a.needs_reconnect
-                    ? "PM is signed out. The mail already here is kept."
-                    : mailboxState(a)}
-                  {!a.needs_reconnect && gmailApiOff(a.live.error) && (
-                    <>
-                      {" "}
-                      <GmailApiLink />
-                    </>
-                  )}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
+  const parts: AccountPart[] | null =
+    accounts === null
+      ? readError === null
+        ? null
+        : []
+      : accounts.map((a) => ({
+          account: a.address,
+          ...mailTile(a),
+          body: (
+            <>
+              {!a.needs_reconnect && !a.can_file && (
+                <div className="conn-row">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <span className="text-sm text-ink2">Filing</span>
+                    <p className="text-xs text-ink3">
+                      PM only reads this mail. Google asks you to let it change labels.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={`Turn on filing for ${a.address}`}
+                    onClick={() => void turnOnFiling(a.owner)}
+                  >
+                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
+                  </Button>
+                </div>
+              )}
+              <PartFoot
+                status={
+                  <span className={a.needs_reconnect ? "text-st-due" : undefined}>
+                    {a.needs_reconnect
+                      ? "PM is signed out. The mail already here is kept."
+                      : mailboxState(a)}
+                    {!a.needs_reconnect && gmailApiOff(a.live.error) && (
+                      <>
+                        {" "}
+                        <GmailApiLink />
+                      </>
+                    )}
+                  </span>
+                }
+              >
                 {a.needs_reconnect && (
                   <Button
                     size="sm"
@@ -158,16 +166,6 @@ export function GoogleMailConnection({
                     onClick={() => void link(a.owner)}
                   >
                     {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
-                  </Button>
-                )}
-                {!a.needs_reconnect && !a.can_file && (
-                  <Button
-                    size="sm"
-                    disabled={busy !== null}
-                    aria-label={`Turn on filing for ${a.address}`}
-                    onClick={() => void turnOnFiling(a.owner)}
-                  >
-                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
                   </Button>
                 )}
                 <Button
@@ -179,45 +177,82 @@ export function GoogleMailConnection({
                 >
                   Remove
                 </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+              </PartFoot>
+            </>
+          ),
+        }));
 
-      {accounts !== null &&
-        (configured ? (
-          <div className="mt-2">
-            <Button disabled={busy !== null} onClick={() => void link()}>
-              {busy === "link"
-                ? "Waiting for Google…"
-                : list.length > 0
-                  ? "Link another Gmail account"
-                  : "Link Gmail"}
-            </Button>
-          </div>
-        ) : (
-          <p className="mt-2 text-xs text-ink3">
-            Set up <span className="text-ink2">Google sign-in</span> above to link Gmail.
-          </p>
-        ))}
-      {accounts !== null && (
-        <GoogleOwnProjectConnect
-          service="mail"
-          disabled={busy !== null}
-          onConnected={() => {
-            onGrantOutcome(null);
-            return refresh();
-          }}
-        />
-      )}
-
-      {(error ?? readError) && (
-        <Callout as="p" className="mt-2">
-          {error ?? readError}
-        </Callout>
-      )}
-      <GoogleGrantNote outcome={grantOutcome?.service === "mail" ? grantOutcome : null} />
+  return (
+    <div
+      id={onBoard ? undefined : CONNECTOR_ANCHORS.googleMail}
+      data-settings-section={onBoard ? undefined : true}
+      data-help="settings-gmail"
+    >
+      <ServiceParts
+        service="mail"
+        title="Gmail"
+        about={{
+          title: "How Gmail works",
+          body: (
+            <>
+              <p>
+                PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
+                it, and the text of the last 90 days, encrypted on this computer and in no backup.
+                It never deletes or sends anything.
+              </p>
+              <p>
+                Google asks you to let PM view your messages and see your labels. Leave both ticked.
+              </p>
+              <p>
+                Turn on filing lets PM move a mail to a label when you press it in the Mail tab.
+                Google then also asks to let PM change your mail&rsquo;s labels and make new ones.
+                Until then PM only reads.
+              </p>
+            </>
+          ),
+        }}
+        parts={parts}
+        add={(account) => (
+          <>
+            {configured ? (
+              <AddByBrowser
+                account={account}
+                company="Google"
+                label={
+                  list.length > 0 && account === null ? "Link another Gmail account" : "Link Gmail"
+                }
+                waiting={busy === (account ?? "link")}
+                disabled={busy !== null}
+                onAdd={() => void link(account ?? undefined)}
+              >
+                <p className="text-xs text-ink3">
+                  Read your mail in PM. Google asks for two things: leave both ticked.
+                </p>
+              </AddByBrowser>
+            ) : (
+              <SignInFirst company="Google" to="link Gmail" />
+            )}
+            <GoogleOwnProjectConnect
+              service="mail"
+              disabled={busy !== null}
+              onConnected={() => {
+                onGrantOutcome(null);
+                return refresh();
+              }}
+            />
+          </>
+        )}
+        notes={
+          <>
+            {(error ?? readError) && (
+              <Callout as="p" className="mt-2">
+                {error ?? readError}
+              </Callout>
+            )}
+            <GoogleGrantNote outcome={grantOutcome?.service === "mail" ? grantOutcome : null} />
+          </>
+        }
+      />
 
       <ConfirmDialog
         open={removing !== null}
