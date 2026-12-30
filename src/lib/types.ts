@@ -1758,6 +1758,8 @@ export interface MailAccount {
     more: boolean;
     offline: boolean;
     error: string | null;
+    /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
+    left_out?: { mails: number; code: string };
   };
 }
 
