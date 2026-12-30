@@ -494,7 +494,8 @@ class _Word:
         if name not in self.names or self.zip.getinfo(name).file_size > MAX_PART_BYTES:
             return None
         raw = self.zip.read(name)
-        if b"purl.oclc.org" in raw[:20_000]:
+        head = raw[:20_000]
+        if any(strict in head for strict in _STRICT):
             for strict, usual in _STRICT.items():
                 raw = raw.replace(strict, usual)
         return self.parse_xml(raw)
