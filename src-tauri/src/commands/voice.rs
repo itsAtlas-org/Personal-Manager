@@ -230,7 +230,7 @@ pub(super) fn long_ears(app: &AppHandle) -> std::result::Result<recorder::Ears, 
             paid: false,
         });
     };
-    let way = key_for(app, company)
+    let way = llm_gateway::speech_key(app, company)
         .and_then(|key| way(&speech, company, key))
         .map_err(|e| Trouble::Other(e.to_string()))?;
     Ok(recorder::Ears {
