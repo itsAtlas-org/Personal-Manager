@@ -8,11 +8,15 @@ import {
   listLocalFolders,
   onLocalChanged,
   onLocalSync,
-  syncLocalFolder,
 } from "../lib/ipc";
 import type { ICloudDrive, LocalFolder } from "../lib/types";
 import { Button, Callout, Explain } from "./ui";
 import { useConnectorSummary } from "./connectorSummary";
+import { PartBar } from "./connectors/ServiceParts";
+import { SyncButton } from "./connectors/SyncButton";
+import { enqueueSync, syncItem } from "../lib/syncQueue";
+
+const syncOf = (key: string) => syncItem("folder", key, "iCloud Drive");
 
 /** What someone without iCloud Drive on this computer can do about it. */
 const WITHOUT: Record<ICloudDrive["system"], string> = {
@@ -27,7 +31,12 @@ const WITHOUT: Record<ICloudDrive["system"], string> = {
  * adds it, and the row it then has (sync, subfolders, downloading, remove) is in "Folders on this
  * computer" with the others ({@link LocalFolderConnection}).
  */
-export function ICloudDriveConnection() {
+export function ICloudDriveConnection({
+  listedAbove = false,
+}: {
+  /** The list of folders is right above, as when the page is sorted by kind. */
+  listedAbove?: boolean;
+}) {
   const [drive, setDrive] = useState<ICloudDrive | null>(null);
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const [adding, setAdding] = useState(false);
@@ -62,7 +71,13 @@ export function ICloudDriveConnection() {
 
   useConnectorSummary(
     "apple-drive",
-    drive === null && error === null ? null : { names: folder ? ["iCloud Drive"] : [] },
+    drive === null && error === null
+      ? null
+      : {
+          names: folder ? ["iCloud Drive"] : [],
+          lastSync: folder?.last_synced_at,
+          syncs: folder?.present ? [syncOf(folder.key)] : [],
+        },
   );
 
   async function add(path: string) {
@@ -72,7 +87,7 @@ export function ICloudDriveConnection() {
       const key = await addLocalFolder(path);
       await refresh();
       // Detached: how it went shows on the folder's row and in its report.
-      void syncLocalFolder(key).catch(() => {});
+      enqueueSync([syncOf(key)]);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -106,12 +121,20 @@ export function ICloudDriveConnection() {
         </Explain>
       </div>
       {folder ? (
-        <p className="mt-1 text-xs text-ink3">
-          {folder.state === "ok"
-            ? `✓ Added, ${folder.indexed} file${folder.indexed === 1 ? "" : "s"} indexed.`
-            : "PM couldn’t read all of it at the last sync."}{" "}
-          It is in the list under “Folders on this computer”.
-        </p>
+        <PartBar
+          status={
+            <>
+              {folder.state === "ok"
+                ? `✓ Added, ${folder.indexed} file${folder.indexed === 1 ? "" : "s"} indexed.`
+                : "PM couldn’t read all of it at the last sync."}{" "}
+              {listedAbove
+                ? "It is in the list of folders above."
+                : "It is in the list under “Folders on this computer”."}
+            </>
+          }
+        >
+          <SyncButton item={syncOf(folder.key)} disabled={!folder.present} />
+        </PartBar>
       ) : path !== null ? (
         <>
           <p className="mt-1 text-xs text-ink3">

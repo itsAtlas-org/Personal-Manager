@@ -84,9 +84,13 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Mail",
     body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
+  "mail-refresh": {
+    title: "Refresh your mail",
+    body: "Looks for new mail in every account now. PM also looks by itself every few minutes, when you open the tab and when you come back to the window. Point at it to see when it last did.",
+  },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. Under All emails you find what every inbox has, such as Starred, Drafts, Sent and Spam, for all of them together. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
   "mail-list": {
     title: "The mail list",
@@ -539,19 +543,23 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor": {
     title: "The document",
-    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+  },
+  "document-editor-title": {
+    title: "Title, project and dates",
+    body: "Click the title to change it. Pick a project, or type a new one; empty means Unsorted. Both are saved with the text. A new document without a title takes its first line. Author and dates are what PM or the file's own source knows; what you write in PM is by You.",
   },
   "document-editor-format": {
     title: "Formatting",
-    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Table adds a three by three table, or lists row and column actions inside one. Arrow keys move along the buttons; Escape returns to the text.",
+    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
   },
   "document-editor-markdown": {
     title: "Markdown",
-    body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",
+    body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here with the same buttons and shortcuts, and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",
   },
   "document-editor-save": {
     title: "Save and Save as",
-    body: "Save (Ctrl+S, ⌘S) writes over the document. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new one; with no project it goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
   },
   "documents-review-banner": {
     title: "Documents to review",
@@ -800,7 +808,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). With the Finances mod, Add to Finances turns a repeating event into a subscription there. On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
@@ -914,7 +922,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-indexing-speed": {
     title: "Indexing speed",
-    body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars always sync at full speed. Changes apply at once, even mid-sync, and never change what gets indexed.",
+    body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars and mail don't wait for it: a first copy of a mailbox goes as fast as Google, Microsoft or Apple allow. Changes apply at once, even mid-sync, and never change what gets indexed.",
   },
   "settings-appearance": {
     title: "Look and colours",
@@ -1045,7 +1053,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect accounts and folders so PM can find and use what's in them: Google, Microsoft, Apple, folders on this computer and calendar subscriptions, one row each. Each service connects and disconnects on its own. New calendars start ticked. Sign-in details stay in your keychain.",
+    body: "Connect accounts and folders so PM can find and use what's in them: Google, Microsoft, Apple, folders on this computer and calendar subscriptions. By company or By kind sorts the same things two ways. Sync everything reads calendars, contacts, email and files side by side, and each thing has its own sync button. Each service connects and disconnects on its own. New calendars start ticked. Sign-in details stay in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",

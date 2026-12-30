@@ -5,7 +5,7 @@
 // everything they are the first to give way, and scroll.
 
 import type { ReactNode } from "react";
-import { Button, Select } from "../../../../src/kit";
+import { Button, SegmentedControl } from "../../../../src/kit";
 import type { Look, MapState, MapStore } from "../lib/store";
 import type { MapEngine } from "../map/engine";
 import { CLOSEST_ZOOM } from "../map/view";
@@ -15,6 +15,11 @@ import { Switch } from "./Switch";
 
 /** A button at the end of its range says so, and keeps the keyboard where it is, as `disabled` wouldn't. */
 const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
+const LOOKS = [
+  { value: "plain", label: "PM's colours" },
+  { value: "streets", label: "Street map" },
+] as const;
 
 /** A solid ground for a button that stands on the map. */
 function OnMap({ children }: { children: ReactNode }) {
@@ -74,16 +79,15 @@ export function MapButtons({
         {hasMap && (
           <Passing engine={engine}>
             <OnMap>
-              <Select
-                compact
-                aria-label="How the map looks"
-                data-help="world-map-look"
-                value={look}
-                onChange={(event) => store.setLook(event.target.value as Look)}
-              >
-                <option value="plain">PM's colours</option>
-                <option value="streets">Street map</option>
-              </Select>
+              {/* Both names stand on the map: in a list the one that isn't chosen is out of sight. */}
+              <div data-help="world-map-look" className="flex">
+                <SegmentedControl<Look>
+                  ariaLabel="How the map looks"
+                  value={look}
+                  options={LOOKS}
+                  onChange={(chosen) => store.setLook(chosen)}
+                />
+              </div>
             </OnMap>
           </Passing>
         )}

@@ -7,6 +7,7 @@
 // there is nobody to tell and the hook does nothing.
 
 import { createContext, useContext, useEffect } from "react";
+import type { SyncItem } from "../lib/syncQueue";
 
 export interface ConnectorSummary {
   /** The accounts, folders or links connected, by name. */
@@ -16,6 +17,8 @@ export interface ConnectorSummary {
   /** The newest sync among them. */
   lastSync?: string | null;
   syncing?: boolean;
+  /** What "Sync everything" asks for here: only what can be synced as it stands. */
+  syncs?: SyncItem[];
 }
 
 export type ReportSummary = (key: string, summary: ConnectorSummary) => void;
@@ -46,6 +49,7 @@ export function rowState(parts: (ConnectorSummary | undefined)[]) {
     names,
     attention: [...new Set(attention)].join(". "),
     syncing: said.some((p) => p.syncing),
+    syncs: said.flatMap((p) => p.syncs ?? []),
     lastSync: newest(said.map((p) => p.lastSync)),
   };
 }

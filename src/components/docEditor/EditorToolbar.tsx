@@ -9,15 +9,13 @@ import {
   type ReactNode,
   type Ref,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import type { EditorState } from "prosemirror-state";
 
-import { type FormatKey, formatState } from "../../lib/docEditor/editing";
+import type { FormatKey, FormatState } from "../../lib/docEditor/editing";
 import { IS_MAC, MOD, SHIFT } from "../../lib/setupGuide";
-import { BulletIcon, IconButton, LinkIcon, NumberIcon, Tooltip } from "../ui";
+import { BulletIcon, IconButton, LinkIcon, NumberIcon, Popover, Tooltip } from "../ui";
 import {
   CheckboxIcon,
   CodeBlockIcon,
@@ -28,6 +26,7 @@ import {
   TableIcon,
   UndoIcon,
 } from "./icons";
+import { TableSize } from "./TableSize";
 
 export type ToolbarKey = FormatKey | "link" | "table";
 
@@ -139,23 +138,28 @@ export interface ToolbarHandle {
 }
 
 interface Props {
-  state: EditorState;
+  /** What the place the cursor is in has, and what can be done there. */
+  now: FormatState;
   /** The link panel is open. */
   linking: boolean;
+  /** (Table is only pressed inside one: anywhere else it asks for a size.) */
   onPress: (key: ToolbarKey, button: HTMLElement) => void;
+  onTable: (cols: number, rows: number) => void;
   /** Escape: back to the text. */
   onLeave: () => void;
   ref?: Ref<ToolbarHandle>;
 }
 
-export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) {
-  const now = useMemo(() => formatState(state), [state]);
+export function EditorToolbar({ now, linking, onPress, onTable, onLeave, ref }: Props) {
+  const [sizing, setSizing] = useState(false);
   const [stop, setStop] = useState<ToolbarKey>("undo");
   const buttons = useRef(new Map<ToolbarKey, HTMLButtonElement>());
 
   useImperativeHandle(ref, () => ({ focus: () => buttons.current.get(stop)?.focus() }));
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    // The table's squares are drawn elsewhere on the page and have keys of their own.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if (e.key === "Escape") {
       // Out of the toolbar, not out of the document.
       e.preventDefault();
@@ -206,7 +210,7 @@ export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) 
                 ? false
                 : !now.enabled[b.key as FormatKey];
             const label = isTable && now.inTable ? "Table: rows and columns" : b.label;
-            return (
+            const button = (
               <Tooltip key={b.key} label={b.hint ? `${label} · ${b.hint}` : label}>
                 <IconButton
                   ref={(el) => {
@@ -218,7 +222,7 @@ export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) 
                   title=""
                   variant={on ? "pressed" : "ghost"}
                   aria-pressed={b.toggle ? on : undefined}
-                  aria-expanded={isLink ? linking : undefined}
+                  aria-expanded={isLink ? linking : isTable && !now.inTable ? sizing : undefined}
                   aria-haspopup={isTable && now.inTable ? "menu" : undefined}
                   aria-keyshortcuts={b.keys}
                   // Not `disabled`: the arrow keys must be able to stop on it and move on.
@@ -231,12 +235,36 @@ export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) 
                   onMouseDown={(e) => e.preventDefault()}
                   onFocus={() => setStop(b.key)}
                   onClick={(e) => {
-                    if (!off) onPress(b.key, e.currentTarget);
+                    if (off) return;
+                    if (isTable && !now.inTable) setSizing(!sizing);
+                    else onPress(b.key, e.currentTarget);
                   }}
                 >
                   {b.icon}
                 </IconButton>
               </Tooltip>
+            );
+            if (!isTable) return button;
+            return (
+              <Popover
+                key={b.key}
+                open={sizing && !now.inTable}
+                onOpenChange={setSizing}
+                side="top"
+                escapeClipping
+                withinDialog
+                rootClassName="flex"
+                panelClassName="min-w-0 p-2"
+                ariaLabel="Add a table"
+                trigger={() => button}
+              >
+                <TableSize
+                  onPick={(cols, rows) => {
+                    setSizing(false);
+                    onTable(cols, rows);
+                  }}
+                />
+              </Popover>
             );
           })}
         </div>
