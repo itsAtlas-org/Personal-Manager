@@ -9,13 +9,19 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { setCalendarKind, setCalendarQuiet, setCalendarSelected, syncCalendar } from "../lib/ipc";
 import type { Calendar, CalendarOverview, EventKind } from "../lib/types";
-import { Select } from "./ui";
+import { Explain, Select } from "./ui";
 
 /** An account's calendars out of the overview, its primary first, then by name. */
 export const calendarsOf = (overview: CalendarOverview | null, sourceId: string): Calendar[] =>
   (overview?.calendars ?? [])
     .filter((c) => c.source_id === sourceId)
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.name.localeCompare(b.name));
+
+/** "3 of 4 shown", for an account's tile. */
+export const shownWords = (calendars: Calendar[]) =>
+  calendars.length === 0
+    ? "No calendars"
+    : `${calendars.filter((c) => c.selected).length} of ${calendars.length} shown`;
 
 export function useCalendarPicks({
   setOverview,
@@ -113,22 +119,42 @@ export function CalendarPicks({
     return <p className="mt-1 text-xs text-ink4">No calendars found on this account.</p>;
   }
   return (
-    <>
-      <ul className="mt-1.5 max-h-44 overflow-y-auto">
+    <div className="conn-cals">
+      <div className="conn-cals-head">
+        <span>Show</span>
+        <span className="conn-cals-kind">Kind</span>
+        <span className="conn-cals-quiet">
+          Quiet
+          <Explain title="What do Kind and Quiet do?" align="right">
+            <p>
+              Kind says whether a calendar’s events count as work or personal. Leave it at Untyped
+              if it is both.
+            </p>
+            <p>
+              Quiet keeps a calendar on the Calendar tab but out of reminders, the daily briefing,
+              chat and connected apps.
+            </p>
+            <p>Both are PM’s own: nothing changes at the provider.</p>
+          </Explain>
+        </span>
+      </div>
+      <ul className="max-h-64 overflow-y-auto">
         {calendars.map((c) => (
-          <li key={c.id} className="flex items-center gap-2 py-1 text-sm text-ink">
-            <input
-              type="checkbox"
-              aria-label={`Show ${c.name}`}
-              checked={c.selected}
-              disabled={busy}
-              onChange={(e) => onToggle(c, e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            <span className="truncate">{c.name}</span>
-            {c.is_primary && <span className="text-xs text-ink3">primary</span>}
+          <li key={c.id} className="conn-cal">
+            <label className="conn-cal-name">
+              <input
+                type="checkbox"
+                aria-label={`Show ${c.name}`}
+                checked={c.selected}
+                disabled={busy}
+                onChange={(e) => onToggle(c, e.target.checked)}
+                className="accent-[var(--accent)]"
+              />
+              <span className="truncate">{c.name}</span>
+              {c.is_primary && <span className="text-xs text-ink3">primary</span>}
+            </label>
             {c.selected && (
-              <span className="ml-auto flex shrink-0 items-center gap-2">
+              <>
                 <Select
                   compact
                   value={c.kind ?? ""}
@@ -136,36 +162,30 @@ export function CalendarPicks({
                   aria-label={`Is ${c.name} a work or personal calendar?`}
                   title="Whether this calendar's events count as work or personal."
                   onChange={(e) => onSetKind(c, (e.target.value || null) as EventKind | null)}
-                  className="text-xs"
+                  className="conn-cals-kind text-xs"
                 >
                   <option value="">Untyped</option>
                   <option value="work">Work</option>
                   <option value="personal">Personal</option>
                 </Select>
                 <label
-                  className="flex cursor-pointer items-center gap-1 text-xs text-ink3"
+                  className="conn-cals-quiet cursor-pointer"
                   title="Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, chat, and connected apps."
                 >
                   <input
                     type="checkbox"
+                    aria-label={`Quiet ${c.name}`}
                     checked={c.quiet}
                     disabled={busy}
                     onChange={(e) => onToggleQuiet(c, e.target.checked)}
                     className="accent-[var(--accent)]"
                   />
-                  Quiet
                 </label>
-              </span>
+              </>
             )}
           </li>
         ))}
       </ul>
-      {calendars.some((c) => c.selected) && (
-        <p className="mt-1 text-xs text-ink3">
-          Quiet keeps a calendar on the Calendar tab but out of reminders, the daily briefing, chat
-          and connected apps.
-        </p>
-      )}
-    </>
+    </div>
   );
 }

@@ -107,7 +107,7 @@ pub async fn opens(token: &microsoft::Token) -> Answer<()> {
         .await
         .map_err(unasked)?;
     match reply.status {
-        200 => Ok(()),
+        200..=299 => Ok(()),
         status => Err(refusal(status, &reply.body)),
     }
 }
@@ -204,10 +204,15 @@ impl<A: Ask> Client<A> {
                 reply = self.ask.get(url, prefer).await?;
             }
         }
-        if reply.status != 200 {
+        if !(200..300).contains(&reply.status) {
             return Err(refusal(reply.status, &reply.body));
         }
-        serde_json::from_str(&reply.body).map_err(|_| DIDNT_UNDERSTAND)
+        // A list with nothing in it may come as nothing at all (status 204).
+        let body = match reply.body.trim() {
+            "" => "{}",
+            body => body,
+        };
+        serde_json::from_str(body).map_err(|_| DIDNT_UNDERSTAND)
     }
 
     /// The id of a folder Microsoft knows by name. `None` where the mailbox has none.

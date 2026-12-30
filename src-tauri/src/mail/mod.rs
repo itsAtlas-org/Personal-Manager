@@ -146,6 +146,7 @@ struct AccountRun {
     stopped: Option<MailError>,
     /// PM is still reading an account for the first time, or a large one.
     more: bool,
+    left_out: sync::LeftOut,
 }
 
 /// Why a pass is being run.
@@ -171,22 +172,25 @@ impl AccountRun {
 
     fn record(&mut self, end: std::result::Result<sync::Report, MailError>, now: DateTime<Utc>) {
         let after = |d: Duration| Some(now + chrono::Duration::from_std(d).unwrap_or_default());
-        self.stopped = end.err();
+        self.stopped = end.as_ref().err().copied();
         match end {
             Ok(report) => {
                 *self = AccountRun {
                     // More to read: on again at the next tick.
                     next_due: if report.more { None } else { after(CADENCE) },
                     more: report.more,
+                    left_out: report.left_out,
                     ..AccountRun::default()
                 };
             }
             // Not a refusal: tried again at the next tick.
             Err(MailError::Offline) => self.next_due = None,
-            Err(MailError::Busy | MailError::Failed(_) | MailError::Gone) => {
+            Err(MailError::Busy | MailError::Failed(_) | MailError::Odd(_) | MailError::Gone) => {
                 self.failures += 1;
                 self.not_before = after(backoff(self.failures));
             }
+            // Only the person's own Check now asks again.
+            Err(MailError::NoMailbox) => self.not_before = Some(DateTime::<Utc>::MAX_UTC),
             Err(MailError::SignedOut | MailError::StoreChanged) => {}
         }
     }
@@ -214,6 +218,9 @@ pub struct Live {
     pub more: bool,
     pub offline: bool,
     pub error: Option<String>,
+    /// Only where there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<sync::LeftOut>,
 }
 
 impl Runtime {
@@ -261,6 +268,7 @@ impl Runtime {
                 .stopped
                 .filter(|e| !matches!(e, MailError::Offline | MailError::SignedOut))
                 .map(|e| e.words().to_string()),
+            left_out: Some(run.left_out).filter(|l| l.mails > 0),
         }
     }
 
@@ -419,7 +427,7 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         announce(app);
         let end = read_account(&store).await;
         claim.reads(None);
-        run.record(end, now);
+        run.record(end.clone(), now);
         if let Err(e) = end {
             // Fixed words, no address.
             eprintln!("mail: a pass stopped: {}", e.words());
@@ -612,10 +620,16 @@ mod tests {
         let done = sync::Report::default();
         let mut run = AccountRun::default();
         assert!(run.may_run(now, Trigger::Tick));
-        run.record(Ok(done), now);
+        run.record(Ok(done.clone()), now);
         assert!(!run.may_run(soon, Trigger::Tick) && run.may_run(soon, Trigger::Poke));
         // More to read, or offline: the next tick goes on.
-        run.record(Ok(sync::Report { more: true, ..done }), now);
+        run.record(
+            Ok(sync::Report {
+                more: true,
+                ..done.clone()
+            }),
+            now,
+        );
         assert!(run.more && run.may_run(soon, Trigger::Tick));
         run.record(Err(MailError::Offline), now);
         assert!(run.may_run(soon, Trigger::Tick));
@@ -626,8 +640,13 @@ mod tests {
         let first = run.not_before;
         run.record(Err(MailError::Busy), now);
         assert!(run.not_before > first);
-        run.record(Ok(done), now);
+        run.record(Ok(done.clone()), now);
         assert!(run.may_run(soon, Trigger::Poke) && run.stopped.is_none());
+        // An account without a mailbox: never again, but for the person's own press.
+        run.record(Err(MailError::NoMailbox), now);
+        let much_later = now + chrono::Duration::days(400);
+        assert!(!run.may_run(much_later, Trigger::Tick) && !run.may_run(much_later, Trigger::Poke));
+        assert!(run.may_run(soon, Trigger::Manual));
     }
 
     #[test]
