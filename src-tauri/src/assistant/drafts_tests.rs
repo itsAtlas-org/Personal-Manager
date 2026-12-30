@@ -24,6 +24,14 @@ fn refs() -> Vec<Cited> {
             },
             "First harvest",
         ),
+        cited(
+            "W1",
+            Target::Work {
+                document: 5,
+                line: "0123456789".into(),
+            },
+            "Garden: seeds ordered.",
+        ),
     ]
 }
 
@@ -117,4 +125,26 @@ fn a_draft_says_why_and_what_else_it_rests_on() {
         draft.reason,
         "takes the morning, so Order seeds can't be today."
     );
+}
+
+/// A line of the log another AI app keeps can be what a change rests on, and is never what is changed.
+#[test]
+fn a_line_of_the_work_log_can_lead_to_a_change() {
+    let written = json!([
+        {"about": ["T1", "W1"], "kind": "done"},
+        {"about": ["W1"], "kind": "add", "title": "Buy pots"},
+        {"about": ["W1"], "kind": "done"},
+        {"about": ["W1"], "kind": "due", "date": "2026-12-31"},
+    ]);
+    assert_eq!(
+        made(&written),
+        [
+            json!({"kind": "task_status", "id": 7, "status": "done"}),
+            json!({"kind": "add_task", "title": "Buy pots"}),
+        ]
+    );
+    let written: Vec<Written> = serde_json::from_value(written).unwrap();
+    for draft in drafts(&written, &refs(), "2026-12-29".parse().unwrap()) {
+        assert_eq!(draft.based_on, ["Garden: seeds ordered."]);
+    }
 }
