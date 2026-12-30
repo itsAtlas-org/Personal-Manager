@@ -177,7 +177,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.9.
+This PM serves mod API 1.10.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -201,7 +201,7 @@ This PM serves mod API 1.9.
   no call for them.
 - **1.8** added `voice.meetings` in the manifest, for PM's own Meetings mod: while it runs, PM has a Meetings
   tab that records a meeting and writes it down. The same holds: no mod is given any of it.
-- **1.9** added an answer that waits for your mod (`keep` on `ai.complete`, and `ai.kept`,
+- **1.10** added an answer that waits for your mod (`keep` on `ai.complete`, and `ai.kept`,
   [below](#an-answer-that-waits-for-your-mod)), for any mod that may use AI.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older

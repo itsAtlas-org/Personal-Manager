@@ -5,7 +5,7 @@ News's own history. Its version is the one in `manifest.json`, separate from PM'
 ## 1.4.0
 
 - You can leave News while a briefing is being written. PM keeps the answer, and it is there when you
-  open News again, unless PM was closed or locked in between. Needs PM 3.334.0 or later.
+  open News again, unless PM was closed or locked in between. Needs PM 3.343.0 or later.
 
 ## 1.3.0
 
