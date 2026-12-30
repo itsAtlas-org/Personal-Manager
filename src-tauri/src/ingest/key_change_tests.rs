@@ -301,8 +301,8 @@ fn apply_under<'a>(
 
 /// `notes::save_as`, from where it has the engine.
 fn note(state: &AppState, key: &str, text: &str) -> Result<Document> {
-    let gateway = gateway(state);
     let hold = state.hold_vault(HeldFor::AMoment)?;
+    let gateway = gateway(state);
     let (whose, arrival) = (Namespace::Legacy, Arrival::Review);
     ingest_note_document(&hold, &gateway, &whose, arrival, key, "Note", text)
 }
@@ -2704,7 +2704,13 @@ fn stop_a_move(world: &World, to: &Path) {
     vault::EACH_MOMENT.set(Some(Box::new(move || {
         let moved = vault::pointer::load(&pointer).unwrap().is_some();
         if there.exists() && !moved && !copy.exists() {
-            migrate::copy_tree_verified(&from, &copy).unwrap();
+            // PM renews its lock meanwhile, through a file that can be gone between the listing and the copy.
+            let mut tries = 0;
+            while let Err(e) = migrate::copy_tree_verified(&from, &copy) {
+                tries += 1;
+                assert!(tries < 20, "{e}");
+                std::fs::remove_dir_all(&copy).unwrap();
+            }
         }
     })));
     move_to(world, to).unwrap();
