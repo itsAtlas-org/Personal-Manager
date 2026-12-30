@@ -40,6 +40,7 @@ import ctypes
 import json
 import logging
 import math
+import mimetypes
 import os
 import sys
 import traceback
@@ -86,6 +87,17 @@ if _MODELS_DIR:
     # logs. Pinning it keeps the whole model story inside one deletable subtree, which is also what
     # the Windows sandbox's filesystem allow-set assumes.
     os.environ["HF_XET_CACHE"] = os.path.join(_MODELS_DIR, "hf", "xet")
+
+
+def _own_file_types(platform=sys.platform):
+    """On a Mac, know file types by Python's own list alone. `mimetypes` would also read the web
+    server's list in /etc, which the worker's sandbox refuses (sidecar_sandbox_macos.rs), and
+    openpyxl makes it do so as it loads. Elsewhere the list may be read, or there is none."""
+    if platform == "darwin":
+        mimetypes.knownfiles.clear()
+
+
+_own_file_types()
 
 # Telemetry and cache layout, hard-assigned on every run (the worker AND the --fetch helper) before
 # any loader imports onnxruntime, huggingface_hub or hf_xet, which read these as they load. Rust

@@ -4648,7 +4648,7 @@ pub(crate) mod tests {
         );
         let mgr = SidecarManager::new(SidecarPaths {
             source_dir,
-            venv_dir,
+            venv_dir: venv_dir.clone(),
         });
 
         // First call is a convert (path-bearing) with NO prior ping — the SAME request triggers the
@@ -4662,6 +4662,7 @@ pub(crate) mod tests {
             markdown.contains("hello from a confined linux worker"),
             "convert output: {markdown:?}"
         );
+        confined_worker_reads_every_kind(&mgr, &venv_dir);
 
         // The sandbox handle is set, and (on a Landlock kernel) the readout enforces both axes.
         assert!(
@@ -4719,6 +4720,74 @@ pub(crate) mod tests {
                 "Landlock should deny reading an ungranted path: {probe:?}"
             );
         }
+    }
+
+    /// Small files of the kinds PM reads most, written by the engine's own Python (outside the sandbox).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    const SMOKE_FILES: &str = r##"
+import os, sys, zipfile
+os.chdir(sys.argv[1])
+WORDS = "Grapefruit meeting on Tuesday"
+import openpyxl
+book = openpyxl.Workbook()
+book.active.append(["day", "what"])
+book.active.append(["2026-01-02", WORDS])
+book.save("a.xlsx")
+import pptx
+deck = pptx.Presentation()
+deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = WORDS
+deck.save("a.pptx")
+OFFICE = "http://schemas.openxmlformats.org"
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+with zipfile.ZipFile("a.docx", "w") as z:
+    z.writestr("[Content_Types].xml", f'<Types xmlns="{OFFICE}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="{WORD}"/></Types>')
+    z.writestr("_rels/.rels", f'<Relationships xmlns="{OFFICE}/package/2006/relationships"><Relationship Id="r1" Type="{OFFICE}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    z.writestr("word/document.xml", f'<w:document xmlns:w="{OFFICE}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{WORDS}</w:t></w:r></w:p></w:body></w:document>')
+text = b"BT /F1 24 Tf 72 700 Td (" + WORDS.encode() + b") Tj ET"
+parts = [
+    b"<</Type/Catalog/Pages 2 0 R>>",
+    b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+    b"<</Length %d>>stream\n%s\nendstream" % (len(text), text),
+    b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+]
+out, places = b"%PDF-1.4\n", []
+for i, part in enumerate(parts, 1):
+    places.append(len(out))
+    out += b"%d 0 obj\n%s\nendobj\n" % (i, part)
+table = len(out)
+out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in places)
+with open("a.pdf", "wb") as f:
+    f.write(out + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % table)
+from PIL import Image
+Image.new("RGB", (90, 20), "white").save("a.jpg")
+"##;
+
+    /// Have the confined worker read one of each. A text file alone loads little of what the engine is
+    /// made of, and a sandbox that is too tight shows only where the rest of it loads.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn confined_worker_reads_every_kind(mgr: &SidecarManager, venv_dir: &Path) {
+        let dir = tempfile::tempdir().unwrap();
+        let made = std::process::Command::new(venv_dir.join("bin/python"))
+            .args(["-c", SMOKE_FILES])
+            .arg(dir.path())
+            .status()
+            .expect("the engine's Python runs");
+        assert!(made.success(), "the smoke files were not written: {made}");
+        for kind in ["docx", "pptx", "pdf"] {
+            let (markdown, _) = mgr
+                .convert(&dir.path().join(format!("a.{kind}")))
+                .unwrap_or_else(|e| panic!("confined convert of a {kind}: {e:#}"));
+            assert!(markdown.contains("Grapefruit"), "{kind}: {markdown:?}");
+        }
+        let sheets = mgr
+            .analyze_spreadsheet(&dir.path().join("a.xlsx"), "xlsx")
+            .expect("a confined spreadsheet");
+        assert_eq!(sheets.len(), 1);
+        let photo = mgr
+            .analyze_image(&dir.path().join("a.jpg"), false)
+            .expect("a confined photo");
+        assert_eq!((photo.width, photo.height), (Some(90), Some(20)));
     }
 
     /// The photo-OCR half of the Linux confinement (issue #617 finding 1): prove the OPTIONAL OCR
@@ -4905,7 +4974,7 @@ pub(crate) mod tests {
         );
         let mgr = SidecarManager::new(SidecarPaths {
             source_dir,
-            venv_dir,
+            venv_dir: venv_dir.clone(),
         });
 
         // First call is a convert (path-bearing) with NO prior ping — the SAME request triggers the
@@ -4919,6 +4988,7 @@ pub(crate) mod tests {
             markdown.contains("hello from a confined macos worker"),
             "convert output: {markdown:?}"
         );
+        confined_worker_reads_every_kind(&mgr, &venv_dir);
 
         // The sandbox handle is set and the readout enforces both axes (macOS is never Degraded).
         assert!(
