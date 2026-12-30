@@ -38,7 +38,10 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/calendar_edit.rs":
       `use crate::calendar_write::plan;\n${commands.join("")}${devCommands.join("")}` +
       `pub(super) fn edit_blocks() {}\n` +
-      `mod google_io { fn send() { crate::google::authorized_send_with(); } }`,
+      `mod google_io { fn send() { crate::google::authorized_send_with(); } }\nmod outlook_io;`,
+    "src-tauri/src/commands/calendar_edit/outlook_io.rs": `use crate::calendar_write::plan;\nfn send() { crate::microsoft::calendar_request("https://graph.microsoft.com/v1.0/me/events"); }`,
+    "src-tauri/src/microsoft.rs": `pub(crate) async fn calendar_request() { client.delete(url); }`,
+    "src-tauri/src/outlook_calendar.rs": `fn list() { microsoft::authorized_get("https://graph.microsoft.com/v1.0/me/calendars"); }`,
     "src-tauri/src/calendar_write/plan.rs": `const CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3";`,
     "src-tauri/src/commands/calendars.rs": `use crate::calendar_write::dto::ReadOnlyReason;\nuse crate::calendar_write::reconcile::Stamp;`,
     "src-tauri/src/calendar.rs": `const CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3";\nfn list() { google::authorized_get(); }`,
@@ -105,6 +108,21 @@ describe("calendar write fence", () => {
     );
   });
 
+  it("keeps Outlook's sender and its one write request to the write commands", () => {
+    expect(problems({ "src-tauri/src/drive.rs": `use super::outlook_io;` })).toMatch(
+      /drive\.rs:1 names `outlook_io`/,
+    );
+    expect(
+      problems({ "src-tauri/src/onedrive.rs": `fn f() { microsoft::calendar_request(); }` }),
+    ).toMatch(/onedrive\.rs:1 names `calendar_request`/);
+    // Even the write commands go through the sender, so there is one place to read.
+    expect(
+      problems({
+        "src-tauri/src/commands/calendar_edit/service.rs": `fn f() { microsoft::calendar_request(); }`,
+      }),
+    ).toMatch(/service\.rs:1 names `calendar_request`/);
+  });
+
   it("keeps the write core to the write commands, and the sync to its types and reconcile", () => {
     expect(problems({ "src-tauri/src/flags.rs": `use crate::calendar_write::plan;` })).toMatch(
       /flags\.rs:1 uses the calendar write core/,
@@ -128,6 +146,12 @@ describe("calendar write fence", () => {
     expect(briefing(`let u = "https://www.googleapis.com/calendar/v3/calendars";`)).toMatch(
       /names the Google Calendar API/,
     );
+    expect(briefing(`microsoft::calendar_request(&c, k, b);`)).toMatch(
+      /names Outlook's calendar write request/,
+    );
+    expect(briefing(`let u = "https://graph.microsoft.com/v1.0/me/events/1";`)).toMatch(
+      /names the Outlook calendar API/,
+    );
     expect(briefing(`delete_calendar_event(app)`)).toMatch(/names the `delete_calendar_event`/);
   });
 
@@ -143,6 +167,11 @@ describe("calendar write fence", () => {
         "src-tauri/src/calendar_write/gate.rs": `use crate::llm_gateway::complete;`,
       }),
     ).toMatch(/gate\.rs:1 is on the calendar write path and calls a model/);
+    expect(
+      problems({
+        "src-tauri/src/commands/calendar_edit/service.rs": `use crate::llm_gateway::complete;`,
+      }),
+    ).toMatch(/service\.rs:1 is on the calendar write path and calls a model/);
   });
 
   it("refuses to pass when it can no longer see the model paths or the sender", () => {
@@ -153,7 +182,7 @@ describe("calendar write fence", () => {
       problems({
         "src-tauri/src/commands/calendar_edit.rs": `pub async fn update_calendar_event() {}`,
       }),
-    ).toMatch(/no longer declares `mod google_io`/);
+    ).toMatch(/no longer declares `mod google_io`[\s\S]*no longer declares `mod outlook_io`/);
   });
 
   it("refuses a second Calendar writer outside the write commands", () => {
@@ -162,7 +191,12 @@ describe("calendar write fence", () => {
       problems({
         "src-tauri/src/calendar.rs": `const CALENDAR_API: &str = "x";\nfn rename() { client.patch(url); }`,
       }),
-    ).toMatch(/calendar\.rs:2 holds a Google Calendar API URL and can send more than a read/);
+    ).toMatch(/calendar\.rs:2 holds a calendar API URL and can send more than a read/);
+    expect(
+      problems({
+        "src-tauri/src/outlook_calendar.rs": `const URL: &str = "/me/events";\nfn rename() { client.patch(url); }`,
+      }),
+    ).toMatch(/outlook_calendar\.rs:2 holds a calendar API URL and can send more than a read/);
   });
 
   it("refuses a second wrapper around a write command in ipc.ts", () => {

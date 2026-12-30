@@ -100,12 +100,15 @@ export function VisibilitySelect({
   onChange,
   confidential = false,
   privateOff = false,
+  publicOff = false,
 }: {
   value: EventVisibility;
   disabled: boolean;
   onChange: (v: EventVisibility) => void;
   confidential?: boolean;
   privateOff?: boolean;
+  /** Outlook has no "Public": a new event there can't have it, and none it holds does. */
+  publicOff?: boolean;
 }) {
   return (
     <label className="flex items-center gap-2 text-sm text-ink2">
@@ -116,7 +119,7 @@ export function VisibilitySelect({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value as EventVisibility)}
       >
-        {VISIBILITY.map((v) => (
+        {VISIBILITY.filter((v) => !(publicOff && v.value === "public")).map((v) => (
           <option key={v.value} value={v.value} disabled={v.value === "private" && privateOff}>
             {v.label}
           </option>

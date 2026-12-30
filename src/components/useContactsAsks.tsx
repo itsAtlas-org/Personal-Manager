@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A contacts account's three switches that can send something, for Google and Apple alike: sending
+// A contacts account's three switches that can send something, for Google and Apple alike (for Outlook, which PM only reads, just Sync and its categories): sending
 // itself, Sync (On or Paused) and keeping lists in sync. Turning one on with changes waiting asks first,
 // naming the account and the counts (E21, I-16). The one difference is how sending first goes on:
 // Google's own consent screen is its question, while Apple asks nothing, so PM does.
@@ -14,7 +14,7 @@ import {
   pauseContactsSyncing,
   switchIcloudContactsSending,
 } from "../lib/ipc";
-import { providerName, type ContactProvider } from "../lib/contactsProvider";
+import { providerName, type LinkedProvider } from "../lib/contactsProvider";
 import { NOT_NOW_WORDS, turnOnSendingWords, waitingWords } from "../lib/contactsWords";
 import type { ContactsAccount, ContactsListsMode } from "../lib/types";
 import { useContactsWrites } from "./people/useContactsWrites";
@@ -46,7 +46,7 @@ export function useContactsAsks({
   reload,
   reloadSettling,
 }: {
-  provider: ContactProvider;
+  provider: LinkedProvider;
   /** The block's own busy latch, which also clears its note. */
   run: (label: string, fn: () => Promise<void>) => unknown;
   setNote: (note: string | null) => void;

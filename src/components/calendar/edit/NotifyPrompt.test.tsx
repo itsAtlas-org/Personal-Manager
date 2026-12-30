@@ -18,6 +18,7 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 
 import type { GuestNotice } from "../../../lib/types";
 import { NotifyPrompt } from "./NotifyPrompt";
+import { ServiceContext, serviceOf } from "./service";
 
 afterEach(cleanup);
 
@@ -75,6 +76,29 @@ describe("NotifyPrompt", () => {
     fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("says who Outlook will email, with nothing to choose, before an Outlook save", () => {
+    const onSend = vi.fn();
+    render(
+      <ServiceContext.Provider value={serviceOf("outlook:me@x.org:AAMk")}>
+        <NotifyPrompt
+          notice={NOTICE}
+          kind="save"
+          from="me@x.org"
+          again={false}
+          onSend={onSend}
+          onBack={vi.fn()}
+        />
+      </ServiceContext.Provider>,
+    );
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/Google/);
+    expect(document.body.textContent).toMatch(/Outlook/);
+    expect(document.activeElement).toBe(button("Back"));
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(button("Save"));
+    expect(onSend).toHaveBeenCalledWith("all");
   });
 
   it("goes back on Escape", () => {

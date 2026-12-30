@@ -39,6 +39,7 @@ import { placedForThisWindow } from "../../../lib/calendarEdit/settingsPlace";
 import type { Notify, SeriesScope, SplitAction } from "../../../lib/types";
 import { Button, Callout, Dialog, RadioChoice, Skeleton } from "../../ui";
 import { NotifyChoice } from "./NotifyChoice";
+import { useService } from "./service";
 
 /** What the dialog shows: the choices loading (several reads of Google), ready, or refused. */
 export type ChoicesView =
@@ -87,6 +88,7 @@ export function SaveChoicesDialog({
   onSettle,
   onClose,
 }: Props) {
+  const { say } = useService();
   const name = title.trim() || "(no title)";
   const choices = view.state === "ready" ? view.choices : null;
   const [picked, setPicked] = useState<SeriesScope | null>(() =>
@@ -110,10 +112,12 @@ export function SaveChoicesDialog({
     setNotify(null);
   };
 
-  const rows = choices ? rowsOf(choices, kind, day) : [];
+  const rows = choices
+    ? rowsOf(choices, kind, day).map((r) => ({ ...r, detail: r.detail && say(r.detail) }))
+    : [];
   const selected = rows.find((r) => r.scope === picked) ?? null;
   const pending = choices ? pendingOf(choices) : null;
-  const lines = selected?.selectable ? warningLines(selected, kind, name) : [];
+  const lines = selected?.selectable ? warningLines(selected, kind, name).map(say) : [];
   const guests = selected?.selectable ? selected.guests : null;
   const canSend =
     choices !== null &&
@@ -125,7 +129,7 @@ export function SaveChoicesDialog({
   // user hears it, since a disabled radio is skipped (C9b-1 critique 2 M7).
   const thisRefused =
     choices && defaultScope(choices) === null && choices.this.row === "refused"
-      ? placedForThisWindow(choices.this.message)
+      ? say(placedForThisWindow(choices.this.message))
       : null;
 
   function send() {
@@ -142,7 +146,7 @@ export function SaveChoicesDialog({
     kind === "save"
       ? `Which occurrences of “${name}” should change?`
       : `Which occurrences of “${name}”${when ? ` (${when})` : ""} should be deleted${
-          calendarName ? ` from ${calendarName} in Google Calendar` : ""
+          calendarName ? ` from ${calendarName} in ${say("Google Calendar")}` : ""
         }?`;
 
   return (
@@ -174,17 +178,17 @@ export function SaveChoicesDialog({
       </p>
       {view.state === "ready" && view.again && (
         <Callout tone="warning" size="md" live className="mt-3">
-          {againText(kind)}
+          {say(againText(kind))}
         </Callout>
       )}
       {view.state === "ready" && view.notice && (
         <Callout tone="warning" size="md" body="ink" className="mt-3">
-          {view.notice}
+          {say(view.notice)}
         </Callout>
       )}
       {view.state === "loading" && (
         <div className="mt-3 space-y-2" aria-busy="true">
-          <p className="text-sm text-ink3">Checking “{name}” in Google…</p>
+          <p className="text-sm text-ink3">{say(`Checking “${name}” in Google…`)}</p>
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
@@ -192,7 +196,7 @@ export function SaveChoicesDialog({
       )}
       {view.state === "refused" && (
         <Callout as="p" tone={CALLOUT_TONE[view.tone]} size="md" className="mt-3" live>
-          {view.text}
+          {say(view.text)}
         </Callout>
       )}
       {choices && (
@@ -214,7 +218,7 @@ export function SaveChoicesDialog({
       )}
       {pending && (
         <Callout tone="warning" size="md" body="ink" live={false} className="mt-3">
-          <p>{pendingText(pending.offers, pending.from, pending.emails)}</p>
+          <p>{say(pendingText(pending.offers, pending.from, pending.emails))}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {SPLIT_ORDER.filter((a) => pending.offers.includes(a)).map((action) => (
               <Button

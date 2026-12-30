@@ -64,6 +64,7 @@ import { Button, CopyLinkButton, IconButton } from "../../ui";
 import { MeetCard } from "../../people/MeetCard";
 import { Markdown } from "../../../lib/markdown";
 import { RsvpControl } from "../edit/RsvpControl";
+import { ServiceContext, serviceOf } from "../edit/service";
 import { EventProject } from "./EventProject";
 import { Field } from "./PopoverField";
 import { RichDescription } from "./RichDescription";
@@ -740,16 +741,17 @@ export function CalendarEventPopover({
       {editing?.rsvp && editing.rsvp.length > 0 && (
         <div className="flex flex-col gap-2.5 border-t border-border px-3 py-2.5">
           {editing.rsvp.map((copy) => (
-            <RsvpControl
-              key={copy.key}
-              current={copy.current}
-              repeating={copy.repeating}
-              forWhom={copy.forWhom}
-              replyAs={copy.replyAs}
-              note={null}
-              title={title}
-              onReply={(reply, _note, scope) => copy.onReply(reply, scope)}
-            />
+            <ServiceContext.Provider key={copy.key} value={serviceOf(copy.key)}>
+              <RsvpControl
+                current={copy.current}
+                repeating={copy.repeating}
+                forWhom={copy.forWhom}
+                replyAs={copy.replyAs}
+                note={null}
+                title={title}
+                onReply={(reply, _note, scope) => copy.onReply(reply, scope)}
+              />
+            </ServiceContext.Provider>
           ))}
         </div>
       )}

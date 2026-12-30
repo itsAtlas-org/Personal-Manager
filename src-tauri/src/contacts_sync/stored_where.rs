@@ -38,8 +38,8 @@ use crate::people::card::{Card, CardDetail};
 use crate::people::fold::{fold_key, value_key};
 use crate::people::outbox::{self, OP_RENAME};
 use crate::people::{
-    self, unreadable, DETAIL_KINDS, PROVIDER_GOOGLE, PROVIDER_ICLOUD, PROVIDER_VCARD, STATE_GONE,
-    STATE_IGNORED, STATE_LINKED, STATE_PENDING_CREATE,
+    self, unreadable, DETAIL_KINDS, PROVIDER_GOOGLE, PROVIDER_ICLOUD, PROVIDER_MICROSOFT,
+    PROVIDER_VCARD, STATE_GONE, STATE_IGNORED, STATE_LINKED, STATE_PENDING_CREATE,
 };
 use crate::people_google::map::{new_item, Snap, ADDRESS_PARTS, BIRTHDAY_AS_WRITTEN, MAPPED_KINDS};
 use crate::people_google::merge::{
@@ -498,6 +498,9 @@ fn has_box(provider: &str, kind: &str, attr: &str) -> bool {
     if provider == PROVIDER_ICLOUD {
         return patch::has_place(kind, attr);
     }
+    if provider == PROVIDER_MICROSOFT {
+        return crate::people_microsoft::map::has_place(kind, attr);
+    }
     match attr.strip_prefix("parts.") {
         Some(part) if kind == "address" => ADDRESS_PARTS.iter().any(|(ours, _)| *ours == part),
         _ => MAPPED_KINDS.contains(&kind),
@@ -513,8 +516,12 @@ fn google_could_take(change: &Send) -> bool {
     }
 }
 
-/// What a provider has no box for at all ([`Account::no_box`]).
+/// What a provider has no box for at all ([`Account::no_box`]). It is asked for the notes beside a field
+/// being filled in, so for a provider PM never sends to there is nothing to say.
 fn no_box(provider: &str) -> Vec<&'static str> {
+    if !contacts_accounts::can_send(provider) {
+        return Vec::new();
+    }
     let mut none: Vec<&'static str> = DETAIL_KINDS
         .into_iter()
         .filter(|kind| !has_box(provider, kind, "value"))
@@ -531,7 +538,8 @@ fn no_box(provider: &str) -> Vec<&'static str> {
 
 /// What an account knows of PM's labels, read once for all of the person's links on it.
 struct Lists {
-    /// They are kept in sync ([`contacts_accounts::sends_lists_for`]).
+    /// They are kept in sync ([`contacts_accounts::sends_lists_for`]), or for a provider PM only reads,
+    /// they are read.
     kept: bool,
     /// Labels with no list there to be on, folded: kept in PM only, or the list was deleted there.
     held: HashSet<String>,
@@ -556,7 +564,11 @@ fn lists_of(conn: &Connection, acct: Acct) -> Result<Lists> {
         }
     }
     Ok(Lists {
-        kept: contacts_accounts::sends_lists_for(conn, acct)?,
+        kept: if contacts_accounts::can_send(acct.provider) {
+            contacts_accounts::sends_lists_for(conn, acct)?
+        } else {
+            contacts_accounts::reads_lists_for(conn, acct)?
+        },
         held: groups::label_map(conn, acct)?.held,
         deleted: deleted.map(|n| n.label_id).collect(),
         colliding: groups::colliding(conn, acct)?,
