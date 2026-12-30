@@ -12,13 +12,17 @@
 //! What the user chose is this computer's, in `voice.json`, not the vault's: whether a computer keeps up,
 //! and whether it has the model, is about the computer.
 
+mod awake;
 pub mod catalogue;
 pub mod cloud;
 pub mod dictation;
 pub mod download;
 pub mod microphone;
+pub mod minutes;
 pub mod pauses;
+pub mod recorder;
 mod resample;
+mod tape;
 pub mod trial;
 
 use std::collections::BTreeSet;
@@ -63,6 +67,8 @@ pub enum Trouble {
     Lost,
     /// The engine's process ended by itself.
     Died,
+    /// A company didn't do it, and it surely costs nothing: it may be asked again (I-41).
+    Unpaid(String),
     Other(String),
 }
 
@@ -75,7 +81,7 @@ impl std::fmt::Display for Trouble {
             Self::Died => {
                 "The speech engine closed by itself. If it happens again, this computer may not be able to run it."
             }
-            Self::Other(why) => why,
+            Self::Unpaid(why) | Self::Other(why) => why,
         })
     }
 }

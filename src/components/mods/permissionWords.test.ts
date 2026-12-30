@@ -131,6 +131,7 @@ describe("wideningWords", () => {
     );
     expect(wideningWords("contribution:focus.panel")).toBe("Have a panel of its own on Focus");
     expect(wideningWords("contribution:voice.input")).toBe("Put a microphone on PM's text boxes");
+    expect(wideningWords("contribution:voice.meetings")).toBe("Add a Meetings tab that records");
   });
 
   it("shows one it doesn't know as it is, never hidden", () => {

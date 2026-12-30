@@ -1,0 +1,204 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Meeting, VoiceStatus } from "../../lib/types";
+
+const ipc = vi.hoisted(() => ({
+  deleteMeeting: vi.fn(),
+  deleteMeetingSound: vi.fn(),
+  saveMeetingSound: vi.fn(),
+  startMeeting: vi.fn(),
+  stopMeeting: vi.fn(),
+  writeMeeting: vi.fn(),
+  voiceStatus: vi.fn(),
+  meetingStatus: vi.fn(),
+  meetingsOn: vi.fn(),
+  voiceInputOn: vi.fn(),
+  onMeeting: vi.fn(),
+  onModsChanged: vi.fn(),
+  onVoiceInputChanged: vi.fn(),
+}));
+const openReaderById = vi.hoisted(() => vi.fn());
+const save = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/ipc", () => ipc);
+vi.mock("../../lib/reader", () => ({ useReader: () => ({ openReaderById }) }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save }));
+
+import { clock, offerMeetingsTab, showMeeting } from "../../lib/recording";
+import { MeetingsView } from "./MeetingsView";
+import { RecordingSign } from "./RecordingSign";
+
+const NONE: Meeting = {
+  stage: "none",
+  title: "",
+  seconds: 0,
+  behind: 0,
+  level: 0,
+  words: [],
+  saying: "",
+  why: null,
+  document: null,
+  sound: false,
+};
+const RECORDING: Meeting = {
+  ...NONE,
+  stage: "recording",
+  title: "The garden",
+  seconds: 754,
+  level: 0.2,
+  words: ["Good morning."],
+  saying: "Shall we",
+};
+const READY = { by: "here", ready: true } as VoiceStatus;
+
+const view = (backgroundModel: string | null = "a-model", onOpenVoice = vi.fn()) =>
+  render(<MeetingsView backgroundModel={backgroundModel} onOpenVoice={onOpenVoice} />);
+const button = (name: string) => screen.getByRole("button", { name });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ipc.voiceStatus.mockResolvedValue(READY);
+  ipc.meetingStatus.mockResolvedValue(NONE);
+  ipc.meetingsOn.mockResolvedValue(true);
+  for (const on of [ipc.onMeeting, ipc.onModsChanged, ipc.onVoiceInputChanged])
+    on.mockResolvedValue(() => {});
+  showMeeting(NONE);
+});
+afterEach(() => {
+  cleanup();
+  showMeeting(null);
+});
+
+describe("the Meetings tab", () => {
+  it("asks for nothing extra, and always says to tell the others", async () => {
+    ipc.startMeeting.mockResolvedValue(RECORDING);
+    view();
+    expect(screen.getByText(/Tell everyone first that you are recording/)).toBeTruthy();
+    await screen.findByText("It is written down on this computer.");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "The garden" } });
+    fireEvent.click(button("Record"));
+    expect(ipc.startMeeting).toHaveBeenCalledWith("The garden", false, false);
+    expect(await screen.findByText("12:34")).toBeTruthy();
+    expect(screen.getByText("Good morning.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
+  });
+
+  it("writes a summary and keeps the sound only when both are asked for", async () => {
+    ipc.startMeeting.mockResolvedValue(RECORDING);
+    view();
+    expect(screen.getByText("a-model reads all of the words for it.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Write a summary too" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Keep the sound" }));
+    fireEvent.click(button("Record"));
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", true, true));
+  });
+
+  it("offers no summary without a model for it", () => {
+    view(null);
+    const summary = screen.getByRole("switch", { name: "Write a summary too" });
+    expect((summary as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says which company the sound goes to, or that a speech model is missing", async () => {
+    ipc.voiceStatus.mockResolvedValue({ by: "openai", ready: false } as VoiceStatus);
+    const { unmount } = view();
+    expect(await screen.findByText("The sound goes to OpenAI, which writes it down.")).toBeTruthy();
+    expect((button("Record") as HTMLButtonElement).disabled).toBe(false);
+    unmount();
+
+    ipc.voiceStatus.mockResolvedValue({ by: "here", ready: false } as VoiceStatus);
+    const onOpenVoice = vi.fn();
+    view("a-model", onOpenVoice);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose one" }));
+    expect(onOpenVoice).toHaveBeenCalled();
+    expect((button("Record") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows what is wrong when it can't begin", async () => {
+    ipc.startMeeting.mockRejectedValue("PM finds no microphone.");
+    view();
+    fireEvent.click(button("Record"));
+    expect((await screen.findByRole("alert")).textContent).toBe("PM finds no microphone.");
+    expect(button("Record")).toBeTruthy();
+  });
+
+  it("deletes a recording only after a question", async () => {
+    ipc.deleteMeeting.mockResolvedValue(NONE);
+    showMeeting(RECORDING);
+    view();
+    fireEvent.click(button("Delete"));
+    expect(ipc.deleteMeeting).not.toHaveBeenCalled();
+    fireEvent.click(button("Delete it"));
+    expect(await screen.findByRole("button", { name: "Record" })).toBeTruthy();
+    expect(ipc.deleteMeeting).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the words are late, and what is in the way instead", () => {
+    showMeeting({ ...RECORDING, behind: 95 });
+    view();
+    expect(screen.getByText("1:35")).toBeTruthy();
+    act(() => showMeeting({ ...RECORDING, behind: 95, why: "The words have to wait." }));
+    expect(screen.queryByText("1:35")).toBeNull();
+    expect(screen.getByText("The words have to wait.")).toBeTruthy();
+  });
+
+  it("opens the document, and offers the next recording once nothing is left to decide", async () => {
+    save.mockResolvedValue("/somewhere/The garden.wav");
+    const done: Meeting = { ...RECORDING, stage: "done", title: "9:30 / us", document: 7 };
+    ipc.saveMeetingSound.mockResolvedValue(done);
+    showMeeting({ ...done, sound: true });
+    view();
+    fireEvent.click(button("Open it"));
+    expect(openReaderById).toHaveBeenCalledWith(7);
+    expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
+
+    fireEvent.click(button("Save the sound…"));
+    expect(await screen.findByRole("button", { name: "Record" })).toBeTruthy();
+    expect(save.mock.calls[0]![0].defaultPath).toBe("9-30 - us.wav");
+    expect(ipc.saveMeetingSound).toHaveBeenCalledWith("/somewhere/The garden.wav");
+  });
+
+  it("offers to go on with one that was cut short", async () => {
+    ipc.writeMeeting.mockResolvedValue({ ...RECORDING, stage: "writing", behind: 754 });
+    showMeeting({ ...RECORDING, stage: "stuck", why: "PM closed." });
+    view();
+    fireEvent.click(button("Write it down"));
+    expect((await screen.findByRole("progressbar")).getAttribute("aria-valuetext")).toBe(
+      "0:00 of 12:34",
+    );
+  });
+});
+
+describe("the recording sign", () => {
+  it("is there only while PM records, with a way to stop and to the tab", async () => {
+    let tell: (m: Meeting) => void = () => {};
+    ipc.onMeeting.mockImplementation((handler: (m: Meeting) => void) => {
+      tell = handler;
+      return Promise.resolve(() => {});
+    });
+    ipc.stopMeeting.mockResolvedValue({ ...RECORDING, stage: "writing" });
+    const open = vi.fn();
+    const takeBack = offerMeetingsTab(open);
+    render(<RecordingSign />);
+    // What PM's end left behind is asked for as soon as the mod runs.
+    await waitFor(() => expect(ipc.meetingStatus).toHaveBeenCalled());
+    expect(screen.queryByRole("button")).toBeNull();
+
+    act(() => tell(RECORDING));
+    fireEvent.click(button("Recording 12:34"));
+    expect(open).toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("PM is recording a meeting");
+    fireEvent.click(button("Stop"));
+    await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+    expect(ipc.stopMeeting).toHaveBeenCalledTimes(1);
+    takeBack();
+  });
+
+  it("counts in minutes, then in hours", () => {
+    expect([0, 59.9, 60, 3727].map(clock)).toEqual(["0:00", "0:59", "1:00", "1:02:07"]);
+  });
+});

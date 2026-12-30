@@ -74,6 +74,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["chat-", "tab/chat"],
   ["context-meter", "tab/chat"],
   ["calendar-", "tab/calendar"],
+  ["meetings-", "tab/meetings"],
   ["mail-", "tab/mail"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],

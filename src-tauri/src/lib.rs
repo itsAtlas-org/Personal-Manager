@@ -2372,6 +2372,7 @@ pub fn run() {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
@@ -2627,6 +2628,14 @@ pub fn run() {
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
             commands::voice_input_on,
+            commands::meetings_on,
+            commands::meeting_status,
+            commands::start_meeting,
+            commands::stop_meeting,
+            commands::write_meeting,
+            commands::delete_meeting,
+            commands::save_meeting_sound,
+            commands::delete_meeting_sound,
             commands::start_dictation,
             commands::stop_dictation,
             commands::drop_dictation,

@@ -169,7 +169,7 @@ fn said(by: CloudProvider, e: &Error) -> Trouble {
     let Some(f) = e.provider_failure() else {
         return Trouble::Other(e.to_string());
     };
-    Trouble::Other(match f.class {
+    let why = match f.class {
         FailureClass::ModelGone => {
             format!("{company} no longer offers this speech model. Choose another one in Settings, under Voice.")
         }
@@ -180,7 +180,12 @@ fn said(by: CloudProvider, e: &Error) -> Trouble {
             format!("PM couldn't reach {company}. Check your internet connection.")
         }
         _ => f.message.clone(),
-    })
+    };
+    if f.billing == Billing::MaybeBilled {
+        Trouble::Other(why)
+    } else {
+        Trouble::Unpaid(why)
+    }
 }
 
 /// A piece is sent at the first pause after this many samples, and without one after so many more.
@@ -198,11 +203,22 @@ pub struct Pieces {
     piece: Vec<i16>,
     pauses: Pauses,
     under_way: VecDeque<(Passage, Receiver<Result<String, Trouble>>)>,
+    /// Never more than one under way, for sound that waits by itself: a piece that fails then takes no
+    /// other with it that was paid for.
+    one_by_one: bool,
 }
 
 impl Pieces {
     pub fn new(way: Way, book: Book) -> Self {
         Self::with(way.sender(book))
+    }
+
+    /// For a recording, whose sound is kept until it is written down.
+    pub fn one_by_one(way: Way, book: Book) -> Self {
+        Self {
+            one_by_one: true,
+            ..Self::new(way, book)
+        }
     }
 
     fn with(send: Send1) -> Self {
@@ -212,6 +228,7 @@ impl Pieces {
             piece: Vec::new(),
             pauses: Pauses::default(),
             under_way: VecDeque::new(),
+            one_by_one: false,
         }
     }
 
@@ -253,6 +270,16 @@ impl Pieces {
         Ok(heard)
     }
 
+    /// All that are under way, however long they take.
+    fn all(&mut self) -> Result<Heard, Trouble> {
+        let mut heard = Heard::default();
+        while let Some((_, take)) = self.under_way.front() {
+            let words = take.recv().map_err(|_| Trouble::Lost)??;
+            self.arrived(words, &mut heard);
+        }
+        Ok(heard)
+    }
+
     fn arrived(&mut self, words: String, heard: &mut Heard) {
         let Some((mut passage, _)) = self.under_way.pop_front() else {
             return;
@@ -272,17 +299,16 @@ impl Listener for Pieces {
         if done || self.piece.len() >= MOST {
             self.cut();
         }
-        self.come()
+        if self.one_by_one {
+            self.all()
+        } else {
+            self.come()
+        }
     }
 
     fn finish(&mut self) -> Result<Heard, Trouble> {
         self.cut();
-        let mut heard = Heard::default();
-        while let Some((_, take)) = self.under_way.front() {
-            let words = take.recv().map_err(|_| Trouble::Lost)??;
-            self.arrived(words, &mut heard);
-        }
-        Ok(heard)
+        self.all()
     }
 
     fn speaking(&self) -> bool {
@@ -292,9 +318,16 @@ impl Listener for Pieces {
 
 /// `sound` as a WAV file, which every service reads.
 pub fn wav(sound: &[i16]) -> Vec<u8> {
-    let bytes = (sound.len() * 2) as u32;
+    let mut file = wav_head(sound.len());
+    file.extend(sound.iter().flat_map(|s| s.to_le_bytes()));
+    file
+}
+
+/// What a WAV file with this many samples begins with.
+pub fn wav_head(samples: usize) -> Vec<u8> {
+    let bytes = (samples * 2) as u32;
     let rate = SAMPLE_RATE as u32;
-    let mut file = Vec::with_capacity(44 + sound.len() * 2);
+    let mut file = Vec::with_capacity(44);
     file.extend_from_slice(b"RIFF");
     file.extend_from_slice(&(36 + bytes).to_le_bytes());
     file.extend_from_slice(b"WAVEfmt ");
@@ -309,7 +342,6 @@ pub fn wav(sound: &[i16]) -> Vec<u8> {
     }
     file.extend_from_slice(b"data");
     file.extend_from_slice(&bytes.to_le_bytes());
-    file.extend(sound.iter().flat_map(|s| s.to_le_bytes()));
     file
 }
 
@@ -506,7 +538,11 @@ impl Listener for Live {
         self.close_passage()?;
         let until = Instant::now() + LAST_WORDS;
         while self.told.open > 0 {
-            match self.line.news.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            match self
+                .line
+                .news
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
+            {
                 Ok(news) => self.take(news)?,
                 // What has come is better than nothing.
                 Err(RecvTimeoutError::Timeout) => break,

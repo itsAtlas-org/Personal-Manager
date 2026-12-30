@@ -463,7 +463,8 @@ export function permissionFault(tier, asked, contributions) {
     const reserved = FIRST_PARTY_PERMISSIONS.find((p) => asked.has(p));
     if (reserved !== undefined) return `only an Atlas mod may ask for ${quote(reserved)}`;
     // What it turns on is PM's own microphone.
-    if (contributions.includes("voice.input")) return "only an Atlas mod may have a voice.input";
+    const voice = ["voice.input", "voice.meetings"].find((c) => contributions.includes(c));
+    if (voice) return `only an Atlas mod may have a ${voice}`;
   }
   if (!asked.has(PEOPLE_PLACES)) return null;
   const other = [...asked]
@@ -646,7 +647,7 @@ export function checkManifest(raw, files) {
       raw.contributions,
       "contributions",
       [],
-      ["nav.tab", "calendar.overlay", "focus.panel", "voice.input", "help"],
+      ["nav.tab", "calendar.overlay", "focus.panel", "voice.input", "voice.meetings", "help"],
     );
     if ("nav.tab" in c) {
       fields(c["nav.tab"], "nav.tab", ["label"]);
@@ -661,7 +662,8 @@ export function checkManifest(raw, files) {
       fields(c["focus.panel"], "focus.panel", ["label"]);
       plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
     }
-    if ("voice.input" in c) fields(c["voice.input"], "voice.input", []);
+    for (const voice of ["voice.input", "voice.meetings"])
+      if (voice in c) fields(c[voice], voice, []);
     const help = "help" in c ? list(c.help, "help") : [];
     if (help.length > 64) manifestError("too many help entries");
     const helpIds = new Set();

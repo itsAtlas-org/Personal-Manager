@@ -203,6 +203,7 @@ pub fn screen(
         calendar_overlay: m.contributions.calendar_overlay.clone(),
         focus_panel: m.contributions.focus_panel.clone(),
         voice_input: m.contributions.voice_input,
+        voice_meetings: m.contributions.voice_meetings,
         widening: Vec::new(),
         unsigned: Some(UnsignedScreen {
             confirm_id: m.id.as_str().to_owned(),

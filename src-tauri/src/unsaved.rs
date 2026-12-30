@@ -482,7 +482,7 @@ mod tests {
         let tray = include_str!("tray.rs");
         let close = part(tray, "if close_hides(", "\n        }\n    }\n");
         let (hides, quits) = close.split_once("} else {").unwrap();
-        assert!(hides.contains("window.hide()"));
+        assert!(hides.contains("window.hide()") && hides.contains("window.minimize()"));
         assert!(!hides.contains("quit") && !hides.contains("unsaved"));
         assert!(quits.contains("suspend::quit(app)"));
     }

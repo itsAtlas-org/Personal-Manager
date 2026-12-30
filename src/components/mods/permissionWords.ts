@@ -51,6 +51,7 @@ export function wideningWords(w: string): string {
     case "contribution":
       if (rest === "focus.panel") return "Have a panel of its own on Focus";
       if (rest === "voice.input") return "Put a microphone on PM's text boxes";
+      if (rest === "voice.meetings") return "Add a Meetings tab that records";
       return `Add something of its own to PM: ${modText(rest)}`;
     default:
       return modText(w);

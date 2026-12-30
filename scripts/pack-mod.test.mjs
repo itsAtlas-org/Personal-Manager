@@ -418,6 +418,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
         "calendar.overlay": { label: "Toy events" },
         "focus.panel": { label: "Toy lines" },
         "voice.input": {},
+        "voice.meetings": {},
         help: [{ id: "intro", title: "Intro", body: "Line one.\nLine two." }],
       },
       data: {
@@ -480,6 +481,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     "calendar.overlay": { label: "Dates" },
     "focus.panel": { label: "Dates" },
     "voice.input": {},
+    "voice.meetings": {},
     help: [{ id: "dates", title: "Dates", body: "What it shows." }],
   };
   const askingFor = ({ tier, permissions, contributions = [] }) => {

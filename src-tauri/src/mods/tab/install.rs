@@ -132,6 +132,8 @@ pub struct ConsentScreen {
     pub focus_panel: Option<String>,
     /// It is the switch for PM's voice input.
     pub voice_input: bool,
+    /// It is the switch for PM's meeting recorder.
+    pub voice_meetings: bool,
     /// What an update asks for that the installed version didn't (`permission:ai`,
     /// `host:example.com`, `secret:key`, `contribution:nav.tab`).
     pub widening: Vec<String>,
@@ -253,6 +255,7 @@ pub fn screen(
         calendar_overlay: m.contributions.calendar_overlay.clone(),
         focus_panel: m.contributions.focus_panel.clone(),
         voice_input: m.contributions.voice_input,
+        voice_meetings: m.contributions.voice_meetings,
         widening: preview.widening.iter().map(widening_text).collect(),
         unsigned: None,
     }
@@ -531,6 +534,7 @@ mod tests {
                 calendar_overlay: None,
                 focus_panel: None,
                 voice_input: false,
+                voice_meetings: false,
                 help: vec![],
             },
             data: Default::default(),
