@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { globalChats } from "./lib/chatNav";
 import { CONNECTOR_POLL_MS, shouldIncludeSharedWithMe } from "./lib/connectorPoll";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
 import { isTypingTarget } from "./lib/calendarNavKey";
@@ -124,6 +125,7 @@ import {
   getSettings,
   aiProviderStatus,
   listConversations,
+  onFocusTalk,
   listSharedVaults,
   markActivity,
   onBriefingWindowClosed,
@@ -722,7 +724,7 @@ export default function App() {
     // Auto-select a GLOBAL chat: the Chats tab's Global-chats section lists only unscoped chats, so
     // selecting a project-scoped one would open a conversation with no visible row to match it.
     // Falls back to the newest of anything when there are no global chats at all.
-    const first = list.find((c) => c.project == null || c.project === "") ?? list[0];
+    const first = globalChats(list)[0] ?? list[0];
     if (selectFirst && first) {
       if (deferMessages) {
         // Prime the selection (so the title header renders) but skip the getMessages round-trip; the
@@ -785,7 +787,13 @@ export default function App() {
   // entry fixes every such path at once rather than just the one we happen to have found, and the
   // counts are only rendered on this tab, so there is nowhere else for them to be wrong.
   useEffect(() => {
-    if (aiReady && view === "chat") void refreshConversations();
+    if (!aiReady || view !== "chat") return;
+    void refreshConversations();
+    // And when the Focus box's lookups start a chat, or take an empty one away.
+    const listening = onFocusTalk(() => void refreshConversations());
+    return () => {
+      void listening.then((stop) => stop()).catch(() => {});
+    };
     // `refreshConversations` is redeclared every render, so listing it here would re-fire the effect
     // on every render rather than on arrival. Keyed on the tab, which is the actual trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps

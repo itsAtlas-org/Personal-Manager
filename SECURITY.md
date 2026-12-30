@@ -18,7 +18,7 @@ hours, sending nothing but a generic `PM-mods/1` user agent, accepted only with 
 signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; a look at this project's public list of issues and pull requests on GitHub (two fixed addresses on `api.github.com`, `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming to it, at most once an hour, with nothing you typed and nothing about you in the request; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
 model weights itself — PM does not); and, only if you configure them, a web search for each chat
-message you switch it on for, or, if you let PM decide, one it decides needs it (see below), a calendar fetch
+message you switch it on for and each line in the Focus box you press "Search the web" for, or, if you let PM decide, one it decides needs it (see below), a calendar fetch
 (read-only unless you turn on editing for a Google, Outlook or iCloud account, after which PM also sends
 the event changes you make to that service), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
@@ -135,7 +135,7 @@ reinstalling a mod starts its month's spend at zero again, and restoring an olde
 
 **Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
 web, one message at a time: you switch it on beside the message box, and it is off again once the
-message is sent. PM then makes one request to `api.search.brave.com` holding what you typed in that
+message is sent, or you press "Search the web" for a line in the Focus box (see The assistant). PM then makes one request to `api.search.brave.com` holding what you typed in that
 message (its first 400 characters or 50 words, if it is longer) and fixed settings, and nothing else:
 no file, no summary, no earlier message, no learned preference, no place and no language. It is sent
 also when chat runs on a local model. Brave says it keeps a record of queries for at most 90 days for
@@ -151,7 +151,8 @@ the model says the web would help, the search words it wrote go to Brave, at mos
 and a line under the answer shows them.
 Words that hold the first name, a nickname or the full name of somebody in your contacts are never sent
 this way: PM looks that up on this computer, and neither the model nor Brave is told why. So words from your last few typed messages can reach Brave,
-also when chat runs on a local model. The question is a request to your chat model like any other: it
+also when chat runs on a local model. A line in the Focus box that is only about the world then goes to a chat, and so to
+Brave, without a press too. The question is a request to your chat model like any other: it
 counts towards a daily limit once PM has its cost. PM drops it after 15 seconds (a model on this
 computer that still has to be loaded gets two minutes more), and a cloud provider may bill one that
 was dropped without PM recording it. The key is in the OS keychain, goes only to that host (no
@@ -223,8 +224,11 @@ what mods have saved, and your contacts with their phone numbers, addresses, bir
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
 computer; the switch says so. Nothing is sent until you press "Plan my day" in its tab; from then on it plans
 each day by itself, until you switch it off. With the assistant on, a question typed in the Focus box also goes to that
-model, with what PM holds that fits it, passages of your files and past chats included. It never goes to the web: a line that
-looks like one for a chat, which can search the web, waits for your press. The answers are kept in the encrypted store until
+model, with what PM holds that fits it, passages of your files and past chats included. The assistant itself never goes to the
+web. A line that needs the web is looked up by a chat that sees nothing of PM, once you press "Search the web", or by itself if
+you let PM decide when to search (see Web search). If it also needs something PM knows, such as where an event is, the assistant writes
+the words, PM shows them exactly as they would go, and only your press sends them. What the chat found comes back as text; no
+later question hands it to a model, and only the pages the search itself returned are links. The answers are kept in the encrypted store until
 you clear them. The tab shows the text it collects, and the last plan is kept in
 the encrypted store. If you choose, in the Developer tab, a Google document in which another AI app logs your
 work, the assistant reads that as well, and PM remembers its lines in the encrypted store until you press "Stop
