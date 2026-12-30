@@ -985,7 +985,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-voice-by": {
     title: "Who writes down what you say",
-    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI and ElevenLabs while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+  },
+  "settings-voice-key": {
+    title: "ElevenLabs API key",
+    body: "ElevenLabs turns speech into words and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
   },
   "settings-voice-model": {
     title: "Speech model on this computer",

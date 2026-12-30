@@ -51,7 +51,7 @@ you; what you say stays on your computer unless you choose a company there, PM o
 you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
 record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
 it is written down), what you say into
-PM's text boxes once you have chosen OpenRouter or OpenAI in Settings → Voice (see "Speech" below), a read-only sync of the
+PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
@@ -142,7 +142,10 @@ Voice, on each computer anew and after a question that says your voice will leav
 sends what you said as one recording when you stop (a long one in pieces of a few minutes), asks for zero data
 retention with every request, and offers only models OpenRouter lists as having it. With OpenAI, the sound
 goes to `api.openai.com` while you speak, on your own key and under OpenAI's API terms, which are not zero
-data retention. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
+data retention. With ElevenLabs it goes to `api.elevenlabs.io` while you speak, on your own key and under your
+account's terms there: ElevenLabs offers zero retention to enterprise accounts only, and may train its models on
+what you send unless you turn that off in your account, which PM says before you choose it. PM checks a new
+ElevenLabs key by opening a connection and sending no sound. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
 

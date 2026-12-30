@@ -154,6 +154,8 @@ export interface RouteStatusResult {
 
 /** A cloud provider's stored token (llm_gateway.rs CloudProvider). */
 export type CloudProviderId = "openrouter" | "openai" | "gemini" | "anthropic";
+/** Whoever PM can spend money with: ElevenLabs answers no chat, it only turns speech into words. */
+export type PaidProviderId = CloudProviderId | "elevenlabs";
 /** The two AI roles a provider is chosen for. */
 export type RoleName = "chat" | "background";
 /** The roles with an ordered list of models. The assistant's is Background's until the person gives it
@@ -375,7 +377,14 @@ export interface VoiceTrial {
 }
 
 /** This computer, or the company the user chose instead (Rust `speech::cloud::By`). */
-export type VoiceBy = "here" | "openrouter" | "openai";
+export type VoiceBy = "here" | "openrouter" | "openai" | "elevenlabs";
+
+/** Whether PM has ElevenLabs' key, never the key, and the daily limit for it (Rust
+ *  `commands::voice::VoiceKey`). */
+export interface VoiceKeyState {
+  key: "present" | "absent" | "unreadable";
+  limit: LimitView;
+}
 
 /** One of OpenRouter's speech models that keep nothing. */
 export interface VoiceCloudModel {
@@ -796,7 +805,7 @@ export interface ModelSpend {
 }
 
 /** Which road a Usage row took: OpenRouter, one of the person's own keys, or this computer. */
-export type ServedRoad = "openrouter" | "openai" | "gemini" | "anthropic" | "local";
+export type ServedRoad = PaidProviderId | "local";
 
 /** Spend for one mod, all time. `name` is null once the mod is uninstalled (its history stays); the
  *  page words that as "removed mod". `cost_usd` is null when nothing it spent could be priced. */

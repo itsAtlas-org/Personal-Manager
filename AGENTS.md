@@ -469,10 +469,12 @@ release remain the open post-v1 work.
   `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
   development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
   **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
-  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
-  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
-  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
-  one more `By` and one more `Listener`.
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams over one
+  WebSocket on PM's own HTTP client (`speech/line.rs`), with the user's own key, to OpenAI (`openai_speech.rs`) or
+  ElevenLabs (`elevenlabs_speech.rs`). Both go through `llm_gateway::speech_call`, which asks the daily limit, and
+  book a `speech` usage row. A further service is one more `By` and, for live words, one more `Protocol`: what
+  its messages look like, and nothing about when they are sent. ElevenLabs answers no chat, so its key is kept
+  from Settings → Voice (`commands/voice.rs`) and `CloudProvider::ElevenLabs` is in no list of models.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

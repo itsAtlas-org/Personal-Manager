@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.348.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Settings › Voice has a fourth choice beside this computer, OpenRouter and OpenAI: ElevenLabs, with your own key. You see the words while you speak (Scribe v3 Live), and a recorded meeting is written by Scribe v3.",
+      "The key goes in right there and stays on this computer, with a daily limit of its own. Your speech leaves the computer only while ElevenLabs is chosen, and PM says so. Take the key out and Voice goes back to this computer.",
+    ],
+  },
+  {
     version: "3.347.0-alpha",
     date: "2026-12-30",
     highlights: [

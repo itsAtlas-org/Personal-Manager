@@ -35,7 +35,11 @@ import {
 /** Words that are this many seconds behind are worth saying. */
 const LATE = 30;
 
-const COMPANIES = { openrouter: "OpenRouter", openai: "OpenAI" } as const;
+const COMPANIES = {
+  openrouter: "OpenRouter",
+  openai: "OpenAI",
+  elevenlabs: "ElevenLabs",
+} as const;
 
 interface Props {
   /** The Background model, which writes the summary. Null when there is none. */

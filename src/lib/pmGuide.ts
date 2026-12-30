@@ -179,6 +179,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-localai-", "settings/ai/sec-ai-models"],
 
   ["settings-voice-by", "settings/voice/sec-voice-by"],
+  ["settings-voice-key", "settings/voice/sec-voice-by"],
   ["settings-voice-model", "settings/voice/sec-voice-model"],
   ["settings-voice-try", "settings/voice/sec-voice-try"],
 

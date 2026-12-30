@@ -174,6 +174,7 @@ mod onedrive;
 mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
+mod elevenlabs_speech;
 mod openai_direct;
 mod openai_speech;
 mod openrouter;
@@ -2647,6 +2648,9 @@ pub fn run() {
             commands::set_voice_by,
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
+            commands::voice_key,
+            commands::save_voice_key,
+            commands::clear_voice_key,
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,

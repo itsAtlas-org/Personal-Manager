@@ -37,6 +37,7 @@ const VIA: Record<ServedRoad, string> = {
   openai: "Your OpenAI key",
   gemini: "Your Gemini key",
   anthropic: "Your Anthropic key",
+  elevenlabs: "Your ElevenLabs key",
   local: "This computer",
 };
 
