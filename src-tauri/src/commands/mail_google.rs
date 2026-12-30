@@ -202,12 +202,12 @@ mod tests {
         assert!(check(&both, Some("mia@example.org"), Some("mia@example.org")).is_ok());
         for less in [google::GMAIL_READ_SCOPE, google::GMAIL_LABELS_SCOPE, ""] {
             let said = check(less, None, None).unwrap_err().to_string();
-            assert!(said.contains("both boxes"), "{said}");
+            assert!(said.contains("both boxes"));
         }
         let said = check(&both, Some("mia@example.org"), Some("ann@example.org"))
             .unwrap_err()
             .to_string();
-        assert!(said.contains("You chose mia@example.org"), "{said}");
+        assert!(said.contains("You chose mia@example.org"));
     }
 
     /// The sign-in may read, and nothing else: no scope that changes, sends or deletes.
