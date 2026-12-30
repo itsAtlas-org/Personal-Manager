@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.353.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Paste from Google Docs, Word or a web page and the formatting stays: headings, lists, checklists, tables, links and colours. Ctrl+Shift+V (⌘⇧V) pastes only the words.",
+      "Zoom in the document editor with − and +, or hold Ctrl (⌘) and scroll.",
+    ],
+  },
+  {
     version: "3.352.0-alpha",
     date: "2026-12-30",
     highlights: [

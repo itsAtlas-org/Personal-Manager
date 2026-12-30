@@ -4,7 +4,14 @@
 // The keys, the typing shortcuts and the toolbar's commands of the document editor, and the state it
 // starts with. No DOM here: docEditor/RichDocEditor.tsx is the view around it.
 
-import type { Mark, MarkType, NodeType, ResolvedPos } from "prosemirror-model";
+import {
+  Fragment,
+  type Mark,
+  type MarkType,
+  type NodeType,
+  type ResolvedPos,
+  Slice,
+} from "prosemirror-model";
 import {
   type Command,
   EditorState,
@@ -983,6 +990,56 @@ const cantSay = (state: EditorState, key: FormatKey): boolean =>
 
 const anything = (without: readonly FormatKey[]) =>
   new Plugin({ key: pageKind, state: { init: () => ({ without }), apply: (_tr, was) => was } });
+
+/** What is pasted, as the page's own kind of file can hold it. A quote there is only its words, code is
+ *  lines of it, a line across the page is left out, and each cell has its own side, not the column. */
+export function fitting(state: EditorState, slice: Slice): Slice {
+  if (!sayAnything(state)) return slice;
+  const fit = (content: Fragment): PMNode[] =>
+    content.content.flatMap((n): PMNode[] => {
+      if (n.type === S.nodes.horizontal_rule && cantSay(state, "rule")) return [];
+      if (n.type === S.nodes.blockquote && cantSay(state, "quote")) return fit(n.content);
+      if (n.type === S.nodes.code_block && cantSay(state, "codeBlock")) {
+        const code = [S.marks.code.create()];
+        return n.textContent
+          .split("\n")
+          .map((line) => S.nodes.paragraph.create(null, line ? S.text(line, code) : null));
+      }
+      if (n.type === S.nodes.table) return [sidesInCells(n)];
+      if (n.isTextblock || n.isLeaf) return [n];
+      const inside = fit(n.content);
+      return [n.copy(Fragment.from(inside.length ? inside : S.nodes.paragraph.create()))];
+    });
+  const content = Fragment.from(fit(slice.content));
+  // An edge that was open inside a quote is one level less deep without it.
+  const edge = (open: number, side: "firstChild" | "lastChild") => {
+    let depth = open;
+    let node = slice.content[side];
+    for (let d = 0; node && d < open; d++, node = node[side]) {
+      if (node.type === S.nodes.blockquote && cantSay(state, "quote")) depth--;
+    }
+    return depth;
+  };
+  return new Slice(content, edge(slice.openStart, "firstChild"), edge(slice.openEnd, "lastChild"));
+}
+
+function sidesInCells(table: PMNode): PMNode {
+  const aligns = alignsOf(table);
+  if (!aligns.some((a) => a === "center" || a === "right")) return table;
+  const rows = table.children.map((row) =>
+    row.copy(
+      Fragment.from(
+        row.children.map((cell, c) => {
+          const a = aligns[c];
+          if (a !== "center" && a !== "right") return cell;
+          const para: CellParagraph = { key: null, ...cell.attrs.para, a };
+          return cell.type.create({ ...cell.attrs, para }, cell.content);
+        }),
+      ),
+    ),
+  );
+  return table.type.create({ ...table.attrs, aligns: [] }, rows);
+}
 
 /** In a cell of such a file Enter starts a new paragraph, as it does there, and Shift and Enter a line.
  *  Tab from the last cell still makes a row. */

@@ -307,7 +307,7 @@
 }
 .pm-doc-page .pm-doc-is-code {
   margin: 0;
-  padding: 0 0.5rem;
+  padding: 0 calc(0.5rem * var(--pm-zoom));
   background: var(--panel);
   font-family: var(--mono);
   font-size: 0.875em;
@@ -349,29 +349,29 @@ img.pm-doc-kept {
   font-size: 0.75em;
 }
 :is(.pm-doc-kept-picture, .pm-doc-kept-box, .pm-doc-kept-table):not(img) {
-  padding: 0.125rem 0.5rem;
+  padding: calc(0.125rem * var(--pm-zoom)) calc(0.5rem * var(--pm-zoom));
   border: 1px dashed var(--ink4);
 }
 .pm-doc-kept-page {
   display: block;
   border-top: 1px dashed var(--ink4);
   background: transparent;
-  font-size: 0.75rem;
+  font-size: calc(0.75rem * var(--pm-zoom));
   text-align: center;
 }
 .pm-doc-kept-rule {
   display: block;
   height: 0;
-  margin: 0.75rem 0;
+  margin: calc(0.75rem * var(--pm-zoom)) 0;
   border-top: 1px solid var(--ink4);
 }
 .pm-doc-kept-block {
-  margin: 0.75rem 0;
-  padding: 0.5rem 0.75rem;
+  margin: calc(0.75rem * var(--pm-zoom)) 0;
+  padding: calc(0.5rem * var(--pm-zoom)) calc(0.75rem * var(--pm-zoom));
   border: 1px dashed var(--ink4);
   border-radius: var(--radius-sm);
   color: var(--ink2);
-  font-size: 0.875rem;
+  font-size: calc(0.875rem * var(--pm-zoom));
 }
 .pm-doc-kept-block > p {
   margin: 0;

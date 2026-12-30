@@ -221,4 +221,43 @@ it("has no formatting to press for a plain text file", async () => {
   box.setSelectionRange(0, 1);
   fireEvent.keyDown(box, { key: "b", ctrlKey: true });
   expect(box.value).toBe("a *b*");
+  // The browser puts the words in, not the Markdown of them.
+  const data = { types: ["text/html"], getData: () => "<b>bold</b>" };
+  expect(fireEvent.paste(box, { clipboardData: data })).toBe(true);
+});
+
+it("takes from a paste what a Google Doc can hold", async () => {
+  await open(GOOGLE_DOC);
+  const text = await page();
+  const html =
+    `<!-- mso- --><p data-key="1:1">In <b style="color:#cc0000">red</b></p><blockquote><p>Said</p></blockquote><hr><pre>a\nb</pre>` +
+    `<ul><li><hr></li></ul><table><tr><td align=right>Bed</td><td>Rows</td></tr></table><p>End</p>`;
+  const data = {
+    types: ["text/plain", "text/html"],
+    getData: (kind: string) => (kind === "text/html" ? html : "In red"),
+  };
+  fireEvent.paste(text, { clipboardData: data });
+  ipc.saveConnectedDocument.mockResolvedValue({ status: "refused", because: "stale", message: "" });
+  await act(async () => fireEvent.click(button("Save")));
+  const { now } = ipc.saveConnectedDocument.mock.calls[0][2] as { now: EditBlock[] };
+  const line = (x: string) => ({ t: "p", r: [{ x, code: true }] });
+  expect(now.slice(0, 5)).toEqual([
+    { t: "p", k: 1, s: "h1", r: [{ x: "In " }, { x: "red", b: true, c: "#cc0000" }] },
+    { t: "p", r: [{ x: "Said" }] },
+    line("a"),
+    line("b"),
+    {
+      t: "table",
+      rows: [
+        {
+          h: true,
+          c: [
+            { b: [{ t: "p", a: "right", r: [{ x: "Bed" }] }] },
+            { b: [{ t: "p", r: [{ x: "Rows" }] }] },
+          ],
+        },
+      ],
+    },
+  ]);
+  expect(JSON.stringify(now)).not.toContain('"rule"');
 });
