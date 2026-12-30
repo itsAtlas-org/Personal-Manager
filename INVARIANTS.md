@@ -937,6 +937,15 @@ are the fence's `MOD_SYNC_COMMANDS`, and their wrappers belong to `useModCalenda
 name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` from naming the sending
 half. No model is involved.
 
+**A line in the Focus box can ask for one new event or for one event at another time (#1447), and the fence
+stays shut.** The model says which event of PM's own list, which day and which time (`assistant/events.rs`), and that is
+all that comes out of `commands/assistant_orders.rs`. The box shows the event, the time it has and the time it
+would get. After the person's yes there, the Calendar tab does what a drop does (`useMoveDrops`), from its own
+row and with its own rights, questions about a series and about guests, and Undo; it moves nothing where the event
+has another time by then. A new event only opens New event's form, filled in: nothing is saved before Save. The
+line never deletes, invites, or changes a series' rule, and the briefing window doesn't offer it. Neither is ever
+"small": "Don't ask again" doesn't cover them (I-46).
+
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
 `Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
@@ -2073,7 +2082,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
-- **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own
+- **It reaches nothing outside PM.** A line about the calendar is no change of this kind: it goes to the Calendar tab
+  (I-22), and isn't in this log. No change here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
 
 **Why.** Whatever a document, a mail or a web page says can come out of the model again as a change (I-17). The

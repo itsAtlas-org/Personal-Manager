@@ -6262,7 +6262,18 @@ export type FocusOrdered =
   | { result: "proposed"; proposed: AssistantProposed }
   /** The line fits several things: the person picks one, which goes back as it came. */
   | { result: "which"; options: { label: string; draft: AssistantDraft }[] }
+  /** A new event, and an event (or each the line may mean) at another time: for the Calendar tab to make. */
+  | { result: "new_event"; title: string; at: EventAt }
+  | { result: "move_event"; events: CalendarEvent[]; at: EventAt }
   | { result: "nothing"; why: string };
+
+/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the person's own clock.
+ *  Mirrors `At` in src-tauri/src/assistant/events.rs. */
+export interface EventAt {
+  day: string | null;
+  start: string | null;
+  end: string | null;
+}
 
 /** A change that isn't written down yet. Only handed back. */
 export interface AssistantDraft {
