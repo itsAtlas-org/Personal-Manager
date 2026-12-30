@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.350.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Google Drive, OneDrive, your folders and your calendars are checked every 15 minutes by PM itself, not by its window. So it goes on when you close the window and the tray icon is on.",
+      "A document you watch is read soon after a sync finds it changed, instead of once an hour. A document that no sync looks after is still asked about once an hour.",
+      "While PM is on screen, Gmail and Outlook are asked for new mail about every minute, and iCloud Mail about every two. In the background it stays at five.",
+    ],
+  },
+  {
     version: "3.336.0-alpha",
     date: "2026-12-30",
     highlights: [
