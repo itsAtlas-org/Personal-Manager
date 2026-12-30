@@ -98,6 +98,9 @@ release remain the open post-v1 work.
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
+    `docView/` (a document with its formatting, in the reader: `useDocumentView` asks for it, one view per
+    kind of file draws it, and `src/lib/docView.ts` has the shapes and checks every colour, link and picture
+    a file names before it is used),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
     (read-only inspectors), `ConnectorsSettings` + per-provider connection components,
     `SettingsView` (tabbed: keys/model, appearance, storage, backup, security, developer…),
@@ -433,6 +436,11 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+  `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader
+  only: a Word file's paragraphs, a PDF's pages, a deck's slides, a workbook's cells or a photo, as text,
+  numbers and pictures and never as HTML. `commands/document_view.rs` finds the file (on disk, or fetched
+  from Drive or OneDrive; a Google Doc comes as Word, a Sheet as Excel, Slides as a PDF) and stores nothing.
+  What PM indexes stays the text of `convert`: changing that would index every document again.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
   sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
@@ -509,7 +517,8 @@ code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
 system can't express), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
-and the text colour each carries (`src/theme/eventPalette.ts`), and the fixed modal scrim tint.
+and the text colour each carries (`src/theme/eventPalette.ts`), the white paper a file is shown on in the
+reader (`src/styles/doc-view.css`; its own colours were chosen for that), and the fixed modal scrim tint.
 
 **Fonts are self-hosted** (`src/theme/fonts.ts` has the list) — bundled, never a font CDN (privacy + offline + CSP `default-src 'self'`).
 

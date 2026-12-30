@@ -792,6 +792,9 @@ pub struct AppState {
     pub web_unanswered: websearch::Unanswered,
     /// The web pages under answers given since PM opened (`websearch::Links`).
     pub web_links: websearch::Links,
+    /// The PDF the document reader has open, whose pages are drawn as they are reached. In memory only,
+    /// bound to the store epoch, let go of when the reader closes.
+    pub shown_pdf: commands::ShownPdf,
     /// The model whose last filing vocabulary couldn't be used, so it isn't asked again (#684). In
     /// memory only, bound to the store epoch.
     pub seed_refusals: review::SeedRefusals,
@@ -1177,6 +1180,7 @@ impl AppState {
             people_import: Mutex::new(people::import::ImportHold::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
+            shown_pdf: commands::ShownPdf::default(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
@@ -1692,6 +1696,7 @@ impl AppState {
         self.web_links.vault_changed(self.store_epoch());
         // And the mails that were on screen.
         self.mail.pages.forget();
+        self.shown_pdf.forget();
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -3091,6 +3096,9 @@ pub fn run() {
             commands::document_chunk_spans,
             commands::document_locations,
             commands::read_document_image,
+            commands::view_document,
+            commands::view_document_pages,
+            commands::close_document_view,
             commands::open_url,
             commands::get_tray_enabled,
             commands::set_tray_enabled,

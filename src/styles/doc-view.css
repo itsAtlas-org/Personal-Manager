@@ -1,0 +1,288 @@
+/* SPDX-FileCopyrightText: 2026 Bobby Yu
+   SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* A document as its file shows it, in the reader (src/components/docView/).
+
+   It is on white paper in every look and in dark mode, as in the app that made it: its colours were
+   chosen for that, and dark grey words on a dark page can't be read. So these few colours are the
+   paper's and not a theme's. Everything around the paper is PM's own. */
+.pm-view-paper {
+  --paper: #ffffff;
+  --paper-ink: #1f2328;
+  --paper-soft: #57606a;
+  --paper-line: #d0d7de;
+  --paper-ground: #f6f8fa;
+  --paper-link: #0b57d0;
+  background-color: var(--paper);
+  color: var(--paper-ink);
+  color-scheme: light;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.pm-view-paper a {
+  color: var(--paper-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pm-view-mono {
+  font-family: var(--mono);
+}
+.pm-view-serif {
+  font-family: Georgia, "Times New Roman", serif;
+}
+.pm-view-small-caps {
+  font-variant-caps: small-caps;
+}
+.pm-view-cut {
+  padding: 0.75rem;
+  color: var(--paper-soft);
+  font-size: 0.75rem;
+}
+
+/* Word and Google Docs */
+.pm-view-flow {
+  max-width: 54em;
+  margin: 0 auto;
+  padding: 2em clamp(1.1em, 7%, 4.5em);
+  font-family: Carlito, Calibri, Arial, Helvetica, sans-serif;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+.pm-view-flow p,
+.pm-view-item {
+  margin: 0;
+}
+.pm-view-flow :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0.8em 0 0.3em;
+  font-weight: inherit;
+  line-height: 1.25;
+}
+.pm-view-flow sup,
+.pm-view-flow sub {
+  font-size: 0.7em;
+  line-height: 0;
+}
+.pm-view-flow hr {
+  margin: 0.8em 0;
+  border: 0;
+  border-top: 1px solid var(--paper-line);
+}
+.pm-view-flow hr.pm-view-page-break {
+  margin: 1.6em 0;
+  border-top: 1px dashed var(--paper-line);
+}
+.pm-view-item {
+  margin-left: 1.6em;
+}
+.pm-view-marker {
+  display: inline-block;
+  padding-right: 0.3em;
+  text-indent: 0;
+  white-space: pre;
+}
+.pm-view-quote {
+  color: var(--paper-soft);
+}
+.pm-view-box {
+  margin: 0.6em 0;
+  padding: 0.5em 0.7em;
+  border: 1px solid var(--paper-line);
+}
+.pm-view-picture {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}
+.pm-view-no-picture {
+  display: inline-block;
+  padding: 0.3em 0.6em;
+  border: 1px dashed var(--paper-line);
+  color: var(--paper-soft);
+  font-size: 0.8em;
+}
+.pm-view-table-box {
+  margin: 0.5em 0;
+  overflow-x: auto;
+}
+.pm-view-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pm-view-table :is(td, th) {
+  padding: 0.25em 0.5em;
+  border: 1px solid var(--paper-line);
+  font-weight: inherit;
+  text-align: left;
+  vertical-align: top;
+}
+.pm-view-table-plain :is(td, th) {
+  border-color: transparent;
+}
+.pm-view-notes {
+  margin-top: 2em;
+  padding: 0.8em 0 0 1.6em;
+  border-top: 1px solid var(--paper-line);
+  font-size: 0.85em;
+  list-style: decimal;
+}
+
+/* PDFs and slides */
+.pm-view-pages {
+  width: 100%;
+}
+.pm-view-page {
+  position: relative;
+  margin: 0 auto 0.75rem;
+  overflow: hidden;
+}
+.pm-view-page > img,
+.pm-view-words {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pm-view-words {
+  user-select: text;
+}
+.pm-view-words text {
+  fill: transparent;
+  font-family: Arial, Helvetica, sans-serif;
+  white-space: pre;
+  cursor: text;
+}
+.pm-view-words text::selection {
+  background: color-mix(in srgb, #0b57d0 30%, transparent);
+  fill: transparent;
+}
+.pm-view-link {
+  position: absolute;
+  cursor: pointer;
+}
+.pm-view-link:hover {
+  background: color-mix(in srgb, #0b57d0 12%, transparent);
+}
+.pm-view-slide {
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  background-position: center;
+  background-size: 100% 100%;
+  font-family: Carlito, Calibri, Arial, Helvetica, sans-serif;
+  line-height: 1.2;
+}
+.pm-view-shape {
+  position: absolute;
+}
+.pm-view-shape > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pm-view-ellipse {
+  border-radius: 50%;
+}
+.pm-view-round {
+  border-radius: 1cqw;
+}
+.pm-view-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0.5cqw 1cqw;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.pm-view-slide .pm-view-table {
+  font-size: 1.8cqw;
+}
+.pm-view-slide caption {
+  padding: 0.5cqw;
+  color: var(--paper-soft);
+}
+
+/* Spreadsheets */
+.pm-view-grid-box {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.pm-view-grid {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: Carlito, Calibri, Arial, Helvetica, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.pm-view-grid :is(td, th) {
+  height: 1.7em;
+  padding: 0 0.3em;
+  border-right: 1px solid var(--paper-line);
+  border-bottom: 1px solid var(--paper-line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.pm-view-grid th {
+  background: var(--paper-ground);
+  color: var(--paper-soft);
+  font-weight: 400;
+  text-align: center;
+}
+.pm-view-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.pm-view-grid tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.pm-view-grid thead th:first-child {
+  left: 0;
+  z-index: 3;
+}
+.pm-view-frozen :is(td, th) {
+  position: sticky;
+  top: 1.7em;
+  z-index: 1;
+}
+.pm-view-frozen td {
+  background-color: var(--paper);
+}
+.pm-view-frozen th:first-child {
+  z-index: 2;
+}
+.pm-view-grid td.pm-view-number {
+  text-align: right;
+}
+.pm-view-grid td.pm-view-wraps {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pm-view-grid td.pm-view-runs-on {
+  overflow: visible;
+}
+.pm-view-tabs {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+  padding-top: 0.4rem;
+  overflow-x: auto;
+}
+.pm-view-tab {
+  flex: none;
+  max-width: 14rem;
+  padding: 0.2rem 0.6rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
