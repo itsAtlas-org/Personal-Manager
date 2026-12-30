@@ -506,7 +506,7 @@ impl Listener for Live {
         self.close_passage()?;
         let until = Instant::now() + LAST_WORDS;
         while self.told.open > 0 {
-            match self.line.news.recv_timeout(until - Instant::now()) {
+            match self.line.news.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(news) => self.take(news)?,
                 // What has come is better than nothing.
                 Err(RecvTimeoutError::Timeout) => break,
