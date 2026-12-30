@@ -367,9 +367,10 @@ describe("the text", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("takes only the words of a paste, a drop and a middle-click", async () => {
+  it("takes nothing but words and formatting from a paste, a drop and a middle-click", async () => {
     await openDocument({ body: "Hello" });
     const data = {
+      types: ["text/plain", "text/html"],
       getData: (kind: string) =>
         kind === "text/html" ? '<img src=x onerror="alert(1)">' : "pasted ",
     };
@@ -384,6 +385,56 @@ describe("the text", () => {
     fireEvent.drop(page(), { dataTransfer: data });
     expect(page().innerHTML).not.toContain("onerror");
     expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("keeps the formatting of a paste, here and as Markdown, unless Shift is held", async () => {
+    await openDocument({ body: "Hello" });
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const data = (types: string[]) => ({
+      types,
+      getData: (kind: string) =>
+        kind === "text/html" ? "<h2>Head</h2><ul><li><b>bold</b></li></ul>" : "Head\nbold",
+    });
+    const both = { clipboardData: data(["text/plain", "text/html"]) };
+    fireEvent.paste(page(), both);
+    expect(session().text()).toBe("## Head\n\n- **bold**Hello");
+    // A code editor's copy is its text.
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes, as Markdown" });
+    box.setSelectionRange(0, box.value.length);
+    fireEvent.paste(box, both);
+    expect(box.value).toBe("## Head\n\n- **bold**");
+    expect(fireEvent.paste(box, { clipboardData: data(["vscode-editor-data"]) })).toBe(true);
+    fireEvent.keyDown(box, { key: "V", ctrlKey: true, shiftKey: true });
+    expect(fireEvent.paste(box, both)).toBe(true);
+    expect(fireEvent.paste(box, both)).toBe(false);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("is shown larger and smaller, in both views, with nothing changed in it", async () => {
+    await openDocument();
+    const shown = () => screen.getByTitle("Back to 100%").textContent;
+    const size = () =>
+      page().closest<HTMLElement>("[data-help]")!.style.getPropertyValue("--pm-zoom");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect([shown(), size()]).toEqual(["125%", "1.25"]);
+    fireEvent.keyDown(page(), { key: "+", ctrlKey: true });
+    expect(size()).toBe("1.5");
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes, as Markdown" });
+    expect(box.style.fontSize).toBe(`${0.875 * 1.5}rem`);
+    const wheel = new WheelEvent("wheel", {
+      deltaY: 100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => void box.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(shown()).toBe("136%");
+    fireEvent.keyDown(box, { key: "0", ctrlKey: true });
+    expect(shown()).toBe("100%");
+    expect(session().dirty()).toBe(false);
   });
 
   it("takes a middle-click's text from the browser, which the paste event doesn't have", async () => {

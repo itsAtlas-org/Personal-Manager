@@ -164,6 +164,7 @@ jobs:
             --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements.lock
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_sidecar.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_view.py
+          "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_edit.py
           # The speech engine's own venv, installed the same way: about 20 MB.
           python -m venv "$RUNNER_TEMP/voice-venv"
           "$RUNNER_TEMP/voice-venv/bin/python" -m pip install --disable-pip-version-check \
@@ -334,6 +335,8 @@ jobs:
         run: just calendar-write-fence
       - name: Contacts writes to Google stay fenced off from every model path
         run: just contacts-write-fence
+      - name: Only the document editor can change a person's own files
+        run: just document-write-fence
       - name: The task list's change event has one emit
         run: just tasks-emit
       - name: The address book's change event has one emit

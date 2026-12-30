@@ -95,6 +95,17 @@ pub async fn download(path: &Path) -> Result<()> {
     }
 }
 
+/// Have the file at `path` on this computer before it is read: for one the person opened, whatever its
+/// folder says of the others.
+pub async fn bring(path: &Path) -> Result<()> {
+    if !only_in_cloud(path) {
+        return Ok(());
+    }
+    download(path).await.map_err(|_| {
+        Error::Other("This file is only in the cloud, and couldn't be downloaded just now.".into())
+    })
+}
+
 /// Downloads during one pass over a folder. Without the internet every one fails, some only after
 /// [`DOWNLOAD_LIMIT`], so after a few failures in a row the pass stops asking and leaves the rest for
 /// the next.
