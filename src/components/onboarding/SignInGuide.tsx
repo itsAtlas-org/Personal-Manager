@@ -203,7 +203,7 @@ export function SignInGuide({
     titles.current.get(next)?.focus();
   }, [next]);
 
-  const words = modeWords(provider === "apple" ? "icloud" : "google");
+  const words = modeWords(provider === "apple" ? "icloud" : provider);
   const contacts = service.endsWith("-contacts");
   const mail = service.endsWith("-mail");
   const held = askApple ? null : heldFor(service, state);

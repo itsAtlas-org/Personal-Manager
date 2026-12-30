@@ -21,14 +21,13 @@ import {
   switchContactsToCopyOnce,
   syncContactsNow,
 } from "../lib/ipc";
-import { providerCompany } from "../lib/contactsProvider";
+import { canSendTo, providerCompany } from "../lib/contactsProvider";
 import {
   APPLE_LIVE_NEEDS_PASSWORD,
   changesWords,
   consentNote,
   CONTACTS_BLURB,
   contactsWaiting,
-  LIVE_SIGNS_IN_AGAIN,
   MODE_WORDS,
   modeWords,
   needsReconnect,
@@ -37,6 +36,7 @@ import {
   SENDING_WAITS,
   SENDING_WORDS,
   sendSwitchWords,
+  signsInAgainWords,
   statusLine,
   SYNC_WORDS,
 } from "../lib/contactsWords";
@@ -84,7 +84,7 @@ export function ContactsConnection({
   const [linkingMode, setLinkingMode] = useState<ContactsMode | null>(null);
 
   const { loaded } = contacts;
-  // The one read covers every provider: this block is Google's, and Apple's is its own group.
+  // The one read covers every provider: this block is Google's; Apple's and Outlook's have their own.
   const accounts = contacts.accounts.filter((a) => a.provider === "google");
   const statuses = contacts.statuses.filter((s) => s.provider === "google");
   const statusOf = (a: ContactsAccount) => statusIn(statuses, a);
@@ -342,7 +342,7 @@ export function ContactsConnection({
   );
 }
 
-/** One linked account of either provider: its address, its status, the Sync switch, how it is used,
+/** One linked account of any provider: its address, its status, the Sync switch, how it is used,
  *  its lists, whether PM sends for it and its menu. */
 export function AccountBlock({
   account: a,
@@ -373,14 +373,15 @@ export function AccountBlock({
   status: ContactsSyncStatus | undefined;
   busy: string | null;
   configured: boolean;
-  /** Google's sign-in is open because Keep in sync was chosen for this account (never Apple). */
+  /** The browser sign-in is open because Keep in sync was chosen for this account (never Apple). */
   switchingToLive: boolean;
   newMode: ContactsMode;
   onSwitchMode: (mode: ContactsMode) => void;
   onLink: (mode: ContactsMode) => void;
-  onSendOn: () => void;
-  onAskAgain: () => void;
-  onSendOff: () => void;
+  /** The sending switch's three, which a provider PM only reads has no use for. */
+  onSendOn?: () => void;
+  onAskAgain?: () => void;
+  onSendOff?: () => void;
   onSync: () => void;
   /** The Sync switch: `true` to pause. */
   onPause: (paused: boolean) => void;
@@ -397,10 +398,11 @@ export function AccountBlock({
   const labelId = `contacts-send-${a.provider}-${a.email}`;
   const sending = a.sending;
   const apple = a.provider === "icloud";
+  const google = a.provider === "google";
   const words = modeWords(a.provider);
   const waitingFor = `Waiting for ${providerCompany(a.provider)}…`;
-  // The two providers' rows at one address must not share a radio group.
-  const radios = `contacts-mode-${apple ? "icloud-" : ""}${a.email}`;
+  // Two providers' rows at one address must not share a radio group.
+  const radios = `contacts-mode-${google ? "" : `${a.provider}-`}${a.email}`;
   const paused = a.paused_since !== null;
   const syncId = `contacts-sync-${a.provider}-${a.email}`;
   return (
@@ -478,7 +480,7 @@ export function AccountBlock({
       {/* Status lines are never folded: a sign-out or an offline account must be seen. */}
       {line && (
         <p
-          data-help={reconnect && !apple ? "connectors-google-multiaccount" : undefined}
+          data-help={reconnect && google ? "connectors-google-multiaccount" : undefined}
           className={`mt-1 text-xs ${reconnect ? "text-st-due" : "text-ink3"}`}
         >
           {line}
@@ -547,7 +549,7 @@ export function AccountBlock({
                     ? passwordHeld
                       ? undefined
                       : APPLE_LIVE_NEEDS_PASSWORD
-                    : LIVE_SIGNS_IN_AGAIN
+                    : signsInAgainWords(a.provider)
                 : undefined
             }
             busy={anyBusy}
@@ -558,7 +560,7 @@ export function AccountBlock({
 
       {a.mode !== null && <ContactsListsChoice account={a} busy={anyBusy} onChoose={onLists} />}
 
-      {live && a.signed_in && (
+      {live && a.signed_in && canSendTo(a.provider) && (
         <div
           className="mt-2 flex flex-col gap-1.5"
           data-help={apple ? "settings-apple-writing" : "settings-contacts-writing"}
@@ -574,7 +576,7 @@ export function AccountBlock({
                 aria-labelledby={labelId}
                 busy={anyBusy}
                 disabled={reconnect || paused}
-                onChange={(next) => (next ? onSendOn() : onSendOff())}
+                onChange={(next) => (next ? onSendOn?.() : onSendOff?.())}
               />
             </span>
           </div>
@@ -587,7 +589,7 @@ export function AccountBlock({
                 aria-disabled={anyBusy || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => {
-                  if (!anyBusy) onAskAgain();
+                  if (!anyBusy) onAskAgain?.();
                 }}
               >
                 {busy === `sending:${a.email}` ? "Waiting for Google…" : "Ask Google again…"}

@@ -58,6 +58,7 @@ export function textPieces(text: string): TextPiece[] {
 export const MAIL_PROVIDER: Record<MailAccount["provider"], string> = {
   icloud: "iCloud Mail",
   gmail: "Gmail",
+  outlook: "Outlook",
 };
 
 /** Whether a read failed because the user's Google project hasn't the Gmail API on (`gmail::API_OFF`). */
@@ -92,6 +93,15 @@ export function statusLine(accounts: readonly MailAccount[]): string {
   if (times.length < live.length) return "Not read yet";
   // The one that waits longest says how old what is on screen can be.
   return `Checked ${formatWhen(times.sort()[0])}`;
+}
+
+/** What to say of mails PM went past. Null when there are none. */
+export function leftOutWords(account: MailAccount): string | null {
+  const left = account.live.left_out;
+  if (!left) return null;
+  const [mails, still] =
+    left.mails === 1 ? ["1 mail", "It is"] : [`${left.mails} mails`, "They are"];
+  return `PM couldn’t read ${mails} (code ${left.code}). ${still} still in Gmail.`;
 }
 
 /** Which inbox a mail came to: always said where more than one account is listed. The folder is said

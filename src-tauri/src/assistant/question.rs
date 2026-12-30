@@ -40,7 +40,7 @@ impl Span {
         }
     }
 
-    fn day(on: NaiveDate) -> Self {
+    pub fn day(on: NaiveDate) -> Self {
         Self { from: on, to: on }
     }
 

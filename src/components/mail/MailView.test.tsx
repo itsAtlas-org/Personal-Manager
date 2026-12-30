@@ -98,7 +98,7 @@ const press = async (name: string | RegExp, role = "button") => {
   fireEvent.click(screen.getByRole(role, { name }));
   await act(async () => {});
 };
-const boxes = () => within(screen.getByRole("navigation", { name: "Inboxes" }));
+const boxes = () => within(screen.getByRole("navigation", { name: "Inboxes and folders" }));
 const list = () => within(screen.getByRole("list", { name: "Messages" }));
 
 beforeEach(async () => {
@@ -134,8 +134,9 @@ describe("the inboxes", () => {
   it("fold away beside All inboxes, and stay so", async () => {
     const view = await show();
     await press("Separate inboxes");
-    expect(boxes().queryByRole("button", { name: new RegExp(SAM) })).toBeNull();
-    expect(boxes().queryByRole("button", { name: "Travel" })).toBeNull();
+    expect(boxes().queryByRole("button", { name: new RegExp(`^${SAM}`) })).toBeNull();
+    // Only the inboxes: the folders have their own part.
+    expect(boxes().getAllByRole("button", { name: "Travel" })).toHaveLength(2);
     expect(boxes().getByRole("button", { name: /All inboxes/ })).toBeTruthy();
     expect(ipc.setPref).toHaveBeenCalledWith("mail_ui", JSON.stringify({ accountsClosed: true }));
     view.unmount();
@@ -143,12 +144,12 @@ describe("the inboxes", () => {
     expect(
       boxes().getByRole("button", { name: "Separate inboxes" }).getAttribute("aria-expanded"),
     ).toBe("false");
-    expect(boxes().queryByRole("button", { name: new RegExp(SAM) })).toBeNull();
+    expect(boxes().queryByRole("button", { name: new RegExp(`^${SAM}`) })).toBeNull();
   });
 
   it("go back to All inboxes when the open one is folded away", async () => {
     await show();
-    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /studio@me/ })));
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /^studio@me/ })));
     expect(ipc.listMail).toHaveBeenLastCalledWith(
       expect.objectContaining({ scope: { kind: "folder", id: 11 } }),
     );
@@ -160,12 +161,12 @@ describe("the inboxes", () => {
     );
   });
 
-  it("hide on a right-click, with their folders, and come back from the empty space", async () => {
+  it("hide on a right-click, without their folders, and come back from the empty space", async () => {
     await show();
-    fireEvent.contextMenu(boxes().getByRole("button", { name: /studio@me/ }));
+    fireEvent.contextMenu(boxes().getByRole("button", { name: /^studio@me/ }));
     await press(`Hide ${WORK}`, "menuitem");
-    expect(boxes().queryByRole("button", { name: /studio@me/ })).toBeNull();
-    expect(boxes().getAllByRole("button", { name: "Travel" })).toHaveLength(1);
+    expect(boxes().queryByRole("button", { name: /^studio@me/ })).toBeNull();
+    expect(boxes().getAllByRole("button", { name: "Travel" })).toHaveLength(2);
     expect(ipc.setPref).toHaveBeenLastCalledWith(
       "mail_ui",
       JSON.stringify({ hidden: [`inbox:${WORK}`] }),
@@ -173,8 +174,8 @@ describe("the inboxes", () => {
     // Hiding an entry hides no mail.
     expect(list().getByRole("button", { name: /Subject 2/ })).toBeTruthy();
 
-    fireEvent.contextMenu(screen.getByRole("navigation", { name: "Inboxes" }));
-    const menu = within(screen.getByRole("menu", { name: "Shown in this list" }));
+    fireEvent.contextMenu(screen.getByRole("navigation", { name: "Inboxes and folders" }));
+    const menu = within(screen.getByRole("menu", { name: "Shown in this column" }));
     const ticked = (name: string) =>
       menu.getByText(name).closest("[aria-checked]")?.getAttribute("aria-checked");
     expect(ticked(SAM)).toBe("true");
@@ -183,19 +184,94 @@ describe("the inboxes", () => {
     fireEvent.click(menu.getByText(WORK));
     await act(async () => {});
     expect(ticked(WORK)).toBe("true");
-    expect(boxes().getByRole("button", { name: /studio@me/ })).toBeTruthy();
+    expect(boxes().getByRole("button", { name: /^studio@me/ })).toBeTruthy();
     fireEvent.click(menu.getByText(SAM));
     await act(async () => {});
     expect(ticked(SAM)).toBe("false");
-    expect(boxes().queryByRole("button", { name: /sam@/ })).toBeNull();
-    expect(boxes().getByRole("button", { name: /studio@me/ })).toBeTruthy();
+    expect(boxes().queryByRole("button", { name: /^sam@/ })).toBeNull();
+    expect(boxes().getByRole("button", { name: /^studio@me/ })).toBeTruthy();
   });
 
   it("offer the list of entries on All inboxes, which can't be hidden itself", async () => {
     await show();
     fireEvent.contextMenu(boxes().getByRole("button", { name: /All inboxes/ }));
-    expect(screen.getByRole("menu", { name: "Shown in this list" })).toBeTruthy();
+    expect(screen.getByRole("menu", { name: "Shown in this column" })).toBeTruthy();
     expect(screen.queryByText(/^Hide/)).toBeNull();
+  });
+});
+
+describe("the folders", () => {
+  const folders = (address: string) =>
+    boxes().queryByRole("list", { name: `Folders of ${address}` });
+
+  it("are those of the one inbox being looked at, or of all", async () => {
+    await show();
+    expect(folders(SAM) && folders(WORK)).toBeTruthy();
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /^studio@me/ })));
+    expect(folders(SAM)).toBeNull();
+    // A folder of it leaves the column as it is.
+    await press("Travel");
+    expect(folders(SAM)).toBeNull();
+    expect(boxes().getByRole("button", { name: "Travel" }).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /All inboxes/ })));
+    expect(folders(SAM) && folders(WORK)).toBeTruthy();
+  });
+
+  it("fold away one account at a time, and stay so", async () => {
+    const view = await show();
+    await press(`Folders of ${WORK}`);
+    expect(folders(WORK)).toBeNull();
+    expect(folders(SAM)).toBeTruthy();
+    view.unmount();
+    await show();
+    expect(folders(WORK)).toBeNull();
+    // Looked at alone, its folders are what one came for.
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /^studio@me/ })));
+    expect(folders(WORK)).toBeTruthy();
+  });
+
+  it("keep the open one when the inboxes are folded away", async () => {
+    await show();
+    const travel = within(folders(WORK)!).getByRole("button", { name: "Travel" });
+    await act(async () => fireEvent.click(travel));
+    const open = ipc.listMail.mock.lastCall;
+    await press("Separate inboxes");
+    expect(ipc.listMail.mock.lastCall).toEqual(open);
+    expect(travel.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("hide all together, and the open one goes back to All inboxes", async () => {
+    await show();
+    await act(async () =>
+      fireEvent.click(within(folders(WORK)!).getByRole("button", { name: "Travel" })),
+    );
+    fireEvent.contextMenu(boxes().getByRole("button", { name: `Folders of ${WORK}` }));
+    await press(`Hide Folders of ${WORK}`, "menuitem");
+    expect(folders(WORK)).toBeNull();
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+  });
+});
+
+describe("mail PM can't read", () => {
+  it("is said with a code, until it is put away", async () => {
+    const some = account(SAM, 1);
+    const left = (mails: number) => ({
+      ...some,
+      live: { ...some.live, left_out: { mails, code: "mail-400" } },
+    });
+    ipc.mailOverview.mockResolvedValue([left(3)]);
+    const view = await show();
+    expect(screen.getByText(/couldn’t read 3 mails \(code mail-400\)/).textContent).toContain(SAM);
+    await press("Got it");
+    expect(screen.queryByText(/mail-400/)).toBeNull();
+    view.unmount();
+    ipc.mailOverview.mockResolvedValue([left(4)]);
+    await show();
+    expect(screen.getByText(/couldn’t read 4 mails/)).toBeTruthy();
   });
 });
 
@@ -389,6 +465,18 @@ describe("with nothing to show", () => {
     expect(onLinkAccount).toHaveBeenLastCalledWith("icloud");
     await press("Link Gmail");
     expect(onLinkAccount).toHaveBeenLastCalledWith("gmail");
+    await press("Link Outlook");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("outlook");
+  });
+
+  it("names Outlook where an Outlook account is signed out", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      { ...account("sam@outlook.example", 1), provider: "outlook", needs_reconnect: true },
+    ]);
+    await show();
+    expect(screen.getByText(/signed out of Outlook/).textContent).toContain("sam@outlook.example");
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("outlook");
   });
 
   it("says why it can't be opened", async () => {
