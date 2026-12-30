@@ -628,17 +628,17 @@ pub struct Found {
     pub document: Option<i64>,
 }
 
-const FOUND: &str = "SELECT e.*, d.name AS place, d.key AS place_key, \
+const FOUND: &str = "SELECT e.*, d.name AS stands_in, d.key AS document_key, \
                             coalesce(e.found_at >= ?1, 0) AS fresh \
                        FROM watched_entries e JOIN watched_documents d ON d.id = e.document_id";
 
 fn found(conn: &Connection, r: &SqlRow) -> Result<Found> {
-    let key: String = r.get("place_key")?;
+    let key: String = r.get("document_key")?;
     Ok(Found {
         id: r.get("id")?,
         entry: entry_of(r)?,
         fresh: r.get("fresh")?,
-        place: r.get("place")?,
+        place: r.get("stands_in")?,
         document: source::row(conn, &key)?.map(|row| row.id),
     })
 }
