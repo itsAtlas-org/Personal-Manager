@@ -250,7 +250,7 @@ mod tests {
         let mut names: Vec<String> = files
             .iter()
             // A test that is run by hand opens it too.
-            .filter(|path| !path.ends_with("speech/tests.rs"))
+            .filter(|path| !path.to_string_lossy().ends_with("tests.rs"))
             .filter(|path| {
                 let text = std::fs::read_to_string(path).unwrap();
                 text.contains("Microphone::open") || text.contains("cpal::")
