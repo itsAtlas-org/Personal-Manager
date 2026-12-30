@@ -757,7 +757,9 @@ tests that put a fence, a heading and an order in every title (`assistant/bundle
 (`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
 bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
-be chosen.
+be chosen. The same goes for the entries of a document the person asked PM to watch (`assistant/entries.rs`):
+they are split and compared in code, kept without control or invisible characters, drawn as plain text, and only
+an `http` or `https` address without a name or password in it is kept as a link.
 
 **A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
 `assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it

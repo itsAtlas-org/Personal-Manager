@@ -5878,6 +5878,52 @@ export interface WorkLog {
   error: string | null;
 }
 
+// ---- The documents and folders the user watches (#1513): `assistant/watch.rs` ----
+
+export interface Watch {
+  id: number;
+  kind: "document" | "folder";
+  name: string;
+  /** The watched document, while PM has it. */
+  document: number | null;
+  /** The watched folder, as `source_parent_folder_id` names it. */
+  folder: string | null;
+  documents: number;
+  /** How many of them PM has yet to read. */
+  unread: number;
+  entries: number;
+  /** How many were added in the last seven days. */
+  fresh: number;
+  read_at: string | null;
+  /** Why the last read of one of them failed. */
+  error: string | null;
+}
+
+export interface Watching {
+  /** The assistant is on here, so PM reads them by itself. */
+  on: boolean;
+  watches: Watch[];
+}
+
+/** One entry of a watched document: outside text, for plain text only. Empty is "it didn't say". */
+export interface WatchedEntry {
+  id: number;
+  title: string;
+  /** `2026-12-30`. */
+  day: string | null;
+  /** A web address, checked by PM. */
+  link: string | null;
+  kind: string;
+  says: string;
+  why: string;
+  check: string;
+  source: string;
+  /** When PM found it new; null for one that was there from the beginning. */
+  found_at: string | null;
+  /** The title of the document it is in. */
+  document: string;
+}
+
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----
 
 /** What can be emptied on a task. */

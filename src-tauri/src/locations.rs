@@ -49,6 +49,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::error::Result;
 use crate::index_only::SourceState;
 
+/// What a [`provenance_key`] of a file in Google Drive begins with.
+pub const GOOGLE_FILE: &str = "gdrive-file:";
+
 /// A provider-global key for the FILE a source id points at — the primitive #711 needed and PM had
 /// nowhere. `None` when the provider offers no such key, which is not a failure but an answer.
 ///
@@ -80,7 +83,7 @@ pub fn provenance_key(source_id: &str) -> Option<String> {
     if file_id.is_empty() || !rest.contains(':') {
         return None;
     }
-    Some(format!("gdrive-file:{file_id}"))
+    Some(format!("{GOOGLE_FILE}{file_id}"))
 }
 
 /// One place a document's file lives, as stored.

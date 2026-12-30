@@ -296,6 +296,8 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WatchedEntry,
+  Watching,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -3703,6 +3705,23 @@ export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_wo
 export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
 /** Stop reading it, and forget what was read. The document stays where it is. */
 export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
+
+/** The documents and folders PM watches for additions (#1513). */
+export const watchList = () => invoke<Watching>("watch_list");
+/** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
+export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+/** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
+export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+/** Stop, and delete the entries. The document or folder stays. */
+export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
+/** Read one of them again now. */
+export const readWatched = (watch: number) => invoke<Watching>("read_watched", { watch });
+/** What is in one of them, the entries found last first. */
+export const watchedEntries = (watch: number) =>
+  invoke<WatchedEntry[]>("watched_entries", { watch });
+/** Fires after what is watched, or what was found in it, changed. */
+export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("watch://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.302.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can watch a document and tell you what was added to it. Right-click it in Documents and choose Watch for additions. While the assistant is on, PM reads it about once an hour, and the Assistant tab lists what is new. Entries that moved or were corrected don't count.",
+      "Watch a whole folder of a connected drive too: open it in Documents and press Watch folder. A new document in it counts.",
+      "To compare, PM keeps the entries on this computer, encrypted, and leaves them out of backups. Stop watching and they are deleted.",
+    ],
+  },
+  {
     version: "3.301.0-alpha",
     date: "2026-12-30",
     highlights: [
