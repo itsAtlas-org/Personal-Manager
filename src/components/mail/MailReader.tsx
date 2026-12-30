@@ -16,6 +16,7 @@ import {
   subjectWords,
   textPieces,
 } from "../../lib/mail";
+import { starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailParty, OpenedMail } from "../../lib/types";
 import { Button, Callout } from "../ui";
@@ -131,7 +132,7 @@ export function MailReader({
           {labelsToShow(row, true, null).map((label) => (
             <Chip key={label}>{label}</Chip>
           ))}
-          {row.flagged && <Chip>Flagged</Chip>}
+          {row.flagged && <Chip>{starWord(account?.provider)}</Chip>}
           {row.answered && <Chip>Replied</Chip>}
           {/* Not for a mail that was read at the server: PM can't make that unread. */}
           {!row.read_there && (

@@ -39,6 +39,10 @@ const one = (account: MailAccount, f: MailFolder, name: string): FolderNode => (
   inside: [],
 });
 
+/** What the provider calls a mail that was marked. */
+export const starWord = (provider?: MailAccount["provider"]) =>
+  provider === "gmail" ? "Starred" : "Flagged";
+
 /** What stands under an account, without its inbox. What is hidden is left out, with what is in it. */
 export function folderNodes(
   account: MailAccount,
@@ -50,8 +54,8 @@ export function folderNodes(
   );
   const starred: FolderNode = {
     entry: starredEntry(account),
-    path: account.provider === "gmail" ? "Starred" : "Flagged",
-    name: account.provider === "gmail" ? "Starred" : "Flagged",
+    path: starWord(account.provider),
+    name: starWord(account.provider),
     scope: { kind: "flagged", source_id: account.source_id },
     unread: 0,
     inside: [],
