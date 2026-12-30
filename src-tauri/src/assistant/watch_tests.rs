@@ -171,8 +171,8 @@ fn a_new_document_in_a_watched_folder_is_new() {
     connected(&conn, 4, "Later list");
     // Only the new ones are read: the others didn't change.
     assert_eq!(turn(&mut conn, at(3), text), [4, 3]);
-    assert_eq!(found(&conn), ["Boats", "One", "Two"]);
-    let boats = &shown(&conn, only(&conn).id, 1).unwrap()[0];
+    assert_eq!(found(&conn), ["One", "Two", "Boats"]);
+    let boats = &shown(&conn, only(&conn).id, 3).unwrap()[2];
     assert_eq!(boats.entry.says, "A thought about boats.");
     assert_eq!(
         boats.entry.link.as_deref(),
@@ -188,7 +188,7 @@ fn a_new_document_in_a_watched_folder_is_new() {
     assert_eq!(turn(&mut conn, at(5), edited), [3]);
     assert_eq!(
         found(&conn),
-        ["A new thought about something.", "Boats", "One", "Two"]
+        ["A new thought about something.", "One", "Two", "Boats"]
     );
 
     // One that is moved out of the folder goes.
