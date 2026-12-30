@@ -8,6 +8,8 @@ export interface Conversation {
   updated_at: string;
   /** The project this chat is scoped to (Step 5), or null for a global chat. */
   project?: string | null;
+  /** The Focus box started it, to look something up on the web. */
+  from_focus?: boolean;
 }
 
 export interface Message {
@@ -3926,8 +3928,14 @@ export type FocusRoute =
   | { kind: "prefer"; draft: DraftPreference }
   | { kind: "ask"; text: string }
   | { kind: "answer"; text: string }
-  /** `world`: it is about something outside PM. Otherwise PM couldn't place it. */
-  | { kind: "choose"; text: string; world: boolean }
+  /** `world`: it is about something outside PM. Otherwise PM couldn't place it. `web`: what a chat can do with
+   *  it. "no": nothing by itself, for want of a key. "line": search for exactly the line. "goes_on": go on in
+   *  the chat that looked up the last one. */
+  | { kind: "choose"; text: string; world: boolean; web: "no" | "line" | "goes_on" }
+  /** The person lets PM decide when to search, so a chat looks this up at once. */
+  | { kind: "look_up"; text: string }
+  /** It needs the web and something of theirs: PM shows the words first. */
+  | { kind: "both"; text: string }
   | { kind: "edit"; project: string | null }
   /** About PM itself. `idea`: something the person wants of it. */
   | { kind: "about_pm"; text: string; idea: boolean }
@@ -3950,6 +3958,34 @@ export interface FocusExchange {
   open: boolean;
   /** What an answer about PM itself offers besides its words; null for any other answer. */
   about_pm: PmOffer | null;
+  /** Where the answer came from, when a chat looked it up on the web. */
+  web: FromWeb | null;
+  /** The web pages it cites, while PM still has their addresses. Not in the reply to a question, only in
+   *  `FocusTalk`. */
+  pages?: WebCitation[];
+  /** PM's line about what it searched for, as long. */
+  searched?: string | null;
+}
+
+/** Mirrors `FromWeb` in src-tauri/src/assistant/lookup.rs. */
+export interface FromWeb {
+  chat: number;
+  message: number;
+  /** The assistant put it together with what PM knows. */
+  both: boolean;
+  /** The words the assistant wrote and the person sent. */
+  words: string | null;
+}
+
+/** A line a chat is looking up on the web, or one that failed. Mirrors `LookingUp` in
+ *  src-tauri/src/commands/assistant_lookup.rs. */
+export interface FocusLookup {
+  id: number;
+  question: string;
+  words: string | null;
+  chat: number;
+  /** Why there is no answer; null while it runs. */
+  failed: string | null;
 }
 
 /** Mirrors `Offer` in src-tauri/src/assistant/about_pm.rs. */
@@ -3968,6 +4004,8 @@ export interface FocusTalk {
   exchanges: FocusExchange[];
   /** The question that is being answered now, asked in any window. */
   running: string | null;
+  /** The oldest first. */
+  lookups: FocusLookup[];
 }
 
 /** Machine-readable cause of a setup failure, so the UI can show a tailored

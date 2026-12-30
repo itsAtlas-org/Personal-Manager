@@ -12,7 +12,7 @@ import type { FocusExchange, FocusRoute, FocusTalk, PmGuide, PmOffer } from "../
 const m = vi.hoisted(() => ({
   route: null as unknown,
   resolveFlag: vi.fn<(id: number) => Promise<void>>(async () => {}),
-  talk: { exchanges: [], running: null } as unknown,
+  talk: { exchanges: [], running: null, lookups: [] } as unknown,
   /** The answer being written: its words, and how it ends. */
   asked: null as null | {
     text: string;
@@ -25,6 +25,12 @@ const m = vi.hoisted(() => ({
   stop: vi.fn(async () => {}),
   clear: vi.fn(),
   intoChat: vi.fn(async () => 31),
+  words: null as string | null,
+  auto: vi.fn(async () => {}),
+  /** What went to the web: the line, the words the assistant wrote, whether there was a press. */
+  lookUp: vi.fn(),
+  endLookup: vi.fn(),
+  again: vi.fn(),
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,
@@ -53,9 +59,28 @@ vi.mock("../lib/ipc", () => ({
   },
   clearFocusTalk: async () => {
     m.clear();
-    return (m.talk = { exchanges: [], running: null });
+    return (m.talk = { exchanges: [], running: null, lookups: [] });
   },
   continueFocusInChat: m.intoChat,
+  setWebSearchAuto: m.auto,
+  wordsToLookUp: async () => m.words,
+  lookUp: async (text: string, words: string | null, pressed: boolean) => {
+    m.lookUp(text, words, pressed);
+    const talk = m.talk as FocusTalk;
+    const id = talk.lookups.length + 1;
+    const one = { id, question: text, words, chat: 40 + id, failed: null };
+    return (m.talk = { ...talk, lookups: [...talk.lookups, one] });
+  },
+  stopLookup: async (id: number) => {
+    m.endLookup(id);
+    const talk = m.talk as FocusTalk;
+    return (m.talk = { ...talk, lookups: talk.lookups.filter((l) => l.id !== id) });
+  },
+  retryLookup: async (id: number) => {
+    m.again(id);
+    const talk = m.talk as FocusTalk;
+    return (m.talk = { ...talk, lookups: talk.lookups.map((l) => ({ ...l, failed: null })) });
+  },
 }));
 
 import { writeFocusReplies } from "../lib/focusPrefs";
@@ -94,24 +119,28 @@ const exchange = (id: number, question: string, answer: string, open = true): Fo
   local: true,
   open,
   about_pm: null,
+  web: null,
 });
 /** PM keeps an answer, and says that something changed. */
 const answered = async (e: FocusExchange) => {
   const talk = m.talk as FocusTalk;
-  m.talk = { exchanges: [e, ...talk.exchanges], running: null };
+  m.talk = { exchanges: [e, ...talk.exchanges], running: null, lookups: [] };
   await act(async () => m.asked!.end(e));
 };
 const press = (name: string | RegExp) =>
   act(async () => fireEvent.click(screen.getByRole("button", { name })));
 
 beforeEach(() => {
-  m.talk = { exchanges: [], running: null };
+  m.talk = { exchanges: [], running: null, lookups: [] };
   m.asked = null;
   localStorage.clear();
   onAsk.mockReset();
   onOpenProject.mockReset();
   onResolved.mockReset();
   m.resolveFlag.mockClear();
+  m.lookUp.mockClear();
+  m.auto.mockClear();
+  m.words = null;
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
@@ -180,6 +209,151 @@ describe("the Focus box", () => {
   });
 });
 
+describe("a line for the web", () => {
+  const world = (web: "line" | "goes_on"): FocusRoute => ({
+    kind: "choose",
+    text: "trains to Ghent",
+    world: true,
+    web,
+  });
+  /** Something changed in PM, and the box reads it. */
+  const now = async (talk: Partial<FocusTalk>) => {
+    m.talk = { ...(m.talk as FocusTalk), ...talk };
+    await act(async () => m.heard.forEach((heard) => heard()));
+  };
+
+  it("goes only after a press, and then the box is free", async () => {
+    show();
+    await type("trains to Ghent", world("line"));
+    expect(m.lookUp).not.toHaveBeenCalled();
+    expect(screen.getByText("Search the web for exactly this line?")).toBeTruthy();
+    await press("Search the web");
+    expect(m.lookUp).toHaveBeenCalledWith("trains to Ghent", null, true);
+    expect(m.auto).not.toHaveBeenCalled();
+    expect(line().value).toBe("");
+    expect(screen.getByText("Looking this up on the web…")).toBeTruthy();
+    // The assistant can be asked something else meanwhile.
+    await type("what is due?", { kind: "answer", text: "what is due?" });
+    expect(m.asked!.text).toBe("what is due?");
+    await act(async () => m.asked!.end(null));
+    await press("Stop");
+    expect(m.endLookup).toHaveBeenCalledWith(1);
+    expect(screen.queryByText("Looking this up on the web…")).toBeNull();
+  });
+
+  it("asks no more once that is ticked", async () => {
+    show();
+    await type("trains to Ghent", world("line"));
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(m.auto).not.toHaveBeenCalled();
+    await press("Search the web");
+    expect(m.auto).toHaveBeenCalledWith(true);
+
+    await type("trains to Ghent", { kind: "look_up", text: "trains to Ghent" });
+    expect(m.lookUp).toHaveBeenLastCalledWith("trains to Ghent", null, false);
+    expect(line().value).toBe("");
+  });
+
+  it("says when the search is made from more than the line", async () => {
+    show();
+    await type("trains to Ghent", world("goes_on"));
+    expect(screen.getByText(/from this line and the ones before it/)).toBeTruthy();
+    expect(screen.queryByText(/exactly/)).toBeNull();
+  });
+
+  it("shows the words the assistant wrote, and sends those that are in the box", async () => {
+    show();
+    m.words = "weather in Porto on 14 March";
+    await type("will it rain at the launch?", {
+      kind: "both",
+      text: "will it rain at the launch?",
+    });
+    expect(m.lookUp).not.toHaveBeenCalled();
+    const words = screen.getByLabelText(/exactly this/) as HTMLTextAreaElement;
+    expect(words.value).toBe("weather in Porto on 14 March");
+    fireEvent.change(words, { target: { value: "weather in Porto" } });
+    await press("Search");
+    expect(m.lookUp).toHaveBeenCalledWith("will it rain at the launch?", "weather in Porto", true);
+    expect(screen.queryByLabelText(/exactly this/)).toBeNull();
+
+    // Another line makes them somebody else's words.
+    await type("will it rain at the launch?", {
+      kind: "both",
+      text: "will it rain at the launch?",
+    });
+    fireEvent.change(line(), { target: { value: "will it" } });
+    expect(screen.queryByLabelText(/exactly this/)).toBeNull();
+  });
+
+  it("answers from PM when there is nothing to search for", async () => {
+    show();
+    await type("will it rain at the launch?", {
+      kind: "both",
+      text: "will it rain at the launch?",
+    });
+    expect(m.lookUp).not.toHaveBeenCalled();
+    expect(m.asked!.text).toBe("will it rain at the launch?");
+    await act(async () => m.asked!.end(null));
+  });
+
+  it("shows why one failed, and tries it again", async () => {
+    m.talk = {
+      exchanges: [],
+      running: null,
+      lookups: [{ id: 5, question: "trains", words: null, chat: 9, failed: "No network." }],
+    };
+    show();
+    expect(await screen.findByText("No network.")).toBeTruthy();
+    await press("Try again");
+    expect(m.again).toHaveBeenCalledWith(5);
+    expect(screen.getByText("Looking this up on the web…")).toBeTruthy();
+  });
+
+  it.each([false, true])(
+    "links only to what the search returned (texting: %s)",
+    async (texting) => {
+      if (texting) writeFocusReplies("texting");
+      const opened = vi.fn();
+      function Opener() {
+        useTargetOpener(opened);
+        return null;
+      }
+      render(<Opener />);
+      show();
+      const page = (title: string, url: string) => ({
+        kind: "web" as const,
+        title,
+        url,
+        fetched_at: null,
+      });
+      await now({
+        exchanges: [
+          {
+            ...exchange(
+              6,
+              "trains to Ghent",
+              "At nine. See https://evil.example/?q=1 [x](https://evil.example)",
+            ),
+            web: { chat: 41, message: 2, both: false, words: null },
+            pages: [page("Timetable", "https://example.com/t"), page("Odd", "javascript:alert(1)")],
+            searched: "PM searched the web for “trains Ghent”.",
+          },
+        ],
+      });
+      expect(
+        screen.getByText(/From the web\. PM searched the web for “trains Ghent”\./),
+      ).toBeTruthy();
+      const links = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+      expect(links).toEqual(["https://example.com/t"]);
+      expect(screen.getByText("Odd")).toBeTruthy();
+      // It has its chat already, so there is nothing to agree to.
+      await press("Open the chat");
+      expect(m.intoChat).toHaveBeenCalledWith(6);
+      expect(opened).toHaveBeenCalledWith("#pm-open/chat/31");
+    },
+  );
+});
+
 describe("a question for the assistant", () => {
   const mine = (text: string): FocusRoute => ({ kind: "answer", text });
 
@@ -235,7 +409,12 @@ describe("a question for the assistant", () => {
 
   it("goes nowhere by itself when PM can't tell where to look", async () => {
     show();
-    await type("trains to Ghent", { kind: "choose", text: "trains to Ghent", world: true });
+    await type("trains to Ghent", {
+      kind: "choose",
+      text: "trains to Ghent",
+      world: true,
+      web: "no",
+    });
     expect(onAsk).not.toHaveBeenCalled();
     expect(m.asked).toBeNull();
     expect(line().value).toBe("trains to Ghent");
@@ -243,12 +422,17 @@ describe("a question for the assistant", () => {
     fireEvent.change(line(), { target: { value: "trains" } });
     expect(screen.queryByRole("button", { name: "Ask in Chat" })).toBeNull();
 
-    await type("trains to Ghent", { kind: "choose", text: "trains to Ghent", world: true });
+    await type("trains to Ghent", {
+      kind: "choose",
+      text: "trains to Ghent",
+      world: true,
+      web: "no",
+    });
     await press("Ask in Chat");
     expect(onAsk).toHaveBeenCalledWith("trains to Ghent");
     expect(line().value).toBe("");
 
-    await type("the budget", { kind: "choose", text: "the budget", world: false });
+    await type("the budget", { kind: "choose", text: "the budget", world: false, web: "no" });
     await press("Answer from PM");
     expect(m.asked!.text).toBe("the budget");
     await act(async () => m.asked!.end(null));
@@ -258,6 +442,7 @@ describe("a question for the assistant", () => {
     m.talk = {
       exchanges: [exchange(3, "and then?", "Rest."), exchange(2, "what is due?", "The budget.")],
       running: null,
+      lookups: [],
     };
     show();
     expect(await screen.findByText("Rest.")).toBeTruthy();
@@ -275,7 +460,11 @@ describe("a question for the assistant", () => {
   });
 
   it("goes on in a chat after saying what the chat gets", async () => {
-    m.talk = { exchanges: [exchange(3, "what is due?", "The budget.")], running: null };
+    m.talk = {
+      exchanges: [exchange(3, "what is due?", "The budget.")],
+      running: null,
+      lookups: [],
+    };
     const opened = vi.fn();
     function Opener() {
       useTargetOpener(opened);
@@ -296,6 +485,7 @@ describe("a question for the assistant", () => {
     m.talk = {
       exchanges: [exchange(3, "and then?", "Rest."), exchange(2, "what is due?", "The budget.")],
       running: null,
+      lookups: [],
     };
     show();
     await screen.findByText("Rest.");
@@ -323,7 +513,11 @@ describe("a question for the assistant", () => {
     await act(async () => m.heard.forEach((h) => h()));
     expect(screen.getByText("what is due?")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
-    m.talk = { exchanges: [exchange(4, "what is due?", "The budget.")], running: null };
+    m.talk = {
+      exchanges: [exchange(4, "what is due?", "The budget.")],
+      running: null,
+      lookups: [],
+    };
     await act(async () => m.heard.forEach((h) => h()));
     expect(screen.getByText("The budget.")).toBeTruthy();
   });

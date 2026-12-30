@@ -23,9 +23,11 @@ use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
 use super::assistant_focus::before_it;
+use super::assistant_lookup::goes_on_in;
 use super::assistant_report::{self, standing, Standing};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
+use super::web_search::{has_a_key, web_switches};
 
 // --- personal assistant: project milestones (multi-deadline — card 7) ---
 //
@@ -587,7 +589,9 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     }
     // A file, so before the store is taken. A computer that can't be named has no assistant.
     let device = crate::location::commands::this_device(&app).ok();
-    let (candidates, project_names, day, assistant, before) = {
+    // The keychain too.
+    let can_search = has_a_key();
+    let (candidates, project_names, day, assistant, before, web, auto) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         let assistant = match &device {
@@ -602,8 +606,17 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         let project_names = entities::canonical_project_names(&conn)?;
         // The person's own day, for "until Friday".
         let day = clock::today_in_at(zone, chrono::Utc::now());
-        (candidates, project_names, day, assistant, before)
+        let (on, auto) = web_switches(&conn, device.as_deref())?;
+        // Whether the box goes on in a chat is said by the words and the last exchange, whoever routes.
+        let goes_on = assistant && goes_on_in(&state, &conn, &text)?.is_some();
+        let web = match (on && can_search, goes_on) {
+            (false, _) => flags::Web::No,
+            (true, false) => flags::Web::Line,
+            (true, true) => flags::Web::GoesOn,
+        };
+        (candidates, project_names, day, assistant, before, web, auto)
     };
+    let goes_on = web == flags::Web::GoesOn;
     let Some(plan) = llm_gateway::resolve_plan(&app, Role::Assistant)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
             &app,
@@ -644,6 +657,11 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     let route = match about_pm.filter(|_| focus::leans(&text, day)) {
         Some(offer) => route.after_one_about_pm(&text, offer.wish),
         None => route,
+    };
+    let route = if goes_on {
+        route.after_a_lookup(&text)
+    } else {
+        route
     };
     // Small models call "what's on my calendar this week?" a question about the world. Where PM's own reading
     // of the words finds something of the person's, it is answered from PM, and no chat is offered for it.
@@ -687,7 +705,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             return Ok(flags::FocusRoute::Prefer { draft });
         }
     }
-    Ok(route.with_assistant(assistant, &text))
+    Ok(route.with_assistant(assistant, &text).with_web(web, auto))
 }
 
 #[cfg(test)]
