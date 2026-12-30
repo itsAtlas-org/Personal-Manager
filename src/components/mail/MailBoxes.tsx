@@ -135,18 +135,22 @@ export function MailBoxes(props: Props) {
     // The menu stays open while entries are ticked, and asks for its items again before the list is
     // drawn again: so it keeps its own count of what is hidden.
     const hidden = new Set(prefs.hidden);
-    openContextMenu(e, "Shown in this column", () =>
-      entries(hidden).map((x): MenuItem => ({
-        label: x.label,
-        checked: !hidden.has(x.id),
-        toggle: true,
-        onSelect: () => {
-          const show = hidden.has(x.id);
-          if (show) hidden.delete(x.id);
-          else hidden.add(x.id);
-          onShow(x.id, show);
-        },
-      })),
+    openContextMenu(
+      e,
+      "Shown in this column",
+      () =>
+        entries(hidden).map((x): MenuItem => ({
+          label: x.label,
+          checked: !hidden.has(x.id),
+          toggle: true,
+          onSelect: () => {
+            const show = hidden.has(x.id);
+            if (show) hidden.delete(x.id);
+            else hidden.add(x.id);
+            onShow(x.id, show);
+          },
+        })),
+      { search: "Find an inbox or folder" },
     );
   }
 

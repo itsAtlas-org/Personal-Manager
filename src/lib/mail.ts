@@ -144,6 +144,11 @@ export function whereWords(
 export const filingFolders = (account: MailAccount | undefined): MailFolder[] =>
   account?.folders.filter((f) => f.role === "other" || f.role === "archive") ?? [];
 
+/** Where an account's mail goes to be out of the inbox and in no other folder. Gmail has no folder for
+ *  that: such a mail is only in All mail. */
+export const archiveOf = (account: MailAccount | undefined): MailFolder | undefined =>
+  account?.folders.find((f) => f.role === (account.provider === "gmail" ? "all" : "archive"));
+
 /** The folders a typed name finds: those of mail like this one first, then by name. A folder is found by
  *  any part of its name, one whose name begins that way before the rest. */
 export function foldersFor(
@@ -154,7 +159,9 @@ export function foldersFor(
   const words = typed.trim().toLowerCase();
   const rank = (f: MailFolder) => {
     const at = likely.indexOf(f.id);
-    return at < 0 ? likely.length : at;
+    if (at >= 0) return at;
+    // Back to the inbox is the way out of a wrong folder, so it isn't looked for among the rest.
+    return f.role === "inbox" ? likely.length : likely.length + 1;
   };
   const begins = (f: MailFolder) => {
     const name = f.name.toLowerCase();
@@ -184,17 +191,17 @@ export function guessWords(guess: MailGuess): string {
 const mails = (n: number) => `${n} ${n === 1 ? "mail" : "mails"}`;
 
 /** What a press did, in a line. `folder` is where to, when it was one folder. */
-export function filedWords(done: MailFiled, folder: string | null): string {
+export function filedWords(done: MailFiled, folder: string | null, archived = false): string {
   const said: string[] = [];
   const moved = done.moved.length;
-  if (moved > 0)
+  if (moved > 0 && archived) said.push("Archived.");
+  else if (moved > 0)
     said.push(
       folder && moved === 1
         ? `Moved to ${folder}.`
         : `Moved ${mails(moved)}${folder ? ` to ${folder}` : ""}.`,
     );
-  if (done.missing > 0)
-    said.push(`${mails(done.missing)} had already left the inbox somewhere else.`);
+  if (done.missing > 0) said.push(`${mails(done.missing)} had already been moved somewhere else.`);
   if (done.stopped) said.push(done.stopped);
   return said.join(" ") || "Nothing to move.";
 }

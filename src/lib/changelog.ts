@@ -33,6 +33,17 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.333.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail: archive with one press. The box with an arrow in an open mail takes it out of the inbox; in Gmail it stays in All mail.",
+      "Move to inbox brings a mail back out of a folder or label. Ctrl+Z (⌘Z on a Mac) takes back what you just filed, one press after the other.",
+      "An open mail's buttons stand in one row, with small icons for Mark unread and Words only. Once a sender's pictures always show, the way back is in the ⋯ menu.",
+      "Nested folders are shown by the end of their name, and the folder list is wider, scrolls, and says where each one stands.",
+      "Right-click the empty space in Mail's column: the list of what to show now has a search at the top.",
+    ],
+  },
+  {
     version: "3.323.0-alpha",
     date: "2026-12-30",
     highlights: [
