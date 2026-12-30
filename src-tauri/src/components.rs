@@ -633,7 +633,12 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         let store_id = crate::mods::ledger::read_store_id(&conn).ok().flatten();
         let draws_map = crate::mods::tab::listing::installed_asking_for(&conn, "map.tiles")
             .is_ok_and(|mods| !mods.is_empty());
-        let voice = crate::mods::voice::is_on(&conn).unwrap_or(false);
+        let voice = {
+            use crate::mods::voice::{is_on, Switch};
+            [Switch::TextBoxes, Switch::Meetings]
+                .into_iter()
+                .any(|switch| is_on(&conn, switch).unwrap_or(false))
+        };
         (
             db::selected_embedder(&conn)?,
             mods,

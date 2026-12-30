@@ -432,6 +432,7 @@ describe("uninstalling from a row", () => {
       calendarOverlay: null,
       focusPanel: null,
       voiceInput: false,
+      voiceMeetings: false,
       showsPlaces: false,
     },
     stays: { tasks: 0, milestones: 0, documents: 0 },

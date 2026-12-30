@@ -118,12 +118,15 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
 /// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
-/// `voice.input` gives the mod nothing at all; it has no business beside people's homes, so it isn't one.
+/// `voice.input` and `voice.meetings` give the mod nothing at all; they have no business beside people's
+/// homes, so they aren't either.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES: &[&str] = &["nav.tab", "help"];
 
 /// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
 /// it: what it turns on is PM's microphone.
 pub const VOICE_INPUT: &str = "voice.input";
+/// The same for PM's meeting recorder.
+pub const VOICE_MEETINGS: &str = "voice.meetings";
 
 /// What may not stand beside [`PEOPLE_PLACES`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -384,6 +387,8 @@ pub struct Contributions {
     /// The mod is the switch for PM's own voice input (#1268). It is given nothing for it: no sound and no
     /// words. An Atlas mod only.
     pub voice_input: bool,
+    /// The same for PM's meeting recorder (#1271).
+    pub voice_meetings: bool,
     pub help: Vec<HelpEntry>,
 }
 
@@ -397,6 +402,7 @@ impl Contributions {
             calendar_overlay,
             focus_panel,
             voice_input,
+            voice_meetings,
             help,
         } = self;
         [
@@ -404,6 +410,7 @@ impl Contributions {
             ("calendar.overlay", calendar_overlay.is_some()),
             ("focus.panel", focus_panel.is_some()),
             (VOICE_INPUT, *voice_input),
+            (VOICE_MEETINGS, *voice_meetings),
             ("help", !help.is_empty()),
         ]
         .into_iter()
@@ -540,6 +547,8 @@ struct RawContributions {
     focus_panel: Option<RawFocusPanel>,
     #[serde(rename = "voice.input", default, deserialize_with = "present")]
     voice_input: Option<RawVoiceInput>,
+    #[serde(rename = "voice.meetings", default, deserialize_with = "present")]
+    voice_meetings: Option<RawVoiceInput>,
     #[serde(default)]
     help: Vec<HelpEntry>,
 }
@@ -1446,8 +1455,9 @@ fn permission_fault(tier: Tier, asked: &BTreeSet<&str>, contributions: &[&str]) 
         if let Some(p) = FIRST_PARTY_PERMISSIONS.iter().find(|p| asked.contains(*p)) {
             return Some(format!("only an Atlas mod may ask for {}", quote(p)));
         }
-        if contributions.contains(&VOICE_INPUT) {
-            return Some(format!("only an Atlas mod may have a {VOICE_INPUT}"));
+        let switches = [VOICE_INPUT, VOICE_MEETINGS];
+        if let Some(switch) = switches.iter().find(|s| contributions.contains(*s)) {
+            return Some(format!("only an Atlas mod may have a {switch}"));
         }
     }
     if !asked.contains(PEOPLE_PLACES) {
@@ -1807,6 +1817,7 @@ fn parse_contributions(
         calendar_overlay: raw.calendar_overlay.map(|o| o.label),
         focus_panel: raw.focus_panel.map(|p| p.label),
         voice_input: raw.voice_input.is_some(),
+        voice_meetings: raw.voice_meetings.is_some(),
         help: raw.help,
     })
 }
@@ -3287,7 +3298,7 @@ pub(crate) mod tests {
         for c in contributions {
             m["contributions"][*c] = match *c {
                 "help" => json!([{"id": "dates", "title": "Dates", "body": "What it shows."}]),
-                VOICE_INPUT => json!({}),
+                VOICE_INPUT | VOICE_MEETINGS => json!({}),
                 _ => json!({"label": "Dates"}),
             };
         }
@@ -3499,6 +3510,7 @@ pub(crate) mod tests {
             calendar_overlay: Some("Dates".into()),
             focus_panel: Some("Lines".into()),
             voice_input: true,
+            voice_meetings: true,
             help: vec![HelpEntry {
                 id: "a".into(),
                 title: "A".into(),
@@ -3512,6 +3524,7 @@ pub(crate) mod tests {
                 "calendar.overlay",
                 "focus.panel",
                 "voice.input",
+                "voice.meetings",
                 "help"
             ]
         );

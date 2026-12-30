@@ -422,6 +422,26 @@ export type DictationEvent =
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };
 
+/** How a meeting's recording goes (Rust `speech::recorder::View`). */
+export interface Meeting {
+  stage: "none" | "recording" | "writing" | "summing" | "saving" | "stuck" | "done";
+  title: string;
+  /** How long it is, in seconds, and how much of that has no words yet. */
+  seconds: number;
+  behind: number;
+  /** How loud it is, from 0 to 1. */
+  level: number;
+  /** The last passages, and the one being said. */
+  words: string[];
+  saying: string;
+  /** What is in the way, or why it ended by itself. */
+  why: string | null;
+  /** Its document, once it is there. */
+  document: number | null;
+  /** The sound is still here, for the user to save or to delete. */
+  sound: boolean;
+}
+
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
  *  Rust allows only while the setting says so. */
 export type WebChoice = "on" | "off" | "auto";

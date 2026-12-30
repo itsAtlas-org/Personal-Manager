@@ -40,6 +40,7 @@ import type {
   MailReady,
   MailScope,
   MailToFile,
+  Meeting,
   OpenedMail,
 } from "./types";
 import type {
@@ -2895,6 +2896,27 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
 export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+
+// ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
+// Rust. Each returns how the recording goes after it. ----
+
+/** Whether there is a Meetings tab: the Meetings mod runs. `onVoiceInputChanged` says when to ask again. */
+export const meetingsOn = () => invoke<boolean>("meetings_on");
+export const meetingStatus = () => invoke<Meeting>("meeting_status");
+/** Fires in every window, a few times a second while PM records. */
+export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
+  listen<Meeting>("meeting://status", (e) => handler(e.payload));
+/** Opens the microphone. An empty name becomes the date and time. */
+export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
+  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Closes the microphone. The document comes later. */
+export const stopMeeting = () => invoke<Meeting>("stop_meeting");
+/** Tries again to write it down. */
+export const writeMeeting = () => invoke<Meeting>("write_meeting");
+export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
+/** Saves the sound as `path`, and deletes PM's own copy. */
+export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
+export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */

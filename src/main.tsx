@@ -12,6 +12,7 @@ import { ContextMenuHost, ErrorBoundary, TitleBar } from "./components/ui";
 import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { DictationHost } from "./components/DictationHost";
+import { RecordingSign } from "./components/meetings/RecordingSign";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
 import { showMainWindow } from "./lib/ipc";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
@@ -69,7 +70,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 onOpenMain={
                   isCalendarWindow ? () => void showMainWindow().catch(() => {}) : undefined
                 }
-              />
+              >
+                <RecordingSign />
+              </TitleBar>
               <UnderVaultChangeCover className="min-h-0 flex-1">
                 {/* INSIDE the providers (the fallback's Button reads useTheme, which throws without
                     one) and OUTSIDE Suspense, so a failed `./App` chunk load is caught too — today

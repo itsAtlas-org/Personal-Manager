@@ -122,7 +122,7 @@ impl Way {
                     let still =
                         crate::blocking::spawn_blocking_result("voice", move || Ok(still()));
                     if !still.await.unwrap_or(false) {
-                        return Err(Trouble::Other(format!(
+                        return Err(Trouble::Unpaid(format!(
                             "PM no longer sends your voice to {}.",
                             way.by.display_name()
                         )));
@@ -183,7 +183,7 @@ fn said(by: CloudProvider, e: &Error) -> Trouble {
     let Some(f) = e.provider_failure() else {
         return Trouble::Other(e.to_string());
     };
-    Trouble::Other(match f.class {
+    let why = match f.class {
         // PM chose the model here, so it isn't gone: the key's project doesn't have it.
         FailureClass::ModelGone if by == CloudProvider::OpenAi => {
             "Your OpenAI key can't use OpenAI's speech model. Allow it for the key's project at \
@@ -205,7 +205,12 @@ fn said(by: CloudProvider, e: &Error) -> Trouble {
             format!("PM couldn't reach {company}. Check your internet connection.")
         }
         _ => f.message.clone(),
-    })
+    };
+    if f.billing == Billing::MaybeBilled {
+        Trouble::Other(why)
+    } else {
+        Trouble::Unpaid(why)
+    }
 }
 
 /// A piece is sent at the first pause after this many samples, and without one after so many more.
@@ -226,6 +231,9 @@ pub struct Pieces {
     /// What was sent and never came back as words, and the first reason why.
     unsent: Vec<i16>,
     trouble: Option<Trouble>,
+    /// Never more than one under way, for sound that waits by itself: a piece that fails then takes no
+    /// other with it that was paid for.
+    one_by_one: bool,
 }
 
 /// A piece that is under way. The sound stays until its words are there.
@@ -240,6 +248,14 @@ impl Pieces {
         Self::with(way.sender(book))
     }
 
+    /// For a recording, whose sound is kept until it is written down.
+    pub fn one_by_one(way: Way, book: Book) -> Self {
+        Self {
+            one_by_one: true,
+            ..Self::new(way, book)
+        }
+    }
+
     fn with(send: Send1) -> Self {
         Self {
             send,
@@ -249,6 +265,7 @@ impl Pieces {
             under_way: VecDeque::new(),
             unsent: Vec::new(),
             trouble: None,
+            one_by_one: false,
         }
     }
 
@@ -333,7 +350,11 @@ impl Listener for Pieces {
         if done || self.piece.len() >= MOST {
             self.cut();
         }
-        self.come()
+        if self.one_by_one {
+            self.all()
+        } else {
+            self.come()
+        }
     }
 
     fn finish(&mut self) -> Result<Heard, Trouble> {
@@ -361,9 +382,16 @@ impl Listener for Pieces {
 
 /// `sound` as a WAV file, which every service reads.
 pub fn wav(sound: &[i16]) -> Vec<u8> {
-    let bytes = (sound.len() * 2) as u32;
+    let mut file = wav_head(sound.len());
+    file.extend(sound.iter().flat_map(|s| s.to_le_bytes()));
+    file
+}
+
+/// What a WAV file with this many samples begins with.
+pub fn wav_head(samples: usize) -> Vec<u8> {
+    let bytes = (samples * 2) as u32;
     let rate = SAMPLE_RATE as u32;
-    let mut file = Vec::with_capacity(44 + sound.len() * 2);
+    let mut file = Vec::with_capacity(44);
     file.extend_from_slice(b"RIFF");
     file.extend_from_slice(&(36 + bytes).to_le_bytes());
     file.extend_from_slice(b"WAVEfmt ");
@@ -378,7 +406,6 @@ pub fn wav(sound: &[i16]) -> Vec<u8> {
     }
     file.extend_from_slice(b"data");
     file.extend_from_slice(&bytes.to_le_bytes());
-    file.extend(sound.iter().flat_map(|s| s.to_le_bytes()));
     file
 }
 

@@ -2383,6 +2383,7 @@ pub fn run() {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
@@ -2638,6 +2639,14 @@ pub fn run() {
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
             commands::voice_input_on,
+            commands::meetings_on,
+            commands::meeting_status,
+            commands::start_meeting,
+            commands::stop_meeting,
+            commands::write_meeting,
+            commands::delete_meeting,
+            commands::save_meeting_sound,
+            commands::delete_meeting_sound,
             commands::start_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
@@ -3357,6 +3366,12 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                }
+                // A meeting's last seconds, which are only in memory.
+                if let Some(recorder) = app.try_state::<speech::recorder::Recorder>() {
+                    recorder.leave_for_good();
+                }
+                if let Some(state) = app.try_state::<AppState>() {
                     // A backup or an export stops at its next read, and takes what it was writing with it
                     // while the rest here goes on (`lock_session::on_exit` gives it the moment it needs).
                     state

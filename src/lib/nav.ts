@@ -18,8 +18,8 @@
 // hidden and `defaultShown(depth)` is true; pinned entries come first, in pinned order. The rest
 // follow in the user's `order` where they gave one (a drag), else in canonical order. Two things
 // sit outside it on purpose:
-//   - `requires` is a capability, not a default. Dev exists only in developer mode, and no pin can
-//     bring back a tab whose capability is off.
+//   - `requires` is a capability, not a default. Dev exists only in developer mode and Meetings only
+//     while its mod runs, and no pin can bring back a tab whose capability is off.
 //   - A HIDDEN tab stays reachable from Ctrl K, but a tab its Depth leaves out by default does not.
 //     That is today's Glance: no Teach, Review or Map anywhere until you ask for them, and asking
 //     ("Show" in the right-click menu) pins them, the only thing the rule lets override a default.
@@ -49,6 +49,7 @@ export type CoreView =
   | "mail"
   | "people"
   | "documents"
+  | "meetings"
   | "review"
   | "teach"
   | "mods"
@@ -80,7 +81,7 @@ export interface NavEntryDef {
   /** Shown at this Depth when the user has said nothing. */
   defaultShown: (depth: Depth) => boolean;
   /** A capability the entry needs to exist at all. Off means nowhere: sidebar, Ctrl K and menus. */
-  requires?: "devMode";
+  requires?: "devMode" | "meetings";
   /** A mod whose files aren't on this computer: nowhere to be seen, like a capability that is off,
    *  but still counted when an order is written, so its place is there when it comes back. */
   absent?: boolean;
@@ -106,6 +107,8 @@ export interface NavPlacement {
 export interface NavContext {
   depth: Depth;
   devMode: boolean;
+  /** The Meetings mod runs. */
+  meetings?: boolean;
 }
 
 export interface ResolvedNav {
@@ -186,6 +189,16 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     helpId: "nav-documents",
     hideable: true,
     defaultShown: always,
+  },
+  // PM's own tab, switched on by a mod (#1271): the recorder is PM's, and the mod only says that it is wanted.
+  {
+    id: "meetings",
+    label: "Meetings",
+    source: "core",
+    helpId: "nav-meetings",
+    hideable: true,
+    defaultShown: always,
+    requires: "meetings",
   },
   {
     id: "review",
@@ -291,7 +304,7 @@ export function modNavEntries(
 // --- the resolver (pure) -------------------------------------------------------------------------
 
 function available(entry: NavEntryDef, ctx: NavContext): boolean {
-  return !entry.absent && (entry.requires === undefined || ctx[entry.requires]);
+  return !entry.absent && (entry.requires === undefined || ctx[entry.requires] === true);
 }
 
 /** `entries` in the user's `order`: the ones it lists first, as it lists them, then the rest in the
@@ -1102,7 +1115,8 @@ export function useNav(entries?: readonly NavEntryDef[]) {
   const placement = useNavPlacement();
   const { rows } = useModRows();
   const all = useMemo(() => entries ?? [...CORE_NAV, ...modNavEntries(rows)], [entries, rows]);
-  const ctx = useMemo<NavContext>(() => ({ depth, devMode }), [depth, devMode]);
+  const meetings = rows.some((mod) => mod.voiceMeetings && mod.state.running);
+  const ctx = useMemo<NavContext>(() => ({ depth, devMode, meetings }), [depth, devMode, meetings]);
   const resolved = useMemo(() => resolveNav(all, placement, ctx), [all, placement, ctx]);
   return { entries: all, placement, ctx, resolved };
 }

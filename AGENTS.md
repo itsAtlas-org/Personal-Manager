@@ -453,6 +453,11 @@ release remain the open post-v1 work.
   service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
   `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
   one more `By` and one more `Listener`.
+  **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
+  (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
+  (`voice.meetings`).
 
 ## Design system (V2)
 

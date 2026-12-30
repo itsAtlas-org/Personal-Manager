@@ -14,13 +14,14 @@ use tauri::{AppHandle, Manager, Window};
 
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider};
-use crate::mods::voice;
+use crate::mods::voice::{self, Switch};
 use crate::openai_speech::FILES_MODEL;
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
 use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
+use crate::speech::recorder::{self, Recorder};
 use crate::speech::{Speech, Status, Trouble};
 use crate::AppState;
 
@@ -38,14 +39,14 @@ async fn then_status(
     .map_err(|e| Error::Other(format!("speech task panicked: {e}")))?
 }
 
-/// The same, for what there is only a use for while the Voice mod runs.
+/// The same, for what there is only a use for while the Voice or the Meetings mod runs.
 async fn while_on(
     app: AppHandle,
     what: impl FnOnce(&Speech) -> std::result::Result<(), Trouble> + Send + 'static,
 ) -> Result<Status> {
     let asked = app.clone();
     crate::blocking::spawn_blocking_result("voice", move || {
-        voice::require_on(&asked.state::<AppState>())
+        voice::require_either(&asked.state::<AppState>())
     })
     .await?;
     then_status(app, what).await
@@ -97,7 +98,7 @@ pub async fn set_voice_language(app: AppHandle, language: String) -> Result<Stat
 #[tauri::command]
 pub async fn voice_input_on(app: AppHandle) -> Result<bool> {
     crate::blocking::spawn_blocking_result("voice", move || {
-        voice::is_on(&*app.state::<AppState>().conn()?)
+        voice::is_on(&*app.state::<AppState>().conn()?, Switch::TextBoxes)
     })
     .await
 }
@@ -243,6 +244,30 @@ fn late_ears(app: &AppHandle) -> Result<Listen> {
     }))
 }
 
+/// Whether there is anything to write a meeting down with.
+pub(super) fn can_hear(app: &AppHandle) -> Result<()> {
+    ears(app).map(drop)
+}
+
+/// What turns a meeting into words, by the same choice. A company is sent it in pieces: nobody waits for
+/// the words, and that way they cost the least.
+pub(super) fn long_ears(app: &AppHandle) -> std::result::Result<recorder::Ears, Trouble> {
+    let speech = app.state::<Speech>().inner().clone();
+    let Some(company) = speech.by().company() else {
+        return Ok(recorder::Ears {
+            listener: Box::new(speech.listen()?),
+            paid: false,
+        });
+    };
+    let way = llm_gateway::speech_key(app, company)
+        .and_then(|key| way(app, company, key))
+        .map_err(|e| Trouble::Other(e.to_string()))?;
+    Ok(recorder::Ears {
+        listener: Box::new(Pieces::one_by_one(way, book(app))),
+        paid: true,
+    })
+}
+
 /// What the page needs to know of the listening it began.
 #[derive(Serialize)]
 pub struct Begun {
@@ -253,6 +278,16 @@ pub struct Begun {
     live: bool,
 }
 
+fn for_a_text_box(app: &AppHandle) -> Result<()> {
+    voice::require_on(&app.state::<AppState>(), Switch::TextBoxes)?;
+    if app.state::<Recorder>().is_on() {
+        return Err(Error::Other(
+            "PM is recording a meeting. Stop that first to speak into a text box.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Open the microphone and send the words to the window that asked, until [`stop_dictation`] or
 /// [`drop_dictation`] with the number this returns.
 #[tauri::command]
@@ -260,7 +295,7 @@ pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
     crate::blocking::spawn_blocking_result("voice", move || {
-        voice::require_on(&app.state::<AppState>())?;
+        for_a_text_box(&app)?;
         let by = app.state::<Speech>().by();
         let listen = ears(&app)?;
         let id = app
@@ -282,7 +317,7 @@ pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) 
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
     crate::blocking::spawn_blocking_result("voice", move || {
-        voice::require_on(&app.state::<AppState>())?;
+        for_a_text_box(&app)?;
         let by = app.state::<Speech>().by();
         let listen = late_ears(&app)?;
         let id = app

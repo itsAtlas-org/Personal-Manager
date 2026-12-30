@@ -115,6 +115,11 @@ export function UninstallDialog({
       "The microphone on PM's text boxes. A speech model stays: Settings → Storage removes it",
     );
   }
+  if (leaves.voiceMeetings) {
+    goes.push(
+      "The Meetings tab. Stays: your meetings' documents, a recording that isn't one yet, and the speech model",
+    );
+  }
 
   function uninstall(name: string, kept: string | null) {
     const map = preview?.map != null && alsoMap;

@@ -301,7 +301,7 @@ mod tests {
     /// The person opens the microphone, each time (I-48): one command does it for them, and nothing else in PM
     /// does. A new caller is a decision, not an accident.
     #[test]
-    fn one_command_opens_it_and_nothing_else_does() {
+    fn two_commands_open_it_and_nothing_else_does() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -332,7 +332,14 @@ mod tests {
             })
             .collect();
         names.sort();
-        assert_eq!(names, ["commands/voice.rs", "speech/microphone.rs"]);
+        assert_eq!(
+            names,
+            [
+                "commands/meetings.rs",
+                "commands/voice.rs",
+                "speech/microphone.rs"
+            ]
+        );
     }
 
     /// The real way in, with a file in the place of a microphone. By hand, on Linux:

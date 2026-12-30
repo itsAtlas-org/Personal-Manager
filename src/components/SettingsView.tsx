@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
-import { useVoiceInputOn } from "../lib/dictation/on";
+import { useMeetingsOn, useVoiceInputOn } from "../lib/dictation/on";
 import { useMcpOffered } from "../lib/mcpOffered";
 import { BackupSettings } from "./BackupSettings";
 import { AttentionDot } from "./AttentionDot";
@@ -96,7 +96,7 @@ export function SettingsView({
   const features = {
     localAi: localAiShown(localAi),
     apps: useMcpOffered(),
-    voice: useVoiceInputOn(),
+    voice: [useVoiceInputOn(), useMeetingsOn()].includes(true),
   };
   const [error, setError] = useState<string | null>(null);
   // Indexing speed: "fast" (default) or "gentle" (paced for low-end machines).

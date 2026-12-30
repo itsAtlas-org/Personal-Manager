@@ -8,6 +8,6 @@
   <!-- What macOS shows when it asks the user, the first time PM opens the microphone. Without it macOS
        ends the app instead of asking. -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>PM listens only while you use voice input, and shows it while it does.</string>
+  <string>PM listens only while you speak into a text box or record a meeting, and shows it while it does.</string>
 </dict>
 </plist>

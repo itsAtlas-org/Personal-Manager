@@ -354,13 +354,36 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         let shown = ICON_SHOWN.load(Ordering::SeqCst);
         if close_hides(shown, app.tray_by_id(TRAY_ID).is_some()) {
             api.prevent_close();
-            let _ = window.hide();
+            // While PM records, the sign for it stays in view: in the taskbar, with the window's name.
+            if RECORDING.load(Ordering::SeqCst) {
+                let _ = window.minimize();
+            } else {
+                let _ = window.hide();
+            }
         } else {
             // Held open while a running mod's frame saves (`mods::suspend`, never past its deadline),
             // then PM exits as it always did.
             api.prevent_close();
             crate::mods::suspend::quit(app);
         }
+    }
+}
+
+/// PM records a meeting (#1271).
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
+/// Say in the main window's name whether PM records, so that it can be seen from another program.
+pub fn say_recording(app: &AppHandle, on: bool) {
+    if RECORDING.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let name = app.config().app.windows.iter().find(|w| w.label == "main");
+    let name = name.map_or("PM", |w| w.title.as_str());
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_title(&match on {
+            true => format!("Recording - {name}"),
+            false => name.to_owned(),
+        });
     }
 }
 

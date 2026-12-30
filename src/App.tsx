@@ -32,6 +32,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { AssistantView } from "./components/assistant/AssistantView";
+import { MeetingsView } from "./components/meetings/MeetingsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
@@ -95,6 +96,7 @@ import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
 import { answering, whileAnswering } from "./lib/chatAnswering";
 import { offerVoiceSettings } from "./lib/dictation/controller";
+import { offerMeetingsTab } from "./lib/recording";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
@@ -260,6 +262,8 @@ export default function App() {
     refreshSettings();
   };
   const [view, setView] = useState<View>("focus");
+  // The recording sign in the title bar, on any screen: the way to its tab.
+  useEffect(() => offerMeetingsTab(() => setView("meetings")), []);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   /** A file to highlight when the project opens (set by the command palette). */
   const [selectedDocId, setSelectedDocId] = useState<number | null>(null);
@@ -1579,6 +1583,13 @@ export default function App() {
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <AssistantView
                       onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
+                    />
+                  </main>
+                ) : view === "meetings" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MeetingsView
+                      backgroundModel={footerRow(settings, "background").id}
+                      onOpenVoice={() => openSettings("voice")}
                     />
                   </main>
                 ) : view === "mail" ? (

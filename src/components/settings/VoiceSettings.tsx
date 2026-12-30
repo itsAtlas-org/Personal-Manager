@@ -68,11 +68,11 @@ const CHOICES: { value: VoiceBy; label: string; detail: string }[] = [
 const COMPANIES: Record<Company, { name: string; asks: string }> = {
   openrouter: {
     name: "OpenRouter",
-    asks: "From now on, what you say into PM’s text boxes leaves this computer: it goes to OpenRouter and a company behind it, and is charged to your key. You can change this at any time.",
+    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenRouter and a company behind it, and are charged to your key. You can change this at any time.",
   },
   openai: {
     name: "OpenAI",
-    asks: "From now on, what you say into PM’s text boxes leaves this computer: it goes to OpenAI while you speak, and is charged to your key, about $1 for an hour. You can change this at any time.",
+    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenAI while you speak, and are charged to your key, at most about $1 for an hour. You can change this at any time.",
   },
 };
 
@@ -201,19 +201,21 @@ export function VoiceSettings() {
             <b>This computer:</b> nowhere. The model below does the work.
           </p>
           <p>
-            <b>OpenRouter:</b> what you say goes out as a recording when you stop. Of anything
-            longer than about two minutes, pieces go out while you speak. PM asks for zero data
-            retention every time, as in chat, and lists only models that offer it.
+            <b>OpenRouter:</b> what you say goes out as a recording when you stop. Of a meeting, and
+            of anything else longer than about two minutes, pieces go out while you speak. PM asks
+            for zero data retention every time, as in chat, and lists only models that offer it.
           </p>
           <p>
             <b>OpenAI:</b> what you say goes out while you speak, with your own key. OpenAI says it
             doesn&rsquo;t train on it, and may keep it for up to 30 days to look for misuse.
           </p>
           <p>
-            PM opens the microphone only when you press it in a text box, shows
-            &ldquo;Listening&rdquo; for as long as it is open, and doesn&rsquo;t save the sound.
-            What a company charges is in Usage, and your daily limit for it counts here too.
+            PM opens the microphone only when you press it in a text box or record a meeting, and
+            shows &ldquo;Listening&rdquo; or &ldquo;Recording&rdquo; for as long as it is open. It
+            never saves the sound of what you say into a text box. A meeting&rsquo;s is deleted once
+            it is written down, unless you keep it.
           </p>
+          <p>What a company charges is in Usage, and your daily limit for it counts here too.</p>
         </SectionInfo>
       </div>
 
