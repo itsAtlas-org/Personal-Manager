@@ -21,6 +21,12 @@ export const inboxEntry = (account: Pick<MailAccount, "address">) =>
 export const foldersEntry = (account: Pick<MailAccount, "address">) =>
   `folders:${account.address.toLowerCase()}`;
 
+/** The name the folders of all accounts together are hidden by, and folded by. */
+export const ALL_FOLDERS = "folders:";
+
+/** The name one of those is hidden by. */
+export const allEntry = (what: MailFolder["role"] | "starred" | "everything") => `all:${what}`;
+
 /** The name an account's starred mail is hidden by. */
 export const starredEntry = (account: Pick<MailAccount, "address">) =>
   `starred:${account.address.toLowerCase()}`;

@@ -5,25 +5,51 @@
 // opened here is remembered in PM only; what changes the mailbox is a press on a folder, and its undo
 // (INVARIANTS.md I-47).
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
 import {
   archiveOf,
+  copyingNow,
   filingFolders,
   gmailApiOff,
   guessWords,
+  lastChecked,
   leftOutWords,
   statusLine,
 } from "../../lib/mail";
-import { flat, folderEnd, folderNodes, sameScope } from "../../lib/mailFolders";
-import { foldersEntry, inboxEntry, leftOutEntry, useMailPrefs } from "../../lib/mailPrefs";
+import {
+  allNodes,
+  flat,
+  folderEnd,
+  folderNodes,
+  sameScope,
+  stillComing,
+} from "../../lib/mailFolders";
+import {
+  ALL_FOLDERS,
+  foldersEntry,
+  inboxEntry,
+  leftOutEntry,
+  useMailPrefs,
+} from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import { IS_MAC } from "../../lib/setupGuide";
 import type { MailAccount, MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
 import { sourceColors } from "../../theme/sourcePalette";
-import { Button, Callout, Explain, IconButton, Input, Skeleton } from "../ui";
-import { ArchiveIcon } from "../ui/ActionIcons";
+import {
+  Button,
+  Callout,
+  Explain,
+  IconButton,
+  Input,
+  Progress,
+  Skeleton,
+  Tooltip,
+  VisuallyHidden,
+} from "../ui";
+import { ArchiveIcon, RefreshIcon } from "../ui/ActionIcons";
 import { useUndoShortcut } from "../people/UndoStrip";
 import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
@@ -35,6 +61,9 @@ import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 
 const INBOXES: MailScope = { kind: "inboxes" };
+/** Whether a list is one account's, so that its rows needn't say whose they are. */
+const ofOneAccount = (scope: MailScope) =>
+  scope.kind === "folder" || (scope.kind === "flagged" && scope.source_id !== undefined);
 /** Long enough that a word typed at speed is one search. */
 const SEARCH_DELAY_MS = 200;
 
@@ -76,6 +105,7 @@ export function MailView({
   const [sorting, setSorting] = useState(false);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
+  const checkedId = useId();
 
   useEffect(() => {
     const next = typed.trim();
@@ -107,6 +137,8 @@ export function MailView({
   const gone =
     scope.kind !== "inboxes" &&
     accounts !== null &&
+    (prefs.hidden.has(ALL_FOLDERS) ||
+      !allNodes(accounts, prefs.hidden).some((n) => sameScope(n.scope, scope))) &&
     !accounts.some(
       (a) =>
         (!prefs.accountsClosed &&
@@ -222,13 +254,15 @@ export function MailView({
   }
 
   const status = accounts ? statusLine(accounts) : "";
-  const reading = accounts?.some((a) => a.live.reading) === true;
+  const checking =
+    accounts?.some((a) => a.live.reading && !a.live.more && !a.live.copying) === true;
+  const checkedAt = lastChecked(accounts ?? []);
   const stuck = accounts?.filter((a) => a.needs_reconnect) ?? [];
   const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
   const leftOut =
     accounts?.filter((a) => a.live.left_out && !prefs.hidden.has(leftOutEntry(a))) ?? [];
-  // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
-  const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
+  // The first copy of a big mailbox takes a while.
+  const copying = copyingNow(accounts ?? []);
   const { leaving } = filing;
   const shown = useMemo(
     () => data.rows?.filter((r) => !leaving.has(r.id)) ?? null,
@@ -302,59 +336,76 @@ export function MailView({
   };
 
   const head = (
-    <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
-      <div className="flex items-center gap-1.5" data-help="nav-mail">
-        <h1 className="pm-h1 pm-people-title">Mail</h1>
-        <Explain title="What does PM do with mail?">
-          <p>
-            PM copies your mail to this computer, encrypted, and never deletes or sends anything. A
-            mail you open here stays unread there. A press on a folder moves the mail there, in your
-            mailbox too, and marks it read if you read it here. For Gmail you turn that on first;
-            Outlook is only read for now.
-          </p>
-        </Explain>
+    <header className="pm-people-head flex items-start gap-3 border-b border-border px-6 py-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5" data-help="nav-mail">
+          <h1 className="pm-h1 pm-people-title">Mail</h1>
+          <Explain title="What does PM do with mail?">
+            <p>
+              PM copies your mail to this computer, encrypted, and never deletes or sends anything.
+              A mail you open here stays unread there. A press on a folder moves the mail there, in
+              your mailbox too, and marks it read if you read it here. For Gmail you turn that on
+              first; Outlook is only read for now.
+            </p>
+          </Explain>
+        </div>
+        {accounts !== null && accounts.length > 0 && (
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span role="status" className="text-xs text-ink3">
+              {status}
+            </span>
+            {ready.length > 0 && (
+              <Button
+                size="sm"
+                data-help="mail-sort"
+                onClick={() => {
+                  close();
+                  filing.setNote(null);
+                  setSorting(true);
+                }}
+              >
+                Sort {ready.length} read
+              </Button>
+            )}
+            <div className="w-60" data-help="mail-list">
+              <Input
+                type="search"
+                aria-label="Search all mail"
+                placeholder="Search all mail"
+                value={typed}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  close();
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
+      {/* The Calendar's Refresh, in the same corner: the controls beside it wrap without moving it.
+          Not `disabled` while it runs, as that would drop the keyboard's focus. A press while old
+          mail is being copied still asks for the new. */}
       {accounts !== null && accounts.length > 0 && (
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <span role="status" className="text-xs text-ink3">
-            {status}
-          </span>
-          <Button
-            size="sm"
-            variant="tertiary"
-            disabled={reading}
-            onClick={() => {
-              setSyncError(null);
-              syncMailNow().catch((e) => setSyncError(String(e)));
-            }}
-          >
-            Check now
-          </Button>
-          {ready.length > 0 && (
+        <div className="flex min-h-9 items-center" data-help="mail-refresh">
+          <Tooltip label={refreshTip(checkedAt, checking)} placement="below">
             <Button
-              size="sm"
-              data-help="mail-sort"
+              variant="tertiary"
+              size="bar"
+              aria-label="Refresh"
+              aria-describedby={checkedId}
+              aria-busy={checking || undefined}
+              aria-disabled={checking || undefined}
+              className="aria-busy:cursor-progress"
               onClick={() => {
-                close();
-                filing.setNote(null);
-                setSorting(true);
+                if (checking) return;
+                setSyncError(null);
+                syncMailNow().catch((e) => setSyncError(String(e)));
               }}
             >
-              Sort {ready.length} read
+              <RefreshIcon spinning={checking} />
             </Button>
-          )}
-          <div className="w-60" data-help="mail-list">
-            <Input
-              type="search"
-              aria-label="Search all mail"
-              placeholder="Search all mail"
-              value={typed}
-              onChange={(e) => {
-                setTyped(e.target.value);
-                close();
-              }}
-            />
-          </div>
+          </Tooltip>
+          <VisuallyHidden id={checkedId}>{refreshDescription(checkedAt, checking)}</VisuallyHidden>
         </div>
       )}
     </header>
@@ -453,6 +504,17 @@ export function MailView({
           )}
         </div>
       )}
+      {copying && (
+        <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
+          <Progress
+            value={copying.part}
+            label="Copying your mail"
+            valueText={copying.words}
+            className="max-w-xs"
+          />
+          <span className="text-xs text-ink3">{copying.words}</span>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <aside className="pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border">
           <MailBoxes
@@ -499,9 +561,11 @@ export function MailView({
                 ? "No mail has all of those words."
                 : unreadOnly
                   ? "Nothing unread."
-                  : copying && stuck.length < accounts.length
-                    ? "PM is copying your mail. The newest comes first."
-                    : "Nothing here."}
+                  : !stillComing(scope, accounts)
+                    ? "Nothing here."
+                    : scope.kind === "inboxes"
+                      ? "PM is copying your mail. The newest comes first."
+                      : "Nothing here yet. PM is still copying your mail."}
             </p>
           ) : (
             <MailList
@@ -509,8 +573,8 @@ export function MailView({
               accounts={accounts}
               colors={colors}
               openId={openId}
-              withFolder={searching}
-              oneAccount={!searching && scope.kind !== "inboxes"}
+              withFolder={searching || scope.kind === "everything"}
+              oneAccount={!searching && ofOneAccount(scope)}
               openLabel={searching ? null : (openFolder?.name ?? null)}
               more={data.more}
               loadingMore={data.loadingMore}

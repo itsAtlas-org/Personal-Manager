@@ -21,6 +21,7 @@ import type { SignInPage } from "../lib/types";
 let opened: ((page: SignInPage) => void) | null = null;
 let closed: ((id: number) => void) | null = null;
 const openUrl = vi.fn();
+const cancelSignIn = vi.fn();
 
 vi.mock("../lib/ipc", () => ({
   onSignInOpened: (h: (page: SignInPage) => void) => {
@@ -36,6 +37,7 @@ vi.mock("../lib/ipc", () => ({
     });
   },
   openUrl: (...a: unknown[]) => openUrl(...a),
+  cancelSignIn: (...a: unknown[]) => cancelSignIn(...a),
 }));
 
 vi.mock("../kit/theme", async (importOriginal) => ({
@@ -96,6 +98,7 @@ const againName = (label: string) => `Open again: the ${label} sign-in`;
 
 beforeEach(() => {
   openUrl.mockResolvedValue(undefined);
+  cancelSignIn.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -248,6 +251,30 @@ describe("SignInStrip", () => {
     act(() => copy.blur());
     close(1);
     expect(screen.getByTestId("place0").contains(document.activeElement)).toBe(false);
+  });
+
+  it("its ✕ takes one sign-in away and stops PM waiting for it, and leaves the other", async () => {
+    await mount();
+    open(DRIVE);
+    open(PROTON);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the Google Drive sign-in" }));
+    expect(cancelSignIn.mock.calls).toEqual([[1]]);
+    expect(screen.getAllByRole("status").map((s) => s.textContent?.split(":")[0])).toEqual([
+      "Proton Drive",
+    ]);
+    // The backend says so too, a moment later.
+    close(1);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
+  it("goes even when PM couldn't be told", async () => {
+    cancelSignIn.mockRejectedValue(new Error("no"));
+    await mount();
+    open(DRIVE);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel the Google Drive sign-in" }));
+    });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("an end that never matched a start changes nothing", async () => {

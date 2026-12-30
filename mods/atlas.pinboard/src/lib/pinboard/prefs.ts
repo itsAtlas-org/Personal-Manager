@@ -2,24 +2,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Local UI preferences for the Pinboard — deliberately NOT board state. The board itself is user content
-// (see usePinboard); these are three nags the user has waved away.
+// (see usePinboard); these are three nags the user has waved away, and
+// which colours the cards wear.
 //
 // In the core Pinboard they were three `localStorage` keys. A mod's frame has no `localStorage` at all,
-// so the three live in ONE mod-storage key, `prefs` (Mods plan K7). The page reads the key once before
+// so they live in ONE mod-storage key, `prefs` (Mods plan K7). The page reads the key once before
 // it draws (`loadPrefs`, from the frame's start-up), the readers below answer from that copy, and a
 // write updates the copy and saves the whole key in the background. The readers stay synchronous and
 // read at the point of use, as core's did: nothing here is a React store. A failed read leaves every
 // preference at its default (the safe one: keep asking, show everything), and a failed write just means
 // the choice is not remembered: the page never throws over a preference.
 
-/** The three preferences, and what each is until the person says otherwise. */
+/** The preferences, and what each is until the person says otherwise. */
 export interface Prefs {
   confirmDelete: boolean;
   showPast: boolean;
   showCompleted: boolean;
+  standardColours: boolean;
 }
 
-const DEFAULTS: Prefs = { confirmDelete: true, showPast: true, showCompleted: true };
+const DEFAULTS: Prefs = {
+  confirmDelete: true,
+  showPast: true,
+  showCompleted: true,
+  standardColours: true,
+};
 
 /** Where the preferences are kept: the frame's own storage key. */
 export const PREFS_KEY = "prefs";
@@ -33,6 +40,7 @@ export function readPrefs(raw: unknown): Prefs {
     confirmDelete: field("confirmDelete"),
     showPast: field("showPast"),
     showCompleted: field("showCompleted"),
+    standardColours: field("standardColours"),
   };
 }
 
@@ -98,6 +106,16 @@ export function readShowCompletedTimelineItems(): boolean {
 
 export function writeShowCompletedTimelineItems(show: boolean): void {
   change({ showCompleted: show });
+}
+
+/** The cards in the Pinboard's own colours, the same in every look? True by default; off, a card takes
+ *  the colours of the look PM is in. */
+export function readStandardColours(): boolean {
+  return current.standardColours;
+}
+
+export function writeStandardColours(on: boolean): void {
+  change({ standardColours: on });
 }
 
 /**
