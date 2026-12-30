@@ -27,10 +27,10 @@ vi.mock("./ipc", () => ({
 }));
 
 const proposal: MetadataProposal = {
-  project: "BIMUN 2026",
+  project: "Spring fair 2026",
   tags: ["logistics", "travel"],
   importance: "high",
-  reasoning: "Mentions the delegation's flight booking and the March deadline.",
+  reasoning: "Mentions the choir's flight booking and the March deadline.",
 };
 
 const doc = { project: "Unsorted", tags: [] as string[], importance: null };
@@ -41,7 +41,7 @@ describe("seedReviewEdit", () => {
     // tab was closed (post-sync run) or restored from the DB after a restart painted its reasoning
     // over an Unsorted/untriaged/no-tags row.
     expect(seedReviewEdit(undefined, proposal, doc)).toEqual({
-      project: "BIMUN 2026",
+      project: "Spring fair 2026",
       tags: ["logistics", "travel"],
       importance: "high",
     });
@@ -65,7 +65,7 @@ describe("seedReviewEdit", () => {
   it("preserves document values that are already filed", () => {
     // A general chat re-queued by `reevaluate_on_append` keeps its project/tags/importance, so the
     // no-proposal fallback is not always blank.
-    const filed = { project: "BIMUN 2026", tags: ["notes"], importance: "medium" as const };
+    const filed = { project: "Spring fair 2026", tags: ["notes"], importance: "medium" as const };
     expect(seedReviewEdit(undefined, undefined, filed)).toEqual(filed);
   });
 

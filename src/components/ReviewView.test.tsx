@@ -116,10 +116,10 @@ function doc(id: number, over: Partial<Document> = {}): Document {
 
 function proposal(over: Partial<MetadataProposal> = {}): MetadataProposal {
   return {
-    project: "BIMUN 2026",
+    project: "Spring fair 2026",
     tags: ["logistics"],
     importance: "high",
-    reasoning: "Mentions the delegation's flight booking.",
+    reasoning: "Mentions the choir's flight booking.",
     ...over,
   };
 }
@@ -186,7 +186,7 @@ describe("a document that lands during the load window", () => {
     // answer sitting one map away in the cache).
     const query = deferred<Document[]>();
     reviewQueue.mockReturnValue(query.promise);
-    proposalCache.set(12, proposal({ project: "Delegation travel" }));
+    proposalCache.set(12, proposal({ project: "Choir travel" }));
 
     mount();
     pushLanding(doc(12, { title: "Landed mid-load", project: "Unsorted" }));
@@ -195,7 +195,7 @@ describe("a document that lands during the load window", () => {
     });
 
     expect(screen.getByText("Landed mid-load")).toBeTruthy();
-    expect(screen.getByDisplayValue("Delegation travel")).toBeTruthy();
+    expect(screen.getByDisplayValue("Choir travel")).toBeTruthy();
     // Its reasoning replaces the placeholder, so the row reads as answered rather than pending.
     expect(screen.queryByText("Awaiting proposal…")).toBeNull();
   });
@@ -205,7 +205,7 @@ describe("a document that lands during the load window", () => {
     // quietly unify them onto the query result.
     const query = deferred<Document[]>();
     reviewQueue.mockReturnValue(query.promise);
-    const kept = proposal({ project: "Delegation travel" });
+    const kept = proposal({ project: "Choir travel" });
     proposalCache.set(22, kept);
 
     mount();
@@ -346,9 +346,9 @@ describe("a document that lands while the view is open", () => {
     await deliverLandings();
 
     const project = screen.getByDisplayValue("Field notes");
-    fireEvent.change(project, { target: { value: "Delegation travel" } });
+    fireEvent.change(project, { target: { value: "Choir travel" } });
 
-    expect(screen.getByDisplayValue("Delegation travel")).toBeTruthy();
+    expect(screen.getByDisplayValue("Choir travel")).toBeTruthy();
     expect(screen.getByText("travel")).toBeTruthy();
   });
 
@@ -359,13 +359,13 @@ describe("a document that lands while the view is open", () => {
     pushLanding(doc(52, { title: "Landed live", project: "Field notes" }));
     await deliverLandings();
     fireEvent.change(screen.getByDisplayValue("Field notes"), {
-      target: { value: "Delegation travel" },
+      target: { value: "Choir travel" },
     });
 
     pushLanding(doc(52, { title: "Landed live", project: "Field notes" }));
     await deliverLandings();
 
-    expect(screen.getByDisplayValue("Delegation travel")).toBeTruthy();
+    expect(screen.getByDisplayValue("Choir travel")).toBeTruthy();
   });
 });
 
@@ -452,7 +452,7 @@ describe("what a committed decision claims about its baseline", () => {
     });
 
     expect(committed()[0].had_proposal).toBe(true);
-    expect(committed()[0].proposed_project).toBe("BIMUN 2026");
+    expect(committed()[0].proposed_project).toBe("Spring fair 2026");
   });
 });
 
@@ -460,7 +460,9 @@ describe("a Review row's right-click menu", () => {
   const rightClick = (el: Element) => fireEvent.contextMenu(el, { clientX: 5, clientY: 5 });
 
   it("opens the document through the row's own reader, and files it through Approve", async () => {
-    reviewQueue.mockResolvedValue([doc(81, { title: "Flight booking", project: "BIMUN 2026" })]);
+    reviewQueue.mockResolvedValue([
+      doc(81, { title: "Flight booking", project: "Spring fair 2026" }),
+    ]);
     mount();
     await act(async () => {});
     const title = screen.getByRole("button", { name: "Flight booking" });
@@ -498,7 +500,7 @@ describe("a Review row's right-click menu", () => {
     reviewQueue.mockResolvedValue([
       doc(83, {
         title: "A",
-        project: "BIMUN 2026",
+        project: "Spring fair 2026",
         source_parent_folder_id: "f",
         source_parent_folder_name: "Trip",
       }),
