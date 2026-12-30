@@ -58,6 +58,10 @@ class _Recognizer:
 
     @classmethod
     def from_transducer(cls, **options):
+        # The plain names, found from where the worker is now.
+        for part in ("encoder", "decoder", "joiner", "tokens"):
+            assert options[part] == os.path.basename(options[part])
+            assert os.path.isfile(options[part])
         cls.built.append(cls(**options))
         return cls.built[-1]
 
