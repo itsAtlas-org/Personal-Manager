@@ -76,6 +76,10 @@ pub enum EditMode {
 pub struct EditPolicy {
     pub mode: EditMode,
     pub reason: &'static str,
+    /// For a document that is edited where it lives (`crate::connected_edit`), which this module neither
+    /// opens nor saves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<crate::connected_edit::Elsewhere>,
 }
 
 /// What is known of the document's vault file.
@@ -106,10 +110,15 @@ pub(crate) struct EditFacts<'a> {
 ///
 /// The rule behind the table: PM writes only over a file that is PM's own and that nothing else writes.
 /// A note's document is written again from the note, an extraction is not the file it came from, and
-/// an indexed file is the person's (or their provider's), which PM never writes. A kind this code
+/// an indexed file is the person's (or their provider's), which this module never writes: whether it can be
+/// edited where it lives is `crate::connected_edit`'s to say. A kind this code
 /// doesn't know gets the narrowest answer.
 pub(crate) fn edit_policy(facts: &EditFacts) -> EditPolicy {
-    let of = |mode, reason| EditPolicy { mode, reason };
+    let of = |mode, reason| EditPolicy {
+        mode,
+        reason,
+        elsewhere: None,
+    };
     let kind = match facts.source_type {
         SOURCE_TYPE_VAULT => vault_policy(facts.source_id, facts.ext),
         SOURCE_TYPE_CHAT => of(
@@ -169,7 +178,11 @@ pub(crate) fn edit_policy(facts: &EditFacts) -> EditPolicy {
 /// [`edit_policy`] for a `'vault'` row, told apart by who made it (`source_id`) and, for an import, by
 /// what it was made from.
 fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
-    let of = |mode, reason| EditPolicy { mode, reason };
+    let of = |mode, reason| EditPolicy {
+        mode,
+        reason,
+        elsewhere: None,
+    };
     match source_id {
         Some(id) if id.starts_with(WRITTEN_PREFIX) => {
             of(EditMode::InPlace, "You wrote this in PM.")
@@ -564,6 +577,10 @@ pub fn document_edit_text(state: &AppState, id: i64) -> Result<DocumentEdit> {
 /// Only the policy, for a page deciding whether to offer Edit. It reads the file too, since a missing
 /// or over-long one changes the answer.
 pub fn document_edit_policy(state: &AppState, id: i64) -> Result<EditPolicy> {
+    // A file that lives elsewhere is edited there, by code of its own.
+    if let Some((policy, _)) = crate::connected_edit::look(&*state.conn()?, id)? {
+        return Ok(policy);
+    }
     document_edit_text(state, id).map(|d| d.policy)
 }
 

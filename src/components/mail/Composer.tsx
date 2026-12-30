@@ -26,8 +26,10 @@ import type {
   MailSendOutcome,
 } from "../../lib/types";
 import { Button, Callout, Input, Select, Textarea } from "../ui";
+import { DraftFiles, FileWords } from "./DraftFiles";
 import { Recipients } from "./Recipients";
 import { TurnOnSending } from "./TurnOnSending";
+import { useDraftFiles } from "./useDraftFiles";
 
 /** How long after the last key a draft is kept. */
 const SAVE_AFTER_MS = 800;
@@ -67,11 +69,14 @@ const One = ({ label, list, added }: { label: string; list: MailParty[]; added: 
 /** The last look: everything that goes out, as Rust would send it. */
 function LookOver({
   look,
+  left,
   sending,
   onSend,
   onBack,
 }: {
   look: MailLookOver;
+  /** How many files of a mail that is handed on stay behind. */
+  left: number;
   sending: boolean;
   onSend: () => void;
   onBack: () => void;
@@ -102,7 +107,26 @@ function LookOver({
         <dd className="m-0 break-words text-sm font-semibold text-ink">
           {subjectWords(look.subject)}
         </dd>
+        {look.files.length > 0 && (
+          <>
+            <dt className="text-xs text-ink3">{look.files.length === 1 ? "File" : "Files"}</dt>
+            <dd className="m-0">
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-sm text-ink">
+                {look.files.map((f) => (
+                  <li key={f.id}>
+                    <FileWords file={f} />
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
       </dl>
+      {left > 0 && (
+        <p className="text-sm font-semibold text-st-due">
+          {left === 1 ? "Its file doesn’t" : `Its ${left} files don’t`} go along.
+        </p>
+      )}
       <div className="whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-border2 p-4 text-[0.9375rem] leading-relaxed text-ink2">
         {look.words || <span className="text-ink3">This mail has no text.</span>}
       </div>
@@ -172,6 +196,9 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
   const changed = useRef(onChanged);
   changed.current = onChanged;
   const { id, kind } = first;
+  const along = useDraftFiles(first, () => changed.current());
+  const added = useRef(false);
+  added.current = along.files.some((f) => f.own);
 
   /** Keep what is written now. Rejects when PM couldn't. */
   const keep = useCallback(() => {
@@ -210,9 +237,10 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
       // A moment later, as React may only be putting the same page up again.
       window.setTimeout(() => {
         if (here.current || done.current) return;
-        const leave = isUntouched(kind, firstEdit, wanted.current)
-          ? writing.current.catch(() => {}).then(() => discardMailDraft(id))
-          : keep();
+        const leave =
+          !added.current && isUntouched(kind, firstEdit, wanted.current)
+            ? writing.current.catch(() => {}).then(() => discardMailDraft(id))
+            : keep();
         void leave.catch(() => {}).then(() => changed.current());
       });
     };
@@ -237,6 +265,7 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
     setError(null);
     try {
       await keep();
+      if (!(await along.settled())) return;
       setLook(await lookAtMailDraft(id));
     } catch (e) {
       setError(String(e));
@@ -302,6 +331,7 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
     return (
       <LookOver
         look={look}
+        left={along.left}
         sending={busy === "send"}
         onSend={() => void send(look.seal)}
         onBack={() => setLook(null)}
@@ -418,12 +448,7 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
           )}
         </details>
       )}
-      {draft.files_left > 0 && (
-        <p className="text-xs text-ink3">
-          {draft.files_left === 1 ? "Its file doesn’t" : `Its ${draft.files_left} files don’t`} go
-          along: forward it in {there} to send {draft.files_left === 1 ? "it" : "them"}.
-        </p>
-      )}
+      <DraftFiles along={along} />
       <div className="mt-1 flex flex-wrap items-start justify-between gap-2">
         {account && !account.can_send ? (
           <TurnOnSending key={account.source_id} account={account} />

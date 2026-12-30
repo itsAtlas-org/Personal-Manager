@@ -46,6 +46,7 @@ mod cloud_sync;
 mod commands;
 mod commands_dev;
 mod components;
+mod connected_edit;
 mod connector_schedule;
 mod connector_sync;
 mod connector_text;
@@ -2988,8 +2989,25 @@ pub fn run() {
             commands::send_mail_draft,
             commands::decide_mail_draft,
             commands::let_mail_send,
+            commands::attach_to_mail_draft,
+            commands::bring_mail_files,
+            commands::drop_mail_draft_file,
+            commands::save_mail_file,
             commands::file_mail,
             commands::undo_mail_filing,
+            commands::mail_rules,
+            commands::mail_rule_from_words,
+            commands::mail_rule_would_catch,
+            commands::mail_rules_there,
+            commands::mail_tidy_piles,
+            commands::mail_tidy_mails,
+            commands::mail_tidy_moves,
+            commands::leave_mail_pile,
+            commands::move_mail_pile,
+            commands::say_to_mail_move,
+            commands::save_mail_rule,
+            commands::turn_mail_rule,
+            commands::delete_mail_rule,
             commands::make_mail_folder,
             commands::expected_mail_folders,
             commands::mail_ready_to_file,
@@ -3003,6 +3021,12 @@ pub fn run() {
             commands::mail_web_picture,
             commands::show_pictures_from,
             commands::mark_mail_opened,
+            commands::mail_lists,
+            commands::put_mail_waiting,
+            commands::make_mail_tag,
+            commands::put_mail_tag,
+            commands::rename_mail_tag,
+            commands::delete_mail_tag,
             commands::sync_mail_now,
             commands::sync_mailbox,
             commands::sync_mail_if_due,
@@ -3130,6 +3154,9 @@ pub fn run() {
             commands::document_locations,
             commands::read_document_image,
             commands::view_document,
+            commands::allow_connected_editing,
+            commands::open_connected_document,
+            commands::save_connected_document,
             commands::view_document_pages,
             commands::close_document_view,
             commands::open_url,

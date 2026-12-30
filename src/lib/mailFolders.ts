@@ -5,8 +5,8 @@
 // order mail apps use, then the person's own. A name with a slash in it stands under the folder the part
 // before the slash names, as Gmail shows its labels, also when there is no such folder of its own.
 
-import { allEntry, folderEntry, starredEntry } from "./mailPrefs";
-import type { MailAccount, MailFolder, MailScope } from "./types";
+import { allEntry, folderEntry, listEntry, starredEntry } from "./mailPrefs";
+import type { MailAccount, MailFolder, MailLists, MailScope } from "./types";
 
 export interface FolderNode {
   /** The name it is hidden and unfolded by. */
@@ -134,6 +134,38 @@ export function allNodes(
   ].filter((n) => !hidden.has(n.entry));
 }
 
+/** The lists PM makes itself, over all accounts. */
+export const OWN_LISTS: {
+  entry: string;
+  name: string;
+  scope: MailScope;
+  /** What its number counts, for a screen reader. */
+  counts: string;
+  of: (lists: MailLists) => number;
+}[] = [
+  {
+    entry: listEntry("you"),
+    name: "Waiting on you",
+    scope: { kind: "waiting", list: "you" },
+    counts: "mails",
+    of: (l) => l.you,
+  },
+  {
+    entry: listEntry("others"),
+    name: "Waiting on others",
+    scope: { kind: "waiting", list: "others" },
+    counts: "mails",
+    of: (l) => l.others,
+  },
+  {
+    entry: listEntry("newsletters"),
+    name: "Newsletters",
+    scope: { kind: "newsletters" },
+    counts: "unread",
+    of: (l) => l.newsletters,
+  },
+];
+
 /** Whether mail may still come to a list PM shows as empty, since the mailbox isn't all copied. */
 export function stillComing(scope: MailScope, accounts: readonly MailAccount[]): boolean {
   return accounts
@@ -151,6 +183,9 @@ export function stillComing(scope: MailScope, accounts: readonly MailAccount[]):
           if (scope.source_id !== undefined && scope.source_id !== a.source_id) return false;
           return a.folders.some((f) => f.coming);
         case "everything":
+        case "waiting":
+        case "newsletters":
+        case "tag":
           return a.folders.some((f) => f.coming);
       }
     });
@@ -169,5 +204,7 @@ export const sameScope = (a: MailScope | null, b: MailScope | null): boolean =>
   b !== null &&
   a.kind === b.kind &&
   (a.kind !== "folder" || (b.kind === "folder" && a.id === b.id)) &&
+  (a.kind !== "tag" || (b.kind === "tag" && a.id === b.id)) &&
+  (a.kind !== "waiting" || (b.kind === "waiting" && a.list === b.list)) &&
   (a.kind !== "role" || (b.kind === "role" && a.role === b.role)) &&
   (a.kind !== "flagged" || (b.kind === "flagged" && a.source_id === b.source_id));

@@ -27,7 +27,8 @@ export const countPage = (doc: PMNode, from = 0, to = doc.content.size): Count =
 export const countMarkdown = (text: string): Count =>
   countText(
     text
-      .replace(/<\/?[a-z][^<>]*>/gi, "")
+      .split(/<\/?[a-z][^<>]*>/i)
+      .join("")
       .replace(/^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ x]\][ \t])?/gim, "$1"),
   );
 

@@ -42,8 +42,13 @@ pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 /// A Drive consent's `include_granted_scopes=true` ([`merges_granted_scopes`]) unions it onto the
 /// account's existing Drive grant.
 pub const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets.readonly";
+/// Reading and changing the files in Drive, for the document editor (`crate::connected_edit`): Google has
+/// no narrower scope that reaches a file PM didn't make, and the Docs API takes this one too. Asked for
+/// on the first Edit of a file in an account ([`drive_editing_scopes`]), never by a connect. Holding it is
+/// not enough to change anything: the person's own yes has to be there as well.
+pub const DRIVE_EDIT_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 /// The Drive **write** scope, least-privilege, granted just for encrypted backup (PM's other Google
-/// write scopes are [`CALENDAR_EVENTS_SCOPE`] and [`CONTACTS_SCOPE`]). `drive.file` can create and manage only
+/// write scopes are [`DRIVE_EDIT_SCOPE`], [`CALENDAR_EVENTS_SCOPE`] and [`CONTACTS_SCOPE`]). `drive.file` can create and manage only
 /// files/folders the app itself created (PM's "Personal Manager Backups" folder and its `.pmbackup`
 /// archives); it can never touch the user's other Drive content. Requested via a dedicated
 /// re-consent (the connector scopes are read-only), which UNIONS it with any existing
@@ -84,6 +89,8 @@ pub const GMAIL_NEW_LABEL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.l
 /// Sending a mail the person wrote. It reads nothing and changes nothing. Asked for only when the person
 /// turns sending on.
 pub const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
+/// Rules that run in Gmail: "Read, create, and delete your filters", and none of Gmail's other settings.
+pub const GMAIL_FILTERS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.settings.filters";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -93,6 +100,11 @@ pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
 /// syncs through has to be asked for again by name.
 pub fn calendar_editing_scopes() -> String {
     format!("{CALENDAR_SCOPE} {CALENDAR_EVENTS_SCOPE}")
+}
+
+/// The scope set of the first Edit in a Drive account: what a connect asks, and to change files.
+pub fn drive_editing_scopes() -> String {
+    format!("{DRIVE_SCOPE} {SHEETS_SCOPE} {DRIVE_EDIT_SCOPE}")
 }
 
 /// The scope set of a Contacts link: read-only, plus the address and `openid` scopes that say which
@@ -114,15 +126,19 @@ pub fn mail_scopes() -> String {
     format!("{GMAIL_READ_SCOPE} {GMAIL_LABELS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
 }
 
-/// The scope set of "Turn on filing" and "Turn on sending": what [`mail_scopes`] asks, and to put labels on
-/// mail and make new ones (`files`), or to send (`sends`), stated in full as every mail consent is.
-pub fn mail_scopes_for(files: bool, sends: bool) -> String {
+/// The scope set once the person lets PM do more: what [`mail_scopes`] asks, and to put labels on mail and
+/// make new ones (`files`), to send (`sends`), or to make rules in Gmail (`rules`), stated in full as every
+/// mail consent is.
+pub fn mail_scopes_for(files: bool, sends: bool, rules: bool) -> String {
     let mut scopes = mail_scopes();
     if files {
         scopes.push_str(&format!(" {GMAIL_MODIFY_SCOPE} {GMAIL_NEW_LABEL_SCOPE}"));
     }
     if sends {
         scopes.push_str(&format!(" {GMAIL_SEND_SCOPE}"));
+    }
+    if rules {
+        scopes.push_str(&format!(" {GMAIL_FILTERS_SCOPE}"));
     }
     scopes
 }
@@ -134,10 +150,17 @@ pub fn scope_set_has(scopes: &str, wanted: &str) -> bool {
 }
 
 /// The scopes whose consents ask Google to fold the account's earlier grants into the new token
-/// (`include_granted_scopes=true`): Drive, Sheets and `drive.file`. A backup's `drive.file` must land
-/// on the same token as the Drive connector's read scopes, because both use one keychain key.
+/// (`include_granted_scopes=true`): Drive, Sheets, `drive.file` and Drive's editing. A backup's
+/// `drive.file` and the editor's scope must land on the same token as the Drive connector's read scopes,
+/// because all of them use one keychain key. So a Drive connect can come back holding the editing scope
+/// from before, which is why the editor asks for the person's own yes too (`connected_edit::allowed`).
 /// Anything not named here states its whole scope set instead.
-const MERGING_SCOPES: [&str; 3] = [DRIVE_SCOPE, SHEETS_SCOPE, DRIVE_FILE_SCOPE];
+const MERGING_SCOPES: [&str; 4] = [
+    DRIVE_SCOPE,
+    SHEETS_SCOPE,
+    DRIVE_FILE_SCOPE,
+    DRIVE_EDIT_SCOPE,
+];
 
 /// Whether a consent for `scope` asks Google to fold the account's earlier grants into the new token
 /// (`include_granted_scopes=true`): only when every scope it asks for is on [`MERGING_SCOPES`]. Google
@@ -443,9 +466,10 @@ pub async fn authorized_get_text(
     url: &str,
     query: &[(&str, &str)],
     max_bytes: usize,
+    wait: std::time::Duration,
 ) -> Result<(u16, String)> {
     let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
-        c.get(url).query(query).bearer_auth(bearer)
+        c.get(url).query(query).timeout(wait).bearer_auth(bearer)
     })
     .await?;
     let status = resp.status().as_u16();
@@ -461,9 +485,47 @@ pub async fn authorized_post_text(
     url: &str,
     body: &serde_json::Value,
     max_bytes: usize,
+    wait: std::time::Duration,
 ) -> Result<(u16, String)> {
     let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
-        c.post(url).json(body).bearer_auth(bearer)
+        c.post(url).json(body).timeout(wait).bearer_auth(bearer)
+    })
+    .await?;
+    let status = resp.status().as_u16();
+    let body = read_capped_bytes(resp, max_bytes).await?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// The same for a `DELETE`: one of the filters PM made in Gmail.
+pub async fn authorized_delete_text(
+    token_key: &str,
+    url: &str,
+    max_bytes: usize,
+    wait: std::time::Duration,
+) -> Result<(u16, String)> {
+    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+        c.delete(url).timeout(wait).bearer_auth(bearer)
+    })
+    .await?;
+    let status = resp.status().as_u16();
+    let body = read_capped_bytes(resp, max_bytes).await?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// [`authorized_post_text`] for a body of the caller's own making, such as a mail with files.
+pub async fn authorized_post_whole(
+    token_key: &str,
+    url: &str,
+    (kind, body): (&str, Vec<u8>),
+    max_bytes: usize,
+    wait: std::time::Duration,
+) -> Result<(u16, String)> {
+    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+        c.post(url)
+            .header(reqwest::header::CONTENT_TYPE, kind)
+            .body(body.clone())
+            .timeout(wait)
+            .bearer_auth(bearer)
     })
     .await?;
     let status = resp.status().as_u16();
@@ -613,6 +675,19 @@ where
     F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
 {
     authorized_send_with(client, token_key, SendPolicy::BACKGROUND, build).await
+}
+
+/// Whether `url` is an address of Google's own API: where an upload is told to go comes out of an answer.
+pub(crate) fn is_google_api_url(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.host_str().is_some_and(|h| {
+                h.eq_ignore_ascii_case("www.googleapis.com")
+                    || h.to_ascii_lowercase().ends_with(".googleapis.com")
+            })
+    })
 }
 
 /// How an authorised send waits out a 429.

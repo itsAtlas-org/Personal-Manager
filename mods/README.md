@@ -24,6 +24,11 @@ PM reads the folder where it is and never copies or changes it. A test mod is ma
 until PM restarts or developer mode goes off, and is left out of backups. A packed `.pmmod` file is
 installed from the Mods tab instead (developer mode also allows an unsigned one).
 
+PM's own mods, when you work on PM itself: `PM_DATA_DIR=/path/to/a/copy npm run dev:mods` starts the
+dev build with every mod in this checkout in its Mods tab, installed with a click like a published one
+and still there after a restart. The list is made for that run and never leaves your computer
+([`scripts/dev-mods.mjs`](../scripts/dev-mods.mjs)).
+
 Ids starting `atlas.` belong to PM's own mods. A test folder with one loads only in a development
 build of PM, so your own id must not start with it. In a debug build running on a data folder of its
 own (`PM_DATA_DIR`), the same guard as the test signing key's, PM judges such a folder as one of its own

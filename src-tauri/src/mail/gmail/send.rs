@@ -9,29 +9,60 @@ use base64::{engine::general_purpose::URL_SAFE, Engine};
 use serde_json::json;
 
 use super::odd::log_line;
-use super::{cost, no_answer, refusal, segment, Asked, Client, Google, API, MOST};
+use super::{cost, no_answer, refusal, segment, Asked, Client, Google, API, FILE_WAIT, MOST};
 use crate::error::Error;
 use crate::google;
 use crate::mail::imap::MailError;
 use crate::mail::send::{Fate, NOT_ALLOWED, NOT_TAKEN, TOO_MANY};
 
-/// Hands a mail over: to Gmail, or in the tests to a made-up mailbox.
+/// Where Gmail takes a mail too large for a question of the usual kind.
+const LARGE: &str =
+    "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart";
+/// From here on a mail goes there. Google takes 5 MB in the usual way.
+const IS_LARGE: usize = 3_000_000;
+
+/// Hands a mail over: to Gmail, or in the tests to a made-up mailbox. The status and the body of the answer,
+/// or what became of the mail when there was none.
 pub trait HandOver {
-    /// The status and the body of a `POST` of `body`, or what became of it when there was no answer.
     async fn hand_over(&self, body: &serde_json::Value) -> Result<(u16, String), Fate>;
+
+    /// A large one: of what kind the body is, and the body.
+    async fn hand_over_large(&self, body: (&str, Vec<u8>)) -> Result<(u16, String), Fate>;
 }
 
 impl HandOver for Google {
     async fn hand_over(&self, body: &serde_json::Value) -> Result<(u16, String), Fate> {
         let url = format!("{API}messages/send");
-        google::authorized_post_text(&self.token_key, &url, body, MOST)
+        google::authorized_post_text(&self.token_key, &url, body, MOST, FILE_WAIT)
             .await
-            .map_err(|e| match e {
-                // It may have arrived: only one that found no way there surely didn't.
-                Error::Http(e) if !e.is_connect() => Fate::Unsure,
-                e => Fate::No(no_answer(e)),
-            })
+            .map_err(unanswered)
     }
+
+    async fn hand_over_large(&self, body: (&str, Vec<u8>)) -> Result<(u16, String), Fate> {
+        google::authorized_post_whole(&self.token_key, LARGE, body, MOST, FILE_WAIT)
+            .await
+            .map_err(unanswered)
+    }
+}
+
+fn unanswered(e: Error) -> Fate {
+    match e {
+        // It may have arrived: only one that found no way there surely didn't.
+        Error::Http(e) if !e.is_connect() => Fate::Unsure,
+        e => Fate::No(no_answer(e)),
+    }
+}
+
+/// A mail as Google's upload takes it: its conversation, and the mail as it is.
+fn large(mail: &str, thread: Option<&str>) -> (String, Vec<u8>) {
+    // A mail names its own edges after its id, so no line of it is this one.
+    const EDGE: &str = "pm-upload";
+    let about = thread.map_or_else(|| json!({}), |t| json!({"threadId": t}));
+    let body = format!(
+        "--{EDGE}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{about}\r\n\
+         --{EDGE}\r\nContent-Type: message/rfc822\r\n\r\n{mail}\r\n--{EDGE}--\r\n"
+    );
+    (format!("multipart/related; boundary={EDGE}"), body.into())
 }
 
 impl<A: HandOver> Client<A> {
@@ -50,12 +81,18 @@ impl<A: HandOver> Client<A> {
     }
 
     async fn once(&mut self, mail: &str, thread: Option<&str>) -> Fate {
-        let mut body = json!({"raw": URL_SAFE.encode(mail)});
-        if let Some(thread) = thread {
-            body["threadId"] = json!(thread);
-        }
         self.wait_for(cost::SEND).await;
-        let (status, body) = match self.ask.hand_over(&body).await {
+        let answer = if mail.len() < IS_LARGE {
+            let mut body = json!({"raw": URL_SAFE.encode(mail)});
+            if let Some(thread) = thread {
+                body["threadId"] = json!(thread);
+            }
+            self.ask.hand_over(&body).await
+        } else {
+            let (kind, body) = large(mail, thread);
+            self.ask.hand_over_large((&kind, body)).await
+        };
+        let (status, body) = match answer {
             Ok(answer) => answer,
             Err(fate) => return fate,
         };
@@ -96,6 +133,40 @@ mod tests {
             self.heard.borrow_mut().push(body.clone());
             let (status, says) = self.says.borrow_mut().remove(0)?;
             Ok((status, says.to_string()))
+        }
+
+        async fn hand_over_large(&self, body: (&str, Vec<u8>)) -> Result<(u16, String), Fate> {
+            let whole = String::from_utf8(body.1).unwrap();
+            self.hand_over(&json!({"kind": body.0, "whole": whole}))
+                .await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_mail_goes_another_way_whole() {
+        let mail = format!("To: Mia\r\n\r\n{}\r\n", "Six? ".repeat(IS_LARGE / 5));
+        for thread in [Some("19b2f0"), None] {
+            let made = Made {
+                says: RefCell::new(vec![Ok((200, "{}"))]),
+                heard: RefCell::default(),
+            };
+            let mut client = Client {
+                ask: &made,
+                pace: super::super::Pace::new(),
+            };
+            assert_eq!(client.send(&mail, thread).await, Fate::Sent);
+            let heard = made.heard.take().remove(0);
+            assert_eq!(heard["kind"], "multipart/related; boundary=pm-upload");
+            let parts: Vec<_> = heard["whole"]
+                .as_str()
+                .unwrap()
+                .split("--pm-upload")
+                .collect();
+            let after = |part: &str| part.split_once("\r\n\r\n").unwrap().1.to_string();
+            let about: serde_json::Value = serde_json::from_str(&after(parts[1])).unwrap();
+            assert_eq!(about["threadId"].as_str(), thread);
+            assert_eq!(after(parts[2]), format!("{mail}\r\n"));
+            assert_eq!(parts[3], "--\r\n");
         }
     }
 

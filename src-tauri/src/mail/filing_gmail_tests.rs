@@ -459,3 +459,26 @@ fn how_long_gmail_takes() {
     let expected = filed::expected(conn, &ids).unwrap().len();
     println!("expected: {expected} in {:?}", at.elapsed());
 }
+
+#[tokio::test]
+async fn a_rule_marks_mail_read_where_it_is() {
+    let (store, gmail) = linked().await;
+    let boiler = id_of(&store, "Boiler");
+    let source: String = store
+        .conn
+        .query_row("SELECT source_id FROM mail_folders LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let groups = filed::unread_of(&store.conn, &source, &[boiler]).unwrap();
+    assert_eq!(groups.len(), 1);
+    let mut client = gmail::Client::new(&gmail);
+    unlabel_unread(&store, &mut client, &groups[0].1)
+        .await
+        .unwrap();
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED"]);
+    assert!(filed::unread_of(&store.conn, &source, &[boiler])
+        .unwrap()
+        .is_empty());
+    assert_alike(&store, &gmail).await;
+}

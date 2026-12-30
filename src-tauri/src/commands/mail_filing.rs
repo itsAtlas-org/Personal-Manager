@@ -80,7 +80,8 @@ pub fn mail_ready_to_file(window: tauri::Window, app: AppHandle) -> Result<Vec<R
 #[cfg(test)]
 mod tests {
     /// Every command opens with mail's one guard, and nothing else in PM can file a mail: the only
-    /// callers of `mail::filing` are the presses above, and the scheduler's hanging up.
+    /// callers of `mail::filing` are the presses above, the piles they said yes to, the rules they made, and
+    /// the scheduler's hanging up. A rule can move mail and mark it read, and no more.
     #[test]
     fn only_the_persons_press_changes_a_mailbox() {
         let source = include_str!("mail_filing.rs");
@@ -123,5 +124,20 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(callers, ["mail_filing.rs"]);
+        let by_rule =
+            regex::Regex::new(r"\bfiling::(file_by_rule|mark_read|mark_group)\b").unwrap();
+        let callers: Vec<String> = files
+            .iter()
+            .filter(|p| by_rule.is_match(&std::fs::read_to_string(p).unwrap()))
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(callers, ["rules.rs"]);
+        let by_part = regex::Regex::new(r"\bfiling::(file_part|undo_part)\b").unwrap();
+        let callers: Vec<String> = files
+            .iter()
+            .filter(|p| by_part.is_match(&std::fs::read_to_string(p).unwrap()))
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(callers, ["tidy.rs"]);
     }
 }

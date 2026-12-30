@@ -25,6 +25,8 @@ const ipc = vi.hoisted(() => ({
   expectedMailFolders: vi.fn(),
   mailDrafts: vi.fn(async () => []),
   mailReadyToFile: vi.fn(),
+  mailTidyMoves: vi.fn(async () => []),
+  mailLists: vi.fn(async () => ({ you: 0, others: 0, newsletters: 0, tags: [], coming: false })),
   linkGoogleMail: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ({
@@ -57,6 +59,7 @@ const account = (address: string, first: number): MailAccount => ({
   needs_reconnect: false,
   can_file: true,
   can_send: false,
+  can_rule: false,
   live: { reading: false, more: false, offline: false, error: null },
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
@@ -64,9 +67,11 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   source_id: `mail:${SAM}`,
   folder: "Inbox",
   from: { name: "Tom Reyes", address: "tom@pier4.example" },
+  to: [],
   subject: `Subject ${id}`,
   snippet: "",
   labels: [],
+  tags: [],
   received_at: "2026-12-29T08:00:00Z",
   unread: false,
   read_there: false,

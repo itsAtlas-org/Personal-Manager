@@ -92,6 +92,18 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Inboxes and folders",
     body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. Under All emails you find what every inbox has, such as Starred, Drafts, Sent and Spam, for all of them together. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
+  "mail-lists": {
+    title: "Waiting and newsletters",
+    body: "PM works these lists out by plain rules on this computer, with no AI. Waiting on you: the last mail of a conversation is from a person, is addressed to you and asks something, such as a question. Waiting on others: you wrote last and asked. Both look at the last 60 days and only at what the sender wrote, not at what they quote. PM can be wrong: Not waiting on an open mail takes the conversation off until a newer mail comes in it, and an answer does so by itself. Newsletters has the mail you could unsubscribe from. The mail stays where it is, in your mailbox too. Right-click a list to hide it.",
+  },
+  "mail-tags": {
+    title: "Tags",
+    body: "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
+  },
+  "mail-rules": {
+    title: "Rules",
+    body: "What should happen to mail as it comes in: go to a folder, be archived, be marked as read or get a tag. Type it as you would say it and PM fills in the rule, using your AI provider, which sees only those words and none of your mail. Before you say yes, PM shows which of your mails it would have caught. A rule runs in Gmail or Outlook itself if you like, also while PM is closed; they ask you to allow that once. Rules for iCloud, with a tag, or for newsletters in Gmail run in PM while it is open. A rule never deletes, forwards or answers mail. Rules you made in Gmail or Outlook are shown below yours, and PM never changes them. If you remove an account from PM, a rule that runs there stays there.",
+  },
   "mail-list": {
     title: "The mail list",
     body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
@@ -108,17 +120,29 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Sort what you've read",
     body: "Everything in your inboxes that you've read and PM has a folder for, up to 200 at a time. Untick what should stay, change a folder where PM is wrong, then move the lot with one press. Mail PM isn't sure about isn't in the list. Undo puts all of it back.",
   },
+  "mail-tidy": {
+    title: "Tidy up",
+    body: "For an inbox that got too full. PM puts its mail into groups by who sent it, counting on this computer with no AI, and names a folder for each: the one such mail went to before, or a new one. Open a group to see its mails and untick what should stay. Nothing moves before you press Move, and then only that group. Mail that you flagged, that waits for your answer, or that is newer than you say stays out. PM moves a hundred mails at a time and goes on by itself, also after you closed it in between. Undo puts the whole group back, for a week. Nothing is ever deleted.",
+  },
   "mail-open": {
     title: "Reading a mail",
-    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting.",
   },
   "mail-write": {
     title: "Writing and answering",
-    body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words. PM can't attach files yet, and a mail you hand on goes without its files.",
+    body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words.",
+  },
+  "mail-attach": {
+    title: "Files that go along",
+    body: "Attach files takes a copy of each into the draft, so changing the file afterwards doesn't change the mail. A mail you hand on brings its own files; the × leaves one out. Together they can be 25 MB from Gmail, 14 MB from iCloud and 2 MB from Outlook.",
+  },
+  "mail-files": {
+    title: "Files in a mail",
+    body: "Save fetches the file from your mailbox and puts it where you say. PM doesn't open it: it is marked as downloaded from the internet, so your computer can warn you before a program in it runs. Saved files aren't in PM's encrypted store.",
   },
   "mail-send-check": {
     title: "Before it goes",
-    body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, and every word. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
+    body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, every word and every file. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
   },
   "mail-send-on": {
     title: "Turn on sending",
@@ -226,7 +250,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-outlook-mail": {
     title: "Outlook Mail",
-    body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
+    body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves and deletes nothing there, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
@@ -555,7 +579,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-edit": {
     title: "Edit",
-    body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. Files in Google Drive, OneDrive or watched folders are edited there.",
+    body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. A Word file, Google Doc or text file in Google Drive, OneDrive or a watched folder is changed in that place itself, when you press Save. The first time, Google or Microsoft asks if PM may change your files.",
   },
   "document-view": {
     title: "How the document is shown",
@@ -567,7 +591,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor": {
     title: "The document",
-    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. What you don't touch is saved exactly as it was.",
   },
   "document-editor-title": {
     title: "Title, project and dates",
@@ -580,6 +604,10 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-find": {
     title: "Find and replace",
     body: "Shows every place the words are in this document. Enter goes to the next, Shift+Enter to the one before. Replace changes the one you are on, Replace all every one; Undo takes it back. Ctrl+F (⌘F) opens this, Escape closes it.",
+  },
+  "document-editor-zoom": {
+    title: "Zoom",
+    body: "Shows the text larger or smaller: − and +, Ctrl (⌘) with + or −, Ctrl (⌘) and scroll, or a pinch on a trackpad. Press the number, or Ctrl+0 (⌘0), for 100%. It changes only how you see the document, not the document.",
   },
   "document-editor-markdown": {
     title: "Markdown",

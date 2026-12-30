@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Filing: the one place where PM changes a mailbox (INVARIANTS.md I-47). A mail goes to another folder
-//! of its account, a folder is made, and a press is taken back. Each of them is a press of the person's:
-//! only `commands/mail_filing.rs` calls this, and no pass, schedule, model, mod or connected app does.
+//! of its account, a folder is made, and a press is taken back. Each of them is a press of the person's
+//! (`commands/mail_filing.rs`), a pile of a large inbox they said yes to ([`tidy`](super::tidy)), or a rule
+//! they made and said yes to ([`rules`](super::rules)), which can move a mail and mark it read and no more. No
+//! model, mod or connected app calls this.
 //!
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
 //! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
@@ -56,6 +58,15 @@ pub struct Filed {
     pub missing: usize,
     /// Why the rest stayed where it is.
     pub stopped: Option<String>,
+}
+
+/// Who has mail moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Person,
+    /// A rule, in the pass that just read the account: nothing else reads it now, and the next pass tries
+    /// again what failed.
+    Rule,
 }
 
 /// Move the mails of one group. What is moved is saved as it happens, in `done`.
@@ -279,10 +290,169 @@ pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
         let conn = state.conn()?;
         filed::groups(&conn, wanted)?
     };
-    let mut done = move_all(app, &mut kept, &groups).await;
+    let mut done = move_all(app, &mut kept, &groups, By::Person, now()).await;
     let known: usize = groups.iter().map(|g| g.items.len()).sum();
     done.missing += wanted.len().saturating_sub(known);
     Ok(done)
+}
+
+/// File a part of a pile the person said yes to ([`tidy`](super::tidy)). All parts are one `press`.
+pub(super) async fn file_part(
+    app: &AppHandle,
+    epoch: u64,
+    wanted: &[Wanted],
+    press: i64,
+) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let groups = {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        filed::groups(&conn, wanted)?
+    };
+    Ok(move_all(app, &mut kept, &groups, By::Person, press).await)
+}
+
+/// Take a part of a press back, and say whether there is more of it. What isn't found counts as missing, and
+/// isn't asked for again.
+pub(super) async fn undo_part(
+    app: &AppHandle,
+    epoch: u64,
+    press: i64,
+    most: usize,
+) -> Result<(Filed, bool)> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let mut back = {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        filed::groups_back(&conn, press)?
+    };
+    let more = back.only(most);
+    let mut done = move_all(app, &mut kept, &back.groups, By::Person, press).await;
+    if done.stopped.is_none() {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        filed::over(&conn, &back)?;
+    }
+    if !more {
+        done.missing += back.gone + back.stuck;
+    }
+    Ok((done, more))
+}
+
+/// File mails because a rule says so. PM doesn't learn from it where the person puts such mail: it lies there,
+/// and counts as that.
+pub(super) async fn file_by_rule(app: &AppHandle, wanted: &[Wanted], by: By) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let groups = {
+        let conn = state.conn()?;
+        filed::groups(&conn, wanted)?
+    };
+    let done = move_all(app, &mut kept, &groups, by, now()).await;
+    if let Some(press) = done.press {
+        let conn = state.conn()?;
+        filed::was_a_rule(&conn, press)?;
+    }
+    Ok(done)
+}
+
+/// Mark mails read where they are, and say why when that stopped.
+pub(super) async fn mark_read(
+    app: &AppHandle,
+    source_id: &str,
+    mails: &[i64],
+) -> Result<Option<String>> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let groups = {
+        let conn = state.conn()?;
+        filed::must_file(&conn, source_id)?;
+        filed::unread_of(&conn, source_id, mails)?
+    };
+    if groups.is_empty() {
+        return Ok(None);
+    }
+    let end = mark_in(app, &mut kept, source_id, &groups).await;
+    Ok(end.err().map(|e| {
+        // Fixed words, no address.
+        eprintln!("mail: marking read stopped: {}", e.words());
+        e.words().to_string()
+    }))
+}
+
+async fn mark_in(
+    app: &AppHandle,
+    kept: &mut Option<Kept>,
+    source_id: &str,
+    groups: &[(filed::Place, Vec<Item>)],
+) -> Step<()> {
+    let (epoch, account) = account_of(app, source_id)?;
+    let store = AppStore {
+        app,
+        epoch,
+        account: &account,
+    };
+    if account.provider == Provider::Gmail {
+        let mut client = gmail_client(&account);
+        for (_, items) in groups {
+            let end = unlabel_unread(&store, &mut client, items).await;
+            refused_there(&store, end)?;
+        }
+        return Ok(());
+    }
+    let mut line = line_for(kept, &account, epoch).await?;
+    for (folder, items) in groups {
+        mark_group(&store, &mut line, folder, items).await?;
+    }
+    keep(kept, source_id, epoch, line);
+    Ok(())
+}
+
+/// Mark mails of one folder read, at the server and then here.
+pub(super) async fn mark_group<S: Store, W: Wire>(
+    store: &S,
+    client: &mut Client<W>,
+    folder: &filed::Place,
+    items: &[Item],
+) -> Step<()> {
+    // In another life of the folder the numbers are other mails': the next pass reads it again.
+    if Some(client.select(&folder.path).await?) != folder.validity {
+        return Ok(());
+    }
+    for items in items.chunks(MOVE_AT_ONCE) {
+        let uids: Vec<u32> = items.iter().map(|i| i.uid).collect();
+        let there = client.present(&uids).await?;
+        if there.is_empty() {
+            continue;
+        }
+        client.mark_seen(&there, true).await?;
+        store.with(|c| filed::now_read(c, items))?;
+    }
+    Ok(())
+}
+
+/// The same in a Gmail account, where unread is a label.
+pub(super) async fn unlabel_unread<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    items: &[Item],
+) -> Step<()> {
+    let labels = change::Labels {
+        on: Vec::new(),
+        off: vec!["UNREAD"],
+    };
+    for item in items {
+        let Some(id) = &item.remote_id else { continue };
+        match client.relabel(id, &labels).await {
+            Ok(()) | Err(MailError::Gone) => {
+                store.with(|c| filed::now_read(c, std::slice::from_ref(item)))?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// Take a press back: what it moved goes where it was.
@@ -293,7 +463,7 @@ pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
         let conn = state.conn()?;
         filed::groups_back(&conn, press)?
     };
-    let mut done = move_all(app, &mut kept, &back.groups).await;
+    let mut done = move_all(app, &mut kept, &back.groups, By::Person, now()).await;
     done.press = None;
     done.missing += back.gone;
     if back.stuck > 0 && done.stopped.is_none() {
@@ -304,22 +474,33 @@ pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
     Ok(done)
 }
 
-async fn move_all(app: &AppHandle, kept: &mut Option<Kept>, groups: &[Group]) -> Filed {
-    let press = Utc::now().timestamp_millis();
+/// The number of a new press.
+fn now() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+async fn move_all(
+    app: &AppHandle,
+    kept: &mut Option<Kept>,
+    groups: &[Group],
+    by: By,
+    press: i64,
+) -> Filed {
     let mut done = Filed::default();
     let mut accounts: Vec<&str> = groups.iter().map(|g| g.source_id.as_str()).collect();
     accounts.sort_unstable();
     accounts.dedup();
     for source_id in accounts {
         let of_it = || groups.iter().filter(|g| g.source_id == source_id);
-        match move_in(app, kept, source_id, of_it(), press, &mut done).await {
+        match move_in(app, kept, source_id, of_it(), press, &mut done, by).await {
             Ok(()) => {}
             Err(e) => {
                 // Fixed words, no address.
                 eprintln!("mail: filing stopped: {}", e.words());
                 done.stopped = Some(e.words().to_string());
                 // The server has the last word on what is where.
-                if !matches!(e, MailError::SignedOut | MailError::StoreChanged) {
+                if by == By::Person && !matches!(e, MailError::SignedOut | MailError::StoreChanged)
+                {
                     super::start(app, Some(source_id.to_string()));
                 }
             }
@@ -336,6 +517,7 @@ async fn move_in<'g>(
     groups: impl Iterator<Item = &'g Group>,
     press: i64,
     done: &mut Filed,
+    by: By,
 ) -> Step<()> {
     let (epoch, account) = account_of(app, source_id)?;
     let store = AppStore {
@@ -353,7 +535,7 @@ async fn move_in<'g>(
             }
         }
         // A pass that is running may have asked before this press and still save after it.
-        if app.state::<AppState>().mail.is_running() {
+        if by == By::Person && app.state::<AppState>().mail.is_running() {
             super::start(app, Some(source_id.to_string()));
         }
         return refused_there(&store, end);
