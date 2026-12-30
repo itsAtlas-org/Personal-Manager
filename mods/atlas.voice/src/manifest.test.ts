@@ -6,7 +6,6 @@
 
 import { describe, expect, it } from "vitest";
 import policyRs from "../../../src-tauri/src/mods/policy.rs?raw";
-import { MOD, SHIFT } from "../../../src/lib/setupGuide";
 import manifest from "../manifest.json";
 
 const SOURCES = Object.keys(import.meta.glob("./**/*"));
@@ -34,7 +33,7 @@ describe("the Voice mod", () => {
 
   it("names the shortcut PM listens for", () => {
     const speak = manifest.contributions.help[0]!.body;
+    // DictationHost.test.tsx presses it.
     expect(speak).toContain("Ctrl+Shift+D");
-    expect(["Ctrl+Shift+D", "⌘⇧D"]).toContain(`${MOD}${SHIFT}D`);
   });
 });
