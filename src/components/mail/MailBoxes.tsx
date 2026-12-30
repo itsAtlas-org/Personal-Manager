@@ -3,13 +3,15 @@
 
 // The Mail tab's first column, in two parts. The inboxes: all of them together, and under that each
 // one, which the arrow folds away. Then the folders and labels: those of the one inbox being looked at,
-// or of every account, each under its address with an arrow of its own. Entries hide and come back as
+// or of every account, each under its address with an arrow of its own. A folder in a folder stands under
+// it, folded until its arrow is pressed. Entries hide and come back as
 // PM's own sidebar's do: right-click one to hide it, right-click the empty space (or All inboxes) for
 // the list of all of them.
 
 import { useRef, type MouseEvent, type ReactNode } from "react";
 import { openContextMenu, wantsAppMenu, type MenuItem } from "../../lib/contextMenu";
-import { folderEntry, foldersEntry, inboxEntry, type MailPrefs } from "../../lib/mailPrefs";
+import { flat, folderNodes, sameScope, unreadIn, type FolderNode } from "../../lib/mailFolders";
+import { foldersEntry, inboxEntry, type MailPrefs } from "../../lib/mailPrefs";
 import type { MailAccount, MailScope } from "../../lib/types";
 import { cn } from "../ui";
 
@@ -64,26 +66,29 @@ interface Props {
   onPick: (scope: MailScope) => void;
   onFold: (closed: boolean) => void;
   onFoldFolders: (entry: string, closed: boolean) => void;
+  onFoldOne: (entry: string, open: boolean) => void;
   onShow: (entry: string, shown: boolean) => void;
 }
 
 export function MailBoxes(props: Props) {
-  const { accounts, colors, scope, only, prefs, onPick, onFold, onFoldFolders, onShow } = props;
+  const { accounts, colors, scope, only, prefs, onPick, onFold, onShow } = props;
   const nav = useRef<HTMLElement>(null);
   const shown = (entry: string) => !prefs.hidden.has(entry);
 
-  // Every entry that can be hidden, as the column draws them. Folders hidden all together aren't offered
-  // one by one until they are back.
+  // Every entry that can be hidden, as the column draws them. What stands under a hidden one isn't
+  // offered until that is back.
   const entries = (hidden: ReadonlySet<string>): Entry[] => [
     ...accounts.map((a) => ({ id: inboxEntry(a), label: a.address })),
     ...accounts.flatMap((a) => {
-      const folders = a.folders.filter((f) => f.role !== "inbox");
-      if (folders.length === 0) return [];
+      const nodes = folderNodes(a);
+      if (nodes.length === 0) return [];
+      const offered = (some: FolderNode[]): FolderNode[] =>
+        some.flatMap((n) => [n, ...(hidden.has(n.entry) ? [] : offered(n.inside))]);
       return [
         { id: foldersEntry(a), label: `Folders of ${a.address}` },
-        ...(hidden.has(foldersEntry(a)) ? [] : folders).map((f) => ({
-          id: folderEntry(a, f),
-          label: accounts.length > 1 ? `${f.name} (${a.address})` : f.name,
+        ...(hidden.has(foldersEntry(a)) ? [] : offered(nodes)).map((n) => ({
+          id: n.entry,
+          label: accounts.length > 1 ? `${n.path} (${a.address})` : n.path,
         })),
       ];
     }),
@@ -127,6 +132,8 @@ export function MailBoxes(props: Props) {
   const row = (o: {
     key: string;
     label: string;
+    /** Its whole name, where the label is a part. */
+    title?: string;
     count: number;
     on: boolean;
     lead?: ReactNode;
@@ -139,7 +146,7 @@ export function MailBoxes(props: Props) {
       type="button"
       data-mail-all={o.entry === undefined ? "" : undefined}
       aria-current={o.on ? "true" : undefined}
-      title={o.label}
+      title={o.title ?? o.label}
       onClick={o.onClick}
       className={cn(
         "pm-filter flex w-full min-w-0 items-center gap-2 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left text-sm",
@@ -160,14 +167,58 @@ export function MailBoxes(props: Props) {
 
   const inboxes = accounts.flatMap((a) => a.folders.filter((f) => f.role === "inbox"));
   const open = !prefs.accountsClosed;
-  const isOn = (id: number | undefined) => scope?.kind === "folder" && scope.id === id;
+  const isOn = (one: MailScope | null) => sameScope(scope, one);
   const groups = accounts
     .filter((a) => (only === null || a.source_id === only) && shown(foldersEntry(a)))
-    .map((a) => ({
-      account: a,
-      folders: a.folders.filter((f) => f.role !== "inbox" && shown(folderEntry(a, f))),
-    }))
-    .filter((g) => g.folders.length > 0);
+    .map((a) => ({ account: a, nodes: folderNodes(a, prefs.hidden) }))
+    .filter((g) => g.nodes.length > 0);
+
+  /** A folder, with its arrow and what is in it. Where none has any, no room is kept for arrows. */
+  const folder = (n: FolderNode, depth: number, nested: boolean): ReactNode => {
+    const unfolded = prefs.foldersOpen.has(n.entry);
+    const fold = (closed: boolean) => props.onFoldOne(n.entry, !closed);
+    const has = n.inside.length > 0;
+    return (
+      <li key={n.entry} className="min-w-0">
+        <div
+          className="flex min-w-0 items-center gap-0.5"
+          data-mail-entry={n.entry}
+          style={{ paddingLeft: `${depth * 0.75}rem` }}
+        >
+          {has ? (
+            <Fold
+              open={unfolded}
+              label={`Folders in ${n.path}`}
+              what={`what is in ${n.name}`}
+              onFold={fold}
+            />
+          ) : (
+            nested && <span aria-hidden className="block w-6 shrink-0" />
+          )}
+          {row({
+            key: n.entry,
+            label: n.name,
+            title: n.path,
+            count: has && !unfolded ? unreadIn(n) : n.unread,
+            on: isOn(n.scope),
+            entry: n.entry,
+            className: nested ? "pl-1" : named ? "pl-[1.75rem]" : "pl-2",
+            // One that only holds others opens and closes.
+            onClick: () => (n.scope ? onPick(n.scope) : fold(unfolded)),
+          })}
+        </div>
+        {has && unfolded && (
+          <ul
+            aria-label={`Folders in ${n.path}`}
+            className="m-0 flex list-none flex-col gap-0.5 p-0"
+          >
+            {n.inside.map((x) => folder(x, depth + 1, nested))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
   // With one inbox to look at, whose folders they are is plain.
   const named = only === null && accounts.length > 1;
   return (
@@ -201,7 +252,7 @@ export function MailBoxes(props: Props) {
                     key: a.source_id,
                     label: a.address,
                     count: inbox?.unread ?? 0,
-                    on: isOn(inbox?.id),
+                    on: isOn(inbox ? { kind: "folder", id: inbox.id } : null),
                     entry: inboxEntry(a),
                     className: "pl-2",
                     lead: <AccountDot color={colors.get(a.source_id) ?? "currentColor"} />,
@@ -217,9 +268,10 @@ export function MailBoxes(props: Props) {
           Folders and labels
         </h2>
       )}
-      {groups.map(({ account: a, folders }) => {
+      {groups.map(({ account: a, nodes }) => {
         const entry = foldersEntry(a);
         const unfolded = !named || !prefs.foldersClosed.has(entry);
+        const nested = flat(nodes).some((n) => n.inside.length > 0);
         return (
           <div key={a.source_id} className="flex flex-col gap-0.5">
             {named && (
@@ -228,7 +280,7 @@ export function MailBoxes(props: Props) {
                   open={unfolded}
                   label={`Folders of ${a.address}`}
                   what={`the folders of ${a.address}`}
-                  onFold={(closed) => onFoldFolders(entry, closed)}
+                  onFold={(closed) => props.onFoldFolders(entry, closed)}
                 />
                 <AccountDot color={colors.get(a.source_id) ?? "currentColor"} />
                 <span className="min-w-0 flex-1 truncate text-xs text-ink3" title={a.address}>
@@ -241,20 +293,7 @@ export function MailBoxes(props: Props) {
                 aria-label={`Folders of ${a.address}`}
                 className="m-0 flex list-none flex-col gap-0.5 p-0"
               >
-                {folders.map((f) => (
-                  <li key={f.id} data-mail-entry={folderEntry(a, f)}>
-                    {row({
-                      key: String(f.id),
-                      label: f.name,
-                      // Nobody waits for the unread in Sent, and All mail would count the inbox again.
-                      count: f.role === "sent" || f.role === "all" ? 0 : f.unread,
-                      on: isOn(f.id),
-                      entry: folderEntry(a, f),
-                      className: named ? "pl-[1.75rem]" : "pl-2",
-                      onClick: () => onPick({ kind: "folder", id: f.id }),
-                    })}
-                  </li>
-                ))}
+                {nodes.map((n) => folder(n, 0, nested))}
               </ul>
             )}
           </div>
