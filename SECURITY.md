@@ -356,8 +356,8 @@ of the mailbox when you open it and is not stored. PM never gives a sender's pag
 from a short list of elements and styles, with no script, form or frame in it. Pictures from the web stay off until
 you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
 sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
-files are only named. Mail is in no backup and no export, and no model, mod or connected app
-gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
+files are only named. Mail is in no backup and no export, and no mod or connected app
+gets any of it, nor a model but as this file says under "Help with writing a mail". In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 

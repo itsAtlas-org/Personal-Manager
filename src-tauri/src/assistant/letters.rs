@@ -562,7 +562,12 @@ impl Given {
             let so_far = safe(ask.text, SO_FAR);
             said.push(format!("The text of the mail so far:\n{}", so_far.trim()));
         }
-        said.push(format!("The user typed:\n{}\n\n{REPLY}", ask.typed));
+        // A small model copies "when I'm free" and names no time, unless it is told last.
+        let times = match asks_calendar(ask.typed) {
+            true => "The reader can't see the calendar: write the days and times it gives into the mail.\n",
+            false => "",
+        };
+        said.push(format!("The user typed:\n{}\n\n{times}{REPLY}", ask.typed));
         let message = |role: &str, content: String| ChatMessage {
             role: role.into(),
             content,
@@ -775,7 +780,7 @@ fn promised(text: &str, ask: &Ask<'_>) -> Vec<String> {
                 words.contains(&word) && !own.contains(&word)
             };
             let shown = sentence.trim().to_owned();
-            if PRIVATE.iter().any(|w| is_new(&w)) && !out.contains(&shown) {
+            if PRIVATE.iter().any(is_new) && !out.contains(&shown) {
                 out.push(shown);
             }
         }
