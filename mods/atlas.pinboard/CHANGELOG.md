@@ -3,6 +3,12 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.4.0
+
+- Speak instead of typing. With the Voice mod on, the microphone is on every text box of the board (notes,
+  titles, lists and timelines), and its shortcut works here too. PM listens; the Pinboard gets the words.
+- Needs a PM with mod API 1.9.
+
 ## 1.3.0
 
 - Alt with an arrow key moves the card you are on, and Shift with an arrow key resizes it, on the board

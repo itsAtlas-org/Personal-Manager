@@ -2892,6 +2892,10 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
+/** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
+export const startModDictation = (session: string, again: number | null) =>
+  invoke<DictationBegun>("start_mod_dictation", { session, again });
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */

@@ -41,6 +41,13 @@ function isClear(x: number, y: number, field: Field, ours: Element | null): bool
   return !!top && (top === field || field.contains(top));
 }
 
+/** The same for the button's corner, which may lie on what the box stands on: there is only something in
+ *  its way if it is something else, like the grip a card is resized by. */
+function isFree(x: number, y: number, field: Field, ours: Element | null): boolean {
+  const top = document.elementsFromPoint(x, y).find((el) => !ours?.contains(el));
+  return !top || top.contains(field) || field.contains(top);
+}
+
 /** Where a button of `size` goes on `field`; null when there is no good place. */
 export function spotFor(field: Field, size: number, ours: Element | null): Spot | null {
   const box = seen(field);
@@ -51,7 +58,10 @@ export function spotFor(field: Field, size: number, ours: Element | null): Spot 
   const top = line ? box.top + (height - size) / 2 : box.bottom - size - GAP;
   for (let step = 0; step < 3; step++) {
     const left = box.right - (size + GAP) * (step + 1);
-    if (isClear(left + size / 2, top + size / 2, field, ours)) {
+    if (
+      isClear(left + size / 2, top + size / 2, field, ours) &&
+      isFree(left + size - 1, top + size - 1, field, ours)
+    ) {
       return { left, top, room: box.right - left + GAP };
     }
   }

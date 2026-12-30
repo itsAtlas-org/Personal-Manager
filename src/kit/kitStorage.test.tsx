@@ -13,6 +13,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { Task, TaskStack } from "../lib/types";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { ModHost } from "./host";
 import * as kit from "./index";
 import {
   BulletIcon,
@@ -27,6 +28,7 @@ import {
   Dialog,
   Input,
   LinkIcon,
+  ModDictation,
   Modal,
   MonthPicker,
   NumberIcon,
@@ -50,6 +52,12 @@ import {
   type TaskData,
   type ThemeStore,
 } from "./index";
+
+/** A PM that never answers. */
+const silentHost: ModHost = {
+  call: () => new Promise(() => {}),
+  onEvent: () => () => {},
+} as unknown as ModHost;
 
 /** Replaces both storages with getters that throw, as a frame's does; counts how often they were asked. */
 function throwingStorage() {
@@ -221,6 +229,14 @@ const COMPONENTS: Record<string, [ReactElement, string | RegExp]> = {
     /./,
   ],
   ContextMenuHost: [<ContextMenuHost key="cm" />, /./],
+  // Nothing of it shows before PM has said that voice input is on.
+  ModDictation: [
+    <div key="md">
+      <ModDictation host={silentHost} />
+      no microphone yet
+    </div>,
+    "no microphone yet",
+  ],
   TaskDataProvider: [
     <TaskDataProvider key="tp" data={taskData}>
       provider child

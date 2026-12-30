@@ -112,6 +112,8 @@ export const PAGE_ACTIONS = [
   "ui.openPerson",
   "ui.pickCalendarEvents",
   "ui.openCalendarSync",
+  "voice.start",
+  "voice.stop",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -135,6 +137,8 @@ export const MOD_EVENTS = [
   "map.showPlace",
   "calendar.picked",
   "calendar.syncChanged",
+  "voice.heard",
+  "voice.changed",
   "lifecycle.suspend",
 ] as const;
 

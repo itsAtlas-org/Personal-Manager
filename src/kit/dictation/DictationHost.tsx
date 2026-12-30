@@ -1,0 +1,411 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Voice input in text boxes (#1268): the microphone on the box the cursor is in, the shortcut, and what
+// shows while PM listens. Mounted once per page, and there only while the Voice mod runs: in each of PM's
+// windows (components/DictationHost.tsx), and in the page of a mod that may have words (ModDictation.tsx).
+//
+// While PM listens, that is always on screen: "Listening" with the loudness beside the box, and the
+// microphone itself lit. What ends it is in controller.ts and keys.ts.
+//
+// Like the link notice it goes into the topmost dialog while one is open. It never takes the focus: the
+// box keeps its cursor through a press on the button. The press isn't passed on to the page either, or a
+// popover around the box would take it for a press outside and close. It isn't marked as a popover itself:
+// it is there all the time, and the Calendar takes no press while one is open.
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { isLetterKey } from "../lib/letterKey";
+import { MOD, SHIFT } from "../lib/setupGuide";
+import { useTopmostModalDialog } from "../lib/useDialogLayer";
+import { Button } from "../ui/Button";
+import { Callout } from "../ui/Callout";
+import { IconButton } from "../ui/IconButton";
+import { MicrophoneIcon } from "../ui/MicrophoneIcon";
+import { TONE_MIX, TONE_TOKEN } from "../ui/tone";
+import { VisuallyHidden } from "../ui/VisuallyHidden";
+import type { Dictating, Dictation } from "./controller";
+import { fieldOf, type Field } from "./field";
+import { HOLD_MS, isDictationKey, isReleaseOf, meansWhileListening } from "./keys";
+import { keepClear, spotFor, type Spot } from "./place";
+
+const KEYS = `${MOD}${SHIFT}D`;
+
+const WORDS: Record<Dictating["phase"], string> = {
+  opening: "Opening the microphone…",
+  listening: "Listening",
+  ending: "Writing the last words…",
+};
+
+/** What the sign says. Speech that leaves this computer is said for as long as it does. */
+function saying({ phase, company, live }: Dictating): string {
+  if (!company || phase === "opening") return WORDS[phase];
+  if (phase === "ending") return live ? WORDS.ending : `${company} is writing it down…`;
+  return live
+    ? `Listening, through ${company}`
+    : `Listening, through ${company}. The words come when you stop.`;
+}
+
+/** The box the cursor is in, when words can go into it. */
+function useFocusedField(): Field | null {
+  const [field, setField] = useState<Field | null>(() => fieldOf(document.activeElement));
+  useEffect(() => {
+    const look = () => setField(fieldOf(document.activeElement));
+    // While the focus is on its way it is nowhere.
+    const later = () => queueMicrotask(look);
+    document.addEventListener("focusin", look);
+    document.addEventListener("focusout", later);
+    return () => {
+      document.removeEventListener("focusin", look);
+      document.removeEventListener("focusout", later);
+    };
+  }, []);
+  return field;
+}
+
+export interface DictationHostProps {
+  dictation: Dictation;
+  /** The way to Settings › Voice, where there is one. */
+  settings?: () => (() => void) | null;
+}
+
+export function DictationHost({ dictation, settings }: DictationHostProps) {
+  const { now, trouble, words, unsent } = useSyncExternalStore(
+    dictation.subscribe,
+    dictation.state,
+  );
+  const focused = useFocusedField();
+  const field = now?.field ?? focused;
+  const dialog = useTopmostModalDialog();
+  const host = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+
+  useKeysAndPresses(host, dictation);
+  // The switch went off, PM locked, or the window is closing.
+  useEffect(() => () => dictation.drop(), [dictation]);
+  // Why it ended is said beside its box, and goes with it.
+  useEffect(() => dictation.dismiss, [dictation, focused]);
+
+  const place = useCallback(() => {
+    if (!field?.isConnected) return setSpot(null);
+    const size = host.current?.querySelector("button")?.offsetWidth || 24;
+    // It can be read only for a moment, while what was in it is being sent.
+    const next = fieldOf(field) ? spotFor(field, size, host.current) : null;
+    setSpot((was) =>
+      was && next && was.left === next.left && was.top === next.top && was.room === next.room
+        ? was
+        : next,
+    );
+  }, [field]);
+
+  useLayoutEffect(() => {
+    place();
+    if (!field) return;
+    const sized = new ResizeObserver(place);
+    sized.observe(field);
+    // What opens with a movement ends it somewhere else.
+    const moved = ["scroll", "transitionend", "animationend", "input"] as const;
+    moved.forEach((name) => document.addEventListener(name, place, true));
+    window.addEventListener("resize", place);
+    const attributes = new MutationObserver(place);
+    attributes.observe(field, { attributeFilter: ["readonly", "disabled", "contenteditable"] });
+    return () => {
+      sized.disconnect();
+      attributes.disconnect();
+      moved.forEach((name) => document.removeEventListener(name, place, true));
+      window.removeEventListener("resize", place);
+    };
+  }, [field, place, dialog]);
+
+  const room = spot?.room ?? 0;
+  useLayoutEffect(() => (field ? keepClear(field, room) : undefined), [field, room]);
+
+  // Natively, so that what listens on the page hears nothing of it (see the header).
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const keep = (e: Event) => {
+      if (e.type === "mousedown") e.preventDefault();
+      e.stopPropagation();
+    };
+    const names = ["mousedown", "pointerdown", "touchstart"];
+    names.forEach((name) => el.addEventListener(name, keep));
+    return () => names.forEach((name) => el.removeEventListener(name, keep));
+  }, [dialog]);
+
+  const press = () => {
+    if (now) dictation.stop();
+    else if (field) dictation.start(field);
+  };
+
+  const view = (
+    <div ref={host} data-dictation-host="" className="contents">
+      <VisuallyHidden role="status">{now ? `${saying(now)} ${now.hint ?? ""}` : ""}</VisuallyHidden>
+      {field && spot && (
+        <IconButton
+          label={now ? "Stop listening" : "Speak"}
+          title={now ? `Stop (${KEYS})` : `Speak instead of typing (${KEYS}, or hold it)`}
+          aria-pressed={now !== null}
+          variant={now ? "pressed" : "ghost"}
+          // The box has the keyboard, and the shortcut does the same.
+          tabIndex={-1}
+          onClick={press}
+          className="fixed z-[60]"
+          style={{ left: spot.left, top: spot.top }}
+        >
+          <MicrophoneIcon />
+        </IconButton>
+      )}
+      {field && now && (
+        <Beside field={field}>
+          <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+            <Loudness level={now.phase === "listening" ? now.level : 0} />
+            <span className="min-w-0">{now.hint ?? saying(now)}</span>
+            {now.phase !== "ending" && (
+              <Button
+                variant="tertiary"
+                size="xs"
+                tabIndex={-1}
+                onClick={() => dictation.stop()}
+                className="-mr-2"
+              >
+                Stop
+              </Button>
+            )}
+          </span>
+        </Beside>
+      )}
+      {field && trouble && (
+        <Beside field={field}>
+          <Trouble text={trouble} dictation={dictation} settings={settings?.() ?? null} />
+        </Beside>
+      )}
+      {(words || unsent) && (
+        <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex flex-col items-center gap-2">
+          {unsent && <Unsent why={unsent.why} dictation={dictation} />}
+          {words && <Unplaced text={words} dictation={dictation} />}
+        </div>
+      )}
+    </div>
+  );
+  return createPortal(view, dialog ?? document.body);
+}
+
+/** Above the box's right end, or below it at the top of the window. */
+function Beside({ field, children }: { field: Field; children: React.ReactNode }) {
+  const { top, bottom, right } = field.getBoundingClientRect();
+  const above = top > 72;
+  return (
+    <div
+      className="pointer-events-none fixed z-[60] flex max-w-[min(26rem,calc(100vw-1rem))] justify-end"
+      style={{
+        right: Math.max(8, window.innerWidth - right),
+        ...(above
+          ? { bottom: Math.min(window.innerHeight - top + 6, window.innerHeight - 40) }
+          : { top: Math.min(bottom + 34, window.innerHeight - 48) }),
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Loudness({ level }: { level: number }) {
+  // Speech at a normal distance is far below the loudest there is.
+  const height = (share: number) => `${3 + Math.min(1, level * 3) * share * 11}px`;
+  return (
+    <span aria-hidden="true" className="flex h-3.5 items-center gap-0.5 text-accent-text">
+      {[0.55, 1, 0.75].map((share, i) => (
+        <span
+          key={i}
+          className="w-[3px] rounded-full bg-current transition-[height] duration-100 motion-reduce:transition-none"
+          style={{ height: height(share) }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** What was said and couldn't be sent. It stays while the user looks at their connection or their key. */
+function Unsent({ why, dictation }: { why: string; dictation: Dictation }) {
+  return (
+    <div
+      role="alert"
+      className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
+    >
+      <span className="[overflow-wrap:anywhere]">{why}</span>
+      <span className="text-xs text-ink3">PM still has what you said, until you close this.</span>
+      <span className="flex justify-end gap-2">
+        <Button size="xs" variant="secondary" onClick={() => dictation.again()}>
+          Try again
+        </Button>
+        <Button size="xs" variant="tertiary" onClick={() => dictation.giveUp()}>
+          Dismiss
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/** What was said for a box the user has left since. */
+function Unplaced({ text, dictation }: { text: string; dictation: Dictation }) {
+  return (
+    <div
+      role="status"
+      className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
+    >
+      <span className="text-xs text-ink3">What you said, for the box you left</span>
+      <span className="max-h-40 select-text overflow-y-auto [overflow-wrap:anywhere]">{text}</span>
+      <span className="flex justify-end gap-2">
+        <Button
+          size="xs"
+          variant="secondary"
+          // Where the system refuses, it stays, and can be selected.
+          onClick={() =>
+            void navigator.clipboard?.writeText(text).then(dictation.putAway, () => {})
+          }
+        >
+          Copy
+        </Button>
+        <Button size="xs" variant="tertiary" onClick={() => dictation.putAway()}>
+          Dismiss
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+function Trouble({
+  text,
+  dictation,
+  settings,
+}: {
+  text: string;
+  dictation: Dictation;
+  settings: (() => void) | null;
+}) {
+  return (
+    <Callout
+      tone="warning"
+      size="md"
+      body="ink"
+      className="pointer-events-auto flex flex-col gap-2 text-ink2 shadow-lg"
+      style={{
+        background: `color-mix(in oklab, var(${TONE_TOKEN.warning}) ${TONE_MIX.surface}%, var(--bg))`,
+      }}
+    >
+      <span className="[overflow-wrap:anywhere]">{text}</span>
+      <span className="flex justify-end gap-2">
+        {settings && (
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => {
+              dictation.dismiss();
+              settings();
+            }}
+          >
+            Voice settings
+          </Button>
+        )}
+        <Button size="xs" variant="tertiary" onClick={() => dictation.dismiss()}>
+          Dismiss
+        </Button>
+      </span>
+    </Callout>
+  );
+}
+
+/** The shortcut, and everything that ends it but the button. Heard before the page hears it, so Enter
+ *  and Escape do nothing else while PM listens. */
+function useKeysAndPresses(host: React.RefObject<HTMLElement | null>, dictation: Dictation) {
+  useEffect(() => {
+    /** When the shortcut that began this went down, until it is let go. */
+    let held: number | null = null;
+    /** The shortcut's letter is still down, and would type itself again and again once Ctrl is up. Only
+     *  `maybe` on a Mac, which doesn't say that a letter was let go while Cmd was down. */
+    let letter: "down" | "maybe" | null = null;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const swallow = () => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      };
+      // WebKit on Linux doesn't always say that a press is the same one going on.
+      const again = e.repeat || (letter === "down" && !e.metaKey);
+      if (letter && again && isLetterKey(e, "d")) return swallow();
+      if (isDictationKey(e)) {
+        const field = fieldOf(document.activeElement);
+        if (!dictation.isOn() && !field) return;
+        swallow();
+        letter = "down";
+        if (dictation.isOn()) {
+          held = null;
+          dictation.stop();
+        } else if (field) {
+          held = Date.now();
+          dictation.start(field);
+        }
+        return;
+      }
+      if (!dictation.isOn()) return;
+      // In another box by now, with only the words still to come: the key is that box's.
+      if (fieldOf(document.activeElement) !== dictation.field()) return dictation.leave();
+      switch (meansWhileListening(e)) {
+        case "stop":
+          swallow();
+          dictation.stop();
+          break;
+        case "drop":
+          dictation.leave();
+          break;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isLetterKey(e, "d")) letter = null;
+      else if (e.key === "Meta" && letter) letter = "maybe";
+      if (held === null || !isReleaseOf(e)) return;
+      if (Date.now() - held >= HOLD_MS) dictation.stop();
+      held = null;
+    };
+    const onPress = (e: Event) => {
+      if (dictation.isOn() && !host.current?.contains(e.target as Node)) dictation.leave();
+    };
+    const onCompose = () => dictation.leave();
+    // Out of the box, or out of the window. The system's question whether PM may use the microphone takes
+    // PM out of the front too, so before the first sound that ends nothing.
+    const onLeave = () =>
+      setTimeout(() => {
+        if (!document.hasFocus()) {
+          held = null;
+          letter = null;
+        }
+        if (!dictation.isOn()) return;
+        if (!document.hasFocus()) {
+          if (dictation.hasHeard()) dictation.stop();
+        } else if (fieldOf(document.activeElement) !== dictation.field()) dictation.leave();
+      });
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("compositionstart", onCompose, true);
+    window.addEventListener("focusout", onLeave, true);
+    window.addEventListener("blur", onLeave);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("pointerdown", onPress, true);
+      window.removeEventListener("compositionstart", onCompose, true);
+      window.removeEventListener("focusout", onLeave, true);
+      window.removeEventListener("blur", onLeave);
+    };
+  }, [host, dictation]);
+}

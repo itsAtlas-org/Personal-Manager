@@ -2,10 +2,10 @@
   "id": "atlas.pinboard",
   "name": "Pinboard",
   "description": "Notes, task lists, timelines and folders on one free board, with your dated entries on the Calendar.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "apiVersion": {
-    "min": "1.0",
-    "target": "1.0"
+    "min": "1.9",
+    "target": "1.9"
   },
   "publisher": {
     "tier": "first",
@@ -55,6 +55,10 @@
     {
       "id": "calendar.read",
       "why": "Names the calendar event a task is linked to."
+    },
+    {
+      "id": "voice.words",
+      "why": "Writes what you say into the note or title you are in."
     }
   ],
   "contributions": {
@@ -123,7 +127,7 @@
       {
         "id": "pinboard-note",
         "title": "A note",
-        "body": "A sticky note — type anything into it and it saves as you go. Notes are Markdown: start a line with . for a bullet or - for a dash point, 1. for a numbered list, i. for roman numerals, > for an arrow/quote, or [] for a checkbox, and pressing Enter continues the list for you. A note reads like a document while you write it: the markers turn into bullets, checkboxes, headings and tables as you type them, and Tab, Shift+Tab and Enter work on lists and tables the way they do in Docs. To leave the note with the keyboard, press Esc then Tab (Esc then Shift+Tab goes back); on plain text Tab and Shift+Tab leave it by themselves. Click a checkbox to tick it. Backspace at the start of an item takes off its box or bullet (a nested item moves out a level first), and Backspace again removes the line and takes you to the end of the one above. A note with formatting the document view can't keep exactly opens as Markdown instead, where you edit the text itself and only the line you're on shows its markers, so nothing in it is changed. Drag the header to move it, resize from the bottom-right corner, and use the ✕ to remove it. The dots along the bottom tint it a colour so related notes read together."
+        "body": "A sticky note — type anything into it and it saves as you go, or speak: while the Voice mod is on, a small microphone sits at the end of the note you are in. Notes are Markdown: start a line with . for a bullet or - for a dash point, 1. for a numbered list, i. for roman numerals, > for an arrow/quote, or [] for a checkbox, and pressing Enter continues the list for you. A note reads like a document while you write it: the markers turn into bullets, checkboxes, headings and tables as you type them, and Tab, Shift+Tab and Enter work on lists and tables the way they do in Docs. To leave the note with the keyboard, press Esc then Tab (Esc then Shift+Tab goes back); on plain text Tab and Shift+Tab leave it by themselves. Click a checkbox to tick it. Backspace at the start of an item takes off its box or bullet (a nested item moves out a level first), and Backspace again removes the line and takes you to the end of the one above. A note with formatting the document view can't keep exactly opens as Markdown instead, where you edit the text itself and only the line you're on shows its markers, so nothing in it is changed. Drag the header to move it, resize from the bottom-right corner, and use the ✕ to remove it. The dots along the bottom tint it a colour so related notes read together."
       },
       {
         "id": "pinboard-note-format",
