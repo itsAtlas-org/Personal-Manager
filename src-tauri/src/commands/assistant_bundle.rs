@@ -63,7 +63,8 @@ fn look(
 ) -> Result<Vec<Part>> {
     if !switches.on {
         return Err(Error::Other(
-            "The assistant is off on this computer. Turn it on in Settings, under Assistant.".into(),
+            "The assistant is off on this computer. Turn it on in Settings, under Assistant."
+                .into(),
         ));
     }
     let ask = Ask {
