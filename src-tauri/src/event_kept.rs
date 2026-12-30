@@ -24,7 +24,7 @@
 use std::collections::HashSet;
 
 use chrono_tz::Tz;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::calendar::{self, CalendarEvent};
 use crate::error::{Error, Result};
@@ -125,6 +125,15 @@ pub fn set_person(
 ) -> Result<()> {
     let (uid, start, own) = target_of(ev, reach)?;
     let tx = conn.unchecked_transaction()?;
+    // Said once more, somebody keeps their place among the others.
+    let since: Option<String> = tx
+        .query_row(
+            "SELECT created_at FROM event_people \
+              WHERE event_uid = ?1 AND event_start = ?2 AND person_id = ?3 AND coming = ?4",
+            params![uid, start, person, coming],
+            |r| r.get(0),
+        )
+        .optional()?;
     tx.execute(
         "DELETE FROM event_people WHERE event_uid = ?1 AND person_id = ?2 AND event_start IN (?3, ?4)",
         params![uid, person, start, if own { &start } else { occurrence_of(ev).0 }],
@@ -133,8 +142,9 @@ pub fn set_person(
     let already = people_on(&tx, ev)?.iter().any(|c| c.person == person);
     if coming != already {
         tx.execute(
-            "INSERT INTO event_people(event_uid, event_start, person_id, coming) VALUES (?1, ?2, ?3, ?4)",
-            params![uid, start, person, coming],
+            "INSERT INTO event_people(event_uid, event_start, person_id, coming, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ifnull(?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
+            params![uid, start, person, coming, since],
         )?;
     }
     tx.commit()?;

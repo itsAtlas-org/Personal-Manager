@@ -121,7 +121,13 @@ fn somebody_is_put_on_an_event_and_taken_off_it() {
     );
     let ev = concert("2099-11-10");
     set_person(&conn, &ev, sam, true, Reach::Every).unwrap();
+    conn.execute(
+        "UPDATE event_people SET created_at = '2026-01-01T10:00:00.000Z'",
+        [],
+    )
+    .unwrap();
     set_person(&conn, &ev, noor, true, Reach::Every).unwrap();
+    // Put on once more, Sam keeps the first place.
     set_person(&conn, &ev, sam, true, Reach::Every).unwrap();
     assert_eq!(on(&conn, &ev), [(sam, false), (noor, false)]);
     // A new title and a new day are the same event.
