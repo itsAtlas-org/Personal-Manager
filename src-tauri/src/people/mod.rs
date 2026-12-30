@@ -125,7 +125,12 @@ pub const DETAIL_KINDS: [&str; 13] = [
 ];
 /// `person_sources.provider` (and `label_sources.provider`).
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
-pub const PROVIDERS: [&str; 3] = [PROVIDER_VCARD, PROVIDER_GOOGLE, PROVIDER_ICLOUD];
+pub const PROVIDERS: [&str; 4] = [
+    PROVIDER_VCARD,
+    PROVIDER_GOOGLE,
+    PROVIDER_ICLOUD,
+    PROVIDER_MICROSOFT,
+];
 /// `person_sources.state`.
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const SOURCE_STATES: [&str; 6] = [
@@ -177,6 +182,9 @@ pub const PROVIDER_GOOGLE: &str = "google";
 /// An Apple (iCloud) contact, read over CardDAV. Not `apple`, which already means a public-link
 /// calendar subscription.
 pub const PROVIDER_ICLOUD: &str = "icloud";
+/// An Outlook or Microsoft 365 contact, read over Microsoft Graph. PM only reads these: nothing it
+/// does changes one ([`crate::contacts_accounts::can_send`]).
+pub const PROVIDER_MICROSOFT: &str = "microsoft";
 pub const STATE_LINKED: &str = "linked";
 pub const STATE_PENDING_CREATE: &str = "pending_create";
 /// The user ticked "Also delete them from Google" and Google's delete is not confirmed yet.

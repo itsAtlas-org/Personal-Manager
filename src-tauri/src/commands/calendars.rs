@@ -1029,7 +1029,8 @@ pub fn dev_google_grant_report(state: State<'_, AppState>) -> Result<Vec<GrantRe
 /// Forget the Google client credentials. The client is shared by every Google service, so this
 /// invalidates them all: drop each Calendar account + every Drive account and the events/items they
 /// mirror (ICS/Outlook events, which don't depend on this client, are kept), and every Contacts
-/// sign-in and its settings (the people in PM and their links to Google stay).
+/// sign-in and its settings (the people in PM and their links to Google stay), and every Gmail mailbox
+/// with PM's copy of it.
 ///
 /// Owner-only, like every connector removal: on a shared vault a joiner would drop the owner's rows
 /// while the owner's tokens stayed live in the owner's keychain.
@@ -1063,6 +1064,8 @@ pub fn clear_google_client(app: AppHandle, state: State<'_, AppState>) -> Result
         contacts_accounts::remove_source(&conn, &email)?;
     }
     contacts_accounts::clear_all(&conn)?;
+    // The mail: each mailbox's sign-in before its row, and PM's copy of it goes with the row.
+    super::mail_google::forget_all(&conn)?;
     calendar_editing::clear_all(&conn)?;
     calendar::clear_account_settings(&conn)?;
     drive::forget_all_accounts(&conn)?;

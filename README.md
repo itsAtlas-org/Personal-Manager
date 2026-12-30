@@ -109,6 +109,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   Link a Google account to copy its contacts in once, or keep them in sync: PM keeps its own
   copy, sends your changes back only after a separate switch, deletes a Google contact only when
   you tick the box, and asks you which side to keep when you and Google changed the same detail.
+  Outlook contacts, personal or Microsoft 365, come in the same way, and PM only reads those.
 - **Bring your own model.** Choose your model through OpenRouter — separate chat and
   background models, spend at a glance, and zero-data-retention requested on every call. The
   list offers only models a provider will actually serve on those terms, so a model can't
@@ -354,7 +355,7 @@ refuses to send a token and chats in the clear to a public address); a check for
 (and the download if you accept one); a fetch of PM's signed mod safety list — two small files from
 the project's public `PM-Mods` GitHub release, at launch and every six hours, which send nothing but
 a generic `PM-mods/1` user agent and which PM accepts only if they carry the project's signature
-(and, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in; the screen where you turn it on says PM downloaded it for you; the websites each installed mod declares it will fetch from and you allow (only those exact hostnames, over HTTPS to the public internet, never to an address on this machine or your network, with no proxy), and, if a mod uses AI, its requests through your own Background AI route with the monthly limit you set; a one-time first-run download of PM's on-device models
+(and, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in; the screen where you turn it on says PM downloaded it for you; a look at this project's public list of issues and pull requests on GitHub (`api.github.com`), when you ask in the Focus box for something PM doesn't have or what is coming to it, at most once an hour, with nothing you typed and nothing about you in the request; the websites each installed mod declares it will fetch from and you allow (only those exact hostnames, over HTTPS to the public internet, never to an address on this machine or your network, with no proxy), and, if a mod uses AI, its requests through your own Background AI route with the monthly limit you set; a one-time first-run download of PM's on-device models
 and Python dependencies (your local model runner, if you use one, fetches model weights itself —
 PM does not); and — only if you turn them on — a web search, for each chat message you switch it on
 for (PM sends what you typed in that message to Brave's Search API, `api.search.brave.com`, with your
@@ -363,7 +364,8 @@ when your chat runs on a local model. If you turn on "Let PM decide when to sear
 asked before each answer whether the web would help, and search words taken from what you typed in the
 last few messages of the chat can go to Brave without you pressing Web), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
-for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
+for People (plus the changes you make in PM, if you turn on sending them for that account), a read of
+the contacts of a Microsoft account you link for People, the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
 area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
 place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect

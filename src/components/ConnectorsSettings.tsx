@@ -13,7 +13,10 @@ import { CloudDriveConnection } from "./CloudDriveConnection";
 import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
+import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
+import { OutlookContactsConnection } from "./OutlookContactsConnection";
+import { OutlookMailConnection } from "./OutlookMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import {
@@ -69,8 +72,8 @@ export function ConnectorsSettings({
 
 /** The blocks each row waits to hear from before the list is put in order. */
 const PARTS = {
-  google: ["google-calendar", "google-contacts", "google-drive"],
-  microsoft: ["microsoft-drive", "microsoft-calendar"],
+  google: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
+  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-contacts", "microsoft-mail"],
   apple: ["apple-accounts", "apple-links"],
   device: ["folders"],
   links: ["links"],
@@ -179,7 +182,7 @@ function ThisDevice({ state }: { state: RowState }) {
 }
 
 /**
- * The **Google** row: the one BYO Google client (shared by Calendar, Contacts, Drive, future Gmail)
+ * The **Google** row: the one BYO Google client (shared by Calendar, Contacts, Drive and Gmail)
  * set up once at the top, the "more than one account?" guidance beside it, then each Google service.
  *
  * The shared client is **provider-level** (`google::has_client()` — a single global flag), so this
@@ -192,7 +195,7 @@ function GoogleProvider({ state }: { state: RowState }) {
   const [configured, setConfigured] = useState(false);
   const [signal, setSignal] = useState(0);
   // The last Google disconnect's "PM kept its access because…" note. Held here, not in either section,
-  // because Calendar and Drive share one grant: an action in either must replace the other's note.
+  // because the services share one grant: an action in any must replace the other's note.
   const [grantOutcome, setGrantOutcome] = useState<GoogleGrantOutcome | null>(null);
 
   const refreshConfigured = useCallback(async () => {
@@ -219,7 +222,7 @@ function GoogleProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Google"
       id={CONNECTOR_ANCHORS.google}
-      brings="Calendar, Contacts and Drive"
+      brings="Calendar, Contacts, Drive and Gmail"
       icon={<CalendarGlyph />}
       state={state}
     >
@@ -247,7 +250,12 @@ function GoogleProvider({ state }: { state: RowState }) {
         onGrantOutcome={setGrantOutcome}
       />
       <Divider />
-      <ComingSoonRow name="Gmail" />
+      <GoogleMailConnection
+        configured={configured}
+        refreshSignal={signal}
+        grantOutcome={grantOutcome}
+        onGrantOutcome={setGrantOutcome}
+      />
     </ConnectorRow>
   );
 }
@@ -255,7 +263,7 @@ function GoogleProvider({ state }: { state: RowState }) {
 /**
  * The **Microsoft** row — mirrors {@link GoogleProvider}. The shared Microsoft client is a public
  * client (just a client ID, no secret); reads the provider-level `configured` flag from
- * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above OneDrive.
+ * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above its services.
  */
 function MicrosoftProvider({ state }: { state: RowState }) {
   const [configured, setConfigured] = useState(false);
@@ -283,7 +291,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Microsoft"
       id={CONNECTOR_ANCHORS.microsoft}
-      brings="OneDrive and Outlook Calendar"
+      brings="OneDrive, Outlook Calendar, Contacts and Mail"
       icon={<CloudGlyph />}
       state={state}
     >
@@ -293,7 +301,9 @@ function MicrosoftProvider({ state }: { state: RowState }) {
       <Divider />
       <CalendarConnection provider="microsoft" refreshSignal={signal} />
       <Divider />
-      <ComingSoonRow name="Outlook Mail" />
+      <OutlookContactsConnection configured={configured} refreshSignal={signal} />
+      <Divider />
+      <OutlookMailConnection configured={configured} refreshSignal={signal} />
     </ConnectorRow>
   );
 }
@@ -307,7 +317,7 @@ function AppleProvider({ state }: { state: RowState }) {
       title="Apple (iCloud)"
       foldName="Apple"
       id={CONNECTOR_ANCHORS.apple}
-      brings="Calendar and Contacts"
+      brings="Calendar, Contacts and Mail"
       icon={<PersonGlyph />}
       state={state}
     >
@@ -352,6 +362,12 @@ function GoogleMultiAccountHelp() {
       helpId="connectors-google-multiaccount"
     >
       <p>You don’t need a new project or new credentials: every account uses the ones you saved.</p>
+      <p>
+        The exception is a project you made as <span className="text-ink2">Personal</span>, which
+        only lets in the account that made it. Give the other account a project of its own, with{" "}
+        <span className="text-ink2">“Advanced Protection account? Use its own project”</span> under
+        Drive, Calendar or Gmail.
+      </p>
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
           Allow the account in Google Cloud. If your app is still in{" "}
@@ -363,8 +379,8 @@ function GoogleMultiAccountHelp() {
         </li>
         <li>
           Add it in PM with <span className="text-ink2">Add another account</span> under Calendar or
-          Drive. Google shows its account chooser, so pick the <em>different</em> account. Each
-          account is independent.
+          Drive, or <span className="text-ink2">Link another</span> under Gmail. Google shows its
+          account chooser, so pick the <em>different</em> account. Each account is independent.
         </li>
       </ol>
       <p>

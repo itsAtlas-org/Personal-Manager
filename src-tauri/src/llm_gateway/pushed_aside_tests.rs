@@ -115,11 +115,22 @@ impl Rig {
 
     /// [`Rig::job`], for the role the local model was chosen for.
     async fn job_of(&self, role: Role, tail: CloudTail<'_>) -> Result<LlmOutcome> {
+        self.job_that(role, false, tail).await
+    }
+
+    /// [`Rig::job_of`], with or without somebody waiting for it on the screen.
+    async fn job_that(
+        &self,
+        role: Role,
+        waited_for: bool,
+        tail: CloudTail<'_>,
+    ) -> Result<LlmOutcome> {
         let local = LocalArm {
             role,
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
+            waited_for,
         };
         let around = Around {
             cloud_when_pushed: &|| {
@@ -289,6 +300,23 @@ async fn switched_on_the_assistants_own_job_still_waits_for_its_local_model() {
         rig.push()
     );
     assert_eq!(out.expect("local answers").meta.provider, Provider::Local);
+    rig.nothing_left();
+}
+
+/// A line typed in the Focus box takes the model from a background job, as a chat does, and the job goes
+/// again afterwards (#1446).
+#[tokio::test(start_paused = true)]
+async fn what_somebody_waits_for_goes_before_a_background_job() {
+    let rig = Rig::new(false, &[Say::Works], Say::Answers);
+    let cloud = cloud_arm();
+    let typed = async {
+        rig.working.notified().await;
+        rig.job_that(Role::Assistant, true, CloudTail::One(&cloud))
+            .await
+    };
+    let (job, typed) = tokio::join!(rig.job(CloudTail::One(&cloud)), typed);
+    assert_eq!(typed.expect("answers").meta.provider, Provider::Local);
+    assert_eq!(job.expect("goes again").meta.provider, Provider::Local);
     rig.nothing_left();
 }
 
@@ -488,6 +516,7 @@ async fn a_reply_past_a_pushed_row_is_tagged_by_the_row_that_failed_above_it() {
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
+            waited_for: false,
         }),
         Rung::Cloud(cloud_arm()),
     ];

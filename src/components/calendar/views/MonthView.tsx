@@ -18,6 +18,8 @@
 // on, the ghost over the days it would land on, and the pending look; and it stops snapping to weeks
 // while a drag scrolls it. The drag itself is the calendar's (`useCalendarGesture`).
 // A day's "+N more" is a button that lists everything on it (`parts/DayListPanel`).
+// With `text` it is the table of text's Month: the same stream, set in the mono face and flat, with none
+// of the classes the looks dress the grid by.
 
 import {
   startTransition,
@@ -27,6 +29,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type UIEvent,
 } from "react";
@@ -100,6 +103,8 @@ interface Props {
   interaction?: MonthInteraction;
   /** Open a day in the Day view, from the date on its "+N more" list. */
   onSelectDay?: (d: Date) => void;
+  /** Drawn as text (Options, Show as). */
+  text?: boolean;
 }
 
 /** What a dragging calendar tells Month (C16c). Month has no edges to draw: an event moves by whole
@@ -139,6 +144,12 @@ const MS_PER_WEEK = 7 * 86_400_000;
 // A PM-driven scroll farther than a quarter ahead jumps rather than glides (a held ↓ outruns a glide).
 const MAX_GLIDE_WEEKS = 13;
 
+/** Every face the grid sets its words in, for the table of text. */
+const TEXT_FACE = {
+  "--head": "var(--mono)",
+  "--num": "var(--mono)",
+} as CSSProperties;
+
 const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
 const firstOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
 /** A row's representative month = its Thursday (ISO), so a boundary week picks the majority side.
@@ -177,7 +188,9 @@ export function MonthView({
   onEventClick,
   interaction,
   onSelectDay,
+  text = false,
 }: Props) {
+  const look = (names: string) => !text && names;
   const { minimal, showMeta, showPower } = useDepth();
   const maxChips = showPower ? 4 : 3;
   const nowDate = now ?? new Date();
@@ -416,13 +429,20 @@ export function MonthView({
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div
+      className={cn("flex h-full min-h-0 flex-1 flex-col", text && "font-mono")}
+      style={text ? TEXT_FACE : undefined}
+    >
       {/* Weekday header (fixed above the scroll) */}
-      <div className="pm-cal-week-head grid grid-cols-7 border-b border-rule">
+      <div className={cn(look("pm-cal-week-head"), "grid grid-cols-7 border-b border-rule")}>
         {labels.map((w, i) => (
           <div
             key={i}
-            className="pm-cal-wd px-2 py-1 text-center font-head text-[0.6875rem] text-ink3"
+            className={cn(
+              look("pm-cal-wd"),
+              "px-2 py-1 text-center font-head text-[0.6875rem] text-ink3",
+              text && "lowercase tracking-wide",
+            )}
           >
             {w}
           </div>
@@ -484,6 +504,7 @@ export function MonthView({
                 interaction?.pendingIds,
                 ghostHere && ghost,
                 week.cells.some((c) => monthKey(c.date) === monthKey(cursor)) && monthKey(cursor),
+                text,
               ];
               const drawn = drawnWeeks.current.get(row);
               if (drawn && from.every((v, i) => Object.is(v, drawn.from[i]))) return drawn.week;
@@ -491,7 +512,8 @@ export function MonthView({
                 <div
                   key={dayKey(week.cells[0].date)}
                   className={cn(
-                    "pm-cal-week absolute inset-x-0 grid grid-cols-7 border-b border-rule",
+                    look("pm-cal-week"),
+                    "absolute inset-x-0 grid grid-cols-7 border-b border-rule",
                     ROW_LAYER,
                   )}
                   style={{ top: `${row * weekH}px`, height: `${weekH}px` }}
@@ -527,7 +549,8 @@ export function MonthView({
                       <div
                         key={dayKey(cell.date)}
                         className={cn(
-                          "pm-cal-cell @container flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
+                          look("pm-cal-cell"),
+                          "@container flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
                           tint && "bg-panel",
                         )}
                         data-day={interaction ? dayKey(cell.date) : undefined}
@@ -544,7 +567,11 @@ export function MonthView({
                           <span className="flex items-center gap-1 overflow-hidden">
                             {firstOfM && (
                               <span
-                                className="pm-cal-first truncate font-head text-[0.625rem] text-accent-text"
+                                className={cn(
+                                  look("pm-cal-first"),
+                                  "truncate font-head text-[0.625rem] text-accent-text",
+                                  text && "lowercase",
+                                )}
                                 data-no-create={noCreate}
                               >
                                 {monthShort(cell.date)}
@@ -553,10 +580,12 @@ export function MonthView({
                             )}
                             <span
                               className={cn(
-                                "pm-cal-num flex h-5 w-5 shrink-0 items-center justify-center font-num text-xs",
+                                look("pm-cal-num"),
+                                "flex h-5 w-5 shrink-0 items-center justify-center font-num text-xs",
                                 cell.isToday
-                                  ? "rounded-full bg-accent font-medium text-accent-ink"
+                                  ? "bg-accent font-medium text-accent-ink"
                                   : "text-ink2",
+                                text ? "rounded-[var(--radius-sm)]" : "rounded-full",
                               )}
                               data-no-create={noCreate}
                               data-today={cell.isToday ? "" : undefined}
@@ -645,6 +674,7 @@ export function MonthView({
                                 ghost={draftNote(ev)}
                                 declined={isDeclined(ev)}
                                 pieceOf={ev.id}
+                                flat={text}
                                 onClick={
                                   onEventClick && !ev.inert
                                     ? (rect) => onEventClick(ev, rect)
@@ -694,7 +724,8 @@ export function MonthView({
                           className={cn(
                             // The band overlay is pointer-events-none so day cells stay clickable; a band
                             // re-enables its own pointer events to open the event popup.
-                            "pm-ev pm-ev-band absolute overflow-hidden px-1.5 text-[0.6875rem] leading-[0.875rem]",
+                            look("pm-ev pm-ev-band"),
+                            "absolute overflow-hidden px-1.5 text-[0.6875rem] leading-[0.875rem]",
                             onEventClick && `pointer-events-auto cursor-pointer ${eventHover(own)}`,
                             draft !== null
                               ? DRAFT_EVENT_CLASS
@@ -709,7 +740,7 @@ export function MonthView({
                             left: `${leftPct}%`,
                             width: `${widthPct}%`,
                             height: `${heights.band - 2}px`,
-                            background: eventFill(own, color, 20),
+                            background: eventFill(own, color, text ? 14 : 20),
                             borderLeft: b.continuesLeft ? undefined : `3px solid ${color}`,
                             borderTopLeftRadius: b.continuesLeft ? 0 : "var(--radius-sm)",
                             borderBottomLeftRadius: b.continuesLeft ? 0 : "var(--radius-sm)",

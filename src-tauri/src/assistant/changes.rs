@@ -867,16 +867,40 @@ fn tidy(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Whether the person already said no to exactly this, with the thing as it is now.
-fn said_no(conn: &Connection, change: &str, before: Option<&Value>) -> Result<bool> {
+/// Whether the person already said no to this point, with the thing as it is now. Another day for the same
+/// thing is the same point: a plan made every day would ask it again with every day's date.
+fn said_no(conn: &Connection, change: &Change, before: Option<&Value>) -> Result<bool> {
     let noes = rows(
         conn,
-        "WHERE c.state = ?1 AND c.change = ?2",
-        params![REJECTED, change],
+        "WHERE c.state = ?1 AND c.target_id IS ?2",
+        params![REJECTED, change.target().1],
     )?;
-    Ok(noes
-        .iter()
-        .any(|no| difference(no.before.as_ref(), before).is_empty()))
+    Ok(noes.iter().any(|no| {
+        same_point(&no.change, change) && difference(no.before.as_ref(), before).is_empty()
+    }))
+}
+
+/// Whether two changes of one thing would change the same of it. A new task is known by its title.
+fn same_point(a: &Change, b: &Change) -> bool {
+    let set = |c: &Change| -> Option<Vec<String>> {
+        let value = serde_json::to_value(c).ok()?;
+        let given = |v: &Value| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty());
+        let each = value.as_object()?.iter().filter(|(_, v)| given(v));
+        let but_the_day = each.map(|(key, v)| match key.as_str() {
+            "do_start" | "do_end" | "deadline" | "date" => key.clone(),
+            _ => format!("{key}={v}"),
+        });
+        Some(but_the_day.collect())
+    };
+    let title = |c: &Change| match c {
+        Change::AddTask { title, .. } => Some(title.to_lowercase()),
+        _ => None,
+    };
+    let kind = std::mem::discriminant::<Change>;
+    match (title(a), title(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => kind(a) == kind(b) && set(a) == set(b),
+    }
 }
 
 /// Put changes before the person: a new batch, which takes the place of what still waited from the same
@@ -904,7 +928,7 @@ pub fn propose(
         };
         let written = serde_json::to_string(&change).map_err(unreadable)?;
         let again = kept.iter().any(|(_, other, ..)| *other == written);
-        let refused = origin.from.unasked() && said_no(conn, &written, plan.before.as_ref())?;
+        let refused = origin.from.unasked() && said_no(conn, &change, plan.before.as_ref())?;
         if !again && !refused {
             kept.push((change, written, plan, draft));
         }

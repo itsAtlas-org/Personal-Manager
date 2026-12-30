@@ -15,6 +15,8 @@ const COPIED_MS = 1500;
 export interface CopyLinkButtonProps extends Omit<ButtonProps, "children" | "onClick"> {
   /** The link put on the clipboard. */
   url: string;
+  /** What it is called, where it is some other text to take along ("prompt"). */
+  what?: string;
   /** What the link leads to, for its accessible name ("Copy link to the call"), so two of these on
    *  one screen can be told apart without seeing what each sits beside. */
   to?: string;
@@ -22,6 +24,7 @@ export interface CopyLinkButtonProps extends Omit<ButtonProps, "children" | "onC
 
 export function CopyLinkButton({
   url,
+  what = "link",
   to,
   variant = "tertiary",
   size = "sm",
@@ -39,7 +42,7 @@ export function CopyLinkButton({
       variant={variant}
       size={size}
       // The visible words lead the name, so "Copy link" said aloud still finds it.
-      aria-label={to ? `${copied ? "Copied" : "Copy"} link to ${to}` : undefined}
+      aria-label={to ? `${copied ? "Copied" : "Copy"} ${what} to ${to}` : undefined}
       {...rest}
       // `?.`: a webview without a clipboard leaves the button inert rather than throwing, and a
       // refused write leaves it reading "Copy link".
@@ -50,7 +53,7 @@ export function CopyLinkButton({
         )
       }
     >
-      {copied ? "Copied ✓" : "Copy link"}
+      {copied ? "Copied ✓" : `Copy ${what}`}
     </Button>
   );
 }
