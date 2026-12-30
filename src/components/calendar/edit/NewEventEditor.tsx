@@ -79,6 +79,7 @@ import {
   endTimeChoices,
   endsAfterStart,
   firstEndOnItsDate,
+  fitToOutlook,
   followStart,
   guestNotice,
   halfInstant,
@@ -141,6 +142,7 @@ import {
   ZonePanel,
   type Timed,
 } from "./EventFields";
+import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
 import { useRepeatView } from "./useRepeat";
 import { useMailLink } from "../parts/useMailLink";
@@ -243,6 +245,10 @@ const PRIVATE_OFF = "This calendar's sharing doesn't let you make private events
 const organiserLeftText = (address: string) =>
   `${address} organises this event now, so it came off the guest list.`;
 
+/** Said under the calendar when the new event goes to Outlook without some of what it had. */
+const outlookLeftText = (left: readonly string[]) =>
+  `Left out, since Outlook doesn't have it: ${left.join(", ")}.`;
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function NewEventEditor({
@@ -262,8 +268,18 @@ export function NewEventEditor({
   onClose,
 }: Props) {
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
-  const startDraft = handover?.draft ?? seed;
   const startCalendar = handover?.calendarId ?? firstCalendar;
+  // On an Outlook calendar a copy opens without what Outlook doesn't have (`fitToOutlook`); a held
+  // one shows what was sent.
+  const [start] = useState(() => {
+    const draft = handover?.draft ?? seed;
+    return serviceOf(startCalendar).outlook && !handover?.held
+      ? fitToOutlook(draft)
+      : { draft, left: [] };
+  });
+  const startDraft = start.draft;
+  // What going to Outlook left out: said under the calendar until another is picked.
+  const [outlookLeft, setOutlookLeft] = useState<readonly string[]>(start.left);
   const [draft, setDraftState] = useState<EditorFields>(startDraft);
   // The latest draft and calendar, readable synchronously: Save blurs the focused field first, and a
   // date typed but not yet committed commits in that blur, before React re-renders.
@@ -562,7 +578,13 @@ export function NewEventEditor({
     const switched = switchNewKind(was, seed, zone, lengthRef.current, showAsTouched.current);
     // A new event's seed is on the calendar's defaults (`newEventSeed`); a copy's has the original's
     // list, which switching back puts back, as the event editor does.
-    const r = remindersAfterKindSwitch(seed, switched, true, kindResetRef.current);
+    const r = remindersAfterKindSwitch(
+      seed,
+      switched,
+      true,
+      kindResetRef.current,
+      serviceOf(calendarRef.current).outlook,
+    );
     kindResetRef.current = r.reset;
     changeTime(r.draft);
     setRemindersNote(r.note);
@@ -596,6 +618,9 @@ export function NewEventEditor({
     }
     const call = meetOnCalendar(overviewRef.current, target, next, meetTouched.current);
     if (call.meet !== next.meet) next = { ...next, meet: call.meet };
+    const fitted = serviceOf(id).outlook ? fitToOutlook(next) : { draft: next, left: [] };
+    next = fitted.draft;
+    setOutlookLeft(fitted.left);
     setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
     if (next !== was) setDraft(next);
   }
@@ -780,6 +805,8 @@ export function NewEventEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const service = serviceOf(calendarId);
+  const { outlook, say } = service;
   const locked = saving || held !== null;
   const timeOff = deviceZone === null;
   const timeEditable = !locked && !timeOff;
@@ -807,7 +834,7 @@ export function NewEventEditor({
   ];
 
   return (
-    <>
+    <ServiceContext.Provider value={service}>
       <Dialog
         open
         onClose={requestClose}
@@ -843,7 +870,7 @@ export function NewEventEditor({
         <div className="flex flex-col gap-4">
           {banner && (
             <Callout tone={CALLOUT_TONE[banner.tone]} live>
-              {banner.text}
+              {say(banner.text)}
             </Callout>
           )}
 
@@ -866,6 +893,9 @@ export function NewEventEditor({
               shapeOf={shapeOf}
               disabled={locked}
             />
+            {outlookLeft.length > 0 && (
+              <p className="text-xs text-ink3">{outlookLeftText(outlookLeft)}</p>
+            )}
           </div>
 
           <div
@@ -998,6 +1028,7 @@ export function NewEventEditor({
             value={draft.reminders}
             allDay={draft.time.kind === "all_day"}
             calendar={target?.calendar ?? null}
+            isNew
             disabled={locked}
             note={
               remindersNote &&
@@ -1017,16 +1048,18 @@ export function NewEventEditor({
             }}
           />
 
-          <div className="flex flex-col items-start gap-1">
-            <span className="text-sm text-ink2">Colour</span>
-            <EventColorPicker
-              value={draft.colour}
-              calendarColour={colorOf(calendarId)}
-              labelled={false}
-              disabled={locked}
-              onChange={(colour) => setDraft({ ...draftRef.current, colour })}
-            />
-          </div>
+          {!outlook && (
+            <div className="flex flex-col items-start gap-1">
+              <span className="text-sm text-ink2">Colour</span>
+              <EventColorPicker
+                value={draft.colour}
+                calendarColour={colorOf(calendarId)}
+                labelled={false}
+                disabled={locked}
+                onChange={(colour) => setDraft({ ...draftRef.current, colour })}
+              />
+            </div>
+          )}
 
           <div className="flex flex-col gap-1">
             {/* Text, not a label element: the box is a div, which a label can't name. Clicking it
@@ -1050,7 +1083,7 @@ export function NewEventEditor({
                   onMail={mail.open}
                 />
                 <p id={formattingReasonId} className="text-xs leading-relaxed text-ink3">
-                  {reasonText("unsupported_formatting")}
+                  {say(reasonText("unsupported_formatting"))}
                 </p>
               </>
             ) : (
@@ -1083,6 +1116,7 @@ export function NewEventEditor({
               disabled={locked}
               onChange={(visibility) => setDraft({ ...draft, visibility })}
               privateOff={noPrivate}
+              publicOff={outlook}
               // Only a copy of an event that has Google's older choice holds it (C18c).
               confidential={
                 seed.visibility === "confidential" || draft.visibility === "confidential"
@@ -1149,10 +1183,12 @@ export function NewEventEditor({
           onClose();
         }}
       >
-        {unproven
-          ? createText(unproven.outcome, unproven.sent.draft.summary, false).text
-          : "Nothing has been saved to Google yet."}
+        {say(
+          unproven
+            ? createText(unproven.outcome, unproven.sent.draft.summary, false).text
+            : "Nothing has been saved to Google yet.",
+        )}
       </ConfirmDialog>
-    </>
+    </ServiceContext.Provider>
   );
 }

@@ -33,8 +33,8 @@ use crate::people::card::CardDetail;
 use crate::people::fold::{fold_key, value_key};
 use crate::people::{
     self, deletes, outbox, pairs, sources, unreadable, LABELS_PER_PERSON_MAX, PROVIDER_ICLOUD,
-    PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
-    STATE_PENDING_DELETE,
+    PROVIDER_MICROSOFT, PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY,
+    STATE_PENDING_CREATE, STATE_PENDING_DELETE,
 };
 use crate::people_google::map::Snap;
 use crate::people_google::merge::{copy_attr, date_google_lacks, Conflict, Single, LABEL_KIND};
@@ -354,10 +354,12 @@ fn with_own_dates(
         params![about.link],
         |r| r.get(0),
     )?;
-    let own = |attr: &str| provider == PROVIDER_ICLOUD || date_google_lacks(mine, attr);
+    // iCloud and Outlook have no dates for a job at all.
+    let dateless = provider == PROVIDER_ICLOUD || provider == PROVIDER_MICROSOFT;
+    let own = |attr: &str| dateless || date_google_lacks(mine, attr);
     let mut to = theirs.clone();
-    // Nor has iCloud one for a job that has ended: it reads each as a current one.
-    if provider == PROVIDER_ICLOUD {
+    // Nor have they a word for a job that has ended: each reads as a current one.
+    if dateless {
         to.is_current = mine.is_current;
     }
     if to.from_date.is_none() && own("from") {

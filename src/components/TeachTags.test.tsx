@@ -77,17 +77,17 @@ afterEach(cleanup);
 const ROWS = [
   {
     document_id: 1,
-    title: "Chairs Info Sheet",
-    current_tags: ["bimun", "chair"],
+    title: "Garden Info Sheet",
+    current_tags: ["compost", "garden"],
     proposed_tags: ["meeting-notes"],
   },
   {
     document_id: 2,
-    title: "CV Standards",
-    current_tags: ["cv", "placement"],
-    proposed_tags: ["application"],
+    title: "Recipe Standards",
+    current_tags: ["recipe", "raffle"],
+    proposed_tags: ["cooking"],
   },
-  { document_id: 3, title: "Odd one out", current_tags: ["ammun"], proposed_tags: [] },
+  { document_id: 3, title: "Odd one out", current_tags: ["lantern"], proposed_tags: [] },
 ];
 
 beforeEach(() => {
@@ -292,9 +292,9 @@ describe("the proposals", () => {
   it("applies only the rows left ticked", async () => {
     listTagProposals.mockResolvedValue(ROWS);
     await ready();
-    await waitFor(() => expect(screen.getByText("CV Standards")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Recipe Standards")).toBeTruthy());
 
-    fireEvent.click(screen.getByLabelText("Apply the new tags for CV Standards"));
+    fireEvent.click(screen.getByLabelText("Apply the new tags for Recipe Standards"));
     fireEvent.click(screen.getByRole("button", { name: /Apply 2/ }));
     await waitFor(() => expect(commitRetag).toHaveBeenCalledWith([1, 3]));
   });
@@ -302,7 +302,7 @@ describe("the proposals", () => {
   it("writes nothing until the user accepts", async () => {
     listTagProposals.mockResolvedValue(ROWS);
     await ready();
-    await waitFor(() => expect(screen.getByText("Chairs Info Sheet")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Garden Info Sheet")).toBeTruthy());
     expect(commitRetag).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));

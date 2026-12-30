@@ -20,7 +20,7 @@ describe("looksLikeSameTag", () => {
   it("ignores case, spacing and punctuation", () => {
     expect(looksLikeSameTag("meeting-notes", "meeting notes")).toBe(true);
     expect(looksLikeSameTag("MeetingNotes", "meeting-notes")).toBe(true);
-    expect(looksLikeSameTag("chair_application", "chair application")).toBe(true);
+    expect(looksLikeSameTag("boiler_quote", "boiler quote")).toBe(true);
   });
 
   it("catches the simple plural, in either direction", () => {
@@ -35,9 +35,9 @@ describe("looksLikeSameTag", () => {
   it("does not pair genuinely different short words", () => {
     expect(looksLikeSameTag("tax", "fax")).toBe(false);
     expect(looksLikeSameTag("cv", "cs")).toBe(false);
-    expect(looksLikeSameTag("bimun", "ammun")).toBe(false);
+    expect(looksLikeSameTag("tulip", "julep")).toBe(false);
     expect(looksLikeSameTag("spec", "specification")).toBe(false);
-    expect(looksLikeSameTag("research", "recruitment")).toBe(false);
+    expect(looksLikeSameTag("research", "restaurant")).toBe(false);
   });
 
   it("is not fooled by an empty or punctuation-only name", () => {

@@ -58,15 +58,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-calendar": {
     title: "Calendar",
-    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
+    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google or Outlook account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google or Outlook. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. In iCloud, PM moves a mail when you press a folder, and marks it read then; Gmail it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. In iCloud, PM moves a mail when you press a folder, and marks it read then; Gmail and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
   },
   "mail-list": {
     title: "The mail list",
@@ -82,7 +82,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail or iCloud Mail for now.",
+    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
   },
   "nav-people": {
     title: "People",
@@ -138,7 +138,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-import": {
     title: "Importing people",
-    body: "Import from a vCard (.vcf) file, Google Contacts or Apple Contacts; the last two open Settings to link an account. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out.",
+    body: "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out.",
   },
   "people-export": {
     title: "Exporting people",
@@ -158,15 +158,23 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-changes": {
     title: "Changes to check",
-    body: "Things from Google or iCloud Contacts that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's or Use iCloud's, or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
+    body: "Things from Google, iCloud or Outlook Contacts that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's (or iCloud's or Outlook's), or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
   },
   "settings-contacts": {
     title: "Google Contacts",
     body: "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos and a few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
   },
+  "settings-outlook-contacts": {
+    title: "Outlook Contacts",
+    body: "Brings the contacts of a personal, work or school Microsoft account into People. PM only reads them: what you change in PM stays in PM. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open. Contacts in folders of your own come in too. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Reconnect means Microsoft signed PM out; your people are safe. A work or school may have to allow it first.",
+  },
   "settings-gmail": {
     title: "Gmail",
     body: "Reads a Google account's mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+  },
+  "settings-outlook-mail": {
+    title: "Outlook Mail",
+    body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
@@ -735,7 +743,7 @@ export const HELP: Record<string, HelpEntry> = {
   // 1,000 characters (help.test.ts).
   "calendar-view": {
     title: "Your calendar",
-    body: "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for a Google account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
+    body: "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for a Google or Outlook account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
   },
   "calendar-day-list": {
     title: "Everything on a day",
@@ -743,7 +751,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← or k/p back, → or j/n forward, t today; ↑ and ↓ too in Month and Year). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no Google account), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← or k/p back, → or j/n forward, t today; ↑ and ↓ too in Month and Year). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -760,34 +768,34 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. Project links it to a project, only in PM. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and Google tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. Project links it to a project, only in PM. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
     title: "Edit an event",
-    body: "A greyed field says why. Save sends only what you changed and never overwrites something changed in Google meanwhile. PM asks before Google emails guests. You can format the description with its buttons (hover them). Calendar moves the event to another you own; Duplicate makes a copy to change. Switching between all-day and timed resets its own notifications. After a save of one event or one occurrence, Undo (Ctrl+Z, ⌘Z on a Mac) works for a few seconds, unless you changed guests, what they may do, or how it repeats. On an invitation you can change your reply and your own settings; the rest is the organiser's unless they let guests change it.",
+    body: "A greyed field says why. Save sends only what you changed and never overwrites something changed in Google or Outlook meanwhile. PM asks before guests are emailed; Outlook always emails them. You can format the description with its buttons (hover them). Calendar moves the event to another you own; Duplicate makes a copy to change. Switching between all-day and timed resets its own notifications. After a save of one event or one occurrence, Undo (Ctrl+Z, ⌘Z on a Mac) works for a few seconds, unless you changed guests, what they may do, or how it repeats. On an invitation you can change your reply and your own settings; the rest is the organiser's unless they let guests change it.",
   },
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google or Outlook, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
   "calendar-new-task": {
     title: "New task",
-    body: "Adds a task to PM; it never goes to Google. New task is the add button in Agenda, or with no Google account, and behind its arrow elsewhere. In the quick box, switch to Task: it takes the day you picked, not a time. It shows on that day, or on today once that's passed, until done, unless Tasks is hidden in your calendar list. More options opens the task editor, where you can add a project or deadline.",
+    body: "Adds a task to PM; it never goes to a calendar account. New task is the add button in Agenda, or with no account PM can edit, and behind its arrow elsewhere. In the quick box, switch to Task: it takes the day you picked, not a time. It shows on that day, or on today once that's passed, until done, unless Tasks is hidden in your calendar list. More options opens the task editor, where you can add a project or deadline.",
   },
   // A change to a repeating event and its delete both ask here.
   "calendar-choices": {
     title: "Which occurrences",
-    body: "Change a repeating event for this event only, this and the following events, or all of them; a delete offers the same choices. Changing this and the following events makes them a new repeating event in Google, and PM asks whether to move a linked milestone too. A choice that isn't possible says why. PM asks before emailing guests. A delete can be undone for a few seconds (Ctrl+Z, ⌘Z on a Mac).",
+    body: "Change a repeating event for this event only, this and the following events, or all of them; a delete offers the same choices. Changing this and the following events makes them a new repeating event in Google, and PM asks whether to move a linked milestone too. A choice that isn't possible says why. In Outlook, this and the following events isn't possible yet. PM asks before emailing guests. A delete can be undone for a few seconds (Ctrl+Z, ⌘Z on a Mac).",
   },
   // The delete of an event that doesn't repeat (a repeating one asks `calendar-choices`), and Remove
   // on an invitation, repeating or not.
   "calendar-delete": {
     title: "Delete an event",
-    body: "Deletes the event from its calendar in Google, asking first whether to email any guests. Undo works for a few seconds (Ctrl+Z, ⌘Z on a Mac); if you quit PM in that time, nothing is deleted. Deleting a birthday here doesn't change Google Contacts or your Google Account. On an invitation it says Remove: that takes it off your calendar (a repeating one, all of it), and Google tells the organiser you declined.",
+    body: "Deletes the event from its calendar in Google or Outlook, asking first whether to email any guests. Undo works for a few seconds (Ctrl+Z, ⌘Z on a Mac); if you quit PM in that time, nothing is deleted. Deleting a birthday here doesn't change Google Contacts or your Google Account. On an invitation it says Remove: that takes it off your calendar (a repeating one, all of it), and the organiser is told you declined.",
   },
   "calendar-filter": {
     title: "Which calendars show",
@@ -803,7 +811,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-description-format": {
     title: "Format the description",
-    body: "Buttons for bold, italic, underline, bulleted and numbered lists, a link, and remove formatting: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+K and Ctrl+\\ (⌘ instead of Ctrl on a Mac). Pasted or dropped text comes in as words only. Ctrl+click (⌘-click on a Mac) opens a link. If a description has formatting PM can't edit, such as a table, you can replace it with plain text. Nothing changes in Google Calendar until you save.",
+    body: "Buttons for bold, italic, underline, bulleted and numbered lists, a link, and remove formatting: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+K and Ctrl+\\ (⌘ instead of Ctrl on a Mac). Pasted or dropped text comes in as words only. Ctrl+click (⌘-click on a Mac) opens a link. If a description has formatting PM can't edit, such as a table, you can replace it with plain text. Nothing changes in your calendar until you save.",
   },
 
   // Settings
@@ -997,7 +1005,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
-    body: "Your saved Google credentials work for every account, unless you made the project as Personal: that one only lets in the account that made it, so give another account its own project. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add another account under Calendar or Drive, or Link another Gmail account, and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
+    body: "Your saved Google credentials work for every account, unless you made the project as Personal: that one only lets in the account that made it, so give another account its own project. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add a Google account and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
   },
   "connectors-google-client": {
     title: "Google sign-in (one-time setup)",
@@ -1005,7 +1013,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-microsoft-client": {
     title: "Microsoft sign-in (one-time setup)",
-    body: "Your own Microsoft (Azure) app's client ID, pasted once and shared by OneDrive and Outlook Calendar. It stays in your keychain; there's no secret. It connects nothing by itself: add each account next.",
+    body: "Your own Microsoft (Azure) app's client ID, pasted once and shared by OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail. It stays in your keychain; there's no secret. It connects nothing by itself: add each account next.",
   },
   "connectors-ics": {
     title: "Calendar subscription (iCal)",
@@ -1028,9 +1036,13 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Calendar editing",
     body: "Lets PM create, change, move and delete events on this Google account that you're allowed to edit, reply to invitations, and more. Google asks for permission: tick both boxes, seeing calendars and changing events. 'Turn off editing' stops PM using it at once. Google keeps the permission until you disconnect the account here (or, if Drive or backups still use it, remove PM at myaccount.google.com/permissions). Reconnecting the account turns editing off.",
   },
+  "settings-calendar-editing-microsoft": {
+    title: "Calendar editing",
+    body: "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars. Outlook always emails an event's guests about a change, so PM says who before you save. PM can't change calendars shared with you. 'Turn off editing' stops PM using it at once. Reconnecting the account turns editing off.",
+  },
   "settings-calendar-microsoft": {
     title: "Outlook Calendar",
-    body: "Sign in to Microsoft with your own app registration, the same one OneDrive uses, then pick which calendars PM shows, answers questions from and uses for 'Due soon'. PM can't change them. Tokens stay in your keychain.",
+    body: "Sign in to Microsoft with your own app registration, the same one OneDrive uses, then pick which calendars PM shows, answers questions from and uses for 'Due soon'. PM only reads them unless you turn on editing for an account. Tokens stay in your keychain.",
   },
   "settings-drive": {
     title: "Google Drive",
