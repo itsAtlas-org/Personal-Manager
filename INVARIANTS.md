@@ -88,7 +88,8 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
 (`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. The file is written first and put back if the rows can't follow, under the DB guard and the
+never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
