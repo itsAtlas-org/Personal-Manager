@@ -882,7 +882,8 @@ Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) 
 `google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
 alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
 calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, the one that can in an iCloud
-calendar), and the webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+calendar), and the webview's wrappers are imported only by the editor's hook. The one other thing that writes is a mod's list
+the user turned on (below), through that same path, with a hook of its own. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.
 `scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
@@ -895,10 +896,24 @@ model path that builds a Calendar URL and sends it with the stored token. None w
 PM's model calls also have no tools today, which is the other half of this guarantee.
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
-to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
+to the fence's `WRITE_COMMANDS` (or `MOD_SYNC_COMMANDS`) and the ESLint rule with its wrapper (the fence fails until it is),
 and sends through `google_io`, `outlook_io` or `icloud_events`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
+
+**A mod's list in Google Calendar (#1405) is written by PM, never by the mod.** A mod of Atlas's own that
+holds `calendar.sync` hands PM a list (a name, a day, how often it repeats, a few short lines) and is told
+what changed in Google. It names no calendar and no event, and it can't start a sync. The user turns it on
+in PM's own window (`SyncCalendarWindow.tsx`), which picks the calendar and shows every event as it will be
+written; the yes carries a digest of what was shown, and a list that differs by then writes nothing.
+`mod_calendar_sync.rs` holds the rules and sends nothing. `calendar_edit/mod_sync.rs` sends, through the
+same `google_io` and the same checks as the editor (the account's editing choice, a fresh copy and its
+version first). PM changes and deletes only events that carry its own mark for that mod, and events the
+user ticked in that window; one the user ticked is never deleted. A change made in Google is offered to the
+mod's page and never applied by itself, and more than a few deletes at once wait for a yes. The commands
+are the fence's `MOD_SYNC_COMMANDS`, and their wrappers belong to `useModCalendarSync.ts` alone, which may
+name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` from naming the sending
+half. No model is involved.
 
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
@@ -2060,17 +2075,30 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   list names the mail.
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
-- **It is only words.** PM keeps a mail's text, never its page: no picture is loaded, so a sender can't see that
-  a mail was read, and what the page hides from its reader is dropped. A link shows the address it goes to.
-  Files are named and not fetched.
+- **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
+  reader is dropped from it. Files are named and not fetched.
+- **How it looks is drawn by PM, never handed to a browser.** Opening a mail asks the mailbox for its page.
+  `mail/page.rs` reads it letter by letter and makes a tree of its own from lists of elements, attributes and
+  styles; what isn't on a list isn't in the tree: no script, form or frame, nothing that gets out of its place, no
+  address but a link's. `MailPage.tsx` draws the tree element by element (I-23) by lists of its own, in a shadow
+  root and a box that cuts off what hangs over its edge. A link opens in the browser and nowhere else, and PM says
+  where it goes when it is pointed at. The pages of the last few mails are in memory while PM is unlocked, and
+  nowhere else.
+- **No picture is fetched from the web before the person asks**, since fetching one can tell the sender that the
+  mail was opened. They ask by a press for one mail, or once for a sender (`mail_pictures_from`, in the encrypted
+  store and in no backup); for Spam, not at all. The window names a mail and the number of a picture, never an
+  address, and `web_picture.rs` fetches it over https from the public internet with nothing about the person.
+  Pictures of a pixel or two are left out altogether. The window's own CSP lets it load nothing from the web.
 
 **Why.** Mail is other people's letters and the key to everything else a person has: a reset link is in there.
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
-`commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
-that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
+`commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`src/components/mail/MailPage.tsx`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`.
+Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a
+model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---

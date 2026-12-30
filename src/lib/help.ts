@@ -70,11 +70,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
   "mail-list": {
     title: "The mail list",
-    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
   },
   "mail-file": {
     title: "Filing a mail",
@@ -90,7 +90,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. Words only shows just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+  },
+  "mail-pictures": {
+    title: "Pictures in a mail",
+    body: "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on, and you can take it back. In Spam they stay off. Tiny pictures that only report back are left out.",
   },
   "nav-people": {
     title: "People",

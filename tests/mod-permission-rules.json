@@ -1,6 +1,6 @@
 {
   "about": "Which permissions a manifest may ask for, and which it may ask for together, as every verifier must answer: package.rs (permission_fault), scripts/pack-mod.mjs (permissionFault) and, through it, scripts/check-mods.mjs. Read by the tests of all three. 'contributions' names the ones the case's manifest has, none if left out. 'says' is part of the refusal's sentence, the same on both sides.",
-  "firstPartyOnly": ["map.tiles", "people.places"],
+  "firstPartyOnly": ["map.tiles", "people.places", "calendar.sync"],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles"],
   "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
   "aLaterPermission": "photos.read",
@@ -21,6 +21,11 @@
       "contributions": ["calendar.overlay"]
     },
     { "tier": "first", "permissions": [], "contributions": ["voice.input", "help"] },
+    {
+      "tier": "first",
+      "permissions": ["storage", "ui.tab", "calendar.pick", "calendar.sync"],
+      "contributions": ["nav.tab", "calendar.overlay"]
+    },
     { "tier": "second", "permissions": ["storage", "documents.text", "internet"] },
     {
       "tier": "third",
@@ -29,6 +34,16 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "calendar.sync"],
+      "says": "only an Atlas mod may ask for \"calendar.sync\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["storage", "calendar.sync"],
+      "says": "only an Atlas mod may ask for \"calendar.sync\""
+    },
     {
       "tier": "second",
       "permissions": ["storage", "map.tiles"],

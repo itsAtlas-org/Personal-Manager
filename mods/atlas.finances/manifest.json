@@ -1,0 +1,83 @@
+{
+  "id": "atlas.finances",
+  "name": "Finances",
+  "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
+  "version": "1.3.0",
+  "apiVersion": { "min": "1.6", "target": "1.6" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    {
+      "id": "storage",
+      "why": "Keeps your subscriptions, and the payments from statements you add, in your vault, and puts their dates on PM's Calendar."
+    },
+    { "id": "ui.tab", "why": "Shows your subscriptions in a tab of their own." },
+    {
+      "id": "calendar.pick",
+      "why": "Brings in the subscriptions you already have in a calendar. PM shows you the list, and Finances gets only what you tick."
+    },
+    {
+      "id": "calendar.sync",
+      "why": "Lets PM keep your subscriptions in your Google Calendar, once you turn that on. PM asks first and does the writing."
+    }
+  ],
+  "contributions": {
+    "nav.tab": { "label": "Finances" },
+    "calendar.overlay": { "label": "Finances" },
+    "help": [
+      {
+        "id": "finances-totals",
+        "title": "What it comes to",
+        "body": "Every subscription you still have, added up for a month and for a year. A yearly one counts as a twelfth of its price each month, and a weekly one as a little over four charges.\nAmounts in different currencies are never added together: each has a line of its own."
+      },
+      {
+        "id": "finances-subscriptions",
+        "title": "Your subscriptions",
+        "body": "Each has a name, what it costs, how often, and the day of the next charge. You type them in, or bring them in from a calendar. Finances works out the days after that. One charged on the 31st is charged on the last day of a shorter month.\nIf you have to cancel some days ahead, say how many, and the last day to cancel is shown too.\nPress Mark stopped when you have cancelled one. It is kept in a list of its own and no longer counted, and you can start it again.\nFinances never talks to a bank, a shop or any website. What you type stays in your vault and travels with a backup."
+      },
+      {
+        "id": "finances-import",
+        "title": "From a calendar",
+        "body": "If you already keep subscriptions in a calendar, press Bring in from a calendar. PM opens a list of its own: pick the calendar, tick the events that are subscriptions and hand them over. Yearly ones are in it too.\nFinances gets only the ticked ones: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.\nA calendar doesn't say what something costs, so what you brought in waits at the top until you have typed the amount. Nothing changes in the calendar itself."
+      },
+      {
+        "id": "finances-statements",
+        "title": "Bank statements",
+        "body": "Download a statement from your bank as a CSV file and press Add a bank statement. The first time, say which column is the date, the amount and so on. Finances remembers it for that bank's next file. It shows what it read before you add it.\nFiles may overlap: a payment that is here already isn't counted again. Keep each account under a name of its own. Two payments that look exactly alike on one day are both kept.\nLines without a date, such as payments that aren't booked yet, are left out. Add a later file and they come in then.\nThe file is read in this tab and not kept. The payments stay in your vault, travel with a backup, and are left out of what PM's assistant may read. Nothing goes to your bank, and Finances never signs in there."
+      },
+      {
+        "id": "finances-found",
+        "title": "What looks like a subscription",
+        "body": "Finances looks for the same payee, about the same amount and an even pace: three payments a month apart, say, or two a year apart. What has stopped by the end of your statements isn't shown.\nIt adds nothing by itself. Press Add, or Change first to put the name or the day right. Not one takes it away for good.\nNo AI model is involved: it only counts days and compares names."
+      },
+      {
+        "id": "finances-calendar",
+        "title": "On PM's Calendar",
+        "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. A day that is in Google Calendar too shows once.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
+      },
+      {
+        "id": "finances-google",
+        "title": "In Google Calendar",
+        "body": "PM can keep your subscriptions in a Google calendar of yours, so they are on your phone. It is off until you turn it on. PM opens a window of its own, where you pick the calendar and see every event before anything is written. Each subscription becomes one repeating event, with the amount, the days to cancel and your note in its description. Turn on Leave the amounts out there and the amount stays in PM.\nPM writes, never Finances, and Finances isn't told which calendar you chose. PM changes and deletes only the events it made. If a subscription came from an event of your own, you can have PM add its words to that one; it leaves the rest of it alone and never deletes it.\nWhen somebody changes one of these events in Google, it shows here under Changed in Google Calendar. Use this takes the change over, Keep mine writes yours back. Nothing changes until you choose.\nMark a subscription stopped, or delete it, and its event goes from Google Calendar, the past days of it too. To stop altogether, open the window and turn it off: the events can stay or go."
+      }
+    ]
+  },
+  "data": {
+    "keys": [
+      { "key": "subscriptions", "class": "content" },
+      { "key": "waiting", "class": "content" },
+      { "key": "settings", "class": "content" },
+      { "key": "private-payments", "class": "content" },
+      { "key": "private-statements", "class": "content" }
+    ]
+  },
+  "entry": { "page": "app/index.html" },
+  "answersSuspend": true,
+  "engines": { "frame": true }
+}

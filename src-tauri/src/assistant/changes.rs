@@ -573,6 +573,7 @@ const TASKS: Aftermath = Aftermath {
     briefing: false, // `tasks::announce_changed` nudges it
     tasks: true,
     overlays: false,
+    calendar_sync: false,
     focus: false,
 };
 
@@ -1091,6 +1092,7 @@ const NOTHING: Aftermath = Aftermath {
     briefing: false,
     tasks: false,
     overlays: false,
+    calendar_sync: false,
     focus: false,
 };
 

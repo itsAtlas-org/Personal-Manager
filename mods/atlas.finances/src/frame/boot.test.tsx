@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The page starts: it says why it can't when it can't, wears PM's theme from its first draw, and lets
+// the store finish writing before it tells PM it may take the frame down. A frame has no `localStorage`
+// (reading it throws), so none of this may depend on it.
+
+import { act, cleanup, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { HostError, type ModHost } from "../../../../src/kit/host";
+import { connectPm } from "../lib/pm";
+import { memoryPm, sub } from "../testing";
+import { boot, NO_ANSWER, NOT_FRAMED, STARTING } from "./boot";
+
+const THEME = { vars: { "--bg": "oklch(0.2 0 0)" }, mode: "light", system: "daybook" };
+const storage = Object.getOwnPropertyDescriptor(window, "localStorage");
+
+beforeEach(() => {
+  document.body.innerHTML = '<div id="root"></div>';
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    },
+  });
+});
+const leave = () => act(() => void window.dispatchEvent(new Event("pagehide")));
+afterEach(() => {
+  leave();
+  cleanup();
+  connectPm(null);
+  if (storage) Object.defineProperty(window, "localStorage", storage);
+});
+
+const connect = (answer: () => Promise<ModHost>) =>
+  boot({ doc: document, win: window, connect: answer });
+
+async function start() {
+  const pm = await memoryPm({
+    seed: { subscriptions: { v: 1, items: [sub()] } },
+    answers: { "theme.get": THEME },
+  });
+  await act(async () => {
+    await connect(async () => pm.host);
+    await pm.quiet();
+  });
+  return pm;
+}
+
+describe("boot", () => {
+  it("draws the page in PM's theme, with what is kept", async () => {
+    await start();
+    expect(document.documentElement.style.getPropertyValue("--bg")).toBe("oklch(0.2 0 0)");
+    expect(screen.getByRole("heading", { name: "Example Music" })).toBeTruthy();
+  });
+
+  it("says it is starting until PM answers, then says why it can't start", async () => {
+    let fail: (error: Error) => void = () => {};
+    const pending = connect(() => new Promise((_, reject) => (fail = reject)));
+    expect(document.body.textContent).toBe(STARTING);
+    fail(new HostError("not-framed", "No PM."));
+    expect(await pending).toBeNull();
+    expect(document.body.textContent).toBe(NOT_FRAMED);
+
+    expect(await connect(() => Promise.reject(new HostError("no-port", "Late.")))).toBeNull();
+    expect(document.body.textContent).toBe(NO_ANSWER);
+  });
+
+  it("answers a suspend only once what is being stored has been tried", async () => {
+    const pm = await start();
+    let written = () => {};
+    pm.answer("storage.set", () => new Promise((done) => (written = () => done({ revision: 2 }))));
+    await act(async () => {
+      screen.getByRole("button", { name: "Mark Example Music as stopped" }).click();
+      await pm.quiet();
+    });
+    pm.emit("lifecycle.suspend");
+    await pm.quiet();
+    expect(pm.pm.stats.flushes).toBe(0);
+    await act(async () => {
+      written();
+      await pm.quiet();
+    });
+    expect(pm.pm.stats.flushes).toBe(1);
+  });
+
+  it("takes the page down when the frame goes", async () => {
+    await start();
+    leave();
+    expect(document.querySelector("main")).toBeNull();
+  });
+});

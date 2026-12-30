@@ -35,6 +35,9 @@ a read of the contacts of a Microsoft account you link for People (from Microsof
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
 you turn on filing for that account; then PM also changes what you press: a mail moved to a label, a label made),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
+the web pictures of a mail when you press Show pictures, or of every mail from a sender you said so for (from
+wherever the sender keeps them, over https, with no cookie and nothing about you or PM; that site sees your
+internet address and that the picture was fetched, which can tell the sender that you opened the mail),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -285,9 +288,12 @@ can move a mail to another folder of the same account (and marks it read there i
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
 computer by counting where mail like it went before, and nothing moves until you press. It keeps who
 wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open
-the mail. Junk, deleted mail and drafts are left alone. A mail is shown as plain text: no picture or page is loaded,
-so a sender can't tell that you read it, what a page hides from its reader is dropped, each link shows the address
-it really goes to, and files are only named. Mail is in no backup and no export, and no model, mod or connected app
+the mail. Spam, deleted mail and drafts are in folders of their own, and in no other list or search. How a mail looks is asked
+of the mailbox when you open it and is not stored. PM never gives a sender's page to a browser: it draws its own
+from a short list of elements and styles, with no script, form or frame in it. Pictures from the web stay off until
+you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
+sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
+files are only named. Mail is in no backup and no export, and no model, mod or connected app
 gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).

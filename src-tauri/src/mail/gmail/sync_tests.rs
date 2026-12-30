@@ -149,7 +149,16 @@ impl Gmail {
         let has = |l: &Letter, label: &str| l.labels.iter().any(|x| x == label);
         match path {
             "labels" => {
-                let own = ["INBOX", "SENT", "UNREAD", "STARRED", "TRASH", "IMPORTANT"];
+                let own = [
+                    "INBOX",
+                    "SENT",
+                    "DRAFT",
+                    "SPAM",
+                    "TRASH",
+                    "UNREAD",
+                    "STARRED",
+                    "IMPORTANT",
+                ];
                 let mut all: Vec<Value> = own
                     .iter()
                     .map(|l| json!({"id": l, "name": l, "type": "system"}))
@@ -167,7 +176,10 @@ impl Gmail {
                     get("q").map(|q| q.strip_prefix("after:").unwrap().parse().unwrap());
                 let mut found: Vec<&Letter> = letters
                     .iter()
-                    .filter(|l| !has(l, "TRASH") && !has(l, "SPAM"))
+                    .filter(|l| {
+                        get("includeSpamTrash") == Some("true")
+                            || !has(l, "TRASH") && !has(l, "SPAM")
+                    })
                     .filter(|l| get("labelIds").is_none_or(|x| has(l, x)))
                     .filter(|l| since.is_none_or(|s| l.at >= s))
                     .collect();
@@ -404,13 +416,20 @@ async fn a_mailbox_is_read_once_and_each_mail_stands_once() {
     let (mail, at) = store::mail(&store.conn, old.id).unwrap().unwrap();
     assert!(mail.text.is_none());
     assert_eq!(at.unwrap().remote_id.as_deref(), Some("a1"));
-    // The recent ones in full, the old one by its headers alone, and the draft and the spam not at all.
-    assert_eq!(gmail.asked_for("format=full"), 3);
-    assert_eq!(gmail.asked_for("format=metadata"), 1);
+    // The recent ones in full, the old one and the spam by their headers alone.
+    assert_eq!(gmail.asked_for("format=full"), 4);
+    assert_eq!(gmail.asked_for("format=metadata"), 2);
+    // Spam and drafts are in their own folders, and in no other list.
+    assert_eq!(subjects(&store, folder(&store, "Spam")), ["You won"]);
     assert_eq!(
-        gmail.asked_for("messages/a5") + gmail.asked_for("messages/a6"),
-        0
+        subjects(&store, folder(&store, "Drafts")),
+        ["Half a thought"]
     );
+    assert!(subjects(&store, folder(&store, "Bin")).is_empty());
+    let starred = Scope::Flagged {
+        source_id: SOURCE.into(),
+    };
+    assert_eq!(subjects(&store, starred), ["Boiler"]);
 
     // Nothing happened since: two small questions, and nothing to show.
     let told = store.told.get();
@@ -440,7 +459,10 @@ async fn what_happens_at_gmail_happens_here() {
     );
     let filed = &rows(&store, folder(&store, "Boat"))[0];
     assert!(!filed.unread && !filed.flagged);
-    // Only the two that are new here: not the one that went to the bin, nor the one already gone again.
+    assert_eq!(subjects(&store, folder(&store, "Bin")), ["Winter storage"]);
+    assert!(subjects(&store, folder(&store, "Spam")).is_empty());
+    // Only the new one and the one that is no spam after all: not the one that went to the bin, nor the
+    // one already gone again.
     assert_eq!(gmail.asked_for("format=full"), 2);
 
     // Read in PM, then marked unread at Gmail: unread again.
@@ -482,7 +504,7 @@ async fn a_label_made_a_moment_ago_and_one_that_went() {
     gmail.labels.borrow_mut().remove(1);
     read(&store, &gmail).await.unwrap();
     assert_eq!(subjects(&store, folder(&store, "All mail"))[0], "Tickets");
-    assert_eq!(store::folder_rows(&store.conn).unwrap()[SOURCE].len(), 4);
+    assert_eq!(store::folder_rows(&store.conn).unwrap()[SOURCE].len(), 7);
 }
 
 #[tokio::test(start_paused = true)]
@@ -510,18 +532,27 @@ async fn where_the_history_was_forgotten_the_lists_are_compared() {
 async fn a_pass_that_stops_leaves_what_it_got_and_the_next_goes_on() {
     let (store, gmail) = (a_store(), a_mailbox());
     // Refused in the middle of the mails.
-    gmail.refuse_after.set(Some((13, 429)));
+    gmail.refuse_after.set(Some((17, 429)));
     assert_eq!(read(&store, &gmail).await, Err(MailError::Busy));
-    let got = rows(&store, Scope::Everything).len();
-    assert!((1..4).contains(&got), "{got}");
+    let copied = || -> usize {
+        store
+            .conn
+            .query_row("SELECT COUNT(*) FROM mail_messages", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap() as usize
+    };
+    let got = copied();
+    assert!((1..6).contains(&got), "{got}");
     gmail.refuse_after.set(None);
     // New mail comes before the rest of the old.
     gmail.letter("b1", "2026-12-29", "Tickets", &["INBOX"]);
     read(&store, &gmail).await.unwrap();
     assert_eq!(rows(&store, Scope::Everything).len(), 5);
+    assert_eq!(copied(), 7);
     assert_eq!(
         gmail.asked_for("format=full") + gmail.asked_for("format=metadata"),
-        5 - got
+        7 - got
     );
 
     // Its time is up at once: it says that there is more.
@@ -733,4 +764,76 @@ async fn an_empty_page_is_an_answer() {
     gmail.answers_oddly("messages/a1", 204, "");
     let e = client.mail("a1", Much::Whole).await.unwrap_err();
     assert!(e.words().contains("mail-missing"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_out_of_the_way_is_in_its_own_folder_alone() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    read(&store, &gmail).await.unwrap();
+    let labels = |store: &TestStore| -> i64 {
+        let sql = "SELECT COUNT(*) FROM mail_labels l JOIN mail_messages m ON m.id = l.message_id \
+                    WHERE m.remote_id = 'a2'";
+        store.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(labels(&store), 2);
+    // Gmail leaves a deleted mail its labels. Here nothing that reads a label may meet it.
+    gmail.happen("a2", &["TRASH"], &[]);
+    read(&store, &gmail).await.unwrap();
+    assert_eq!(labels(&store), 0);
+    assert_eq!(subjects(&store, folder(&store, "Bin")), ["Winter storage"]);
+    assert_eq!(subjects(&store, folder(&store, "Boat")), ["Old plans"]);
+    // A star put on it there is seen, and a label is not.
+    gmail.happen("a2", &["STARRED", "SENT"], &[]);
+    read(&store, &gmail).await.unwrap();
+    assert!(rows(&store, folder(&store, "Bin"))[0].flagged);
+    assert_eq!(labels(&store), 0);
+    // Out again, with the labels it has at Gmail.
+    gmail.happen("a2", &[], &["TRASH", "SENT"]);
+    read(&store, &gmail).await.unwrap();
+    assert_eq!(labels(&store), 2);
+    assert_eq!(
+        subjects(&store, Scope::Inboxes),
+        ["Boiler", "Winter storage"]
+    );
+    // For good: gone from the bin too.
+    gmail.happen("a2", &["TRASH"], &["INBOX"]);
+    gmail.delete("a2");
+    read(&store, &gmail).await.unwrap();
+    assert!(subjects(&store, folder(&store, "Bin")).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_lists_say_what_is_in_the_bin_where_the_history_was_forgotten() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    read(&store, &gmail).await.unwrap();
+    gmail.happen("a2", &["TRASH"], &["INBOX"]);
+    gmail.happen("a6", &["INBOX"], &["SPAM"]);
+    gmail.happen("a4", &["SPAM"], &["UNREAD"]);
+    gmail.forgotten.set(gmail.history.borrow().len());
+    read(&store, &gmail).await.unwrap();
+    assert_eq!(subjects(&store, folder(&store, "Bin")), ["Winter storage"]);
+    assert_eq!(subjects(&store, folder(&store, "Spam")), ["Boiler"]);
+    assert!(!rows(&store, folder(&store, "Spam"))[0].unread);
+    assert_eq!(subjects(&store, Scope::Inboxes), ["You won"]);
+}
+
+/// An account that was read before PM kept spam, the bin and drafts gets them, and nothing twice.
+#[tokio::test(start_paused = true)]
+async fn an_account_from_before_gets_its_spam_and_drafts() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    read(&store, &gmail).await.unwrap();
+    let listed = Client::new(&gmail).labels().await.unwrap();
+    let home = store::put_labels(&store.conn, SOURCE, &listed)
+        .unwrap()
+        .home;
+    let mut standing = store::standing(&store.conn, home).unwrap();
+    assert!(standing.whole && standing.away);
+    standing.away = false;
+    store::put_standing(&store.conn, home, &standing).unwrap();
+    let sql = "DELETE FROM mail_messages WHERE remote_id IN ('a5', 'a6')";
+    store.conn.execute(sql, []).unwrap();
+    read(&store, &gmail).await.unwrap();
+    assert_eq!(subjects(&store, folder(&store, "Spam")), ["You won"]);
+    assert_eq!(subjects(&store, folder(&store, "Drafts")).len(), 1);
+    assert_eq!(gmail.asked_for("messages/a"), 2);
 }
