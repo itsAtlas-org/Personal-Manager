@@ -37,11 +37,20 @@ pub trait Store {
 }
 
 /// What a pass came to.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
     pub changed: bool,
     /// Its time ran out with more to read.
     pub more: bool,
+    pub left_out: LeftOut,
+}
+
+/// The mails of an account that PM couldn't make sense of and went past.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LeftOut {
+    pub mails: usize,
+    /// What was wrong with the last of them ([`crate::mail::gmail::Odd::code`]).
+    pub code: String,
 }
 
 /// Read the account behind a signed-in `client`.
