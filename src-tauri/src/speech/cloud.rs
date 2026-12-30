@@ -198,7 +198,7 @@ fn may_ask_again(e: &Error) -> bool {
 }
 
 /// A failure, for somebody who was speaking.
-fn said(by: CloudProvider, e: &Error) -> Trouble {
+pub(crate) fn said(by: CloudProvider, e: &Error) -> Trouble {
     let company = by.display_name();
     let Some(f) = e.provider_failure() else {
         return Trouble::Other(e.to_string());

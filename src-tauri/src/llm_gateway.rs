@@ -2600,7 +2600,8 @@ fn attempt<'a, T: 'a>(
     attempt_on(arm.provider, model, call)
 }
 
-async fn attempt_on<T>(
+/// [`attempt`] for what is no request to a model of a list. Asks no daily limit.
+pub(crate) async fn attempt_on<T>(
     provider: CloudProvider,
     model: Option<&str>,
     call: impl std::future::Future<Output = Result<T>>,

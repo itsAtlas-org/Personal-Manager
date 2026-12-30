@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::cloud_openai;
 use crate::error::{Error, FailureClass, Result};
-use crate::llm_gateway::CloudProvider;
+use crate::llm_gateway::{attempt_on, CloudProvider};
 use crate::openrouter::{Completion, Usage};
 use crate::speech::line::{self, Event, Line, Protocol};
 
@@ -56,7 +56,10 @@ pub(crate) fn well_formed(key: &str) -> bool {
 /// Whether ElevenLabs lets this key turn speech into words, by opening a line and saying nothing: that costs
 /// nothing, and asks for no other permission than the one PM needs.
 pub(crate) async fn check(key: &str) -> Result<()> {
-    Line::open(&LIVE, key, None).await.map(drop)
+    let line = Line::open(&LIVE, key, None);
+    attempt_on(CloudProvider::ElevenLabs, Some(LIVE_MODEL), line)
+        .await
+        .map(drop)
 }
 
 /// The words in a recording of `seconds`. ONE request; the caller has asked the daily limit.

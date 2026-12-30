@@ -19,7 +19,7 @@ use crate::mods;
 use crate::mods::voice::{self, Switch};
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
-use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
+use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Recorder};
@@ -214,9 +214,12 @@ pub async fn save_voice_key(key: String) -> Result<()> {
         Ok(())
     })
     .await?;
-    elevenlabs_speech::check(key.expose())
-        .await
-        .map_err(|e| Error::Other(format!("Not saved. {e}")))?;
+    elevenlabs_speech::check(key.expose()).await.map_err(|e| {
+        Error::Other(format!(
+            "Not saved. {}",
+            said(CloudProvider::ElevenLabs, &e)
+        ))
+    })?;
     crate::blocking::spawn_blocking_result("voice", move || {
         secrets::set_elevenlabs_key(key.expose())
     })
