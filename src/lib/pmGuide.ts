@@ -78,6 +78,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["mail-", "tab/mail"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
+  ["event-reminders", "tab/focus"],
   ["project-", "tab/focus"],
   ["dev-", "tab/dev"],
   ["sidebar-", ""],
@@ -86,6 +87,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
 
   ["settings-contacts", connector(CONNECTOR_ANCHORS.google)],
   ["settings-apple-", connector(CONNECTOR_ANCHORS.apple)],
+  ["settings-icloud-drive", connector(CONNECTOR_ANCHORS.apple)],
   ["settings-gmail", connector(CONNECTOR_ANCHORS.google)],
   ["settings-calendar-google", connector(CONNECTOR_ANCHORS.google)],
   ["settings-calendar-editing", connector(CONNECTOR_ANCHORS.google)],

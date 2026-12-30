@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Who is coming to a calendar event, and when PM reminds of it: thin commands over `crate::event_kept`
+//! (what is kept) and `crate::people::on_events` (the names). Not calendar writes (I-22): nobody is invited
+//! and nothing leaves PM, so any event has them, a read-only one too, with editing on or off.
+//!
+//! All of them for the main window and the pop-out Calendar, which shows the same event. Not model-path code:
+//! what they answer names the user's contacts.
+
+use tauri::{AppHandle, State, Window};
+
+use super::shared::{require_people_window, resolve_zone};
+use crate::error::Result;
+use crate::event_kept;
+use crate::event_projects::Reach;
+use crate::people::on_events::{self, DueReminder, EventKept};
+use crate::{clock, AppState};
+
+/// Who is coming to the event in the open panel, and its reminder.
+#[tauri::command]
+pub fn event_kept(
+    window: Window,
+    state: State<'_, AppState>,
+    event_id: String,
+) -> Result<EventKept> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    on_events::describe(&conn, &event_kept::mirrored(&conn, &event_id)?)
+}
+
+/// Put somebody on an event, or take them off (`coming`), every time it repeats or this once. Resolves to
+/// how the panel reads now.
+#[tauri::command]
+pub fn put_person_on_event(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    event_id: String,
+    person: i64,
+    coming: bool,
+    reach: Reach,
+) -> Result<EventKept> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    let ev = event_kept::mirrored(&conn, &event_id)?;
+    event_kept::set_person(&conn, &ev, person, coming, reach)?;
+    let now = on_events::describe(&conn, &ev)?;
+    drop(conn);
+    event_kept::announce_changed(&app);
+    Ok(now)
+}
+
+/// Remind of an event so many days before it (0: on the day), or not (`None`).
+#[tauri::command]
+pub fn remind_of_event(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    event_id: String,
+    days: Option<i64>,
+    reach: Reach,
+) -> Result<EventKept> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    let ev = event_kept::mirrored(&conn, &event_id)?;
+    event_kept::set_remind(&conn, &ev, days, reach)?;
+    let now = on_events::describe(&conn, &ev)?;
+    drop(conn);
+    event_kept::announce_changed(&app);
+    Ok(now)
+}
+
+/// What an event was made with, once its calendar has it: `made` is the UID its create answered with.
+#[tauri::command]
+pub fn keep_for_new_event(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    made: String,
+    people: Vec<i64>,
+    days: Option<i64>,
+) -> Result<()> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    event_kept::keep_new(&conn, &made, &people, days)?;
+    drop(conn);
+    event_kept::announce_changed(&app);
+    Ok(())
+}
+
+/// The reminders due today, with who is coming.
+#[tauri::command]
+pub fn due_event_reminders(window: Window, state: State<'_, AppState>) -> Result<Vec<DueReminder>> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    let zone = resolve_zone(&conn);
+    on_events::due(&conn, &clock::today_sql_in(zone), zone)
+}
+
+/// "Got it" on a reminder: quiet until the event's next time, if it has one.
+#[tauri::command]
+pub fn dismiss_event_reminder(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    event_id: String,
+) -> Result<()> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    let ev = event_kept::mirrored(&conn, &event_id)?;
+    event_kept::seen(&conn, &ev, resolve_zone(&conn))?;
+    drop(conn);
+    event_kept::announce_changed(&app);
+    Ok(())
+}

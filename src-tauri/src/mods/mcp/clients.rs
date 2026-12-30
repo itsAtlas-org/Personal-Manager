@@ -37,6 +37,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::device::{self, PairedClient, MAX_CLIENTS_PER_VAULT};
+use super::writes::MILESTONES;
 use super::{Fault, ASK, READS, SCOPES};
 use crate::mods::api::ModError;
 use crate::mods::devmode::Here;
@@ -162,6 +163,12 @@ pub fn mint(
     if scopes.iter().any(|s| s == ASK) && !scopes.iter().any(|s| READS.contains(&s.as_str())) {
         return Err(Fault::Refused(
             "Choose what the app may read too. The assistant answers it from that alone.",
+        ));
+    }
+    // A milestone is named by its project, so without that tick there is none to add or change.
+    if scopes.iter().any(|s| s == MILESTONES) && !scopes.iter().any(|s| s == "projects.read") {
+        return Err(Fault::Refused(
+            "Choose Projects and milestones too. Without it the app can't tell which one it changes.",
         ));
     }
     // A pairing whose row is gone (the app was revoked from another computer sharing the vault, or a

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The tools the MCP server offers, and the registry that says which scope each needs (Mods spec 1.16):
-//! five that read, and two that go to the assistant ([`super::to_assistant`]). None changes anything of the
-//! person's: `suggest` leaves a line that waits for their yes. A test holds the list to these names.
+//! five that read, and two that go to the assistant ([`super::to_assistant`]). None of these changes anything of
+//! the person's: `suggest` leaves a line that waits for their yes. The four that change a task or a milestone are
+//! in [`writes`], with scopes of their own. Tests hold both lists to these names.
 //!
 //! | tool         | scope            | answers with                                              |
 //! |--------------|------------------|-----------------------------------------------------------|
@@ -38,6 +39,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::clients::VerifiedClient;
+use super::writes;
 use crate::mods::api::calendar_calls;
 use crate::mods::api::calls::{clip_texts, Fit};
 use crate::mods::api::limits::{self, Family};
@@ -82,7 +84,7 @@ pub struct Tool {
     pub description: &'static str,
 }
 
-/// The tools, in the order they are listed.
+/// The tools that change nothing, in the order they are listed.
 pub const TOOLS: [Tool; 7] = [
     Tool {
         name: "search",
@@ -145,14 +147,24 @@ pub const TOOLS: [Tool; 7] = [
     },
 ];
 
-/// The tool called `name`, if there is one (whether a client may use it is [`listed`]'s question).
-pub fn find(name: &str) -> Option<&'static Tool> {
-    TOOLS.iter().find(|t| t.name == name)
+/// Every tool: those, then what changes something ([`writes`]).
+fn every() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(&writes::TOOLS)
 }
 
-/// The tools `client` may use: those whose scope it holds.
+/// Whether `client` may use `tool`: it holds its scope, and the second one a change can need.
+pub fn allows(client: &VerifiedClient, tool: &Tool) -> bool {
+    client.holds(tool.scope) && writes::also_needs(tool).is_none_or(|scope| client.holds(scope))
+}
+
+/// The tool called `name`, if there is one (whether a client may use it is [`listed`]'s question).
+pub fn find(name: &str) -> Option<&'static Tool> {
+    every().find(|t| t.name == name)
+}
+
+/// The tools `client` may use.
 pub fn listed(client: &VerifiedClient) -> Vec<&'static Tool> {
-    TOOLS.iter().filter(|t| client.holds(t.scope)).collect()
+    every().filter(|t| allows(client, t)).collect()
 }
 
 /// The tools `client` may use, each as `tools/list` describes it.
@@ -233,6 +245,7 @@ pub fn input_schema(tool: &Tool, client: &VerifiedClient) -> Value {
             json!(["question"]),
         ),
         "suggest" => super::to_assistant::suggest_schema(client),
+        _ if writes::is(tool) => writes::arguments(tool, client),
         _ => (json!({}), json!([])),
     };
     json!({

@@ -76,6 +76,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
+  SeriesScope,
+  PersonRow,
   Calendar,
   CalendarEvent,
   CalendarOverview,
@@ -160,6 +162,8 @@ import {
   replacementDescription,
   sameDescription,
 } from "../../../lib/calendarEdit/descriptionHtml";
+import { withPerson, type KeptPerson } from "../../../lib/eventPeople";
+import { putPersonOnEvent } from "../../../lib/ipc";
 import { replyOf, type GuestSuggestion } from "../../../lib/calendarEdit/guests";
 import {
   guestsWithReply,
@@ -191,11 +195,13 @@ import {
   ZonePanel,
   type Timed,
 } from "./EventFields";
+import { PeopleOnEvent } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
 import { ServiceContext, serviceOf } from "./service";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
 import { useRepeatView, type RepeatState } from "./useRepeat";
 import {
+  noteNotKept,
   choicesForEdit,
   noteSaved,
   noteSeriesNotice,
@@ -339,6 +345,10 @@ export function EventEditor({
   // The latest draft, readable synchronously: Save and Close blur the focused field first, and a
   // date typed but not yet committed commits in that blur, before React re-renders.
   const draftRef = useRef<EditorFields | null>(null);
+  // Who was picked at an "@": on the event once the user saves, for the occurrences the save is for. The
+  // People field itself keeps what is chosen there at once, as the event's details do.
+  const [atSave, setAtSave] = useState<readonly KeptPerson[]>([]);
+  const pickPerson = (person: PersonRow) => setAtSave((was) => withPerson(was, person));
   // Text a date field couldn't read, by the half it sets: no save until that field is given a date.
   const badDatesRef = useRef<BadDates>(NO_BAD_DATES);
   const [badDates, setBadDatesState] = useState<BadDates>(NO_BAD_DATES);
@@ -804,6 +814,7 @@ export function EventEditor({
       ...(elsewhere ? { calendar: calendarRef.current } : {}),
     };
     if (Object.keys(changes).length === 0) {
+      if (atSave.length > 0) await putOn(current.summary, repeating ? "this" : null);
       onClose();
       return;
     }
@@ -988,6 +999,18 @@ export function EventEditor({
         }
       : null;
 
+  /** Put who was picked at an "@" on the event, once: on this occurrence for a save of it alone. */
+  async function putOn(title: string, scope: SeriesScope | null) {
+    setAtSave([]);
+    try {
+      for (const person of atSave) {
+        await putPersonOnEvent(row.id, person.id, true, scope === "this" ? "only_this" : "every");
+      }
+    } catch {
+      noteNotKept(title);
+    }
+  }
+
   async function send(
     what: Omit<Asking, "view">,
     picked: Picked | null,
@@ -999,6 +1022,8 @@ export function EventEditor({
     // The choices or the email question opened again from here: focus is theirs.
     let reasked = false;
     try {
+      // Before the save, while the event has the ids PM knows it by: a new part it makes gets them too.
+      if (atSave.length > 0) await putOn(what.title, picked?.scope ?? null);
       const outcome = await saveEdit(
         what.session,
         what.changes,
@@ -1367,6 +1392,7 @@ export function EventEditor({
               value={draft.summary}
               disabled={!may("summary")}
               onChange={(summary) => setDraft({ ...draft, summary })}
+              onPerson={pickPerson}
             />
 
             <WhenFields
@@ -1476,6 +1502,14 @@ export function EventEditor({
               />
             )}
 
+            <PeopleOnEvent
+              key={row.id}
+              eventId={row.id}
+              waiting={atSave}
+              onDropWaiting={(id) => setAtSave((was) => was.filter((p) => p.id !== id))}
+              editor
+            />
+
             <MeetField
               call={loaded.event.call}
               value={draft.meet}
@@ -1489,6 +1523,7 @@ export function EventEditor({
               value={draft.location}
               disabled={!may("location")}
               onChange={(location) => setDraft({ ...draft, location })}
+              onPerson={pickPerson}
             />
 
             <ReminderList

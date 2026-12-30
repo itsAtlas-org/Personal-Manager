@@ -20,6 +20,10 @@ const ipc = vi.hoisted(() => ({
   // The pop-up's Project line never answers here; it has its own tests.
   eventProject: () => new Promise(() => {}),
   onEventProjectsChanged: async () => () => {},
+  // Who is on it in PM (PeopleOnEvent.test.tsx): no answer, so nothing shows.
+  eventKept: () => new Promise(() => {}),
+  onEventKeptChanged: async () => () => {},
+  onPeopleChanged: async () => () => {},
 }));
 vi.mock("../lib/ipc", () => ipc);
 

@@ -7,14 +7,24 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
-import { filingFolders, gmailApiOff, guessWords, leftOutWords, statusLine } from "../../lib/mail";
-import { flat, folderNodes, sameScope } from "../../lib/mailFolders";
+import {
+  archiveOf,
+  filingFolders,
+  gmailApiOff,
+  guessWords,
+  leftOutWords,
+  statusLine,
+} from "../../lib/mail";
+import { flat, folderEnd, folderNodes, sameScope } from "../../lib/mailFolders";
 import { foldersEntry, inboxEntry, leftOutEntry, useMailPrefs } from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
+import { IS_MAC } from "../../lib/setupGuide";
 import type { MailAccount, MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
 import { sourceColors } from "../../theme/sourcePalette";
-import { Button, Callout, Explain, Input, Skeleton } from "../ui";
+import { Button, Callout, Explain, IconButton, Input, Skeleton } from "../ui";
+import { ArchiveIcon } from "../ui/ActionIcons";
+import { useUndoShortcut } from "../people/UndoStrip";
 import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
@@ -30,6 +40,8 @@ const SEARCH_DELAY_MS = 200;
 
 /** The folders a mail can be moved out of. */
 const FILED_FROM: readonly MailFolder["role"][] = ["inbox", "archive", "all", "other"];
+
+const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
 /** Which accounts have to be signed in to again, and why, by provider. */
 const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
@@ -75,6 +87,10 @@ export function MailView({
   const { system, accent, colorblind } = useTheme();
   const { accounts } = data;
   const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
+  useUndoShortcut(() => {
+    void filing.undo();
+    return true;
+  });
   const colors = useMemo(
     () =>
       sourceColors(
@@ -175,21 +191,34 @@ export function MailView({
     const here = placeOf(row);
     if (!guess || here?.role !== "inbox") return null;
     const folder = accountOf(row.source_id)?.folders.find((f) => f.id === guess.folder);
-    return folder ? { id: folder.id, name: folder.name, why: guessWords(guess) } : null;
+    if (!folder) return null;
+    const why = guessWords(guess);
+    const { id, name } = folder;
+    // A button has room for the end of a nested name only.
+    return { id, name, title: folderEnd(name) === name ? why : `${name}. ${why}` };
+  }
+
+  /** The label a mail is taken out of. A Gmail mail can wear several: it leaves the one that is open. */
+  function leaves(row: MailRow, to: MailFolder["id"]): number | undefined {
+    if (!searching && scope.kind === "folder" && openFolder?.role !== "all")
+      return scope.id === to ? undefined : scope.id;
+    // Back to the inbox from where no label is open: out of the only one it can have been put in.
+    const folders = accountOf(row.source_id)?.folders ?? [];
+    if (folders.find((f) => f.id === to)?.role !== "inbox" || row.labels.length !== 1)
+      return undefined;
+    return folders.find((f) => f.role === "other" && f.name === row.labels[0])?.id;
   }
 
   /** File one mail and, when it was the one being read, go on to the next. */
-  function fileOne(row: MailRow, folder: { id: number; name: string }) {
+  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
     if (row.id === openId) {
       const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
       const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
       if (next) void open(next.id);
       else close();
     }
-    // A Gmail mail can wear several labels: it leaves the one that is open.
-    const from =
-      !searching && scope.kind === "folder" && scope.id !== folder.id ? scope.id : undefined;
-    void filing.file([{ id: row.id, folder: folder.id, from }], folder.name);
+    const from = archive ? undefined : leaves(row, folder.id);
+    void filing.file([{ id: row.id, folder: folder.id, from }], folder.name, archive);
   }
 
   const status = accounts ? statusLine(accounts) : "";
@@ -222,23 +251,48 @@ export function MailView({
         <TurnOnFiling key={account.source_id} account={account} />
       ) : null;
     const folder = folderFor(row);
+    const inbox = account.folders.find((f) => f.role === "inbox");
+    const inInbox = role === "inbox";
+    const archive = archiveOf(account);
     return (
-      <div className="flex flex-wrap items-center gap-2" data-help="mail-file">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-help="mail-file">
+        {inInbox && archive && (
+          <IconButton
+            label="Archive"
+            title={
+              archive.role === "all"
+                ? "Archive: out of the inbox. It stays in All mail."
+                : `Archive: out of the inbox, into ${archive.name}.`
+            }
+            onClick={() => fileOne(row, archive, true)}
+          >
+            <ArchiveIcon />
+          </IconButton>
+        )}
         {folder && (
           <Button
-            size="sm"
+            size="xs"
             variant="primary"
-            title={folder.why}
-            className="max-w-full truncate"
+            title={folder.title}
+            aria-label={`Move to ${folder.name}`}
+            className="max-w-[14rem] truncate"
             onClick={() => fileOne(row, folder)}
           >
-            Move to {folder.name}
+            Move to {folderEnd(folder.name)}
+          </Button>
+        )}
+        {!inInbox && inbox && (
+          <Button size="xs" onClick={() => fileOne(row, inbox)}>
+            Move to inbox
           </Button>
         )}
         <FolderPick
           key={row.id}
+          size="xs"
           label={folder ? "Other folder" : "Move to a folder"}
-          folders={filingFolders(account).filter((f) => f.name !== row.folder)}
+          folders={[...(inInbox || !inbox ? [] : [inbox]), ...filingFolders(account)].filter(
+            (f) => f.name !== row.folder,
+          )}
           likely={filing.expected[row.id]?.likely}
           onPick={(to) => fileOne(row, to)}
           onMake={(name) => filing.make(row.source_id, name)}
@@ -484,7 +538,9 @@ export function MailView({
                 <Button
                   size="sm"
                   variant="tertiary"
-                  onClick={() => void filing.undo(filing.note!.press!)}
+                  title={`Undo (${UNDO_KEY})`}
+                  aria-keyshortcuts="Control+Z Meta+Z"
+                  onClick={() => void filing.undo()}
                 >
                   Undo
                 </Button>
