@@ -289,13 +289,13 @@ pub fn due(
           WHERE ?1 IS NULL OR d.watch_id = ?1 \
           ORDER BY d.tried_at IS NOT NULL, d.tried_at, d.id",
     )?;
-    let found: Vec<(i64, String, String, Option<String>, Option<String>)> = stmt
+    let found: Vec<(i64, [String; 2], [Option<String>; 2])> = stmt
         .query_map([of], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((r.get(0)?, [r.get(1)?, r.get(2)?], [r.get(3)?, r.get(4)?]))
         })?
         .collect::<std::result::Result<_, _>>()?;
     let mut wanted = Vec::new();
-    for (watched, key, kind, pointer, tried_at) in found {
+    for (watched, [key, kind], [pointer, tried_at]) in found {
         if wanted.len() == most {
             break;
         }
