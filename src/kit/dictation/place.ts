@@ -15,6 +15,8 @@ export interface Spot {
 
 /** A box narrower than this has no room for one: the shortcut still works there. */
 const NARROW = 140;
+/** An editor up to this wide is a note, and gives way like a box. In a page of text every line would move. */
+const NOTE = 400;
 const GAP = 4;
 
 /** The part of `el` that can be seen: inside the window and everything around it that scrolls. */
@@ -72,9 +74,13 @@ export function spotFor(field: Field, size: number, ours: Element | null): Spot 
   return box.top - GAP - size >= 0 ? { left, top: box.top - GAP - size, room: 0 } : null;
 }
 
-/** Keeps the text of a one-line box or a textarea clear of the button. Returns the way back. */
+/** Whether `field` is a page of text, which may run under the button. */
+export const isPage = (field: Field): boolean =>
+  field.isContentEditable && field.clientWidth > NOTE;
+
+/** Keeps the text of a box or a note clear of the button. Returns the way back. */
 export function keepClear(field: Field, room: number): () => void {
-  if (!room || field.isContentEditable) return () => {};
+  if (!room || isPage(field)) return () => {};
   const had = field.style.paddingRight;
   if (parseFloat(getComputedStyle(field).paddingRight) >= room) return () => {};
   const mine = `${Math.ceil(room)}px`;

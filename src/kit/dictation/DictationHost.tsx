@@ -35,7 +35,7 @@ import { VisuallyHidden } from "../ui/VisuallyHidden";
 import type { Dictating, Dictation } from "./controller";
 import { fieldOf, type Field } from "./field";
 import { HOLD_MS, isDictationKey, isReleaseOf, meansWhileListening } from "./keys";
-import { keepClear, spotFor, type Spot } from "./place";
+import { isPage, keepClear, spotFor, type Spot } from "./place";
 
 const KEYS = `${MOD}${SHIFT}D`;
 
@@ -158,7 +158,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
           // The box has the keyboard, and the shortcut does the same.
           tabIndex={-1}
           onClick={press}
-          className="fixed z-[60]"
+          className={`fixed z-[60] ${isPage(field) ? "bg-panel" : ""}`}
           style={{ left: spot.left, top: spot.top }}
         >
           <MicrophoneIcon />
@@ -201,13 +201,15 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
 
 /** Above the box's right end, or below it at the top of the window. */
 function Beside({ field, children }: { field: Field; children: React.ReactNode }) {
-  const { top, bottom, right } = field.getBoundingClientRect();
+  const { top, bottom, left, right } = field.getBoundingClientRect();
   const above = top > 72;
+  // From its other end when it is near the window's left side, where the sign would have no room.
+  const near = right < 320;
   return (
     <div
-      className="pointer-events-none fixed z-[60] flex max-w-[min(26rem,calc(100vw-1rem))] justify-end"
+      className={`pointer-events-none fixed z-[60] flex max-w-[min(26rem,calc(100vw-1rem))] ${near ? "" : "justify-end"}`}
       style={{
-        right: Math.max(8, window.innerWidth - right),
+        ...(near ? { left: Math.max(8, left) } : { right: Math.max(8, window.innerWidth - right) }),
         ...(above
           ? { bottom: Math.min(window.innerHeight - top + 6, window.innerHeight - 40) }
           : { top: Math.min(bottom + 34, window.innerHeight - 48) }),
