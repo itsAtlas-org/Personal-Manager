@@ -329,6 +329,7 @@ describe("Apple", () => {
       appSecret: "made-up",
       mode: null,
       calendar: true,
+      mail: null,
     });
     await press("Link iCloud Contacts");
     expect(steps()).toEqual(["Add your contacts"]);

@@ -2321,6 +2321,51 @@ const MIGRATIONS: &[&str] = &[
         extra    TEXT
     );
     "#,
+    // v78: mail (`mail/store.rs`, INVARIANTS.md I-47): the folders of each mail account and PM's copy of
+    // what is in them. An account is a `connector_sources` row (`service = 'mail'`), and both tables go
+    // with it. Who, what and when is kept for every message; the text only for the newest
+    // (`mail::KEEP_TEXT_DAYS`), so `body` NULL means "not here", and '' means there is none. All of it is
+    // read again from the server, but for `opened_at`: PM can't tell the server a mail was read here.
+    // Two new tables only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE mail_folders (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id    TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        path         TEXT NOT NULL,              -- its name as the server writes it
+        name         TEXT NOT NULL,              -- the same to read
+        role         TEXT NOT NULL,              -- mail::store::Role
+        uid_validity INTEGER,                    -- which life of the folder the uids belong to
+        seen_status  TEXT,                       -- the folder's numbers when PM last had all of it
+        UNIQUE (source_id, path)
+    );
+    CREATE TABLE mail_messages (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        folder_id    INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid          INTEGER NOT NULL,           -- the server's number for it in this folder
+        message_id   TEXT,                       -- the mail's own id, the same in every folder
+        list_id      TEXT,                       -- the mailing list it came through
+        from_name    TEXT NOT NULL,
+        from_address TEXT NOT NULL,
+        recipients   TEXT NOT NULL,              -- JSON {"to": [], "cc": []}
+        subject      TEXT NOT NULL,
+        received_at  TEXT NOT NULL,              -- when the server got it, UTC
+        seen         INTEGER NOT NULL,           -- the server's three marks
+        flagged      INTEGER NOT NULL,
+        answered     INTEGER NOT NULL,
+        opened_at    TEXT,                       -- opened in PM, which the server doesn't know
+        text_part    TEXT,                       -- JSON mail::shape::TextPart, NULL = it has no text
+        files        TEXT NOT NULL,              -- JSON [mail::shape::MailFile]
+        body         TEXT,
+        links        TEXT,                       -- JSON [mail::text::Link]
+        snippet      TEXT,
+        UNIQUE (folder_id, uid)
+    );
+    CREATE INDEX idx_mail_messages_received ON mail_messages(folder_id, received_at DESC, id DESC);
+    CREATE INDEX idx_mail_messages_message_id ON mail_messages(message_id) WHERE message_id IS NOT NULL;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2454,7 +2499,10 @@ mod tests {
              ALTER TABLE usage_log DROP COLUMN mod_id;
              DROP TABLE tasks;
              DROP TABLE task_stacks;
-             DROP TABLE document_locations;              DROP TABLE document_shapes;
+             DROP TABLE document_locations;
+             DROP TABLE document_shapes;
+             DROP TABLE mail_messages;
+             DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
              DROP TABLE assistant_batches;
@@ -2736,7 +2784,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 77,
+            version, 78,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2783,7 +2831,7 @@ mod tests {
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
-             what was asked in the Focus box is v77)"
+             what was asked in the Focus box is v77; mail is v78)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5963,6 +6011,55 @@ mod tests {
             "its links go with it, none left behind as a \"no project\""
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM event_projects"), 1);
+    }
+
+    /// Mail's step only creates its two tables and their indexes, on a store from before it too, and what is
+    /// in them goes with the account.
+    #[test]
+    fn the_mail_step_only_adds_and_a_mailbox_goes_with_its_account() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_messages"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        conn.execute_batch(
+            "INSERT INTO mail_folders(id, source_id, path, name, role) \
+                 VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+             INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                 received_at, seen, flagged, answered, files) \
+                 VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+        )
+        .unwrap();
+        conn.execute("DELETE FROM connector_sources WHERE id = 'm'", [])
+            .unwrap();
+        for table in ["mail_folders", "mail_messages"] {
+            assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), 0);
+        }
     }
 
     /// The step only creates its table and its two indexes: nothing existing is changed.

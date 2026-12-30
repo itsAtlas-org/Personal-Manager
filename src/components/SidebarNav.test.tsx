@@ -76,6 +76,7 @@ describe("SidebarNav", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "review",
@@ -164,11 +165,12 @@ describe("SidebarNav", () => {
     rightClick(screen.getByRole("button", { name: "Documents" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
     // Back in its own place, after People and before the learning tools.
-    expect(tabs().slice(0, 7)).toEqual([
+    expect(tabs().slice(0, 8)).toEqual([
       "focus",
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "review",
@@ -211,7 +213,7 @@ describe("SidebarNav", () => {
         .map((i) => i.textContent),
     ).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Move up" }));
-    expect(tabs().slice(3, 6)).toEqual(["calendar", "documents", "people"]);
+    expect(tabs().slice(4, 7)).toEqual(["mail", "documents", "people"]);
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Documents" }));
 
@@ -248,6 +250,7 @@ describe("SidebarNav", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "mods",
@@ -283,6 +286,7 @@ describe("SidebarNav: mod tabs", () => {
     "chat",
     "assistant",
     "calendar",
+    "mail",
     "people",
     "documents",
     "review",
@@ -450,6 +454,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     "chat",
     "assistant",
     "calendar",
+    "mail",
     "people",
     "documents",
     "review",
@@ -537,7 +542,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
       [0, NAV_SLIP_PX],
     ]) {
       wait(150);
-      moveTo(mid(5) + dy, 20 + dx);
+      moveTo(mid(6) + dy, 20 + dx);
     }
     wait(NAV_HOLD_MS);
     expect(said()).toMatch(/^Documents picked up\./);
@@ -548,15 +553,16 @@ describe("SidebarNav: hold and drag to reorder", () => {
 
   it("lands a tab dropped on Review and Teach at whichever end of the pair is nearer, never between", () => {
     renderDrag();
-    // Review is row 6 (204 to 234), Teach row 7 (238 to 268): the pair's middle is 236.
+    // Review is row 7 (238 to 268), Teach row 8 (272 to 302): the pair's middle is 270.
     press("Chats");
     wait(NAV_HOLD_MS);
-    moveTo(232);
-    release(232);
+    moveTo(266);
+    release(266);
     expect(tabs()).toEqual([
       "focus",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "chat",
@@ -568,12 +574,13 @@ describe("SidebarNav: hold and drag to reorder", () => {
 
     press("Calendar");
     wait(NAV_HOLD_MS);
-    moveTo(240);
+    moveTo(274);
     const line = parseFloat(dropLine()!.style.top);
-    release(240);
+    release(274);
     expect(tabs()).toEqual([
       "focus",
       "assistant",
+      "mail",
       "people",
       "documents",
       "chat",
@@ -583,7 +590,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
       "mods",
     ]);
     // The line showed it under Teach, not between the two.
-    expect(line).toBeGreaterThan(7 * ROW + 30 - 2);
+    expect(line).toBeGreaterThan(8 * ROW + 30 - 2);
   });
 
   it("drops a held tab where the line shows, keeps the order, and swallows the release's click", () => {
@@ -601,12 +608,13 @@ describe("SidebarNav: hold and drag to reorder", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "review",
       "teach",
       "mods",
     ]);
-    expect(said()).toBe("Documents moved to position 2 of 9.");
+    expect(said()).toBe("Documents moved to position 2 of 10.");
     expect(dropLine()).toBeNull();
     expect(JSON.parse(stored()!).order.slice(0, 3)).toEqual(["focus", "documents", "chat"]);
     // The click that follows the release is the drop's, not a navigation.
@@ -666,8 +674,8 @@ describe("SidebarNav: hold and drag to reorder", () => {
     const { onNavigate } = renderDrag();
     press("Documents");
     wait(NAV_HOLD_MS);
-    moveTo(mid(5) + 1);
-    release(mid(5) + 1);
+    moveTo(mid(6) + 1);
+    release(mid(6) + 1);
     fireEvent.click(tab("Documents"));
     expect(onNavigate).toHaveBeenCalledWith("documents");
     expect(stored()).toBeNull();
@@ -872,7 +880,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     release(mid(2) - 8);
     expect(JSON.parse(stored()!).pinned).toEqual(["documents"]);
     expect(tabs().slice(0, 3)).toEqual(["documents", "calendar", "focus"]);
-    expect(said()).toBe("Calendar moved to position 2 of 9, unpinned.");
+    expect(said()).toBe("Calendar moved to position 2 of 10, unpinned.");
   });
 
   it("says a drop into the pinned group pinned the tab", () => {
@@ -882,7 +890,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     wait(NAV_HOLD_MS);
     moveTo(mid(0) + 12);
     release(mid(0) + 12);
-    expect(said()).toBe("Documents moved to position 2 of 9, pinned.");
+    expect(said()).toBe("Documents moved to position 2 of 10, pinned.");
   });
 
   it("swallows only the drop's own click, not the one after it", () => {

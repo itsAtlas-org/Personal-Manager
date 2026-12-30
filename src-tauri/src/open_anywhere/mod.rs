@@ -55,10 +55,12 @@ const WAITS: Duration = Duration::from_secs(5 * 60);
 const STORE_WAIT: Duration = Duration::from_millis(1500);
 
 /// The core tabs a request can name, by their ids in `src/lib/nav.ts`.
-const TABS: [&str; 8] = [
+const TABS: [&str; 10] = [
     "focus",
     "chat",
+    "assistant",
     "calendar",
+    "mail",
     "people",
     "documents",
     "review",

@@ -60,6 +60,22 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Calendar",
     body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
+  "nav-mail": {
+    title: "Mail",
+    body: "Your iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. PM only reads it: nothing you do here changes your mailbox, and a mail you open here stays unread on your iPhone. Turn it on for an Apple account in Settings, Connectors. Right-click the tab to pin or hide it.",
+  },
+  "mail-boxes": {
+    title: "Inboxes and folders",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it.",
+  },
+  "mail-list": {
+    title: "The mail list",
+    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-open": {
+    title: "Reading a mail",
+    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Apple Mail for now.",
+  },
   "nav-people": {
     title: "People",
     body: "Your own address book, kept encrypted on this computer. Search by name, nickname, email, company or phone number, or press Ctrl K anywhere to jump to someone. People you delete stay in Trash for 30 days. Right-click the tab to pin or hide it.",
@@ -142,15 +158,19 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
-    body: "Shows your iCloud calendars (read-only) and brings iCloud contacts into People. Copy once copies contacts and deletes PM's copy of the password, unless your iCloud calendars use it. Keep in sync checks every 15 minutes while PM is open. Contact changes go to iCloud only while Send my PM changes to iCloud is on. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Unlink removes the account and PM's copy of the password; delete the password itself at account.apple.com. Reconnect means you need a new app-specific password.",
+    body: "Shows your iCloud calendars and iCloud Mail (read-only) and brings iCloud contacts into People. Copy once copies contacts and deletes PM's copy of the password, unless your iCloud calendars or mail use it. Keep in sync checks every 15 minutes while PM is open. Contact changes go to iCloud only while Send my PM changes to iCloud is on. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Unlink removes the account and PM's copy of the password; delete the password itself at account.apple.com. Reconnect means you need a new app-specific password.",
   },
   "settings-apple-calendar": {
     title: "Apple (iCloud) Calendar",
     body: "Shows this account's iCloud calendars in PM. PM never changes them. Tick the ones you want. Mark one Quiet to keep it out of reminders, the briefing, chat and connected apps, or set it as work or personal. Changes in iCloud show within about 2 minutes while PM is on screen. Reminders lists aren't shown. Remove calendars takes them out of PM only.",
   },
+  "settings-apple-mail": {
+    title: "Apple (iCloud) Mail",
+    body: "Reads this account's iCloud Mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
+  },
   "settings-apple-link": {
     title: "Linking an Apple account",
-    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars, and changes contacts only if you turn on sending.",
+    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars and your mail, and changes contacts only if you turn on sending.",
   },
   "settings-apple-writing": {
     title: "Send my PM changes to iCloud",

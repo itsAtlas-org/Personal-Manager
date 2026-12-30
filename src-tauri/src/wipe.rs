@@ -2427,7 +2427,7 @@ mod tests {
         assert_eq!((google, microsoft), (2, 2));
     }
 
-    /// An Apple ID's Contacts and Calendar rows name ONE keychain item. The wipe classifies it as Apple's
+    /// An Apple ID's Contacts, Calendar and Mail rows name ONE keychain item. The wipe classifies it as Apple's
     /// (never Microsoft's, which is what any unknown provider with a token key used to become), names
     /// the Apple ID once for the finish screen, and keeps one key.
     #[test]
@@ -2436,19 +2436,21 @@ mod tests {
             ("icloud", "contacts", "ramit@example.org"),
             ("icloud", "calendar", "ramit@example.org"),
             ("icloud", "contacts", "sam@example.org"),
+            // Linked for its mail alone.
+            ("icloud", "mail", "mia@example.org"),
             ("google", "contacts", "ramit@example.org"),
             ("microsoft", "calendar", "ramit@example.org"),
             // A public-link subscription is `apple`, which holds no secret.
             ("apple", "calendar", "e@example.org"),
         ]);
         let accounts = enumerate_oauth_accounts(&conn).unwrap();
-        assert_eq!(accounts.len(), 5);
+        assert_eq!(accounts.len(), 6);
         assert_eq!(
             accounts
                 .iter()
                 .filter(|a| a.provider == Provider::Icloud)
                 .count(),
-            3
+            4
         );
         let mut report = WipeReport::default();
         // A finished Copy once has no row (and PM deleted its password), but its password still works
@@ -2460,6 +2462,7 @@ mod tests {
             vec![
                 "icloud_app_password::ramit@example.org".to_string(),
                 "icloud_app_password::sam@example.org".to_string(),
+                "icloud_app_password::mia@example.org".to_string(),
                 "icloud_app_password::kim@example.org".to_string()
             ]
         );
@@ -2468,6 +2471,7 @@ mod tests {
             vec![
                 "ramit@example.org".to_string(),
                 "sam@example.org".to_string(),
+                "mia@example.org".to_string(),
                 "kim@example.org".to_string()
             ]
         );
@@ -2481,7 +2485,7 @@ mod tests {
         // (That the keychain list itself holds each key once is pinned in secrets::tests.)
         // The report names them in the shape the frontend reads.
         let json = serde_json::to_value(&report).unwrap();
-        assert_eq!(json["appleAccounts"].as_array().unwrap().len(), 3);
+        assert_eq!(json["appleAccounts"].as_array().unwrap().len(), 4);
     }
 
     /// The Apple IDs a finished Copy once left behind are read from its recorded mode; Google's modes

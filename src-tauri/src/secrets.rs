@@ -978,8 +978,8 @@ pub const MICROSOFT_TOKEN_CALENDAR_PREFIX: &str = "microsoft_oauth_token_calenda
 //
 // Apple has no sign-in a desktop app can use, so PM links an Apple Account with an app-specific
 // password the user makes at account.apple.com. ONE item per Apple ID (`<prefix><apple id, lowercased>`)
-// holds `{"v":1,"app_password":"…"}`, and every iCloud service of that account (Contacts now, Calendar
-// next) shares it: any app-specific password opens both, and Apple offers no narrower kind. It is
+// holds `{"v":1,"app_password":"…"}`, and every iCloud service of that account (Contacts, Calendar,
+// Mail) shares it: any app-specific password opens all of them, and Apple offers no narrower kind. It is
 // deleted with the account's last iCloud service. Keychain identity, so a one-way door like the others
 // (a table test pins it). There is no revoke call for it: PM deletes its copy and asks the user to
 // delete the password at Apple.
@@ -990,8 +990,8 @@ pub const ICLOUD_APP_PASSWORD_PREFIX: &str = "icloud_app_password::";
 /// connectors' `account_token_key` helpers and the wipe's key reconstruction all delegate to so
 /// the strings can never drift apart. These strings are keychain identity: changing one orphans
 /// every stored token (same class of one-way door as the bundle id). `None` for source kinds
-/// that hold no OAuth token (Apple subscriptions, local folders). Both of an Apple ID's iCloud
-/// services return the same key.
+/// that hold no OAuth token (Apple subscriptions, local folders). Every iCloud service of
+/// an Apple ID returns the same key.
 pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<String> {
     let prefix = match (provider, service) {
         ("google", "drive") => GOOGLE_TOKEN_DRIVE_PREFIX,
@@ -999,7 +999,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "contacts") => GOOGLE_TOKEN_CONTACTS_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
-        ("icloud", "calendar" | "contacts") => ICLOUD_APP_PASSWORD_PREFIX,
+        ("icloud", "calendar" | "contacts" | "mail") => ICLOUD_APP_PASSWORD_PREFIX,
         _ => return None,
     };
     Some(format!("{prefix}{email}"))
@@ -1386,14 +1386,16 @@ mod tests {
     /// An Apple ID's password is ONE keychain item for every iCloud service, under a prefix that is a
     /// one-way door (a stored item that no longer matches is a password PM can't find).
     #[test]
-    fn an_apple_password_has_one_key_for_both_services() {
+    fn an_apple_password_has_one_key_for_every_service() {
         assert_eq!(ICLOUD_APP_PASSWORD_PREFIX, "icloud_app_password::");
         let contacts = token_key_for("icloud", "contacts", "ramit@example.org").unwrap();
         assert_eq!(contacts, "icloud_app_password::ramit@example.org");
-        assert_eq!(
-            token_key_for("icloud", "calendar", "ramit@example.org"),
-            Some(contacts)
-        );
+        for service in ["calendar", "mail"] {
+            assert_eq!(
+                token_key_for("icloud", service, "ramit@example.org").as_ref(),
+                Some(&contacts)
+            );
+        }
         // Neither service of another provider, nor a service iCloud doesn't have, gets one.
         assert_eq!(token_key_for("icloud", "drive", "ramit@example.org"), None);
         assert_eq!(

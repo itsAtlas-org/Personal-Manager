@@ -1,0 +1,177 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The Mail tab: what is in the linked mailboxes, one mail, and a look for new mail. Thin commands over
+//! [`crate::mail`], which owns the rules. Linking an account is in `commands::icloud`, with the rest of
+//! what an Apple account can do.
+//!
+//! **Every command belongs to the main window and the vault's owner.** A mailbox is one person's, also
+//! where the vault is shared, so somebody who joined it gets no mail from any of these. Nothing here
+//! changes a mailbox (INVARIANTS.md I-47).
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
+use crate::error::{Error, Result};
+use crate::mail::store::{self, FolderRow, Mail, Page, Wanted};
+use crate::mail::{self, Live};
+use crate::{icloud_accounts, AppState};
+
+use super::shared::main_window_ok;
+use super::vaults::owns_vault;
+
+/// The guard every command here opens with.
+fn require_own_mail(window: &tauri::Window, app: &AppHandle) -> Result<()> {
+    if !main_window_ok(window.label()) {
+        return Err(Error::Other(
+            "Mail can only be read in PM's main window.".into(),
+        ));
+    }
+    if !owns_vault(app) {
+        return Err(Error::Other(
+            "Mail in a shared vault is only for the vault's owner.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A linked mailbox, as the Mail tab lists it.
+#[derive(Debug, Serialize)]
+pub struct MailAccount {
+    pub source_id: String,
+    pub apple_id: String,
+    pub address: String,
+    pub folders: Vec<FolderRow>,
+    pub last_synced_at: Option<String>,
+    /// PM has no password for it, or Apple refused the one it has.
+    pub needs_reconnect: bool,
+    pub live: Live,
+}
+
+/// The linked mailboxes with their folders and what PM is doing with each. No network.
+#[tauri::command]
+pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<MailAccount>> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let (epoch, accounts, mut folders) = {
+        let conn = state.conn()?;
+        (
+            state.store_epoch(),
+            store::accounts(&conn)?,
+            store::folder_rows(&conn)?,
+        )
+    };
+    Ok(accounts
+        .into_iter()
+        .map(|a| MailAccount {
+            folders: folders.remove(&a.source_id).unwrap_or_default(),
+            // The keychain after the guard is released: it can wait on an unlock prompt.
+            needs_reconnect: a.refused || !icloud_accounts::may_have_password(&a.apple_id),
+            live: state.mail.live(&a.source_id, epoch),
+            address: a.sign_in.address,
+            source_id: a.source_id,
+            apple_id: a.apple_id,
+            last_synced_at: a.last_synced_at,
+        })
+        .collect())
+}
+
+/// A page of mail, newest first. From PM's copy: what is searched for goes nowhere.
+#[tauri::command(async)]
+pub fn list_mail(window: tauri::Window, app: AppHandle, wanted: Wanted) -> Result<Page> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    store::list(&conn, &wanted)
+}
+
+/// One mail, and that it was opened. A text PM hasn't got (it is older than PM keeps) is asked of the
+/// server; when that doesn't work, the rest of the mail is there all the same, with why.
+#[derive(Serialize)]
+pub struct OpenedMail {
+    pub mail: Mail,
+    pub no_text: Option<String>,
+}
+
+#[tauri::command]
+pub async fn open_mail(window: tauri::Window, app: AppHandle, id: i64) -> Result<OpenedMail> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let (mut mail, at) = {
+        let conn = state.conn()?;
+        store::put_opened(&conn, id, true)?;
+        store::mail(&conn, id)?
+            .ok_or_else(|| Error::Other("This mail isn't in PM any more.".into()))?
+    };
+    let mut no_text = None;
+    if let (None, Some(at)) = (&mail.text, at) {
+        match mail::fetch_text(&app, &at, &mail.row.received_at).await {
+            Ok(text) => {
+                mail.text = Some(text.text);
+                mail.links = text.links;
+            }
+            Err(e) => no_text = Some(e.words().to_string()),
+        }
+    }
+    Ok(OpenedMail { mail, no_text })
+}
+
+/// Say that a mail was read in PM, or wasn't. The mailbox isn't told.
+#[tauri::command(async)]
+pub fn mark_mail_opened(
+    window: tauri::Window,
+    app: AppHandle,
+    id: i64,
+    opened: bool,
+) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    store::put_opened(&conn, id, opened)
+}
+
+/// Look for new mail now, in the background, in every mailbox. Answers at once.
+#[tauri::command]
+pub fn sync_mail_now(window: tauri::Window, app: AppHandle) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    mail::start(&app, None);
+    Ok(())
+}
+
+/// The Mail tab opened or the window came back: look for new mail, at most once a minute.
+#[tauri::command]
+pub fn sync_mail_if_due(window: tauri::Window, app: AppHandle) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    mail::poke(&app);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// A mailbox is one person's: every command opens with the one guard, before it touches the store,
+    /// the keychain or the network.
+    #[test]
+    fn every_mail_command_is_the_main_windows_and_the_owners() {
+        let source = include_str!("mail.rs");
+        let shipped = source
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap_or_default();
+        let mut found = 0;
+        for chunk in shipped.split("#[tauri::command").skip(1) {
+            let body = chunk.split_once("{\n").expect("a body").1;
+            assert!(
+                body.trim_start()
+                    .starts_with("require_own_mail(&window, &app)?;"),
+                "{chunk}"
+            );
+            found += 1;
+        }
+        assert_eq!(found, 6);
+        let guard = shipped.split("fn require_own_mail").nth(1).unwrap();
+        let guard = guard.split("\n}\n").next().unwrap();
+        assert!(
+            guard.contains("!main_window_ok(window.label())") && guard.contains("!owns_vault(app)")
+        );
+    }
+}

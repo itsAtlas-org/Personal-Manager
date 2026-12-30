@@ -82,7 +82,7 @@ release remain the open post-v1 work.
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
   - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
-    Calendar / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
+    Calendar / Mail / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
@@ -95,6 +95,7 @@ release remain the open post-v1 work.
     `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
+    `mail/` (the Mail tab: the inboxes, the list and one mail),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -209,6 +210,12 @@ release remain the open post-v1 work.
     `outbound_icloud.rs` (sending) and `icloud_io.rs`, the only code that changes a card
     (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
+  - **Mail** — `mail/`: `imap/` (PM's own read-only client: a list of commands with none that changes a
+    mailbox), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs`
+    (the only code that touches the two mail tables), `sync.rs` (one account's pass) and the scheduler in
+    `mod.rs`. Its account is an Apple account's (`commands/icloud.rs`). Nothing of it may reach a model, a
+    mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
+    run against a made-up server, `imap/fake.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's

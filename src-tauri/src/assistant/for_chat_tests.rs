@@ -374,7 +374,7 @@ fn what_it_says_it_can_see_is_so() {
             "(3 events from today on)",
             "5 open tasks, 2 projects, 2 milestones, 2 files, 0 chats, 3 contacts, 2 Pinboard notes",
             "what 1 other mod keep",
-            "PM can't read at all: mail, passwords, photo libraries",
+            "No chat can see mail. PM can't read at all: passwords, photo libraries",
         ],
         &["hasn't let"],
     );

@@ -94,6 +94,8 @@ mod hardware;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
+// Mail (#1450): the read-only mail client, PM's encrypted copy of the linked mailboxes and when it is read.
+mod mail;
 // iCloud calendars, read-only: the calendar list, PM's copy of each calendar's event files and the
 // listing the calendar mirror is written from.
 mod calendar_icloud;
@@ -783,6 +785,9 @@ pub struct AppState {
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
+    /// What the mail sync remembers between passes (which one is running, what an account waits for).
+    /// In memory only, bound to the store epoch it was learned in.
+    pub mail: mail::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -1159,6 +1164,7 @@ impl AppState {
             web_links: websearch::Links::default(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
+            mail: mail::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -2547,6 +2553,10 @@ pub fn run() {
             // await and writes nothing after a vault switch.
             contacts_sync::spawn_scheduler(handle.clone());
 
+            // Read the linked mailboxes every five minutes while PM is open. It only reads (I-47), holds no
+            // store guard while a server answers, and does nothing while no mail account is linked.
+            mail::spawn_scheduler(handle.clone());
+
             // Give each conversation a real 5-7 word title (board card 7E) once it has a few turns: a launch
             // pass titles any session that crossed the threshold while the app was closed (the eager
             // per-conversation nudge fires from `send_message`). Background, best-effort, single model call.
@@ -2895,6 +2905,14 @@ pub fn run() {
             commands::turn_on_icloud_calendar,
             commands::add_icloud_contacts,
             commands::remove_icloud_calendars,
+            commands::turn_on_icloud_mail,
+            commands::remove_icloud_mail,
+            commands::mail_overview,
+            commands::list_mail,
+            commands::open_mail,
+            commands::mark_mail_opened,
+            commands::sync_mail_now,
+            commands::sync_mail_if_due,
             commands::stop_icloud_contacts,
             commands::unlink_icloud_account,
             commands::forget_icloud_contacts_links,
