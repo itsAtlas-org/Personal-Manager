@@ -510,7 +510,9 @@ fn put_in_place(tmp: &Path, path: &Path) -> std::io::Result<()> {
 /// One `step` with a file, tried again for a second while somebody has it open: a backup that is copying it
 /// (on Windows, where the disk is exFAT, FAT or a network drive; NTFS doesn't mind), a virus scanner, or
 /// another PM that is after the same lock ([`lock::take`]). A failure of any other kind is one at once.
-fn once_it_is_free<T>(mut step: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+pub(crate) fn once_it_is_free<T>(
+    mut step: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
     for _ in 0..20 {
         match step() {
             Err(e) if is_in_use(&e) => std::thread::sleep(std::time::Duration::from_millis(50)),

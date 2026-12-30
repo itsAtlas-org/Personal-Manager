@@ -16,7 +16,7 @@ import { useSyncExternalStore } from "react";
 
 import { dropDictation, startDictation, stopDictation } from "../ipc";
 import type { DictationEvent } from "../types";
-import { fieldOf, Writer, type Field } from "./field";
+import { fieldOf, toSelectionEnd, Writer, type Field } from "./field";
 
 export interface Dictating {
   field: Field;
@@ -42,6 +42,9 @@ export interface DictationState {
 
 /** Below this it is the room, or a microphone that isn't open yet. */
 const HEARD = 0.02;
+/** This long behind another window, once anything was heard. Shorter is the way back to PM after the
+ *  system's question whether it may use the microphone. */
+const AWAY_MS = 1000;
 
 let state: DictationState = { now: null, trouble: null, words: null };
 const listeners = new Set<() => void>();
@@ -62,6 +65,10 @@ class Session {
   private asked: "stop" | "drop" | null = null;
   /** The user's voice, or any sound, has been heard. */
   heard = false;
+  /** Since when PM hasn't been in front. */
+  private away: number | null = null;
+  /** The user went on by hand. */
+  private left = false;
   private writer: Writer;
   private live = true;
   /** Said, but not in the box. */
@@ -87,6 +94,7 @@ class Session {
 
   /** The user went on by hand. */
   leave(): void {
+    this.left = true;
     this.end(this.live || !this.heard ? "drop" : "stop");
   }
 
@@ -106,6 +114,9 @@ class Session {
 
   private on(event: DictationEvent): void {
     if (running !== this) return;
+    // Its box was taken off the page with the cursor in it, which WebKit says to nobody.
+    if (!this.field.isConnected && !this.asked) this.leave();
+    if (running !== this) return;
     switch (event.kind) {
       case "open":
         if (!this.asked) change({ phase: "listening" });
@@ -113,6 +124,7 @@ class Session {
       case "level":
         if (event.level > HEARD) this.heard = true;
         if (!this.asked) change({ level: event.level, ...(this.heard && { hint: null }) });
+        this.stayInFront();
         break;
       case "nothing":
         change({ hint: event.hint });
@@ -130,11 +142,20 @@ class Session {
     }
   }
 
+  /** The user can go to another window before the first sound, and that ends nothing yet. PM doesn't
+   *  listen behind it. */
+  private stayInFront(): void {
+    if (!this.heard || document.hasFocus()) this.away = null;
+    else if (this.away === null) this.away = Date.now();
+    else if (Date.now() - this.away >= AWAY_MS) this.end("stop");
+  }
+
   /** Words that come after the end: into the box while it is still the one, or kept. */
   private put(done: string[]): void {
     const here = fieldOf(document.activeElement) === this.field;
     if (here && this.kept.length === 0) {
-      // What was typed in the meantime stays, and the words come after it.
+      // What was typed or selected in the meantime stays, and the words come after it.
+      if (this.left) toSelectionEnd(this.field);
       if (!this.writer.wrote) this.writer = new Writer(this.field);
       if (this.writer.take(done, "")) return;
     }
@@ -144,7 +165,9 @@ class Session {
   private over(why: string | null): void {
     if (running !== this) return;
     running = null;
-    set({ now: null, trouble: why, words: this.kept.join(" ") || null });
+    // Beside whatever still waits to be copied from an earlier one.
+    const words = [state.words, this.kept.join(" ")].filter(Boolean).join("\n");
+    set({ now: null, trouble: why, words: words || null });
   }
 }
 
@@ -161,7 +184,6 @@ export const dictation = {
     set({
       now: { field, phase: "opening", level: 0, hint: null, company: null, live: true },
       trouble: null,
-      words: null,
     });
     running = new Session(field);
     void running.start();

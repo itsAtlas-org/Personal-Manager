@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::vault::once_it_is_free;
+
 static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../speech_models.json"))
         .expect("bundled speech_models.json is valid")
@@ -156,11 +158,15 @@ impl Model {
         let part = self.part_dir(models);
         std::fs::write(part.join(MARKER), &self.revision)?;
         let dir = self.dir(models);
-        match std::fs::remove_dir_all(&dir) {
+        // On Windows a virus scanner may still have a file open that has just been written.
+        match once_it_is_free(|| std::fs::remove_dir_all(&dir)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
-        std::fs::rename(part, dir)
+        // One this large it may read for some seconds.
+        (0..4)
+            .find_map(|_| once_it_is_free(|| std::fs::rename(&part, &dir)).ok())
+            .map_or_else(|| std::fs::rename(&part, &dir), Ok)
     }
 }
 

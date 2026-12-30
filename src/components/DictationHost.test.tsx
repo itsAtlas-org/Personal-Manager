@@ -19,6 +19,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => ipc);
 
 import { dictation, offerVoiceSettings } from "../lib/dictation/controller";
+import { overlayShown } from "./calendar/useCalendarGesture";
 import { DictationHost } from "./DictationHost";
 
 /** What Rust sends, for the last one that began. */
@@ -274,6 +275,46 @@ describe("the microphone on a text box", () => {
     say({ kind: "level", level: 0.3 });
     await away();
     expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+  });
+
+  it("doesn't listen behind another window, when the first sound comes there", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await open();
+    await begin();
+    const later = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    await act(async () => void fireEvent.blur(window));
+    await later(5);
+    say({ kind: "level", level: 0.3 });
+    // The way back from the system's question takes a moment.
+    await later(500);
+    vi.mocked(document.hasFocus).mockReturnValue(true);
+    say({ kind: "level", level: 0.3 });
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    say({ kind: "level", level: 0.3 });
+    await later(700);
+    say({ kind: "level", level: 0 });
+    expect(ipc.stopDictation).not.toHaveBeenCalled();
+    await later(400);
+    say({ kind: "level", level: 0 });
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+  });
+
+  it("closes the microphone when the box is taken off the page", async () => {
+    await open();
+    await begin();
+    // As WebKit does it: no blur and no focusout.
+    const gone = box();
+    Object.defineProperty(gone, "isConnected", { value: false });
+    say({ kind: "level", level: 0 });
+    expect(ipc.dropDictation).toHaveBeenCalledWith(1);
+  });
+
+  it("isn't a popover for the Calendar, which takes no press while one is open", async () => {
+    await open();
+    await begin();
+    expect(document.querySelector("[data-dictation-host]")).not.toBeNull();
+    expect(overlayShown(false)).toBe(false);
   });
 
   it("stops one that was ended before it had begun", async () => {
