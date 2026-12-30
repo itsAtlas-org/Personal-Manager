@@ -216,7 +216,8 @@ pub struct Query {
 }
 
 impl Query {
-    /// The message exactly as the person typed it.
+    /// The message exactly as the person typed it, or as the assistant wrote it and they read it and pressed
+    /// Search (`assistant/lookup.rs`): either way the chat's own message.
     pub fn typed(typed: &str) -> Self {
         let (words, shortened) = query_of(typed);
         Self {
@@ -234,6 +235,11 @@ impl Query {
             shortened: false,
             by_pm: true,
         }
+    }
+
+    /// What would be sent.
+    pub(crate) fn into_words(self) -> String {
+        self.words
     }
 
     /// The words, when they are PM's: what the person is told it searched for.

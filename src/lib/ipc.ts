@@ -13,6 +13,7 @@ import type {
   AssistantMode,
   AssistantOutcome,
   AssistantPart,
+  AssistantDraft,
   AssistantProposed,
   AssistantSwitches,
   ChatAccessRule,
@@ -160,6 +161,7 @@ import type {
   Flag,
   FlightEvidence,
   FocusExchange,
+  FocusOrdered,
   FocusRoute,
   FocusTalk,
   ForgotContactsLinks,
@@ -3108,6 +3110,33 @@ export const clearFocusTalk = () => invoke<FocusTalk>("clear_focus_talk");
 /** A new chat that begins with this exchange. Answers with its id. */
 export const continueFocusInChat = (exchange: number) =>
   invoke<number>("continue_focus_in_chat", { exchange });
+
+/** Have a chat look one line up on the web. `words` are what the assistant wrote for it and the person read.
+ *  Without a press (`pressed`) it needs their yes to searches PM decides on. */
+export const lookUp = (text: string, words: string | null, pressed: boolean) =>
+  invoke<FocusTalk>("look_up", { text, words, pressed });
+
+/** Stop a lookup, or put a failed one away. */
+export const stopLookup = (id: number) => invoke<FocusTalk>("stop_lookup", { id });
+
+/** Try a failed one again. A search that was paid for is used again. */
+export const retryLookup = (id: number) => invoke<FocusTalk>("retry_lookup", { id });
+
+/** What the assistant would search for, for a line that needs the web and something PM knows. Nothing is
+ *  sent to the web. Null when PM can answer it alone. */
+export const wordsToLookUp = (text: string) => invoke<string | null>("words_to_look_up", { text });
+
+/** Turn a line into changes, which wait for a yes unless the person lets small ones happen at once. */
+export const changeFromFocus = (text: string, flag: number | null) =>
+  invoke<FocusOrdered>("change_from_focus", { text, flag });
+
+/** The one the person meant, where a line fitted several. */
+export const pickFocusChange = (text: string, draft: AssistantDraft) =>
+  invoke<FocusOrdered>("pick_focus_change", { text, draft });
+
+/** Fires when a lookup has ended by itself, with an answer or without one. */
+export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://looked-up", () => handler());
 
 /** Fires when a question is asked, answered, stopped or cleared, in any window. */
 export const onFocusTalk = (handler: () => void): Promise<UnlistenFn> =>

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The sidebar's tab list, drawn from lib/nav: the entries, their order and which ones show all come
-// from there, so this file only says how a tab LOOKS. Two tabs carry something extra: Chats has its
-// "+ New" beside it, Review its count of documents waiting, and People its count of meetings
-// waiting for a "who did you meet?" answer.
+// from there, so this file only says how a tab LOOKS. Some tabs carry something extra: Chats has its
+// "+ New" beside it, Review its count of documents waiting, People its count of meetings
+// waiting for a "who did you meet?" answer, and Focus a dot when something its box looked up on the web
+// came back while another tab was open.
 //
 // Right-click a tab for Pin / Unpin, Move up / Move down, Hide, and every tab with a tick box, so one
 // that is hidden can come back; the sidebar's empty parts give the ticks alone. One handler on the list,
@@ -20,6 +21,7 @@ import {
   type RefObject,
 } from "react";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
+import { useLookedUpElsewhere } from "../lib/focusTalk";
 import { useModRows } from "../lib/modRows";
 import {
   isActiveEntry,
@@ -31,6 +33,7 @@ import {
   type NavPlacement,
   type View,
 } from "../lib/nav";
+import { AttentionDot } from "./AttentionDot";
 import { cn, NavItem, VisuallyHidden } from "./ui";
 import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, useNavDrag } from "./useNavDrag";
 
@@ -60,6 +63,7 @@ function tabButton(nav: HTMLElement | null, id: string): HTMLElement | null {
 
 export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, menuRef }: Props) {
   const { entries, placement, ctx, resolved } = useNav();
+  const lookedUp = useLookedUpElsewhere(view === "focus");
   const { loaded: modsKnown, problem } = useModRows();
   const navRef = useRef<HTMLElement>(null);
   // Moving waits for the mods to be read; when the read failed, say so rather than wait in silence.
@@ -122,6 +126,8 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
                 <CountBadge count={reviewCount} />
               ) : entry.id === "people" ? (
                 <CountBadge count={peopleCount} />
+              ) : entry.id === "focus" && lookedUp ? (
+                <AttentionDot label="Something PM looked up is waiting in Focus" />
               ) : entry.source === "mod" ? (
                 // A mod chose its own tab's name, so PM marks the row: a mod can't pass its tab
                 // off as one of PM's by calling it "Settings".
