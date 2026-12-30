@@ -116,9 +116,12 @@ describe("Edit in the reader", () => {
     const policy = { mode: "none", reason: "This file lives in Google Drive." } as const;
     await read(row({ source_type: "index_only", source_id: "gdrive:a:b" }), { policy });
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    const about = () => screen.getByRole("button", { name: "Information about this document" });
+    fireEvent.click(about());
     expect(screen.getByText(policy.reason)).toBeTruthy();
     cleanup();
     await read(row({ source_type: "chat" }), { policy: { mode: "none", reason: "A chat." } });
+    fireEvent.click(about());
     expect(screen.queryByText("A chat.")).toBeNull();
   });
 
