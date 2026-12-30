@@ -1,16 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Copy and paste in the document editor, as text only (INVARIANTS.md I-23). ProseMirror's own paste
-// hands the clipboard's HTML to the page's parser, and nothing in PM may do that, so the editor takes
-// every paste and drop over and asks this file what the words mean: Markdown is read as Markdown, and
-// what was copied here goes back in exactly as it was. The view's half is docEditor/RichDocEditor.tsx.
+// Copy and paste in the document editor. ProseMirror's own paste hands the clipboard's HTML to the page's
+// parser, and nothing in PM may do that (INVARIANTS.md I-23), so the editor takes every paste and drop over
+// and asks this file what it means: formatting is read by pastedHtml.ts, Markdown as Markdown, and what was
+// copied here goes back in exactly as it was. The view's half is docEditor/RichDocEditor.tsx.
 
 import { DOMSerializer, Fragment, type Node as PMNode, Slice } from "prosemirror-model";
+import { EditorState } from "prosemirror-state";
 
 import { HIGHLIGHT } from "../textColour";
+import { writeChecked } from "./check";
 import { canOpenLink } from "./links";
+import { withoutFile } from "./connectedPage";
 import { hasLongTables, parseMarkdown } from "./parse";
+import { oneLine, pastedBlocks } from "./pastedHtml";
+import { onlySayable } from "./sayable";
 import { docSchema as S } from "./schema";
 import { serializeMarkdown } from "./serialize";
 
@@ -27,7 +32,8 @@ export function copiedText(slice: Slice): string {
   const words = slice.content.textBetween(0, slice.content.size, "\n\n", "\n");
   if (oneBlock(slice) && slice.openStart > 0) return words;
   try {
-    return serializeMarkdown(S.nodes.doc.createChecked(null, slice.content), null);
+    const content = withoutFile(slice.content);
+    return serializeMarkdown(S.nodes.doc.createChecked(null, content), null);
   } catch {
     // Part of a table or a list, which isn't a document on its own.
     return words;
@@ -55,11 +61,11 @@ export const copySerializer = new DOMSerializer(DOMSerializer.nodesFromSchema(S)
   },
 });
 
-let last: { text: string; slice: Slice } | null = null;
+let last: { text: string; slice: Slice; from: unknown } | null = null;
 
-/** Called as a copy or a cut happens. */
-export function rememberCopy(slice: Slice): void {
-  last = { text: copiedText(slice), slice };
+/** Called as a copy or a cut happens. `from` is the document it is from. */
+export function rememberCopy(slice: Slice, from: unknown = null): void {
+  last = { text: copiedText(slice), slice, from };
 }
 
 const paragraph = (words: string): PMNode =>
@@ -74,25 +80,12 @@ function literal(text: string): Slice {
 }
 
 /** Everything in one line, for a table's cell. */
-function inOneLine(blocks: Fragment): Slice {
-  const out: PMNode[] = [];
-  const text = (words: string, marks: PMNode["marks"] = []) => {
-    if (words) out.push(S.text(words, marks));
-  };
-  blocks.descendants((node) => {
-    if (!node.isTextblock) return true;
-    if (out.length) text(" ");
-    node.forEach((child) => {
-      if (!child.isText) text(" ");
-      else {
-        // A line end kept in a `src` mark is not a line end here.
-        const marks = child.marks.filter((m) => m.type !== S.marks.src);
-        text(child.text!.replace(/\s*\n\s*/g, " "), marks);
-      }
-    });
-    return false;
-  });
-  return new Slice(Fragment.from(out), 0, 0);
+const inOneLine = (blocks: Fragment): Slice => new Slice(Fragment.from(oneLine(blocks)), 0, 0);
+
+/** The two halves of a paste. A code editor says that its copy is text, and colours it all the same. */
+export function pasted(from: DataTransfer | null): { text: string; html: string } {
+  const html = from?.types.includes("vscode-editor-data") ? "" : from?.getData("text/html");
+  return { text: from?.getData("text/plain") ?? "", html: html ?? "" };
 }
 
 export interface PasteInto {
@@ -102,19 +95,30 @@ export interface PasteInto {
   cell: boolean;
   /** The cursor is among other words, where one pasted line stays part of the sentence. */
   among: boolean;
+  /** The document it goes into. What only the file it came from knows stays behind in another one. */
+  to?: unknown;
+  /** What the clipboard has beside the words. */
+  html?: string;
 }
 
-/** What pasted text puts in the document. */
+/** What a paste puts in the document. */
 export function pastedSlice(raw: string, into: PasteInto): Slice {
   // Neither a byte-order mark nor a null can be seen, and Markdown drops the one and replaces the other.
   const text = raw.replace(/\r\n?/g, "\n").replace(/[\0\ufeff]/g, "");
   if (!into.plain && last && last.text === text) {
     // Words selected from the middle of one cell to the middle of another are not cells to put in:
     // prosemirror-tables can't make a rectangle of them, and throws.
-    const { content, openStart, openEnd } = last.slice;
+    const { openStart, openEnd } = last.slice;
+    const slice =
+      last.from === (into.to ?? null)
+        ? last.slice
+        : new Slice(withoutFile(last.slice.content), openStart, openEnd);
+    const { content } = slice;
     const cells = content.firstChild?.type === S.nodes.table && openStart < 2 && openEnd < 2;
-    return into.cell && !cells ? inOneLine(content) : last.slice;
+    return into.cell && !cells ? inOneLine(content) : slice;
   }
+  const formatted = into.plain ? null : pastedBlocks(into.html ?? "");
+  if (formatted) return into.cell ? cellSlice(formatted) : asSlice(formatted, text);
   // A table longer than a page takes would freeze it, so its lines come in as they are.
   if (into.plain || hasLongTables(text)) {
     const slice = literal(text);
@@ -127,21 +131,45 @@ export function pastedSlice(raw: string, into: PasteInto): Slice {
     return literal(text);
   }
   const only = blocks.childCount === 1 ? blocks.child(0) : null;
-  if (into.cell) return only?.type === S.nodes.table ? new Slice(blocks, 0, 0) : inOneLine(blocks);
+  if (into.cell) return cellSlice(blocks);
   if (!text.includes("\n")) {
     // One line: its spaces at either end are kept, and "- " or "# " in a sentence is only that.
-    if (only?.type === S.nodes.paragraph) {
-      const lead = /^\s*/.exec(text)![0];
-      const tail = text.trim() ? /\s*$/.exec(text)![0] : "";
-      const inline = [
-        ...(lead ? [S.text(lead)] : []),
-        ...only.children,
-        ...(tail ? [S.text(tail)] : []),
-      ];
-      return new Slice(Fragment.from(S.nodes.paragraph.create(null, inline)), 1, 1);
-    }
+    if (only?.type === S.nodes.paragraph) return asSlice(blocks, text);
     if (into.among) return literal(text);
+  }
+  return asSlice(blocks);
+}
+
+const cellSlice = (blocks: Fragment): Slice =>
+  blocks.childCount === 1 && blocks.child(0).type === S.nodes.table
+    ? new Slice(blocks, 0, 0)
+    : inOneLine(blocks);
+
+/** Blocks that go on in the paragraph they are put in. A single one that `text` is the words of keeps the
+ *  spaces at either end of them. */
+function asSlice(blocks: Fragment, text = ""): Slice {
+  const only = blocks.childCount === 1 ? blocks.child(0) : null;
+  if (only?.type === S.nodes.paragraph && !only.attrs.align && !text.includes("\n")) {
+    const lead = /^\s*/.exec(text)![0];
+    const tail = text.trim() ? /\s*$/.exec(text)![0] : "";
+    const inline = [
+      ...(lead ? [S.text(lead)] : []),
+      ...only.children,
+      ...(tail ? [S.text(tail)] : []),
+    ];
+    return new Slice(Fragment.from(S.nodes.paragraph.create(null, inline)), 1, 1);
   }
   const open = (n: PMNode | null) => (n?.type === S.nodes.paragraph ? 1 : 0);
   return new Slice(blocks, open(blocks.firstChild), open(blocks.lastChild));
+}
+
+/** The same for the Markdown view: the formatting as Markdown, or null for a paste that is only words. */
+export function pastedMarkdown(html: string): string | null {
+  const blocks = pastedBlocks(html);
+  if (!blocks) return null;
+  const { source } = parseMarkdown("");
+  const empty = EditorState.create({ doc: source.root.node, plugins: [onlySayable] });
+  const { doc } = empty.apply(empty.tr.replaceWith(0, empty.doc.content.size, blocks));
+  const { text, misread } = writeChecked(doc, source);
+  return misread ? null : text;
 }
