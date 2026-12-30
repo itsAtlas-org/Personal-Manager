@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! One Apple account's turn at its iCloud calendars, read-only: list them, then bring PM's copy of
+//! One Apple account's turn at reading its iCloud calendars: list them, then bring PM's copy of
 //! each up to date ([`calendar_icloud::sync`]) and write the mirror from it. The full sync takes both
 //! halves apart ([`list_for_sync`], then [`Turn::read`] of every ticked calendar); the change check
 //! takes them together and reads only what moved ([`check_account`]).

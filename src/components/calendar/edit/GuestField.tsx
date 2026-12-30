@@ -93,7 +93,7 @@ export function GuestField({
   onPerms,
   onReject,
 }: Props) {
-  const { outlook, say } = useService();
+  const { outlook, icloud, say } = useService();
   const id = useId();
   const listId = `${id}-suggestions`;
   const rejectId = `${id}-refused`;
@@ -502,8 +502,8 @@ export function GuestField({
           })}
         </ul>
       )}
-      {/* Outlook has none an app can set, one by one. */}
-      {!outlook && (
+      {/* Outlook and iCloud have none an app can set, one by one. */}
+      {!outlook && !icloud && (
         <fieldset className="flex flex-col gap-1">
           <legend className="text-xs text-ink3">Guest permissions</legend>
           <span className="flex items-center gap-2 text-xs text-ink2">

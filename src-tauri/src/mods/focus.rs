@@ -17,6 +17,8 @@
 //! `shell.openLink`'s own rules (`check_link`, the `links` permission as it stands at that moment, and
 //! PM's question for a mod that isn't first party).
 
+pub mod strip;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Webview};
@@ -28,7 +30,7 @@ use super::api::limits::{
 use super::api::permissions::{confirm_each_time, ConfirmKind};
 use super::api::{check_link, grants, link_question, overlay_id_ok, Host};
 use super::ids::ModId;
-use super::overlay::{declaring, Which};
+use super::overlay::{declaring, Declaring, Which};
 use super::package::user_line_fault;
 use super::refs::is_wrong_type;
 use super::tab::commands::blocking;
@@ -39,8 +41,8 @@ use crate::error::Result;
 /// installed, removed, paused or resumed. Carries nothing; the page's answer is to read again.
 pub const PANELS_CHANGED: &str = "focus://panels-changed";
 
-/// The most rows read of one mod: room for the cap and for a planted run of rows that draw nothing.
-const READ_LIMIT: usize = FOCUS_MAX_LINES * 5;
+/// The most rows read of one mod, in times its cap: room for a planted run of rows that draw nothing.
+const READ_TIMES: usize = 5;
 
 /// One mod's panel, as `focus_panels` answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -64,17 +66,32 @@ pub struct Line {
     pub site: Option<String>,
 }
 
-/// Tell the main window to read [`panels`] again. Call it with no DB guard held.
+/// Whether the lines of `mod_id` are for the strip along the top ([`strip`]) and not a panel: what its
+/// installed manifest says.
+pub(super) fn is_strip(conn: &Connection, mod_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT CASE WHEN json_valid(manifest) \
+                     THEN json_extract(manifest, '$.contributions.\"focus.panel\".shape') IS 'strip' \
+                     ELSE 0 END \
+           FROM mods WHERE id = ?1",
+        [mod_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(|found| found.unwrap_or(false))
+}
+
+/// Tell the main window to read [`panels`] and the strip again. Call it with no DB guard held.
 pub fn announce_changed(app: &AppHandle) {
     let _ = app.emit_to(super::MAIN_LABEL, PANELS_CHANGED, ());
 }
 
-/// Every panel, by mod id, with or without lines.
+/// Every panel, by mod id, with or without lines. A strip isn't one.
 pub fn panels(conn: &Connection, engine_sealed: bool) -> Result<Vec<Panel>> {
-    declaring(conn, "focus.panel", Which::Running)?
+    drawing(conn, false)?
         .into_iter()
         .map(|m| {
-            let (updated_at, lines) = lines_of(conn, &m.id, engine_sealed)?;
+            let (updated_at, lines) = lines_of(conn, &m.id, engine_sealed, FOCUS_MAX_LINES)?;
             Ok(Panel {
                 mod_id: m.id.as_str().to_owned(),
                 label: m.label,
@@ -86,11 +103,26 @@ pub fn panels(conn: &Connection, engine_sealed: bool) -> Result<Vec<Panel>> {
         .collect()
 }
 
-/// `id`'s stored lines in the order it sent them, and when that was.
+/// The running mods with a panel, or those with a strip.
+fn drawing(conn: &Connection, strips: bool) -> Result<Vec<Declaring>> {
+    let mut mods = declaring(conn, "focus.panel", Which::Running)?;
+    let mut fault = None;
+    mods.retain(|m| match is_strip(conn, m.id.as_str()) {
+        Ok(strip) => strip == strips,
+        Err(e) => {
+            fault.get_or_insert(e);
+            false
+        }
+    });
+    fault.map_or(Ok(mods), |e| Err(e.into()))
+}
+
+/// The first `most` of `id`'s stored lines in the order it sent them, and when that was.
 fn lines_of(
     conn: &Connection,
     id: &ModId,
     engine_sealed: bool,
+    most: usize,
 ) -> Result<(Option<String>, Vec<Line>)> {
     let mut stmt = conn.prepare(
         "SELECT substr(id, 1, ?2), substr(text, 1, ?3), substr(detail, 1, ?4), \
@@ -105,7 +137,7 @@ fn lines_of(
             (FOCUS_TEXT_MAX_CHARS + 1) as i64,
             (FOCUS_DETAIL_MAX_CHARS + 1) as i64,
             (LINK_MAX_BYTES + 1) as i64,
-            READ_LIMIT as i64
+            (most * READ_TIMES) as i64
         ],
         |r| {
             Ok((
@@ -127,7 +159,7 @@ fn lines_of(
             Err(e) if is_wrong_type(&e) => continue,
             Err(e) => return Err(e.into()),
         };
-        if lines.len() == FOCUS_MAX_LINES
+        if lines.len() == most
             || !overlay_id_ok(&line)
             || user_line_fault(&text, FOCUS_TEXT_MAX_CHARS, false).is_err()
         {

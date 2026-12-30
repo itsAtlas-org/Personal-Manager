@@ -110,7 +110,7 @@ export function ReminderList({
   onChange,
   onInvalid,
 }: Props) {
-  const { outlook } = useService();
+  const { outlook, icloud } = useService();
   const name = calendar?.name ?? null;
   const defaults = calendar?.default_reminders ?? [];
   const fullId = useId();
@@ -126,7 +126,13 @@ export function ReminderList({
   // Rows holding something they can't commit, and whether the editor was last told any do.
   const bad = useRef(new Set<number>());
   const said = useRef(false);
-  const defaultsOffered = !outlook || isNew;
+  const defaultsOffered = !icloud && (!outlook || isNew);
+  // What an event on the defaults gets, where they aren't the calendar's own list. iCloud keeps none.
+  const usual = outlook
+    ? "Outlook adds its usual notification."
+    : icloud
+      ? "No notifications."
+      : null;
   // Where focus goes once the change it follows has rendered.
   const focusNext = useRef<string | null>(null);
   // Outlook holds one notification, shown and never emailed; its own default goes on new events only.
@@ -183,7 +189,7 @@ export function ReminderList({
       <legend className="text-sm text-ink2">Notifications</legend>
       {unreadable ? null : value.use_default && allDay ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-          <span>{outlook ? "Outlook adds its usual notification." : allDayDefaultsText(name)}</span>
+          <span>{usual ?? allDayDefaultsText(name)}</span>
           <Button variant="tertiary" size="xs" data-change="" disabled={disabled} onClick={add}>
             Change
           </Button>
@@ -192,11 +198,7 @@ export function ReminderList({
         <>
           {value.use_default && (
             <p className="text-xs text-ink3">
-              {outlook
-                ? "Outlook adds its usual notification."
-                : defaults.length > 0
-                  ? defaultsText(name)
-                  : noDefaultsText(name)}
+              {usual ?? (defaults.length > 0 ? defaultsText(name) : noDefaultsText(name))}
             </p>
           )}
           {!value.use_default && rows.length === 0 && (
@@ -270,7 +272,11 @@ export function ReminderList({
       {note && <p className="text-xs text-ink3">{note}</p>}
       {/* A consequence, not an explanation: never folded away. */}
       <p className="text-xs text-ink3">
-        {outlook ? "Outlook shows this, not PM." : "Google Calendar sends these, not PM."}
+        {outlook
+          ? "Outlook shows this, not PM."
+          : icloud
+            ? "Your Apple devices show these, not PM."
+            : "Google Calendar sends these, not PM."}
       </p>
     </fieldset>
   );
@@ -302,7 +308,7 @@ function ReminderRow({
 }: RowProps) {
   const id = useId();
   const problemId = `${id}-problem`;
-  const { outlook, say } = useService();
+  const { outlook, icloud, say } = useService();
   const [edit, setEdit] = useState<(Form & { problem: string | null }) | null>(null);
   const shown = edit ?? formOf(value, allDay);
   const words = reminderText(value, allDay);
@@ -344,7 +350,7 @@ function ReminderRow({
         disabled={disabled}
         onChange={(e) => attempt({ ...shown, method: e.target.value })}
       >
-        {METHODS.filter((m) => !(outlook && m.value === "email")).map((m) => (
+        {METHODS.filter((m) => !((outlook || icloud) && m.value === "email")).map((m) => (
           <option key={m.value} value={m.value}>
             {m.label}
           </option>

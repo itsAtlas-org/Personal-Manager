@@ -658,7 +658,10 @@ export function checkManifest(raw, files) {
       plainText("calendar.overlay's label", c["calendar.overlay"].label, 40, false, false);
     }
     if ("focus.panel" in c) {
-      fields(c["focus.panel"], "focus.panel", ["label"]);
+      const { shape } = fields(c["focus.panel"], "focus.panel", ["label"], ["shape"]);
+      if (shape !== undefined && shape !== "panel" && shape !== "strip") {
+        manifestError('focus.panel\'s shape must be "panel" or "strip"');
+      }
       plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
     }
     if ("voice.input" in c) fields(c["voice.input"], "voice.input", []);

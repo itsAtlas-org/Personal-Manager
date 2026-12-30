@@ -1457,7 +1457,35 @@ export interface FocusModPanel {
   label: string;
   tab: string | null;
   updated_at: string | null;
-  lines: { id: string; text: string; detail: string | null; site: string | null }[];
+  lines: FocusLine[];
+}
+
+export interface FocusLine {
+  id: string;
+  text: string;
+  detail: string | null;
+  site: string | null;
+}
+
+/** The line along the top of Focus (#1272): one a day. `from` is the mod it is from, or null when it is
+ *  PM's own pick (#1514), and then `pick` says where it is from. The words are never markup. */
+export interface FocusStripLine {
+  from: { mod_id: string; label: string; tab: string | null } | null;
+  line: FocusLine;
+  /** What it is sent away by. */
+  key: string;
+  pick: FocusPick | null;
+}
+
+/** What a watched entry says of itself; empty where it says nothing. `document` is the address of the
+ *  document it stands in (`lib/targets.ts`), and `place` its name. */
+export interface FocusPick {
+  why: string;
+  check: string;
+  source: string;
+  place: string;
+  document: string | null;
+  link: string | null;
 }
 
 /** What a press on a line came to: `opened`, or PM's question first (`ask`), about the address that goes
@@ -1865,7 +1893,7 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. */
+  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
   can_file: boolean;
   live: {
     /** PM is reading it right now. */
@@ -1964,6 +1992,13 @@ export interface MailReady {
   subject: string;
   received_at: string;
   guess: MailGuess;
+}
+/** One mail to one folder. `from` is the Gmail label it leaves, when one is open; else it leaves the
+ *  inbox. */
+export interface MailToFile {
+  id: number;
+  folder: number;
+  from?: number;
 }
 /** What a press on a folder came to. */
 export interface MailFiled {
@@ -2265,8 +2300,8 @@ export interface CalendarOverview {
    *  `mirror_start` shows everything there is. While false, the view says older events are still
    *  on their way. */
   history_ready: boolean;
-  /** Whether PM may edit each Google and Outlook account's calendars, keyed by account id
-   *  (`gcal:<email>`, `outlook:<email>`). */
+  /** Whether PM may edit each account's calendars, keyed by account id (`gcal:<email>`,
+   *  `outlook:<email>`, `icloudcal:<apple id>`). */
   editing: Record<string, EditingStatus>;
   /** Google's default length for a new event, in minutes, keyed by account id like `editing`. An
    *  account missing here has none stored yet: a new event then lasts an hour. */
@@ -2296,7 +2331,7 @@ export type AccessAsk =
   | { outcome: "no_mail_app"; owner: string }
   | { outcome: "no_owner" };
 
-/** Calendar editing for one Google or Outlook account (`calendar_editing::EditingStatus`). `paused` is
+/** Calendar editing for one Google, Outlook or Apple account (`calendar_editing::EditingStatus`). `paused` is
  *  the user's own "Turn off editing" in PM (the service still allows it); `needs_consent` means editing was
  *  turned on but the account's sign-in no longer carries the permission to change events. */
 export type EditingStatus = "off" | "on" | "paused" | "needs_consent";
@@ -3188,7 +3223,11 @@ export type ReadOnlyReason =
   /** What only Google Calendar has: a colour of its own, a Meet call, moving to another calendar. */
   | "not_on_outlook"
   /** An Outlook meeting's joining details live in its description, which PM leaves alone. */
-  | "meeting_text";
+  | "meeting_text"
+  /** What PM leaves alone on an iCloud event: its colour, visibility, guests, call and calendar. */
+  | "not_on_icloud"
+  /** An iCloud event with guests, whom Apple may email about a change. */
+  | "guests_on_icloud";
 
 export type ShowAs = "busy" | "free";
 
@@ -5968,6 +6007,52 @@ export interface WorkLog {
   error: string | null;
 }
 
+// ---- The documents and folders the user watches (#1513): `assistant/watch.rs` ----
+
+export interface Watch {
+  id: number;
+  kind: "document" | "folder";
+  name: string;
+  /** The watched document, while PM has it. */
+  document: number | null;
+  /** The watched folder, as `source_parent_folder_id` names it. */
+  folder: string | null;
+  documents: number;
+  /** How many of them PM has yet to read. */
+  unread: number;
+  entries: number;
+  /** How many were added in the last seven days. */
+  fresh: number;
+  read_at: string | null;
+  /** Why the last read of one of them failed. */
+  error: string | null;
+}
+
+export interface Watching {
+  /** The assistant is on here, so PM reads them by itself. */
+  on: boolean;
+  watches: Watch[];
+}
+
+/** One entry of a watched document: outside text, for plain text only. Empty is "it didn't say". */
+export interface WatchedEntry {
+  id: number;
+  title: string;
+  /** `2026-12-30`. */
+  day: string | null;
+  /** A web address, checked by PM. */
+  link: string | null;
+  kind: string;
+  says: string;
+  why: string;
+  check: string;
+  source: string;
+  /** When PM found it new; null for one that was there from the beginning. */
+  found_at: string | null;
+  /** The title of the document it is in. */
+  document: string;
+}
+
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----
 
 /** What can be emptied on a task. */
@@ -6016,7 +6101,7 @@ export interface AssistantEntry {
   id: number;
   batch: number;
   origin: {
-    from: "focus" | "report" | "notice" | "chat" | "elsewhere";
+    from: "focus" | "report" | "notice" | "chat" | "pick" | "elsewhere";
     conversation: number | null;
     message: number | null;
   };

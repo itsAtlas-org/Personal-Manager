@@ -3,22 +3,21 @@
 
 //! The Developer tab's trial of [`crate::assistant::work_log`]: which document tells the assistant what the
 //! user's other AI apps are doing, and reading it. PM reads it at its source when the person asks, and by
-//! itself about once an hour while the assistant is on, before the day's plan is made.
+//! itself about once an hour ([`super::read_at_source`]).
 
 use chrono::Utc;
 use tauri::{AppHandle, Manager};
 
 use crate::assistant::work_log::{self, State, Wanted};
-use crate::assistant::Switches;
 use crate::error::{Error, Result};
 use crate::AppState;
 
 use super::assistant_bundle::require_main_window;
-use super::connectors::live_text_of;
+use super::read_at_source::text_of;
 
 /// Read `wanted` at its source and keep what came of it. Holds nothing while it waits for the network.
 async fn read(app: &AppHandle, wanted: Wanted) -> Result<()> {
-    let text = live_text_of(app, wanted.document).await;
+    let text = text_of(app, wanted.document, false).await;
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     work_log::keep_reading(&conn, &wanted, text.map_err(|e| e.to_string()), Utc::now())
@@ -42,31 +41,16 @@ fn state_of(app: &AppHandle) -> Result<Option<State>> {
     work_log::state(&conn, Utc::now())
 }
 
-/// The schedule's, before the day's plan is made: only while the assistant is on, and only when the
-/// last read was a while ago.
-pub(crate) async fn read_work_log_if_due(app: &AppHandle) {
-    let due = || -> Result<Option<Wanted>> {
+/// The schedule's turn: only when the last read was a while ago.
+pub(super) async fn read_if_due(app: &AppHandle) -> Result<()> {
+    let wanted = {
         let state = app.state::<AppState>();
-        if state.sync_active() {
-            return Ok(None);
-        }
-        let device = crate::location::commands::this_device(app)?;
         let conn = state.conn()?;
-        if !Switches::read(&conn, &device)?.on {
-            return Ok(None);
-        }
-        work_log::due(&conn, Utc::now())
+        work_log::due(&conn, Utc::now())?
     };
-    let state = app.state::<AppState>();
-    let run = async {
-        match due() {
-            Ok(Some(wanted)) => read(app, wanted).await,
-            // A locked vault is no news.
-            Ok(None) | Err(_) => Ok(()),
-        }
-    };
-    if let Err(e) = state.in_one_vault(run).await {
-        eprintln!("the other apps' work was not read: {e}");
+    match wanted {
+        Some(wanted) => read(app, wanted).await,
+        None => Ok(()),
     }
 }
 

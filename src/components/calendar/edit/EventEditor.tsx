@@ -322,7 +322,7 @@ export function EventEditor({
 }: Props) {
   const { showPower } = useDepth();
   const service = serviceOf(opened.id);
-  const { outlook, say } = service;
+  const { outlook, icloud, say } = service;
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
   // Where a calendar change that landed earlier put it (`moved_earlier`): the editor goes on there,
   // on the row it has now, with the user's changes.
@@ -672,7 +672,7 @@ export function EventEditor({
         next,
         canEdit(fresh.permissions, "reminders"),
         kindResetRef.current,
-        outlook,
+        outlook || icloud,
       );
       next = k.draft;
       kindResetRef.current = k.reset;
@@ -746,7 +746,7 @@ export function EventEditor({
       switched,
       may("reminders"),
       kindResetRef.current,
-      outlook,
+      outlook || icloud,
     );
     kindResetRef.current = r.reset;
     changeTime(r.draft);
@@ -1163,8 +1163,9 @@ export function EventEditor({
   // critique C2-L1). The formatting reason goes once the user replaced the description.
   const reasons = [
     ...(perms?.reasons
-      // What Outlook has no such thing as isn't shown, so there is nothing to explain.
-      .filter((r) => r !== "not_on_outlook" && !(replaced && r === "unsupported_formatting"))
+      // What Outlook or iCloud has no such thing as isn't shown, so there is nothing to explain.
+      .filter((r) => r !== "not_on_outlook" && r !== "not_on_icloud")
+      .filter((r) => !(replaced && r === "unsupported_formatting"))
       .map((r) =>
         say(r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r)),
       ) ?? []),
@@ -1455,22 +1456,25 @@ export function EventEditor({
               </p>
             ))}
 
-            <GuestField
-              guests={draft.guests}
-              base={loaded.base.guests}
-              perms={draft.guest_perms}
-              suggestions={suggestions}
-              fromPeople={guestsFromPeople}
-              me={account}
-              organizer={loaded.event.organizer_email}
-              disabled={!may("guests")}
-              omitted={loaded.event.guests_omitted}
-              onChange={(guests) => draftRef.current && setDraft({ ...draftRef.current, guests })}
-              onPerms={(guest_perms) =>
-                draftRef.current && setDraft({ ...draftRef.current, guest_perms })
-              }
-              onReject={setBadGuest}
-            />
+            {/* An iCloud event's guests show, and only then: PM can't change who they are. */}
+            {(!icloud || draft.guests.length > 0) && (
+              <GuestField
+                guests={draft.guests}
+                base={loaded.base.guests}
+                perms={draft.guest_perms}
+                suggestions={suggestions}
+                fromPeople={guestsFromPeople}
+                me={account}
+                organizer={loaded.event.organizer_email}
+                disabled={!may("guests")}
+                omitted={loaded.event.guests_omitted}
+                onChange={(guests) => draftRef.current && setDraft({ ...draftRef.current, guests })}
+                onPerms={(guest_perms) =>
+                  draftRef.current && setDraft({ ...draftRef.current, guest_perms })
+                }
+                onReject={setBadGuest}
+              />
+            )}
 
             <MeetField
               call={loaded.event.call}
@@ -1504,7 +1508,7 @@ export function EventEditor({
               }}
             />
 
-            {!outlook && (
+            {!outlook && !icloud && (
               <div className="flex flex-col items-start gap-1">
                 <span className="text-sm text-ink2">Colour</span>
                 <EventColorPicker
@@ -1539,6 +1543,7 @@ export function EventEditor({
                   }
                   disabled={saving}
                   labelledBy={descriptionId}
+                  plain={icloud}
                   autoFocus={justReplaced}
                   onMail={mail.open}
                 />
@@ -1567,15 +1572,17 @@ export function EventEditor({
                 disabled={!may("show_as")}
                 onChange={(show_as) => setDraft({ ...draft, show_as })}
               />
-              <VisibilitySelect
-                value={draft.visibility}
-                disabled={!may("visibility")}
-                onChange={(visibility) => setDraft({ ...draft, visibility })}
-                publicOff={outlook}
-                confidential={
-                  loaded.base.visibility === "confidential" || draft.visibility === "confidential"
-                }
-              />
+              {!icloud && (
+                <VisibilitySelect
+                  value={draft.visibility}
+                  disabled={!may("visibility")}
+                  onChange={(visibility) => setDraft({ ...draft, visibility })}
+                  publicOff={outlook}
+                  confidential={
+                    loaded.base.visibility === "confidential" || draft.visibility === "confidential"
+                  }
+                />
+              )}
             </div>
 
             {loaded.event.attachments.length > 0 && (

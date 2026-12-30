@@ -38,6 +38,7 @@ import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
 import { FocusLead } from "./FocusLead";
 import { FocusModPanel } from "./FocusModPanel";
+import { FocusStrip } from "./FocusStrip";
 import { FocusSection } from "./FocusSection";
 import { useFocusDrag } from "./useFocusDrag";
 import { MeetPanel } from "./people/MeetPanel";
@@ -52,7 +53,7 @@ import type {
   ProjectSize,
 } from "../lib/types";
 import { formatDate, formatDateOnly, formatEventWhen } from "../lib/format";
-import { useFocusModPanels } from "../lib/focusModPanels";
+import { useFocusModPanels, useFocusStrip } from "../lib/focusModPanels";
 import type { ModView } from "../lib/nav";
 import { runMutation } from "../lib/runMutation";
 import {
@@ -91,12 +92,14 @@ import {
   placeFocusPanel,
   readFocusArrangement,
   readFocusHiddenPanels,
+  readFocusStripOn,
   readFocusLayout,
   readFocusSplit,
   stepFocusPanel,
   withModPanels,
   writeFocusArrangement,
   writeFocusHiddenPanels,
+  writeFocusStripOn,
   writeFocusLayout,
   writeFocusSplit,
   type CoreFocusPanel,
@@ -334,12 +337,17 @@ export function FocusView({
   // reset looking like it had done nothing until the tab remounted.
   const [hiddenPanels, setHiddenPanels] = useState<Set<FocusPanel>>(readFocusHiddenPanels);
   useEffect(() => {
-    const onChanged = () => setHiddenPanels(readFocusHiddenPanels());
+    const onChanged = () => {
+      setHiddenPanels(readFocusHiddenPanels());
+      setStripOn(readFocusStripOn());
+    };
     window.addEventListener("pm:settings-changed", onChanged);
     return () => window.removeEventListener("pm:settings-changed", onChanged);
   }, []);
   // The panels there are now: PM's own, and one for each mod that runs and has one (#1309).
-  const { panels: modPanels, loaded: modPanelsRead } = useFocusModPanels();
+  const { value: modPanels, loaded: modPanelsRead } = useFocusModPanels();
+  const strip = useFocusStrip(zone);
+  const [stripOn, setStripOn] = useState(readFocusStripOn);
   const modIds = useMemo(() => modPanels.map(modView), [modPanels]);
   const panelIds: FocusPanel[] = [...FOCUS_PANELS.map((p) => p.id), ...modIds];
   const exists = (id: FocusPanel) => !isModPanel(id) || modIds.includes(id);
@@ -979,6 +987,17 @@ export function FocusView({
                   </Fragment>
                 ))}
               </ul>
+              {strip && (
+                <label className="mt-1 flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border-t border-border px-2 py-1 pt-2 text-sm text-ink hover:bg-surface">
+                  <input
+                    type="checkbox"
+                    checked={stripOn}
+                    onChange={() => writeFocusStripOn(!stripOn)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span className={stripOn ? "" : "text-ink3"}>Line of the day</span>
+                </label>
+              )}
               <p className="max-w-52 px-2 pt-2 text-xs text-ink3">
                 Drag a heading to move its panel, or press {ALT_NAME} with an arrow key here.
               </p>
@@ -1022,6 +1041,7 @@ export function FocusView({
                 {error}
               </Callout>
             )}
+            {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>
                 {lead}

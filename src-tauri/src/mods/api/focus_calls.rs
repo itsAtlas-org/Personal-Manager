@@ -7,7 +7,7 @@
 //! It is built as `calendar.overlay.set` is ([`super::overlay_calls`]): the lines sent are the whole panel,
 //! replaced in one transaction; the row is `storage` and the gate is the installed manifest declaring
 //! `contributions['focus.panel']`; and it **refuses bad input and never repairs it**. At most
-//! [`limits::FOCUS_MAX_LINES`] lines, each with an id of its own, a `text` of 1 to
+//! [`limits::FOCUS_MAX_LINES`] lines ([`limits::FOCUS_STRIP_MAX_LINES`] for a strip), each with an id of its own, a `text` of 1 to
 //! [`limits::FOCUS_TEXT_MAX_CHARS`] characters, a `detail` of 1 to [`limits::FOCUS_DETAIL_MAX_CHARS`] or
 //! none, both one plain line, and a `url` or none.
 //!
@@ -31,6 +31,7 @@ use super::handlers::parse;
 use super::link_calls::check_link;
 use super::overlay_calls::id_ok;
 use super::{limits, Authorised, Code, Host, ModError, Reply};
+use crate::mods::focus::is_strip;
 use crate::mods::package::user_line_fault;
 
 /// How old the stored lines are before the same ones, sent again, move the time PM shows.
@@ -68,14 +69,19 @@ fn line(raw: &str, max: usize, what: &str) -> Result<String, ModError> {
     Ok(raw.to_owned())
 }
 
+fn check_count(lines: usize, most: usize) -> Result<(), ModError> {
+    if lines <= most {
+        return Ok(());
+    }
+    Err(ModError::bad_args(format!(
+        "This mod may put at most {most} lines on Focus."
+    )))
+}
+
 /// The whole panel, or the first thing wrong with it.
 fn check_items(raw: Vec<ItemArgs>) -> Result<Vec<Item>, ModError> {
-    if raw.len() > limits::FOCUS_MAX_LINES {
-        return Err(ModError::bad_args(format!(
-            "A mod may put at most {} lines on Focus.",
-            limits::FOCUS_MAX_LINES
-        )));
-    }
+    // What no mod may send; a panel's own limit waits for its manifest ([`set`]).
+    check_count(raw.len(), limits::FOCUS_STRIP_MAX_LINES)?;
     let mut seen = HashSet::new();
     raw.into_iter()
         .map(|i| {
@@ -168,6 +174,9 @@ pub(super) async fn set<H: Host>(
             ));
         }
         let mod_id = cx.auth.ticket.mod_id.as_str();
+        if !is_strip(cx.conn, mod_id).map_err(ModError::internal)? {
+            check_count(items.len(), limits::FOCUS_MAX_LINES)?;
+        }
         let count = json!({"count": items.len()});
         let now = Utc::now();
         if stored_is(cx.conn, mod_id, &items, now).map_err(ModError::internal)? {
