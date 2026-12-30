@@ -20,10 +20,10 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
-use crate::assistant::bundle::Room;
+use crate::assistant::bundle::{Gathered, Room};
 use crate::assistant::focus::{self, Exchange, Turn};
 use crate::assistant::lookup::FromWeb;
-use crate::assistant::{cite, daily, for_chat, lookup, Switches};
+use crate::assistant::{cite, daily, for_chat, lookup, watch_lines, Switches};
 use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
@@ -201,7 +201,8 @@ pub(super) async fn in_turn(
 /// What is read from the store before the model is asked.
 struct Read {
     found: for_chat::Found,
-    plan: Option<crate::assistant::bundle::Gathered>,
+    plan: Option<Gathered>,
+    watched: Option<Gathered>,
     earlier: Vec<Exchange>,
     profile: Option<String>,
     threshold: Option<f32>,
@@ -229,7 +230,8 @@ async fn look(app: &AppHandle, typed: &str) -> Result<Looked> {
         let conn = state.conn()?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
-                "The assistant is off on this computer. Turn it on in the Assistant tab.".into(),
+                "The assistant is off on this computer. Turn it on in Settings, under Assistant."
+                    .into(),
             ));
         }
         tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?
@@ -277,7 +279,7 @@ pub(super) async fn words_for(app: &AppHandle, typed: &str) -> Result<Option<Str
         }
         None => i64::MAX,
     };
-    let (beside, tokens) = focus::beside(None, focus::passages(&chunks));
+    let (beside, tokens) = focus::beside(None, None, focus::passages(&chunks));
     let part = read.found.cited(beside, tokens, Room::of(room));
     let messages = lookup::words_request(typed, &part.text);
     let shape = lookup::words_shape();
@@ -320,7 +322,7 @@ pub(super) async fn answer(
         web: web.map(|(text, _)| text),
     };
     let room: Room = turn.room(llm_gateway::prompt_ceiling_for(app, &plan));
-    let (beside, tokens) = focus::beside(read.plan, focus::passages(&chunks));
+    let (beside, tokens) = focus::beside(read.plan, read.watched, focus::passages(&chunks));
     let part = read.found.cited(beside, tokens, room);
     let messages = turn.messages(&part.text);
 
@@ -378,11 +380,13 @@ fn read(
     let conn = state.conn()?;
     let zone = resolve_zone(&conn);
     let earlier = focus::earlier(&conn, now)?;
+    let before = earlier.last().map(|e| e.question.as_str());
     let switches = Switches::read(&conn, device)?;
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
         found: focus::look_up(&conn, switches, typed, &earlier, pinned, now, zone)?,
         plan: focus::plan_section(&conn, &today)?,
+        watched: watch_lines::section(&conn, typed, before, now, zone)?,
         earlier,
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
         threshold: db::retrieval_confidence_threshold(&conn),

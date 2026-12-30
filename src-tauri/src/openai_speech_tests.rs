@@ -3,41 +3,18 @@
 
 //! What goes to OpenAI and what comes back, against a made-up OpenAI on this computer.
 
-use std::io::{Read, Write};
 use std::time::Duration;
 
 use super::*;
-use crate::error::Billing;
+use crate::error::{Billing, FailureClass};
+use crate::speech::line::{Line, News};
+use crate::speech::made_up::{self, http, next, next_event, once};
 
 const KEY: &str = "sk-made-up-key-for-a-test";
 
-/// Answer one request with `reply`, and give back all that was asked.
-fn once(reply: String) -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/", listener.local_addr().unwrap());
-    let (give, take) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
-        sock.set_read_timeout(Some(Duration::from_millis(300)))
-            .unwrap();
-        let (mut seen, mut buf) = (Vec::new(), [0; 4096]);
-        while let Ok(n) = sock.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            seen.extend_from_slice(&buf[..n]);
-        }
-        sock.write_all(reply.as_bytes()).unwrap();
-        give.send(seen).unwrap();
-    });
-    (url, take)
-}
-
-fn http(status: &str, body: &str) -> String {
-    format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
-        body.len()
-    )
+async fn listen_at(url: &str, language: Option<&str>) -> Result<Line> {
+    let call = call_at(&reqwest::Client::new(), url, KEY);
+    Line::open_with(&LIVE, call, language).await
 }
 
 #[tokio::test]
@@ -76,35 +53,9 @@ async fn a_refused_key_cost_nothing_and_isnt_repeated_back() {
     assert!(!f.message.contains("sk-"), "{}", f.message);
 }
 
-/// A made-up OpenAI: writes down what it is told, and answers each closed passage.
-async fn live_server(
-    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
-) -> (String, std::sync::mpsc::Receiver<Value>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1/realtime", listener.local_addr().unwrap());
-    let (give, take) = std::sync::mpsc::channel();
-    tokio::spawn(async move {
-        let (sock, _) = listener.accept().await.unwrap();
-        let mut socket = tokio_tungstenite::accept_async(sock).await.unwrap();
-        while let Some(Ok(message)) = socket.next().await {
-            let Message::Text(text) = message else { break };
-            let told: Value = serde_json::from_str(&text).unwrap();
-            for reply in answer(&told) {
-                socket.send(Message::text(reply.to_string())).await.unwrap();
-            }
-            let _ = give.send(told);
-        }
-    });
-    (url, take)
-}
-
-fn next(line: &Line) -> News {
-    line.news.recv_timeout(Duration::from_secs(5)).unwrap()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_sends_sound_and_brings_words() {
-    let (url, told) = live_server(|said| match said["type"].as_str().unwrap() {
+    let (url, told) = made_up::line(vec![], |said| match said["type"].as_str().unwrap() {
         "input_audio_buffer.commit" => vec![
             json!({ "type": "session.updated" }),
             json!({ "type": "conversation.item.input_audio_transcription.delta", "item_id": "a", "delta": "Hi" }),
@@ -112,13 +63,14 @@ async fn a_line_sends_sound_and_brings_words() {
         _ => vec![],
     })
     .await;
-    let line = listen_at(&url, KEY, Some("de")).await.unwrap();
+    let line = listen_at(&url, Some("de")).await.unwrap();
     line.sound(&[1, -2]).unwrap();
     line.close_passage().unwrap();
-    let News::Event(event) = next(&line) else {
-        panic!("an event")
+    let hi = Event::More {
+        id: "a".into(),
+        text: "Hi".into(),
     };
-    assert_eq!(event["delta"], "Hi", "what doesn't matter was left out");
+    assert_eq!(next_event(&line), hi, "what doesn't matter was left out");
 
     let session = told.recv().unwrap();
     let input = &session["session"]["audio"]["input"];
@@ -141,13 +93,13 @@ async fn a_line_sends_sound_and_brings_words() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_on_the_line_ends_it_in_words() {
-    let (url, _told) = live_server(|_| {
+    let (url, _told) = made_up::line(vec![], |_| {
         vec![json!({ "type": "error", "error": {
             "type": "insufficient_quota", "code": "insufficient_quota", "message": "You exceeded your quota",
         } })]
     })
     .await;
-    let line = listen_at(&url, KEY, None).await.unwrap();
+    let line = listen_at(&url, None).await.unwrap();
     let News::Over(e) = next(&line) else {
         panic!("it is over")
     };
@@ -159,7 +111,7 @@ async fn a_key_that_isnt_allowed_is_told_before_any_sound() {
     let body =
         r#"{"error":{"message":"no","type":"invalid_request_error","code":"invalid_api_key"}}"#;
     let (url, asked) = once(http("401 Unauthorized", body));
-    let e = listen_at(&url, KEY, None).await.err().unwrap();
+    let e = listen_at(&url, None).await.err().unwrap();
     assert_eq!(e.provider_failure().unwrap().class, FailureClass::KeyBad);
     let asked = String::from_utf8_lossy(&asked.recv().unwrap()).to_lowercase();
     for header in [
@@ -177,4 +129,28 @@ fn both_addresses_are_openais() {
     for url in [FILES_ENDPOINT, LIVE_ENDPOINT] {
         assert!(url.starts_with("https://api.openai.com/v1/"));
     }
+}
+
+/// Each of OpenAI's messages about a passage, as `speech/cloud.rs` takes it.
+#[test]
+fn its_messages_are_read() {
+    let item = "conversation.item.input_audio_transcription";
+    let event = |message: Value| read(&message.to_string()).unwrap();
+    let begun = json!({ "type": "input_audio_buffer.committed", "item_id": "a" });
+    assert_eq!(event(begun), Some(Event::Begun { id: "a".into() }));
+    let whole = event(json!({
+        "type": format!("{item}.completed"), "item_id": "a", "transcript": "Call the bank.",
+        "usage": { "type": "duration", "seconds": 3.0 },
+    }));
+    let is = Event::Whole {
+        id: "a".into(),
+        text: Some("Call the bank.".into()),
+        seconds: 3.0,
+        tokens: (None, None),
+    };
+    assert_eq!(whole, Some(is));
+    let empty = json!({ "type": "error", "error": { "code": "input_audio_buffer_commit_empty" } });
+    assert_eq!(event(empty), Some(Event::Empty));
+    let failed = json!({ "type": format!("{item}.failed"), "error": { "code": "server_error" } });
+    assert!(read(&failed.to_string()).is_err());
 }

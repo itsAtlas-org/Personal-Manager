@@ -48,8 +48,10 @@ no nearer than a town, until it shows them no more or you say otherwise), the li
 addresses up in them on your computer and sends none), the speech model you press Download for in
 Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
 you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
-you press its button or shortcut and shows it while it is open, and doesn't save the sound), what you say into
-PM's text boxes once you have chosen OpenRouter or OpenAI in Settings → Voice (see "Speech" below), a read-only sync of the
+you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
+record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
+it is written down), what you say into
+PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), which PM changes in one case only:
 you open a document from there for editing, allow it for that account when PM asks, and press Save (Google's
 Docs API, `docs.googleapis.com`, joins the hosts then), and encrypted backups to your
@@ -146,7 +148,10 @@ Voice, on each computer anew and after a question that says your voice will leav
 sends what you said as one recording when you stop (a long one in pieces of a few minutes), asks for zero data
 retention with every request, and offers only models OpenRouter lists as having it. With OpenAI, the sound
 goes to `api.openai.com` while you speak, on your own key and under OpenAI's API terms, which are not zero
-data retention. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
+data retention. With ElevenLabs it goes to `api.elevenlabs.io` while you speak, on your own key and under your
+account's terms there: ElevenLabs offers zero retention to enterprise accounts only, and may train its models on
+what you send unless you turn that off in your account, which PM says before you choose it. PM checks a new
+ElevenLabs key by opening a connection and sending no sound. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
 
@@ -199,18 +204,28 @@ labels), besides the two sign-in scopes below. With those PM sends Gmail nothing
 mail, and `gmail.labels.create`, to make a label. None of them can delete a mail for good or send one, though
 leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
 sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
-from the inbox. To take filing back, remove the account under Gmail and link it again. The sign-in is its own keychain entry,
+from the inbox. When you press **Turn on sending** for an account it asks for `gmail.send`, which can send mail
+as you and read none (see Sending mail below). To take filing back, remove the account under Gmail and link it again. The sign-in is its own keychain entry,
 `google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
 
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
-signed in). PM only ever asks: it sends Microsoft Graph nothing but reads, and refuses to follow a link to any
-other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below). Apart from a
+mail you send, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
 `microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
 is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
+
+**Sending mail.** PM sends from an account only after you turned that on for it, and each mail only when you press
+Send on a page that shows who gets it and every word. No setting skips that page, and the assistant, mods and
+connected apps can't send. A stolen sign-in with sending on could send mail as you. Gmail and Outlook mail
+goes through the services above; iCloud mail goes to `smtp.mail.me.com` over an encrypted line with the same app-specific
+password. A mail names no program, and nothing in it reports back when it is read. Mails you
+haven't sent are in the encrypted database only, not in your mailbox, a backup or an export. **Turn off sending**
+in Settings stops PM from sending; Google's or Microsoft's permission itself ends when you remove the account
+there.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks
@@ -262,7 +277,7 @@ assistant can't change a contact, and a restored backup starts with the assistan
 model may be in the cloud. When a question needs your calendar, tasks and projects, files and past chats,
 contacts, notes and mods, or what PM learned about you, PM asks first, before anything is sent. You allow it
 for that chat or for every chat, one kind at a time, and can take it back by the message box or in the
-Assistant tab. What you allowed goes to the model only when a question needs it, and the answer says where PM
+Assistant page in Settings. What you allowed goes to the model only when a question needs it, and the answer says where PM
 looked. PM's Rust side does the checking, and only its main window can change the answers. A way for a chat, a web page, a
 document or a mod to see something you didn't allow is in scope.
 
@@ -336,10 +351,10 @@ events without attendees, projects and milestones; documents are off unless you 
 changes nothing in PM unless you tick that too. Two more ticks, both off, let it talk to PM's assistant. With *Ask the
 assistant* it can put a question, and the assistant answers from what that app may read and nothing else: no
 mail, no contacts, no guests, no past chats. The question can't start a web search, it goes to the model you
-chose for the assistant, and the Assistant tab lists each one with its answer. With *Leave suggestions* it can
+chose for the assistant, and the Assistant page in Settings lists each one with its answer. With *Leave suggestions* it can
 propose a task, a day or that something is done, and nothing happens until you say yes. The last two, off as well, let it **add and change tasks, or
 milestones**, right away. It can't delete anything, make a project or touch your calendar, it makes 200 changes a
-day at most, and the Assistant tab lists each one under the app's name, where you can undo it. Tick them only
+day at most, and the Assistant page in Settings lists each one under the app's name, where you can undo it. Tick them only
 for an app you trust with that: a document it reads can talk its AI into a change you didn't want. What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,

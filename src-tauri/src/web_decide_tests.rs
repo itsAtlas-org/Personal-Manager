@@ -81,12 +81,16 @@ fn the_question_holds_the_last_few_typed_messages_and_no_reply() {
     assert_eq!(
         asked,
         &format!(
-            "Today's date: Sunday 2026-12-27\n\nAn earlier message:\nsecond\n\nAn earlier message:\n\
+            "{DAYS}\nAn earlier message:\nsecond\n\nAn earlier message:\n\
              {}\n\nAn earlier message:\nfourth\n\nThe message to judge:\nand now?\n\n{ASK}",
             "x".repeat(EARLIER_CHARS)
         )
     );
 }
+
+const DAYS: &str = "Today's date: Sunday 2026-12-27\nThe days after it: Monday 2026-12-28, \
+    Tuesday 2026-12-29, Wednesday 2026-12-30, Thursday 2026-12-31, Friday 2027-01-01, \
+    Saturday 2027-01-02, Sunday 2027-01-03\n";
 
 /// Between the earlier messages and the one to judge, so that a follow-up keeps its year (#1395).
 #[test]
@@ -106,7 +110,7 @@ fn what_was_last_searched_for_is_in_the_question() {
     assert_eq!(
         messages[1].content,
         format!(
-            "Today's date: Sunday 2026-12-27\n\nAn earlier message:\nWho won the last final?\n\n\
+            "{DAYS}\nAn earlier message:\nWho won the last final?\n\n\
              {LAST_SEARCH}\n2025-26 final winner\n\n\
              The message to judge:\nand who trained them?\n\n{ASK}"
         )

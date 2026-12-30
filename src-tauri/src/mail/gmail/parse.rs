@@ -15,7 +15,7 @@ use crate::mail::imap::TEXT_LIMIT;
 use crate::mail::shape::{
     choose, file, sent_name, MailFile, Shape, TextPart, MAX_DEPTH, MAX_FILES,
 };
-use crate::mail::text::{self, Head, Text};
+use crate::mail::text::{self, Answering, Head, Text};
 
 /// The headers PM reads.
 pub const HEADERS: [&str; 7] = [
@@ -28,10 +28,15 @@ pub const HEADERS: [&str; 7] = [
     "List-ID",
 ];
 
+/// And those an answer to it needs.
+pub const ANSWERING: [&str; 3] = ["Reply-To", "References", "In-Reply-To"];
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RawMail {
     pub id: String,
+    /// The conversation it is in.
+    thread_id: Option<String>,
     pub label_ids: Vec<String>,
     /// When Gmail got it, in thousandths of a second.
     internal_date: String,
@@ -101,8 +106,20 @@ impl RawMail {
     }
 
     pub fn head(&self) -> Head {
+        text::head(self.lines(&HEADERS).as_bytes())
+    }
+
+    /// What an answer to it needs. Only what was asked for [`ANSWERING`] says.
+    pub fn answering(&self) -> Answering {
+        Answering {
+            thread: self.thread_id.clone(),
+            ..text::answering(self.lines(&ANSWERING).as_bytes())
+        }
+    }
+
+    fn lines(&self, names: &[&str]) -> String {
         let mut lines = String::new();
-        for name in HEADERS {
+        for name in names {
             let value = self.payload.header(name);
             if !value.is_empty() {
                 // One line each, whatever is in it: a value can't begin a header of its own.
@@ -114,7 +131,7 @@ impl RawMail {
             }
         }
         lines.push_str("\r\n");
-        text::head(lines.as_bytes())
+        lines
     }
 
     /// What the mail is made of. Only a whole mail says.

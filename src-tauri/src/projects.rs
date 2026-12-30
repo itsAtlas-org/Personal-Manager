@@ -826,6 +826,8 @@ pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Res
     )?;
     //    What the assistant changed names projects too (v76), and an undo goes by that name.
     crate::assistant::changes::rename_project(conn, old, new)?;
+    //    And what was filed in the project out of the documents the person watches.
+    crate::assistant::entry_filing::rename_project(conn, old, new)?;
     //    Calendar events' links too (v70): step 6's cascade would take them otherwise. The project is
     //    in no unique index there, so a merge of two linked projects can't collide. A merge into the
     //    inbox is left to that cascade: the inbox is nobody's project, so the events are free again.
@@ -1038,6 +1040,7 @@ pub fn delete_project_satellites(conn: &Connection, name: &str) -> Result<()> {
         "UPDATE projects SET blocked_by = NULL WHERE blocked_by = ?1",
         params![name],
     )?;
+    crate::assistant::entry_filing::forget_project(conn, name)?;
     // 4. Unbind pinboard widgets rather than removing them: the legacy board until its move is
     //    recorded (see `rename_project_satellites` step 7), and every mod's declared `projectRefs`.
     if !pinboard_move_recorded(conn)? {

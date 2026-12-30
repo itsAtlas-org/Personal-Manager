@@ -59,6 +59,8 @@ const ANTHROPIC_KEY: &str = "anthropic_api_key";
 /// The person's own Brave Search key (#593). Used only for a message they switched web search on for
 /// (`websearch.rs`), and never a model provider's key: it can't answer a chat.
 const BRAVE_SEARCH_KEY: &str = "brave_search_api_key";
+/// The person's own ElevenLabs key (#1268), for turning speech into words. No model provider's either.
+const ELEVENLABS_KEY: &str = "elevenlabs_api_key";
 /// Optional bearer token for a user-configured local OpenAI-compatible endpoint (#297). Most
 /// loopback servers need none; a remote (LAN / Tailscale) one may. Kept in the keychain like every
 /// other credential — never handed to the webview, never in settings.
@@ -805,6 +807,21 @@ pub fn clear_brave_search_key() -> Result<()> {
     cache().delete_known(BRAVE_SEARCH_KEY, BUNDLED)
 }
 
+/// The person's own ElevenLabs key, which turns speech into words and nothing else. Like the others it never
+/// reaches the webview (AGENTS rule 5).
+pub fn get_elevenlabs_key() -> Result<Option<Secret>> {
+    Ok(present(get(ELEVENLABS_KEY)?))
+}
+
+pub fn set_elevenlabs_key(value: &str) -> Result<()> {
+    set(ELEVENLABS_KEY, value)
+}
+
+/// Forget the ElevenLabs key: an error, never a quiet `Ok`, when PM can't tell it is gone (as for OpenAI).
+pub fn clear_elevenlabs_key() -> Result<()> {
+    cache().delete_known(ELEVENLABS_KEY, BUNDLED)
+}
+
 /// The bearer token for a user-configured local endpoint, if one was set. A blank stored value reads
 /// as absent (matching the OpenRouter keys), so a saved-then-cleared token doesn't send `Bearer `.
 pub fn get_local_llm_endpoint_token() -> Result<Option<Secret>> {
@@ -1267,6 +1284,7 @@ const FIXED_KEYS: &[&str] = &[
     GEMINI_KEY,
     ANTHROPIC_KEY,
     BRAVE_SEARCH_KEY,
+    ELEVENLABS_KEY,
     LOCAL_LLM_ENDPOINT_TOKEN,
     DB_KEY,
     BACKUP_PASSPHRASE,
@@ -1503,6 +1521,7 @@ mod tests {
         // A key the person typed for their own provider must go with "remove everything", or it
         // would keep working after the person was told the vault was wiped.
         assert!(all_secret_keys(&[], &[], &[]).contains(&OPENAI_KEY.to_string()));
+        assert!(all_secret_keys(&[], &[], &[]).contains(&ELEVENLABS_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&GEMINI_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&ANTHROPIC_KEY.to_string()));
     }

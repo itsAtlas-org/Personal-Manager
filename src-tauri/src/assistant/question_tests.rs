@@ -169,3 +169,41 @@ fn a_word_written_as_a_name() {
         false
     ));
 }
+
+#[test]
+fn a_range_in_a_line_holds_the_days_between() {
+    let on = |from: &str, to: &str| Span {
+        from: day(from),
+        to: day(to),
+    };
+    let line = "Paint (planned for 2026-12-27 to 2026-12-30, due 2027-01-22)";
+    assert!(on("2026-12-28", "2026-12-28").is_in(line));
+    assert!(on("2027-01-22", "2027-01-22").is_in(line));
+    assert!(!on("2026-12-31", "2027-01-21").is_in(line));
+    let line = "planned for Sun 2026-12-27 to Wed 2026-12-30";
+    assert!(on("2026-12-29", "2026-12-29").is_in(line));
+    assert!(!on("2026-12-31", "2026-12-31").is_in(line));
+    assert!(!on("2026-12-28", "2026-12-28").is_in("2026-12-27 to do: 2026-12-30"));
+}
+
+#[test]
+fn what_is_still_to_be_done_is_not_what_is_done() {
+    for message in [
+        "What is the single most important thing I have to get done?",
+        "what should I do first?",
+        "what's my top priority?",
+        "what needs to be done, for me?",
+    ] {
+        let q = read(message);
+        assert!(q.asks(Kind::Tasks) && q.asks(Kind::Calendar), "{message}");
+        assert!(q.own.contains(&Kind::Tasks) && !q.finished, "{message}");
+    }
+    for message in ["what did I get done?", "what have I done this week?"] {
+        assert!(read(message).finished, "{message}");
+    }
+    assert!(read("what is the most important city in Peru?")
+        .about
+        .is_empty());
+    assert!(read("what meetings did I have this week?").past);
+    assert!(!read("whats on this week").past);
+}

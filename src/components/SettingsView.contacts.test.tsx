@@ -9,6 +9,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const waiting = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
 vi.mock("../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   modsSafetyStatus: async () => (await import("./mods/modFixtures")).safety(),
@@ -37,6 +38,8 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
       time_zone: "UTC",
       indexing_speed: "fast",
     }),
+  assistantWaiting: () => waiting(),
+  onAssistantChanged: () => Promise.resolve(() => {}),
   languageOptions: () => Promise.reject(new Error("not in this test")),
   vaultStatus: () => Promise.resolve({ mode: "device" }),
 }));
@@ -86,5 +89,14 @@ describe("the Connectors entry's dot for Contacts", () => {
     await screen.findByText("Look tab");
     expect(dot()).toBeNull();
     expect(screen.getByRole("status", { name: /reconnecting to index Sheets/ })).toBeTruthy();
+  });
+});
+
+describe("the Assistant entry's dot", () => {
+  it("shows while a suggestion of another app waits for a yes", async () => {
+    waiting.mockResolvedValueOnce([{ origin: { from: "app" } }]);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
+    const mark = await screen.findByRole("status", { name: /suggestion is waiting/ });
+    expect(mark.closest("button")?.textContent).toContain("Assistant");
   });
 });

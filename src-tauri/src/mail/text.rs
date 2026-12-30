@@ -23,7 +23,7 @@ const MAX_SNIPPET: usize = 180;
 const MAX_LINKS: usize = 100;
 const MAX_URL: usize = 4000;
 /// The most addresses PM keeps of one To or Cc line.
-const MAX_PEOPLE: usize = 100;
+pub const MAX_PEOPLE: usize = 100;
 
 /// Somebody a message is from or to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,29 +63,70 @@ pub fn head(raw: &[u8]) -> Head {
     let Some(m) = MessageParser::new().parse(raw) else {
         return Head::default();
     };
-    let people = |list: Option<mail_parser::AddressList<'_>>| -> Vec<Party> {
-        list.into_iter()
-            .flat_map(|l| l.mailboxes())
-            .take(MAX_PEOPLE)
-            .map(|b| Party {
-                name: clean_line(b.name().unwrap_or_default()),
-                address: clean_line(b.address().unwrap_or_default()).to_lowercase(),
-            })
-            .filter(|p| !p.address.is_empty() || !p.name.is_empty())
-            .collect()
-    };
     Head {
-        from: people(m.from()).into_iter().next().unwrap_or_default(),
-        to: people(m.to()),
-        cc: people(m.cc()),
+        from: people_in(m.from()).into_iter().next().unwrap_or_default(),
+        to: people_in(m.to()),
+        cc: people_in(m.cc()),
         subject: clean_line(m.subject().unwrap_or_default()),
         sent: m.date().map(|d| d.to_timestamp()),
         message_id: m.message_id().map(clean_line).filter(|s| !s.is_empty()),
-        list: people(m.list_id())
+        list: people_in(m.list_id())
             .into_iter()
             .map(|p| p.address)
             .find(|a| !a.is_empty()),
     }
+}
+
+/// What an answer to a mail needs of its headers, beside what PM keeps.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answering {
+    /// Where the sender wants answers, when that isn't where the mail came from.
+    pub reply_to: Vec<Party>,
+    /// The ids of the conversation before it, the oldest first.
+    pub before: Vec<String>,
+    /// Gmail's own id of the conversation.
+    pub thread: Option<String>,
+}
+
+/// The most ids of a conversation an answer names: its first, and the newest.
+const MAX_BEFORE: usize = 30;
+
+pub fn answering(raw: &[u8]) -> Answering {
+    let Some(m) = MessageParser::new().parse(raw) else {
+        return Answering::default();
+    };
+    let ids = |list: Option<mail_parser::TextList<'_>>| -> Vec<String> {
+        list.iter()
+            .flat_map(|l| l.iter())
+            .map(str::trim)
+            .filter(|id| super::letter::is_id(id))
+            .map(str::to_string)
+            .collect()
+    };
+    let mut before = ids(m.references());
+    if before.is_empty() {
+        before = ids(m.in_reply_to());
+    }
+    if before.len() > MAX_BEFORE {
+        before.drain(1..before.len() + 1 - MAX_BEFORE);
+    }
+    Answering {
+        reply_to: people_in(m.reply_to()),
+        before,
+        thread: None,
+    }
+}
+
+fn people_in(list: Option<mail_parser::AddressList<'_>>) -> Vec<Party> {
+    list.into_iter()
+        .flat_map(|l| l.mailboxes())
+        .take(MAX_PEOPLE)
+        .map(|b| Party {
+            name: clean_line(b.name().unwrap_or_default()),
+            address: clean_line(b.address().unwrap_or_default()).to_lowercase(),
+        })
+        .filter(|p| !p.address.is_empty() || !p.name.is_empty())
+        .collect()
 }
 
 /// A header's words where they stand alone (a file's name): `=?utf-8?Q?...?=` decoded.

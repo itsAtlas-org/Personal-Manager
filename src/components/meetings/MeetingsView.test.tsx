@@ -38,6 +38,7 @@ const NONE: Meeting = {
   seconds: 0,
   behind: 0,
   level: 0,
+  computer: { is: "off" },
   words: [],
   saying: "",
   why: null,
@@ -50,6 +51,7 @@ const RECORDING: Meeting = {
   title: "The garden",
   seconds: 754,
   level: 0.2,
+  computer: { is: "heard" },
   words: ["Good morning."],
   saying: "Shall we",
 };
@@ -74,14 +76,14 @@ afterEach(() => {
 });
 
 describe("the Meetings tab", () => {
-  it("asks for nothing extra, and always says to tell the others", async () => {
+  it("asks for no more than both sides of a call, and always says to tell the others", async () => {
     ipc.startMeeting.mockResolvedValue(RECORDING);
     view();
     expect(screen.getByText(/Tell everyone first that you are recording/)).toBeTruthy();
     await screen.findByText("It is written down on this computer.");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "The garden" } });
     fireEvent.click(button("Record"));
-    expect(ipc.startMeeting).toHaveBeenCalledWith("The garden", false, false);
+    expect(ipc.startMeeting).toHaveBeenCalledWith("The garden", false, false, true);
     expect(await screen.findByText("12:34")).toBeTruthy();
     expect(screen.getByText("Good morning.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
@@ -94,7 +96,39 @@ describe("the Meetings tab", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Write a summary too" }));
     fireEvent.click(screen.getByRole("switch", { name: "Keep the sound" }));
     fireEvent.click(button("Record"));
-    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", true, true));
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", true, true, true));
+  });
+
+  it("records the microphone alone when the user wants that", async () => {
+    ipc.startMeeting.mockResolvedValue({ ...RECORDING, computer: { is: "off" } });
+    view();
+    fireEvent.click(screen.getByRole("switch", { name: "Record what this computer plays too" }));
+    fireEvent.click(button("Record"));
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false));
+    expect(await screen.findByText("PM records your microphone.")).toBeTruthy();
+  });
+
+  it("says whether the others in a call are heard", () => {
+    showMeeting(RECORDING);
+    view();
+    expect(
+      screen.getByText("PM records your microphone and what this computer plays."),
+    ).toBeTruthy();
+    act(() => showMeeting({ ...RECORDING, computer: { is: "quiet" } }));
+    const quiet = screen.getByText(/This computer hasn’t played anything yet\./);
+    expect(quiet.textContent).not.toContain("System Settings");
+    act(() => showMeeting({ ...RECORDING, computer: { is: "trouble", why: "No sound server." } }));
+    expect(
+      screen.getByText(/the others in an online call are missing. No sound server\./),
+    ).toBeTruthy();
+  });
+
+  it("says where a Mac lets PM hear them, which otherwise gives silence", () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    showMeeting({ ...RECORDING, computer: { is: "quiet" } });
+    view();
+    expect(screen.getByText(/Screen & System Audio Recording\./)).toBeTruthy();
+    platform.mockRestore();
   });
 
   it("offers no summary without a model for it", () => {

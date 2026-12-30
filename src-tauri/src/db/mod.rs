@@ -1628,6 +1628,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
              DROP TABLE event_reminders; \
              DROP TABLE person_distinct_pairs; \
@@ -1649,6 +1650,8 @@ mod tests {
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
              DROP TABLE focus_shown; \
+             DROP TABLE entry_filings; \
+             DROP TABLE work_names; \
              DROP TABLE watched_entries; \
              DROP TABLE watched_documents; \
              DROP TABLE watches; \
@@ -1887,6 +1890,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
              DROP TABLE event_reminders; \
              DROP TABLE person_distinct_pairs; \
@@ -1908,6 +1912,8 @@ mod tests {
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
              DROP TABLE focus_shown; \
+             DROP TABLE entry_filings; \
+             DROP TABLE work_names; \
              DROP TABLE watched_entries; \
              DROP TABLE watched_documents; \
              DROP TABLE watches; \

@@ -47,6 +47,7 @@ mod commands;
 mod commands_dev;
 mod components;
 mod connected_edit;
+mod connector_schedule;
 mod connector_sync;
 mod connector_text;
 mod contacts_accounts;
@@ -175,6 +176,7 @@ mod onedrive;
 mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
+mod elevenlabs_speech;
 mod openai_direct;
 mod openai_speech;
 mod openrouter;
@@ -371,8 +373,8 @@ pub struct CloudSyncState {
     /// Connectors tab unmounts on a tab switch, so queueing a second account and stepping away came
     /// back to a row reading "Sync now" beside a sync that was still genuinely owed one (#725).
     ///
-    /// **Both halves are load-bearing.** `SyncQueue::push(None)` clears the specific targets, and the
-    /// app-scope poller fires an all-accounts sync every 15 minutes — so a named request made during
+    /// **Both halves are load-bearing.** `SyncQueue::push(None)` clears the specific targets, and
+    /// PM's own schedule asks for an all-accounts sync every 15 minutes — so a named request made during
     /// a long first sync is folded into an unnamed sweep well before it runs. Mirroring only
     /// `queued` would leave that row blank and reproduce the very bug this fixes.
     pub queued: Vec<String>,
@@ -2585,7 +2587,11 @@ pub fn run() {
             // await and writes nothing after a vault switch.
             contacts_sync::spawn_scheduler(handle.clone());
 
-            // Read the linked mailboxes every five minutes while PM is open. It only reads (I-47), holds no
+            // Drive, OneDrive, the watched folders and the calendars, soon after a vault is opened and
+            // then every fifteen minutes, whether or not a window is there to see.
+            connector_schedule::spawn_scheduler(handle.clone());
+
+            // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
             // store guard while a server answers, and does nothing while no mail account is linked.
             mail::spawn_scheduler(handle.clone());
 
@@ -2648,6 +2654,9 @@ pub fn run() {
             commands::set_voice_by,
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
+            commands::voice_key,
+            commands::save_voice_key,
+            commands::clear_voice_key,
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
@@ -2658,6 +2667,7 @@ pub fn run() {
             commands::save_meeting_sound,
             commands::delete_meeting_sound,
             commands::start_dictation,
+            commands::start_mod_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
@@ -2969,6 +2979,15 @@ pub fn run() {
             commands::turn_on_icloud_mail,
             commands::remove_icloud_mail,
             commands::mail_overview,
+            commands::mail_drafts,
+            commands::mail_people,
+            commands::start_mail_draft,
+            commands::save_mail_draft,
+            commands::discard_mail_draft,
+            commands::look_at_mail_draft,
+            commands::send_mail_draft,
+            commands::decide_mail_draft,
+            commands::let_mail_send,
             commands::file_mail,
             commands::undo_mail_filing,
             commands::make_mail_folder,
@@ -3328,6 +3347,11 @@ pub fn run() {
             commands::stop_watching,
             commands::read_watched,
             commands::watched_entries,
+            commands::entries_waiting,
+            commands::file_entries,
+            commands::work_name_is,
+            commands::set_watch_sorting,
+            commands::entries_in_project,
             commands::set_assistant_small,
             commands::focus_talk,
             commands::ask_in_focus,

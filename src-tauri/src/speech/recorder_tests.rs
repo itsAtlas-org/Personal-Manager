@@ -11,6 +11,9 @@ use super::*;
 
 const SECOND: usize = SAMPLE_RATE;
 
+/// The microphone alone.
+const ALONE: Option<fn() -> SystemSound> = None;
+
 /// Says how many seconds it was given, one passage for each two, and fails where the desk says so.
 struct Ear {
     heard: usize,
@@ -156,13 +159,19 @@ impl Room {
 
     /// Begin, and return what puts sound into the microphone.
     fn begin(&self, keep_sound: bool, summary: bool) -> Sender<Sound> {
+        self.begin_with(self.kept(keep_sound, summary), ALONE)
+    }
+
+    fn begin_with(
+        &self,
+        kept: Kept,
+        computer: Option<impl FnOnce() -> SystemSound>,
+    ) -> Sender<Sound> {
         let (speak, mic) = Microphone::scripted();
         let mic = Mutex::new(Some(mic));
-        let kept = self.kept(keep_sound, summary);
+        let open = move || mic.lock().unwrap().take().ok_or(Deaf::None);
         self.recorder
-            .begin(self.dir.path(), kept, self.pm.clone(), move || {
-                mic.lock().unwrap().take().ok_or(Deaf::None)
-            })
+            .begin(self.dir.path(), kept, self.pm.clone(), open, computer)
             .unwrap();
         speak
     }
@@ -254,6 +263,7 @@ fn a_sound_that_is_kept_waits_for_the_user() {
         room.kept(true, false),
         room.pm.clone(),
         || panic!("the microphone stays closed"),
+        Some(|| panic!("nobody listens to the computer")),
     );
     assert_eq!(
         again.unwrap_err(),
@@ -484,6 +494,7 @@ fn a_microphone_that_is_unplugged_is_looked_for_again() {
                 Some(mic) => mic,
                 None => two.lock().unwrap().take().ok_or(Deaf::None),
             },
+            ALONE,
         )
         .unwrap();
     say(&first, 2);
@@ -493,6 +504,58 @@ fn a_microphone_that_is_unplugged_is_looked_for_again() {
     assert!(room.recorder.is_on());
     room.recorder.stop();
     room.at(Stage::Done);
+}
+
+/// An online call: the others are in what the computer plays.
+#[test]
+fn what_the_computer_plays_goes_into_the_recording() {
+    let room = Room::new(Pm::new());
+    let (play, computer) = SystemSound::scripted();
+    let mic = room.begin_with(room.kept(true, false), Some(|| computer));
+    // As long as the user's own microphone gives nothing they are told, whatever the others say.
+    let speak = |loud: i16, tenths: usize| {
+        for _ in 0..tenths {
+            mic.send(Sound::Piece(vec![loud; SECOND / 10])).unwrap();
+        }
+    };
+    speak(0, 25);
+    let view = room.until(|v| v.seconds == 2.5 && v.why.is_some());
+    assert!(view
+        .why
+        .unwrap()
+        .contains("Nothing comes from the microphone"));
+    assert_eq!(view.computer, Computer::Quiet);
+    play(Ok(&vec![4000; SECOND / 2]));
+    speak(1000, 15);
+    let view = room.until(|v| v.seconds == 4.0);
+    assert_eq!((view.computer, view.why), (Computer::Heard, None));
+    room.recorder.stop();
+    let view = room.at(Stage::Done);
+    assert_eq!((view.computer, view.document), (Computer::Off, Some(42)));
+    // The two are one sound, and the microphone is itself again once the others are quiet.
+    let wav = room.dir.path().join("sound.wav");
+    room.recorder.save_sound(&wav).unwrap();
+    let wav = std::fs::read(wav).unwrap();
+    let sound: Vec<i16> = wav[wav.len() - 8 * SECOND..]
+        .chunks(2)
+        .map(|s| i16::from_le_bytes([s[0], s[1]]))
+        .collect();
+    let at = |seconds: f64| sound[(seconds * SECOND as f64) as usize];
+    assert_eq!((at(2.4), at(2.9), at(3.9)), (0, 4200, 1000));
+}
+
+#[test]
+fn a_call_that_cannot_be_heard_is_said_and_the_microphone_goes_on() {
+    let room = Room::new(Pm::new());
+    let (play, computer) = SystemSound::scripted();
+    play(Err("Nothing here plays."));
+    let mic = room.begin_with(room.kept(false, false), Some(|| computer));
+    say(&mic, 4);
+    let view = room.until(|v| v.words.len() == 2);
+    let trouble = Computer::Trouble("Nothing here plays.".into());
+    assert_eq!((view.stage, view.computer), (Stage::Recording, trouble));
+    room.recorder.stop();
+    assert_eq!(room.at(Stage::Done).document, Some(42));
 }
 
 /// It is there and opens, and no sound ever comes from it.
@@ -513,6 +576,7 @@ fn a_microphone_that_gives_nothing_is_not_opened_again_and_again() {
                 *count.lock().unwrap() += 1;
                 mics.lock().unwrap().pop().ok_or(Deaf::None)
             },
+            ALONE,
         )
         .unwrap();
     say(&first, 2);
@@ -565,10 +629,9 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
     let (speak, mic) = Microphone::scripted();
     let mic = Mutex::new(Some(mic));
     let desk = Arc::new(Quiet(room.pm.clone()));
+    let open = move || mic.lock().unwrap().take().ok_or(Deaf::None);
     room.recorder
-        .begin(room.dir.path(), room.kept(true, true), desk, move || {
-            mic.lock().unwrap().take().ok_or(Deaf::None)
-        })
+        .begin(room.dir.path(), room.kept(true, true), desk, open, ALONE)
         .unwrap();
     // A quarter of an hour, in which nothing is louder than the room.
     for _ in 0..902 {
@@ -589,6 +652,7 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
 /// A real meeting: speak for some seconds once it says "Recording". By hand, on a data folder that has the
 /// engine and the model (`the_real_engine…` in `tests.rs` makes one):
 ///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … by_hand_a_real -- --ignored --nocapture
+/// With `PM_SPEECH_SMOKE_CALL=1` what the computer plays goes in too.
 #[test]
 #[ignore = "needs a microphone, somebody who speaks, and the real engine"]
 fn by_hand_a_real_meeting_is_written_down() {
@@ -637,8 +701,9 @@ fn by_hand_a_real_meeting_is_written_down() {
     let dir = tempfile::tempdir().unwrap();
     let recorder = Recorder::default();
     let kept = Kept::new(Utc::now(), "A real one".into(), true, false).unwrap();
+    let computer = std::env::var_os("PM_SPEECH_SMOKE_CALL").map(|_| SystemSound::open);
     recorder
-        .begin(dir.path(), kept, pm.clone(), Microphone::open)
+        .begin(dir.path(), kept, pm.clone(), Microphone::open, computer)
         .unwrap();
     println!("Recording");
     let seconds = std::env::var("PM_SPEECH_SMOKE_SECONDS");

@@ -46,6 +46,7 @@ pub(crate) fn limit_key(p: CloudProvider) -> &'static str {
         CloudProvider::OpenAi => "daily_limit_openai_usd",
         CloudProvider::Gemini => "daily_limit_gemini_usd",
         CloudProvider::Anthropic => "daily_limit_anthropic_usd",
+        CloudProvider::ElevenLabs => "daily_limit_elevenlabs_usd",
     }
 }
 
@@ -159,6 +160,7 @@ pub fn usd_text(x: f64) -> String {
 pub(crate) fn refusal_sentence(p: CloudProvider, spent: f64, limit: f64) -> String {
     let (name, where_to_raise) = match p {
         CloudProvider::OpenRouter => ("OpenRouter", "under your OpenRouter key in AI & Models"),
+        CloudProvider::ElevenLabs => ("ElevenLabs", "in Settings, under Voice"),
         other => (other.display_name(), "in Your own keys"),
     };
     format!(
@@ -544,12 +546,13 @@ mod tests {
     }
 
     #[test]
-    fn the_four_providers_keep_their_limits_under_four_keys() {
+    fn each_provider_keeps_its_limit_under_a_key_of_its_own() {
         let keys: Vec<_> = [
             CloudProvider::OpenRouter,
             CloudProvider::OpenAi,
             CloudProvider::Gemini,
             CloudProvider::Anthropic,
+            CloudProvider::ElevenLabs,
         ]
         .map(limit_key)
         .into();
@@ -559,7 +562,8 @@ mod tests {
                 "daily_limit_openrouter_usd",
                 "daily_limit_openai_usd",
                 "daily_limit_gemini_usd",
-                "daily_limit_anthropic_usd"
+                "daily_limit_anthropic_usd",
+                "daily_limit_elevenlabs_usd"
             ]
         );
     }

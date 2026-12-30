@@ -40,7 +40,8 @@
   background: transparent;
 }
 /* The ring is the box's, below: the field's own would be a second one just inside it. */
-.pm-compose textarea:focus-visible {
+.pm-compose textarea:focus-visible,
+.pm-field-in-box:focus-visible {
   outline-color: transparent; /* still drawn in forced colours */
 }
 .pm-compose:focus-within {

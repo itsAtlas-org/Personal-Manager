@@ -42,6 +42,7 @@ import { subscribeUntilCleanup } from "../lib/subscribe";
 import { TagEditor } from "./TagEditor";
 import { ChatBadge } from "./ChatBadge";
 import { DeleteDocumentButton, DeleteDocumentDialog } from "./DeleteDocumentDialog";
+import { ProjectEntriesPanel } from "./ProjectEntries";
 import { WatchDialog } from "./WatchDialog";
 import { OldVersionBadge } from "./DocumentVersion";
 import { CollapseTab } from "./CollapseTab";
@@ -50,6 +51,7 @@ import { useReader } from "../lib/reader";
 import { useArchiveProject } from "../lib/archiveProject";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
+import { useEntriesInProject } from "../lib/entryFiling";
 import { useWatching, watchItem, type WatchAsk } from "../lib/watching";
 import { useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { editDocument } from "../lib/docEditor/shown";
@@ -127,6 +129,7 @@ export function ProjectView({
   // The document whose delete is being confirmed, or null.
   const [deleting, setDeleting] = useState<Document | null>(null);
   const watching = useWatching();
+  const entries = useEntriesInProject(project);
   const [watchAsk, setWatchAsk] = useState<WatchAsk | null>(null);
   // How the Milestones panel is ordered — deadline (soonest first) by default, remembered per device
   // FOR THIS PROJECT. Display-only: the backend sort_order is untouched (governing() reads it).
@@ -478,7 +481,7 @@ export function ProjectView({
   // controls (Depth-gated) just sit above it at their natural height, no divider. So an empty project
   // doesn't waste half the sidebar.
   const hasMilestones = milestones.length > 0;
-  const hasTopPane = hasMilestones || meetings.any || hasTasks;
+  const hasTopPane = hasMilestones || meetings.any || hasTasks || !!entries;
   const showAddMilestone = showMeta && !hasTopPane;
 
   const filesPanel = (
@@ -885,6 +888,7 @@ export function ProjectView({
                 >
                   {(hasMilestones || showMeta) && milestonesPanel}
                   {(hasTasks || showMeta) && tasksPanel}
+                  {entries && <ProjectEntriesPanel key={project} project={project} now={entries} />}
                   {meetings.any && meetings.data && (
                     <ProjectMeetingsPanel
                       ref={meetingsPanelRef}

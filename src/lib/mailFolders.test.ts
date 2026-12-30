@@ -20,6 +20,7 @@ const account = (
   last_synced_at: null,
   needs_reconnect: false,
   can_file: true,
+  can_send: false,
   live: { reading: false, more: false, offline: false, error: null },
 });
 const drawn = (a: MailAccount, hidden: string[] = []) => {
