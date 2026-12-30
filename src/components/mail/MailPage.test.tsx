@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A mail as its sender made it, over a stubbed backend: made-up people and mail only.
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spyOnHtmlSinks } from "../../lib/calendarEdit/htmlSinkSpy";
+import type { MailLook, OpenedMail } from "../../lib/types";
+
+const ipc = vi.hoisted(() => ({
+  mailPage: vi.fn(),
+  mailWebPicture: vi.fn(),
+  showPicturesFrom: vi.fn(),
+  openUrl: vi.fn(async () => {}),
+}));
+vi.mock("../../lib/ipc", () => ipc);
+
+import { MailReader } from "./MailReader";
+
+const PIXEL = "data:image/png;base64,AAAA";
+const opened = (id = 7): OpenedMail => ({
+  mail: {
+    row: {
+      id,
+      source_id: "mail:sam@icloud.com",
+      folder: "Inbox",
+      labels: [],
+      from: { name: "Pier 4", address: "news@pier4.example" },
+      subject: "The room is yours",
+      snippet: "",
+      received_at: "2026-12-29T08:00:00Z",
+      unread: false,
+      read_there: false,
+      flagged: false,
+      answered: false,
+      files: 0,
+    },
+    to: [],
+    cc: [],
+    files: [],
+    text: "Just the words.",
+    links: [{ words: "Book", url: "https://pier4.example/book" }],
+    cut: false,
+  },
+  no_text: null,
+});
+const look = (over: Partial<MailLook> = {}): MailLook => ({
+  nodes: [
+    {
+      tag: "div",
+      attrs: [
+        ["class", "pm-mail-body"],
+        ["bgcolor", "#eeeeee"],
+      ],
+      inside: [
+        {
+          tag: "h1",
+          style: [
+            ["font-size", "24px"],
+            ["border-top-width", "2px"],
+          ],
+          inside: ["Hello <b>Sam</b>"],
+        },
+        { tag: "img", attrs: [["alt", "Our pier"]], picture: 0 },
+        { tag: "img", attrs: [["alt", "A boat"]], picture: 1 },
+        { tag: "img", attrs: [["alt", "A gull"]], picture: 2 },
+        {
+          tag: "a",
+          attrs: [["href", "https://evil.example/x"]],
+          inside: [{ tag: "b", inside: ["pier4.example"] }],
+        },
+        { tag: "a", attrs: [["href", "mailto:ann@pier4.example"]], inside: ["Write to us"] },
+      ],
+    },
+  ],
+  sheet: ".pm-mail-body{color:red;}",
+  pictures: { 0: PIXEL },
+  on_the_web: [1, 2],
+  web_pictures: "ask",
+  ...over,
+});
+
+const onWordsOnly = vi.fn();
+async function show(mail = opened(), wordsOnly = false) {
+  const view = render(
+    <MailReader
+      key={mail.mail.row.id}
+      opened={mail}
+      account={undefined}
+      color="red"
+      wordsOnly={wordsOnly}
+      onWordsOnly={onWordsOnly}
+      onUnread={() => {}}
+      onRetry={() => {}}
+    />,
+  );
+  await act(async () => {});
+  return view;
+}
+const page = () => screen.getByTestId("mail-page").shadowRoot as ShadowRoot;
+const picture = (alt: string) => page().querySelector(`img[alt="${alt}"]`)?.getAttribute("src");
+const press = async (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await act(async () => {});
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ipc.mailPage.mockResolvedValue(look());
+  ipc.mailWebPicture.mockImplementation(async (_, n: number) => (n === 1 ? `${PIXEL}1` : null));
+  ipc.showPicturesFrom.mockResolvedValue(undefined);
+});
+afterEach(cleanup);
+
+describe("a mail as its sender made it", () => {
+  it("draws the tree element by element, and never as HTML", async () => {
+    const spy = spyOnHtmlSinks();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await show();
+      const body = page().querySelector(".pm-mail-body");
+      expect(body?.getAttribute("bgcolor")).toBe("#eeeeee");
+      const title = page().querySelector("h1");
+      expect(title?.style.fontSize).toBe("24px");
+      expect(title?.style.borderTopWidth).toBe("2px");
+      expect(title?.textContent).toBe("Hello <b>Sam</b>");
+      expect(title?.children).toHaveLength(0);
+      expect(page().querySelector("style:last-of-type")?.textContent).toBe(
+        ".pm-mail-body{color:red;}",
+      );
+      // The words made way for it, and so did their list of links.
+      expect(screen.queryByText("Just the words.")).toBeNull();
+      expect(screen.queryByText(/Links in this mail/)).toBeNull();
+      expect(spy.sinks).toEqual([]);
+      expect(said).not.toHaveBeenCalled();
+    } finally {
+      spy.restore();
+      said.mockRestore();
+    }
+  });
+
+  it("draws nothing it doesn't know, whatever the tree says", async () => {
+    ipc.mailPage.mockResolvedValue(
+      look({
+        nodes: [
+          { tag: "script", inside: ["x"] },
+          { tag: "iframe", attrs: [["src", "https://evil.example"]] },
+          {
+            tag: "p",
+            attrs: [
+              ["onclick", "x"],
+              ["src", "https://evil.example/x.png"],
+              ["href", "https://evil.example"],
+              ["constructor", "x"],
+            ],
+            inside: ["a"],
+          },
+          { tag: "a", attrs: [["href", "javascript:alert(1)"]], inside: ["b"] },
+        ],
+      }),
+    );
+    await show();
+    const paper = page().querySelector(".pm-mail-paper");
+    expect([...(paper?.querySelectorAll("*") ?? [])].map((e) => e.outerHTML)).toEqual([
+      "<p>a</p>",
+      "<a>b</a>",
+    ]);
+  });
+
+  it("opens a link in the browser, and says first where it goes", async () => {
+    await show();
+    const [odd, write] = page().querySelectorAll("a");
+    fireEvent.mouseOver(odd.firstElementChild as Element);
+    expect(screen.getByText("https://evil.example/x")).toBeTruthy();
+    expect(screen.getByText(/Not where it says/)).toBeTruthy();
+    fireEvent.focus(write);
+    expect(screen.getByText("mailto:ann@pier4.example")).toBeTruthy();
+    expect(screen.queryByText(/Not where it says/)).toBeNull();
+
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    odd.firstElementChild?.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(ipc.openUrl).toHaveBeenCalledExactlyOnceWith("https://evil.example/x");
+  });
+
+  it("shows what came with it, and fetches from the web only when asked", async () => {
+    await show();
+    expect(picture("Our pier")).toBe(PIXEL);
+    expect(picture("A boat")).toBeNull();
+    expect(ipc.mailWebPicture).not.toHaveBeenCalled();
+    await press("Show pictures");
+    expect(ipc.mailWebPicture.mock.calls).toEqual([
+      [7, 1],
+      [7, 2],
+    ]);
+    expect(picture("A boat")).toBe(`${PIXEL}1`);
+    // One that can't be had stays an empty frame.
+    expect(picture("A gull")).toBeNull();
+    expect(ipc.showPicturesFrom).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Show pictures" })).toBeNull();
+  });
+
+  it("remembers a sender, and can forget them again", async () => {
+    await show();
+    await press("Always show pictures from Pier 4");
+    expect(ipc.showPicturesFrom).toHaveBeenLastCalledWith(7, true);
+    expect(ipc.mailWebPicture).toHaveBeenCalledTimes(2);
+    await press("Ask before showing pictures from Pier 4");
+    expect(ipc.showPicturesFrom).toHaveBeenLastCalledWith(7, false);
+    cleanup();
+
+    ipc.mailWebPicture.mockClear();
+    ipc.mailPage.mockResolvedValue(look({ web_pictures: "always" }));
+    await show();
+    expect(ipc.mailWebPicture).toHaveBeenCalledTimes(2);
+  });
+
+  it("fetches nothing for Spam", async () => {
+    ipc.mailPage.mockResolvedValue(look({ web_pictures: "never" }));
+    await show();
+    expect(screen.getByText("Pictures from the web are off in Spam.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /pictures/i })).toBeNull();
+    expect(ipc.mailWebPicture).not.toHaveBeenCalled();
+  });
+
+  it("keeps the words where there is nothing else, or it doesn't come", async () => {
+    ipc.mailPage.mockResolvedValue(null);
+    await show();
+    expect(screen.getByText("Just the words.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Words only" })).toBeNull();
+    cleanup();
+
+    ipc.mailPage.mockRejectedValueOnce("PM couldn't reach Gmail.");
+    ipc.mailPage.mockResolvedValue(look());
+    await show();
+    expect(screen.getByText("Just the words.")).toBeTruthy();
+    expect(screen.getByText(/PM couldn't reach Gmail\./)).toBeTruthy();
+    await press("Try again");
+    expect(screen.queryByText("Just the words.")).toBeNull();
+  });
+
+  it("asks for nothing while only the words are wanted", async () => {
+    await show(opened(), true);
+    expect(screen.getByText("Just the words.")).toBeTruthy();
+    expect(ipc.mailPage).not.toHaveBeenCalled();
+    await press("Show formatting");
+    expect(onWordsOnly).toHaveBeenCalledWith(false);
+    cleanup();
+    await show();
+    await press("Words only");
+    expect(onWordsOnly).toHaveBeenLastCalledWith(true);
+  });
+
+  it("never puts one mail's page under another", async () => {
+    let answer: (l: MailLook) => void = () => {};
+    ipc.mailPage.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const view = await show(opened(1));
+    ipc.mailPage.mockResolvedValue(null);
+    view.unmount();
+    await show(opened(2));
+    await act(async () => answer(look({ web_pictures: "always" })));
+    expect(screen.queryByTestId("mail-page")).toBeNull();
+    expect(ipc.mailWebPicture).not.toHaveBeenCalled();
+  });
+});

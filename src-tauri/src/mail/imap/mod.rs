@@ -159,6 +159,8 @@ pub enum Command<'a> {
     Texts {
         uids: &'a [u32],
         part: &'a str,
+        /// How much of it.
+        most: usize,
     },
     Logout,
 }
@@ -211,12 +213,12 @@ impl Command<'_> {
                  BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID)])",
                 set_of(uids)
             ),
-            Command::Texts { uids, part } => {
+            Command::Texts { uids, part, most } => {
                 if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
                     return Err(DIDNT_UNDERSTAND);
                 }
                 format!(
-                    "UID FETCH {} (UID BODY.PEEK[{part}]<0.{TEXT_LIMIT}>)",
+                    "UID FETCH {} (UID BODY.PEEK[{part}]<0.{most}>)",
                     set_of(uids)
                 )
             }
@@ -568,7 +570,19 @@ impl<S: Wire> Client<S> {
     }
 
     pub async fn texts(&mut self, uids: &[u32], part: &str) -> Answer<Vec<Fetched>> {
-        self.fetch(&Command::Texts { uids, part }).await
+        let most = TEXT_LIMIT;
+        self.fetch(&Command::Texts { uids, part, most }).await
+    }
+
+    /// One part of one message, up to `most` bytes of it.
+    pub async fn part(&mut self, uid: u32, part: &str, most: usize) -> Answer<Option<Vec<u8>>> {
+        let uids = &[uid];
+        let answers = self.fetch(&Command::Texts { uids, part, most }).await?;
+        Ok(answers
+            .iter()
+            .find(|f| f.uid() == Some(uid))
+            .and_then(|f| f.section().and_then(Value::bytes))
+            .map(<[u8]>::to_vec))
     }
 
     async fn fetch(&mut self, command: &Command<'_>) -> Answer<Vec<Fetched>> {
@@ -753,6 +767,7 @@ mod tests {
             Command::Texts {
                 uids: &uids,
                 part: "1.2",
+                most: TEXT_LIMIT,
             },
             Command::Present { uids: &uids },
             Command::Logout,
@@ -907,7 +922,13 @@ mod tests {
             assert!(Command::Examine { folder: bad }.line().is_err());
         }
         for part in ["", "1]", "1 2", "TEXT", "1\r\n"] {
-            assert!(Command::Texts { uids: &[1], part }.line().is_err());
+            assert!(Command::Texts {
+                uids: &[1],
+                part,
+                most: 9
+            }
+            .line()
+            .is_err());
         }
     }
 

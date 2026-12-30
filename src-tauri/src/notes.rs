@@ -99,12 +99,13 @@ pub fn save_as(
         ));
     }
     state.sidecar.ensure_installed()?;
+    // After the engine is ready: setting it up can take minutes, and needs nothing of the vault. Before the
+    // store is read: a move closes it for a moment, and the note waits for that rather than be refused.
+    let hold = state.hold_vault(HeldFor::AMoment)?;
     let gateway = {
         let conn = state.conn()?;
         state.gateway_for_write(&conn)?
     };
-    // After the engine is ready: setting it up can take minutes, and needs nothing of the vault.
-    let hold = state.hold_vault(HeldFor::AMoment)?;
     ingest::ingest_note_document(&hold, &gateway, namespace, arrival, key, title, body)
 }
 

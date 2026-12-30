@@ -7,7 +7,7 @@
 //! Graph keeps a list of changes for each folder. Asked from the start it is everything in the folder,
 //! newest first; after that it is what happened since. PM keeps its place in each list, so a folder in
 //! which nothing happened costs one small question. The inbox goes first and gets its texts before any
-//! other folder is looked at. Deleted mail, junk and drafts are left alone.
+//! other folder is looked at. Of junk and deleted mail the text is asked for when one is opened.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Ask, Change, Client, Next};
 use crate::mail::imap::MailError;
-use crate::mail::store::{self, Folder};
+use crate::mail::store::{self, Folder, Role};
 use crate::mail::sync::{stamp, Report, Step, Store, PASS_TIME};
 use crate::mail::KEEP_TEXT_DAYS;
 
@@ -112,6 +112,9 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             Err(MailError::Gone) => self.follow(folder, Standing::default()).await?,
             other => other?,
         }
+        if matches!(folder.role, Role::Junk | Role::Trash) {
+            return Ok(());
+        }
         self.texts(folder).await
     }
 
@@ -141,7 +144,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             let opened = &mut self.opened;
             let changed = self
                 .store
-                .with(|c| store::take_changes(c, folder.id, &changes, &standing, opened))?;
+                .with(|c| store::take_changes(c, folder, &changes, &standing, opened))?;
             if changed {
                 self.changed();
             }
@@ -152,19 +155,23 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         Ok(())
     }
 
-    /// A change may name only what changed. Of a mail PM hasn't got, that isn't enough.
+    /// A change may name only what changed. Of a mail PM hasn't got, that isn't enough, nor of a draft,
+    /// which is written on under the same id.
     async fn complete(&mut self, folder: &Folder, changes: &mut Vec<Change>) -> Step<()> {
         let partial: Vec<String> = changes
             .iter()
             .filter_map(|c| match c {
-                Change::Is(m) if m.received().is_none() && !m.is_draft() => Some(m.id.clone()),
+                Change::Is(m) if m.received().is_none() => Some(m.id.clone()),
                 _ => None,
             })
             .collect();
-        for id in self
-            .store
-            .with(|c| store::lacking(c, folder.id, &partial))?
-        {
+        let lacking = match folder.role {
+            Role::Drafts => partial,
+            _ => self
+                .store
+                .with(|c| store::lacking(c, folder.id, &partial))?,
+        };
+        for id in lacking {
             let whole = match self.client.headers(&id).await {
                 Ok(mail) => Some(mail),
                 // Deleted since.

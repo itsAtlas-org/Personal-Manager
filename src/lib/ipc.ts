@@ -33,6 +33,7 @@ import type {
   MailAfter,
   MailExpected,
   MailFiled,
+  MailLook,
   MailPage,
   MailReady,
   MailScope,
@@ -66,8 +67,10 @@ import type {
   ModsSafetyStatus,
   NotesPlan,
   NoteSaved,
+  ModCalendarSyncView,
   Reloaded,
   Repaired,
+  RepeatingEvent,
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
@@ -2075,6 +2078,18 @@ export const listMail = (wanted: {
 /** Open a mail: PM remembers that it was. A text PM doesn't keep is asked of the server. */
 export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 
+/** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
+export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
+
+/** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
+ *  can't be had. */
+export const mailWebPicture = (id: number, number: number) =>
+  invoke<string | null>("mail_web_picture", { id, number });
+
+/** Always show the web pictures of whoever sent this mail, or ask again from now on. */
+export const showPicturesFrom = (id: number, always: boolean) =>
+  invoke<void>("show_pictures_from", { id, always });
+
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>
   invoke<void>("mark_mail_opened", { id, opened });
@@ -2516,6 +2531,33 @@ export const getSeriesSummary = (eventId: string) =>
  *  or a `pending` row): look again, remove the new part, or finish the change. */
 export const settleSeriesSplit = (token: string, action: SplitAction) =>
   invoke<WriteOutcome>("settle_series_split", { token, action });
+
+/** What PM's window shows of the sync of `modId`'s list with Google Calendar (#1405). `calendarId`: the one
+ *  being looked at, for the person's own events that are in it already. */
+export const modCalendarSyncView = (modId: string, calendarId: string | null) =>
+  invoke<ModCalendarSyncView>("mod_calendar_sync_view", { modId, calendarId });
+
+/** Turn it on and write the list, which must still be the one with the `digest` that was shown; `own` are
+ *  the keys that go into the person's own events. False when the list changed since. */
+export const turnOnModCalendarSync = (
+  modId: string,
+  calendarId: string,
+  digest: string,
+  own: string[],
+) => invoke<boolean>("turn_on_mod_calendar_sync", { modId, calendarId, shown: digest, own });
+
+/** Bring the lists that are on and Google Calendar together: `modId`'s or, with null, every one's. `yes`: the
+ *  deletes that waited may go. True when something was sent. */
+export const runModCalendarSync = (modId: string | null, yes: boolean) =>
+  invoke<boolean>("run_mod_calendar_sync", { modId, yes });
+
+/** Turn it off. `remove`: take PM's events out of the calendar too. False while some are still there. */
+export const turnOffModCalendarSync = (modId: string, remove: boolean) =>
+  invoke<boolean>("turn_off_mod_calendar_sync", { modId, remove });
+
+/** Fires in the main window when a mod left another list, or answered a change made in Google. */
+export const onModCalendarSyncDue = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mods://calendar-sync-due", () => handler());
 
 /** A held delete went to Google, and this is what came of it (none for an undone one). */
 export const onCalendarDeleteSettled = (
@@ -3629,6 +3671,15 @@ export const modThemeChanged = (session: string, theme: unknown) =>
  *  if its mod may know where people are, and answers nothing either way. */
 export const modShowPlace = (session: string, place: PlaceKeys) =>
   invoke<void>("mod_show_place", { session, place });
+
+/** The repeating events of a calendar PM keeps, for PM's own list to tick from (PickEventsWindow.tsx). */
+export const modRepeatingEvents = (calendarId: string) =>
+  invoke<RepeatingEvent[]>("mod_repeating_events", { calendarId });
+
+/** Hand the events of that list by those ids to `session`'s frame, which asked for it (`calendar.picked`).
+ *  False when the frame wasn't told: it is gone, or its mod is off by now. */
+export const modHandEvents = (session: string, calendarId: string, ids: string[]) =>
+  invoke<boolean>("mod_hand_events", { session, calendarId, ids });
 
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */

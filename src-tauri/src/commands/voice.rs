@@ -13,7 +13,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window};
 
 use crate::error::{Error, Result};
-use crate::llm_gateway;
+use crate::llm_gateway::{self, CloudProvider};
 use crate::mods::voice;
 use crate::openrouter::{self, SpeechModel};
 use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};

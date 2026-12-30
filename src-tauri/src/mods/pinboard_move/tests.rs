@@ -117,6 +117,7 @@ fn overlay(conn: &Connection) -> Vec<Entry> {
             id: r.get(0)?,
             date: r.get(1)?,
             label: r.get(2)?,
+            twin: None,
         })
     })
     .unwrap()
@@ -176,7 +177,8 @@ fn a_board_crosses_byte_for_byte_and_the_old_row_is_never_written() {
         vec![Entry {
             id: "t1:i1".into(),
             date: "2026-12-01".into(),
-            label: "Launch".into()
+            label: "Launch".into(),
+            twin: None,
         }]
     );
     // Nothing else of the mod's was made.

@@ -1445,7 +1445,8 @@ export interface CalendarOverlay {
   source: string;
   label: string;
   tab: string | null;
-  entries: { id: string; date: string; label: string }[];
+  /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
+  entries: { id: string; date: string; label: string; twin?: string }[];
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
@@ -1877,7 +1878,7 @@ export interface MailParty {
 export interface MailFolder {
   id: number;
   name: string;
-  role: "inbox" | "sent" | "archive" | "all" | "other";
+  role: "inbox" | "sent" | "archive" | "other" | "all" | "drafts" | "junk" | "trash";
   unread: number;
 }
 
@@ -1909,7 +1910,11 @@ export interface MailAccount {
 
 /** Which mail to list. */
 export type MailScope =
-  { kind: "inboxes" } | { kind: "everything" } | { kind: "folder"; id: number };
+  | { kind: "inboxes" }
+  | { kind: "everything" }
+  | { kind: "folder"; id: number }
+  /** An account's mail with a star. */
+  | { kind: "flagged"; source_id: string };
 
 /** Where a page of the list ended. */
 export interface MailAfter {
@@ -2013,6 +2018,29 @@ export interface MailFiled {
 export interface OpenedMail {
   mail: MailMessage;
   no_text: string | null;
+}
+
+/** One element of a mail as its sender made it (`mail::page::Element`): only what is on Rust's lists. */
+export interface MailElement {
+  tag: string;
+  attrs?: [string, string][];
+  style?: [string, string][];
+  /** The number of the picture it shows. */
+  picture?: number;
+  inside?: MailNode[];
+}
+export type MailNode = string | MailElement;
+
+/** How a mail looks (`commands::MailPage`). */
+export interface MailLook {
+  nodes: MailNode[];
+  sheet: string;
+  /** The pictures that came with it, by number, as `data:` addresses. */
+  pictures: Record<string, string>;
+  /** The numbers of those on the web. */
+  on_the_web: number[];
+  /** "ask": when the person presses it; "always": they said so for this sender; "never": it is Spam. */
+  web_pictures: "ask" | "always" | "never";
 }
 
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */

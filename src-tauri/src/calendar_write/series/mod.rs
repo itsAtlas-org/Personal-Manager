@@ -398,8 +398,16 @@ pub fn fields_missing_vs_master(master_json: &Value, instances: &[Value]) -> Vec
 /// The private notes PM itself puts on a series: which series a new one was split off, at which
 /// occurrence and by what plan, and the fence a "Remove the new series" writes (C9). Bookkeeping, not
 /// a change anyone made: an occurrence holding a copy from before one was written isn't changed on its
-/// own.
-pub const PM_NOTES: &[&str] = &["pmSplitOf", "pmSplitAt", "pmSplitPlan", "pmFence"];
+/// own. The last three say which mod's item an event stands for (`mod_calendar_sync`).
+pub const PM_NOTES: &[&str] = &[
+    "pmSplitOf",
+    "pmSplitAt",
+    "pmSplitPlan",
+    "pmFence",
+    crate::mod_calendar_sync::MOD_PROPERTY,
+    crate::mod_calendar_sync::KEY_PROPERTY,
+    crate::mod_calendar_sync::MADE_PROPERTY,
+];
 
 /// A point as PM writes it down (a split's `pmSplitAt` note, the journal): a day as `YYYY-MM-DD`, an
 /// instant as RFC 3339 in UTC.
