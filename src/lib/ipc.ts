@@ -36,6 +36,7 @@ import type {
   MailPage,
   MailReady,
   MailScope,
+  MailToFile,
   Meeting,
   OpenedMail,
 } from "./types";
@@ -94,6 +95,7 @@ import type {
   CalendarOverlay,
   FocusLineOpened,
   FocusModPanel,
+  FocusStripLine,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -301,6 +303,8 @@ import type {
   VoiceCloudModel,
   VoiceStatus,
   WebSearchState,
+  WatchedEntry,
+  Watching,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -1463,7 +1467,18 @@ export const onCalendarOverlaysChanged = (handler: () => void): Promise<Unlisten
 /** The panels mods put on Focus. Read-only, and no mod runs for it. */
 export const focusPanels = () => invoke<FocusModPanel[]>("focus_panels");
 
-/** Fires in the main window when {@link focusPanels} may answer differently: a mod sent its lines, or was
+/** The one line along the top of Focus today, a mod's or PM's own, or null. */
+export const focusStrip = () => invoke<FocusStripLine | null>("focus_strip");
+
+/** Send the line `key` away for a week (`later`) or for good, or bring it back. Another may take its place:
+ *  {@link onFocusPanelsChanged} says so. */
+export const sendFocusLineAway = (key: string, going: "later" | "for_good" | "back") =>
+  invoke<void>("send_focus_line_away", { key, going });
+
+/** Suggest PM's line of the day as a task. Nothing is added before the person's yes. */
+export const focusPickTask = (key: string) => invoke<AssistantProposed>("focus_pick_task", { key });
+
+/** Fires in the main window when {@link focusPanels} or {@link focusStrip} may answer differently: a mod sent its lines, or was
  *  installed, removed, paused or resumed. */
 export const onFocusPanelsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("focus://panels-changed", () => handler());
@@ -1912,6 +1927,11 @@ export const enableOutlookEditing = (email: string) =>
 export const setOutlookEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
 
+/** Turn editing on or off for an Apple account's calendars. Apple asks for nothing more: the
+ *  app-specific password PM has can change them already. Main window only. */
+export const setIcloudCalendarEditing = (appleId: string, on: boolean) =>
+  invoke<EditingStatus>("set_icloud_calendar_editing", { appleId, on });
+
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
 // waiting come through the wrappers further down.
@@ -2018,12 +2038,14 @@ export const removeIcloudMail = (appleId: string) =>
 
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
- *  project is saved), sign in through that account's own project. Answers with the address. */
+ *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
+ *  mail of `reconnect` too. Answers with the address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
   clientSecret?: string;
   projectOf?: string;
+  filing?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2061,8 +2083,7 @@ export const markMailOpened = (id: number, opened: boolean) =>
 // Filing: each is a press of the person's.
 
 /** Move mails to folders of their account. A mail read in PM is marked read on the way. */
-export const fileMail = (mails: { id: number; folder: number }[]) =>
-  invoke<MailFiled>("file_mail", { mails });
+export const fileMail = (mails: MailToFile[]) => invoke<MailFiled>("file_mail", { mails });
 
 /** Put back what one press moved. */
 export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
@@ -3820,6 +3841,23 @@ export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_wo
 export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
 /** Stop reading it, and forget what was read. The document stays where it is. */
 export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
+
+/** The documents and folders PM watches for additions (#1513). */
+export const watchList = () => invoke<Watching>("watch_list");
+/** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
+export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+/** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
+export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+/** Stop, and delete the entries. The document or folder stays. */
+export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
+/** Read one of them again now. */
+export const readWatched = (watch: number) => invoke<Watching>("read_watched", { watch });
+/** What is in one of them, the entries found last first. */
+export const watchedEntries = (watch: number) =>
+  invoke<WatchedEntry[]>("watched_entries", { watch });
+/** Fires after what is watched, or what was found in it, changed. */
+export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("watch://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

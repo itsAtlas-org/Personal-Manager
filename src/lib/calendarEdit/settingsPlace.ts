@@ -25,7 +25,8 @@ export function settingsPlace(path: string, sep: "›" | "→" = "›"): string 
 }
 
 /** Every place in Settings a calendar sentence names, the longer path first so it stays whole. */
-const SETTINGS_PLACES = /Settings › Connectors(?: › (?:Google|Outlook) Calendar)?/g;
+const SETTINGS_PLACES =
+  /Settings › Connectors(?: › (?:(?:Google|Outlook) Calendar|Apple \(iCloud\)))?/g;
 
 /** A whole sentence, with any place in Settings it names worded for this window. In the main
  *  window it is the sentence untouched. Two kinds of sentence come through here. One the backend

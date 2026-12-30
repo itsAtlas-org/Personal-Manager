@@ -248,7 +248,7 @@ export async function loadActionState(): Promise<ActionState> {
       calendarWritable: false,
       noEventsBecause: connected
         ? createReasonFor(overview, targets)
-        : `PM can only add events to a Google or Outlook calendar. You can connect one in ${settingsPlace("Connectors")}.`,
+        : `PM can only add events to a Google, Outlook or iCloud calendar. You can connect one in ${settingsPlace("Connectors")}.`,
     };
   } catch {
     return NOTHING_KNOWN;

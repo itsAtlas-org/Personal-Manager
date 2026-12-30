@@ -27,6 +27,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgendaEvent, Calendar, CalendarEvent } from "../lib/types";
 import { listAllCalendarEvents, onCalendarSynced } from "../lib/ipc";
+import { keepSame } from "../lib/keepSame";
 import { nextWindow, windowAround, windowRead, type MonthWindow } from "../lib/calendarWindow";
 import { useHorizontalWheelShift } from "../lib/useHorizontalWheelShift";
 import { resolveRangeBounds } from "../lib/calendarGeom";
@@ -155,12 +156,15 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
     if (mode !== "week") return;
     let alive = true;
     let unlisten: (() => void) | null = null;
+    // Two reads can be out at once (the focus and a sync), and only the newest one's answer counts.
+    let latest = 0;
     const load = () => {
+      const mine = ++latest;
       void listAllCalendarEvents(windowRead(readWindow))
         .then((evts) => {
-          if (!alive) return;
-          setAllEvents(evts);
-          cachedAllEvents = evts;
+          if (!alive || mine !== latest) return;
+          cachedAllEvents = keepSame(cachedAllEvents, evts); // nothing new, nothing drawn again
+          setAllEvents(cachedAllEvents);
         })
         .catch(() => {
           /* keep the last-good events */

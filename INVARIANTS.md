@@ -764,7 +764,12 @@ tests that put a fence, a heading and an order in every title (`assistant/bundle
 (`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
 bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
-be chosen.
+be chosen. The same goes for the entries of a document the person asked PM to watch (`assistant/entries.rs`):
+they are split and compared in code, kept without control or invisible characters, drawn as plain text, and only
+an `http` or `https` address without a name or password in it is kept as a link. A few of them a day go into the
+plan's request as data between fences, one line each, to pick the line on top of Focus (`assistant/pick.rs`).
+What comes back is only which one: PM shows the entry's own words, and a reply that names none of them leaves
+the choice to PM.
 
 **A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
 `assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
@@ -878,12 +883,13 @@ own message, it redacts through `error::redact_url` first and never interpolates
 
 ### I-22 · Calendar writes have one path, and nothing on a model path reaches it — **Enforced**
 
-Changing a Google event (#884) or an Outlook one (#1490) goes through `commands/calendar_edit.rs` and
-nowhere else: its commands refuse every window but the main one and the pop-out Calendar
+Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) goes through
+`commands/calendar_edit.rs` and nowhere else: its commands refuse every window but the main one and the pop-out Calendar
 (`shared::caller_may_write`; the briefing window and any window added later are refused), its private
-`google_io` and `outlook_io` are the only code that sends a calendar write (`outlook_io` alone may name
-`microsoft::calendar_request`, the one function that can change anything in an Outlook calendar), and the
-webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+`google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
+alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
+calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, the one that can in an iCloud
+calendar), and the webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.
 `scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
@@ -897,7 +903,7 @@ PM's model calls also have no tools today, which is the other half of this guara
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
 to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
-and sends through `google_io` or `outlook_io`. AI editing (Stage 4) is a deliberate design of
+and sends through `google_io`, `outlook_io` or `icloud_events`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
 
@@ -910,12 +916,15 @@ who is emailed, what Undo may put back) are written once, against Google's event
 Outlook emails an event's guests whatever PM asks, so a change to an event with guests is always
 shown with who will be emailed before it goes. A calendar shared with the account stays read-only.
 
-**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client` with
-PROPFIND, REPORT and GET only: the client's one function that writes is for the contacts sender, and
-the contacts write fence lets no other file name it (I-40). An iCloud calendar row's `edit_block` is
-the read-only one, and the change-check command writes only PM's mirror and its own copy of the event
-files. Writing to an iCloud calendar would be a new write path that changes this entry and the fence
-on purpose.
+**Apple (iCloud) calendars are read-only until the user turns editing on**, per account, too. An
+app-specific password can always change a calendar, so nothing at Apple holds PM back before then: the
+user's choice (`icloud_editing`) is read by every write command when an event is opened and again when it
+is saved, and removing the account's calendars clears it. Syncing (`calendar_icloud.rs`, `commands/calendars/icloud_turn.rs`)
+asks with PROPFIND, REPORT and GET only. A change is one event file, read fresh, changed line by line
+(`calendar_write/icloud/`: what PM doesn't model goes back as it was) and sent with that version's
+`If-Match`, or `If-None-Match: *` for a new one, so nothing changed at Apple meanwhile is overwritten.
+An event with guests is never changed, since it isn't known whether Apple emails them, and a calendar
+shared to read stays read-only.
 
 ### I-23 · Nothing in the page parses HTML or writes an HTML string into it — **Enforced**
 
@@ -1638,7 +1647,8 @@ written only from Google's reply (R3).
 
 PM changes the user's real iCloud Contacts (updates, creates and deletes, and its lists while the
 account keeps them in sync) by writing whole cards, so the path is narrower still. The DAV client has one function that changes
-anything, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb), and only
+a contact, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb; the one for events is
+I-22's), and only
 `contacts_sync/icloud_io.rs`, private to the sync, may name it; only `contacts_sync/outbound_icloud.rs`
 takes that sender. Every write is conditional: a new card only where nothing is, a change or a delete
 only of the version just read, and never `If-Match: *`. A card is changed on the text Apple has just
@@ -2001,7 +2011,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   at once, with Undo in sight, when the person chose that on this computer (`Small::AtOnce`), it comes from a
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
-  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026). So does "Make it a task" on
+  the line of the day, whose words are a document's (`commands/focus_line.rs`).
 - **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
@@ -2026,10 +2037,12 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
   sync's tests talk to panics on anything that isn't reading.
-- **To Gmail it only puts questions.** `mail/gmail/mod.rs` talks to one host, `gmail.googleapis.com`, and its one
-  way out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
+- **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
+  out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
-  writes. A test reads the folder and fails on any other verb or permission.
+  writes. Only when the person turns filing on for an account is Google asked for two more: to change the labels
+  of mail and to make labels. Neither can delete or send. A test reads the folder and fails on any other verb,
+  and another names every permission.
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
@@ -2037,8 +2050,14 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
 - **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
-  or connected app can. PM names the folder it expects and moves nothing by itself. Only iCloud's mail can be
-  filed so far: `filed::can_file` says so in one place, and for a Gmail or an Outlook account it says no.
+  or connected app can. PM names the folder it expects and moves nothing by itself. `filed::can_file` says in one
+  place which accounts can be filed in: a Gmail account only once the person turned that on, and an
+  Outlook account not yet.
+- **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
+  labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
+  that of the label the person has open, in one step; the mail stays in All mail. PM never puts a mail in the
+  bin or among the spam, nor takes it out, and never renames or deletes a label. If Google refuses a change,
+  filing is off until the person turns it on again.
 - **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
@@ -2061,7 +2080,7 @@ instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
 `commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
-that comes to change a mailbox in another way (filing in Gmail or Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---
