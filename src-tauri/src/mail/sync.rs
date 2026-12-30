@@ -128,7 +128,10 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
 
     /// Who, what and when of every message PM hasn't got, newest first.
     async fn heads(&mut self, folder: &Folder, status: &Status) -> Step<()> {
-        let mut marks = Marks::default();
+        let mut marks = Marks {
+            next: u32::try_from(status.uid_next).ok().filter(|n| *n > 0),
+            ..Marks::default()
+        };
         // An empty folder is asked nothing: some servers answer such a search with no list at all.
         if status.messages > 0 {
             marks.all = self.client.search(Which::All).await?.into_iter().collect();
@@ -273,4 +276,4 @@ pub async fn one_text<W: Wire>(client: &mut Client<W>, at: &store::AtServer) -> 
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -1716,6 +1716,7 @@ mod tests {
              DROP TABLE document_shapes; \
              DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
+             DROP TABLE mail_filings; \
              DROP TABLE mail_labels; \
              DROP TABLE mail_messages; \
              DROP TABLE mail_folders; \
@@ -1967,6 +1968,7 @@ mod tests {
              DROP TABLE document_shapes; \
              DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
+             DROP TABLE mail_filings; \
              DROP TABLE mail_labels; \
              DROP TABLE mail_messages; \
              DROP TABLE mail_folders; \

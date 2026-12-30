@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Mail part of one Apple account's block: turn it on, when PM last read it, remove it. The mail is
-// in the Mail tab; PM only reads the mailbox, so there is nothing to choose here.
+// in the Mail tab, and so is filing it, so there is nothing to choose here.
 
 import type { Ref } from "react";
 import { mailboxState } from "../lib/mail";
@@ -73,7 +73,8 @@ export function AppleMailPart({
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 text-xs text-ink4">
               {mailbox && `${mailbox.address}. `}
-              {!signedOut && state && `${state}. `}Read-only: PM never changes your mailbox.
+              {!signedOut && state && `${state}. `}PM moves mail only when you file it, and never
+              deletes any.
             </p>
             <Button variant="tertiary" size="xs" disabled={busy} onClick={onRemove}>
               Remove mail

@@ -121,8 +121,10 @@ describe("a conversation row's menu", () => {
     mount("chat", [conv(1, "Trip plan"), { ...conv(2, "Trains to Ghent"), from_focus: true }]);
     await act(async () => {});
     expect(screen.getByRole("button", { name: "Trip plan" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Trains to Ghent" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /From Focus/ }));
+    const section = screen.getByRole("button", { name: /From Focus/ });
+    expect(section.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(section);
+    expect(section.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Trains to Ghent" }));
     expect(handlers.onSelect).toHaveBeenCalledWith(2);
     cleanup();

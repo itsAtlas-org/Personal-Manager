@@ -35,6 +35,25 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
+    ],
+  },
+  {
+    version: "3.293.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "File your iCloud Mail with one press. Read a mail, then press Move to and the folder PM expects: the mail goes there in iCloud too, and the next one opens. Mail you've read has the same button in the list.",
+      "PM learns the folder from where mail from that sender with a similar subject went before: what you file in PM, and what is already in your folders. It only counts, on this computer, and asks no AI model. One press for another folder is enough to change its mind.",
+      "Sort what you've read files the whole lot at once. It shows each mail under the folder PM expects, you untick or change what is wrong, and one press moves the rest.",
+      "Other folder finds a folder by a few letters, or makes a new one. Every move has an Undo.",
+      "PM changes your mailbox only when you press a folder, and never deletes or sends anything. Gmail is only read for now: filing there comes next.",
+    ],
+  },
+  {
     version: "3.292.0-alpha",
     date: "2026-12-29",
     highlights: [

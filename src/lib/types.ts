@@ -1751,6 +1751,8 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
+  /** Mail in it can be moved to a folder from PM. */
+  can_file: boolean;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -1823,6 +1825,40 @@ export interface MailMessage {
 }
 
 /** `no_text`: why its text couldn't be fetched. */
+/** The folder a mail most likely belongs in, counted from where mail like it went before. */
+export interface MailGuess {
+  folder: number;
+  /** What the earlier mail has in common: the sender and how the subject begins, the sender or mailing
+   *  list, or only the company. */
+  like: "subject" | "sender" | "company";
+  /** The person put such a mail there in PM before. */
+  own: boolean;
+}
+export interface MailExpected {
+  /** Null when nothing says so clearly. */
+  guess: MailGuess | null;
+  /** The folders of mail like it, the likeliest first. */
+  likely: number[];
+}
+/** A mail in an inbox that was read and has a folder PM expects. */
+export interface MailReady {
+  id: number;
+  source_id: string;
+  from: MailParty;
+  subject: string;
+  received_at: string;
+  guess: MailGuess;
+}
+/** What a press on a folder came to. */
+export interface MailFiled {
+  /** To take back with `undoMailFiling`; null when nothing moved. */
+  press: number | null;
+  moved: number[];
+  /** Not in their folder any more: moved or deleted somewhere else. */
+  missing: number;
+  /** Why the rest stayed where it is. */
+  stopped: string | null;
+}
 export interface OpenedMail {
   mail: MailMessage;
   no_text: string | null;

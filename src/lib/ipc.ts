@@ -29,7 +29,10 @@ import type {
   DayPlanState,
   MailAccount,
   MailAfter,
+  MailExpected,
+  MailFiled,
   MailPage,
+  MailReady,
   MailScope,
   OpenedMail,
 } from "./types";
@@ -1997,7 +2000,7 @@ export const linkGoogleMail = (o: {
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
-// Mail. Read-only: none of these changes a mailbox. The main window's and the vault owner's.
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
 export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
@@ -2016,6 +2019,26 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>
   invoke<void>("mark_mail_opened", { id, opened });
+
+// Filing: each is a press of the person's.
+
+/** Move mails to folders of their account. A mail read in PM is marked read on the way. */
+export const fileMail = (mails: { id: number; folder: number }[]) =>
+  invoke<MailFiled>("file_mail", { mails });
+
+/** Put back what one press moved. */
+export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
+
+/** Make a folder in an account, or find the one that is called this. Gives back its id. */
+export const makeMailFolder = (sourceId: string, name: string) =>
+  invoke<number>("make_mail_folder", { sourceId, name });
+
+/** The folder PM expects each of these mails in, by id. Counted on this computer. */
+export const expectedMailFolders = (ids: number[]) =>
+  invoke<Record<number, MailExpected>>("expected_mail_folders", { ids });
+
+/** The mail in the inboxes that was read and has a folder PM expects, newest first. */
+export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");

@@ -424,15 +424,20 @@ impl Reading {
         Ok(out)
     }
 
-    /// The last day `e` is on. An all-day event ends on the day before its end, as calendars store it.
-    fn last_day(&self, e: &CalendarEvent, began: &str) -> String {
+    /// The last day `e` is on. An all-day event ends on the day before its end, as calendars store it, and one
+    /// until midnight has none of the next day.
+    pub(super) fn last_day(&self, e: &CalendarEvent, began: &str) -> String {
         let Some(end) = e.end.as_deref() else {
             return began.to_owned();
         };
-        let end = clock::zone_date_of(end, self.zone);
         if !e.all_day {
-            return end;
+            let just_before = DateTime::parse_from_rfc3339(end)
+                .ok()
+                .and_then(|at| at.checked_sub_signed(chrono::Duration::seconds(1)))
+                .map_or(end.to_owned(), |at| at.to_rfc3339());
+            return clock::zone_date_of(&just_before, self.zone).max(began.to_owned());
         }
+        let end = clock::zone_date_of(end, self.zone);
         NaiveDate::parse_from_str(&end, "%Y-%m-%d")
             .ok()
             .and_then(|d| d.pred_opt())

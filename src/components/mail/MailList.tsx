@@ -42,6 +42,9 @@ interface Props {
   more: boolean;
   loadingMore: boolean;
   now: Date;
+  /** The folder a mail that was read is expected in, and why. */
+  folderFor: (row: MailRow) => { name: string; why: string } | null;
+  onFile: (row: MailRow) => void;
   onOpen: (row: MailRow) => void;
   onMore: () => void;
 }
@@ -78,6 +81,8 @@ export function MailList(p: Props) {
         const mixed = !p.oneAccount && p.accounts.length > 1;
         const color = p.colors.get(m.source_id);
         const marks = marksOf(m);
+        // Read, so dealt with: what is left is to put it away.
+        const folder = m.unread ? null : p.folderFor(m);
         const labels = labelsToShow(m, p.withFolder, p.openLabel);
         return (
           <li key={m.id}>
@@ -138,6 +143,17 @@ export function MailList(p: Props) {
                   </span>
                 )}
               </button>
+              {folder && (
+                <Button
+                  size="xs"
+                  title={folder.why}
+                  aria-label={`Move ${subjectWords(m.subject)} to ${folder.name}`}
+                  onClick={() => p.onFile(m)}
+                  className="max-w-[8rem] shrink-0 self-center truncate"
+                >
+                  To {folder.name}
+                </Button>
+              )}
             </div>
           </li>
         );
