@@ -57,6 +57,14 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.339.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing on the Pinboard too: with Voice on, the microphone is on its notes, titles, lists and timelines, and Ctrl+Shift+D (⌘⇧D on a Mac) works there. PM listens and hands the Pinboard the words, never the sound.",
+      "In a small note the text now makes room for the microphone instead of running under it.",
+    ],
+  },
+  {
     version: "3.338.0-alpha",
     date: "2026-12-30",
     highlights: [

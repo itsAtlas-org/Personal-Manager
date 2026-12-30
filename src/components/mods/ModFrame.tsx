@@ -116,6 +116,7 @@ import {
 } from "./modPageHooks";
 import { ModPermissionPrompt } from "./ModPermissionPrompt";
 import { hasAbout } from "./modText";
+import { FrameVoice } from "./frameVoice";
 import { TierBadge } from "./TierBadge";
 import {
   EventPump,
@@ -193,6 +194,8 @@ interface Live {
   flood: FloodGate;
   /** The backend's events for this session, held until the port exists and sent over it after. */
   events: EventPump;
+  /** What PM listens to for a text box of this frame's. */
+  voice: FrameVoice;
 }
 
 /** A new session's live state. Its events post to its port through [`reply`], which does nothing
@@ -207,6 +210,7 @@ function newLive(session: string): Live {
     over: false,
     flood: new FloodGate(performance.now()),
     events: new EventPump((event) => reply(live, event)),
+    voice: new FrameVoice(session),
   };
   return live;
 }
@@ -256,13 +260,13 @@ interface PageContext {
   onEngineMissing: () => void;
 }
 
-/** What the page answers for an action the backend authorised. The arguments are the backend's (it
- *  checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
+/** What the page answers for an action the backend authorised, or a promise of it. The arguments are the
+ *  backend's (it checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
 function performPageAction(
   action: PageAction,
   args: unknown,
   ctx: PageContext,
-  session: string,
+  { session, voice }: Live,
 ): unknown {
   switch (action) {
     case "theme.get":
@@ -354,6 +358,10 @@ function performPageAction(
       }
       return { opened: true };
     }
+    case "voice.start":
+      return voice.start(args);
+    case "voice.stop":
+      return voice.stop(args);
   }
 }
 
@@ -380,12 +388,10 @@ function answerCall(live: Live, id: number, backend: BackendReply, ctx: PageCont
       reply(live, callResult(id, { status: "ok", data: backend.data }), [backend.data]);
       return;
     case "page": {
-      let result: unknown;
-      try {
-        result = performPageAction(backend.action, backend.args, ctx, live.session);
-      } catch (e) {
-        // A refusal the page itself makes (an editor already open) is the frame's to read; anything
-        // else is PM's own failure.
+      const did = (result: unknown) => reply(live, callResult(id, result));
+      // A refusal the page itself makes (an editor already open) is the frame's to read; anything
+      // else is PM's own failure.
+      const refused = (e: unknown) =>
         reply(
           live,
           callError(
@@ -395,9 +401,13 @@ function answerCall(live: Live, id: number, backend: BackendReply, ctx: PageCont
               : refusal("internal", INTERNAL_MESSAGE),
           ),
         );
-        return;
+      try {
+        const result = performPageAction(backend.action, backend.args, ctx, live);
+        if (result instanceof Promise) result.then(did, refused);
+        else did(result);
+      } catch (e) {
+        refused(e);
       }
-      reply(live, callResult(id, result));
       return;
     }
   }

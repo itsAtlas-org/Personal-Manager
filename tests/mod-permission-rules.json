@@ -1,6 +1,6 @@
 {
   "about": "Which permissions a manifest may ask for, and which it may ask for together, as every verifier must answer: package.rs (permission_fault), scripts/pack-mod.mjs (permissionFault) and, through it, scripts/check-mods.mjs. Read by the tests of all three. 'contributions' names the ones the case's manifest has, none if left out. 'says' is part of the refusal's sentence, the same on both sides.",
-  "firstPartyOnly": ["map.tiles", "people.places", "calendar.sync"],
+  "firstPartyOnly": ["map.tiles", "people.places", "calendar.sync", "voice.words"],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles"],
   "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
   "aLaterPermission": "photos.read",
@@ -22,6 +22,7 @@
     },
     { "tier": "first", "permissions": [], "contributions": ["voice.input", "help"] },
     { "tier": "first", "permissions": [], "contributions": ["voice.meetings", "help"] },
+    { "tier": "first", "permissions": ["storage", "ui.tab", "voice.words", "links"] },
     {
       "tier": "first",
       "permissions": ["storage", "ui.tab", "calendar.pick", "calendar.sync"],
@@ -35,6 +36,21 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "voice.words"],
+      "says": "only an Atlas mod may ask for \"voice.words\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["storage", "voice.words"],
+      "says": "only an Atlas mod may ask for \"voice.words\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.places", "voice.words"],
+      "says": "may not ask for \"voice.words\" too"
+    },
     {
       "tier": "second",
       "permissions": ["storage", "calendar.sync"],
