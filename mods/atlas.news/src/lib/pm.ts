@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The News page's door to PM: the five calls it makes, each over the bridge (src/kit/host.ts). The
+// The News page's door to PM: the six calls it makes, each over the bridge (src/kit/host.ts). The
 // frame has no network and no `localStorage` of its own; this file and the page's start-up (frame/)
 // are the only places that know that.
 //
@@ -140,6 +140,23 @@ export async function fetchText(url: string, headers: Record<string, string>): P
   else if (typeof reply.bodyBase64 === "string") text = decodeBase64(reply.bodyBase64);
   else throw new PmAnswerError("net.fetch");
   return { status: reply.status, headers: seen, text };
+}
+
+// --- Focus ----------------------------------------------------------------------------------------
+
+/** One line of News's panel on PM's Focus. */
+export interface FocusLine {
+  id: string;
+  text: string;
+  /** The small words beside it. */
+  detail: string;
+  /** What a press on it opens. */
+  url: string;
+}
+
+/** Put these lines on Focus in place of the ones before. */
+export async function showOnFocus(items: readonly FocusLine[]): Promise<void> {
+  await call("focus.panel.set", { items });
 }
 
 // --- the AI model ---------------------------------------------------------------------------------
