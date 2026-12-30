@@ -149,11 +149,17 @@ function Host() {
       )}
       {field && now && (
         <Beside field={field}>
-          <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel py-1 pl-3 pr-1 text-xs text-ink2 shadow-lg">
+          <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
             <Loudness level={now.phase === "listening" ? now.level : 0} />
             <span className="min-w-0">{now.hint ?? WORDS[now.phase]}</span>
             {now.phase !== "ending" && (
-              <Button variant="tertiary" size="xs" tabIndex={-1} onClick={() => dictation.stop()}>
+              <Button
+                variant="tertiary"
+                size="xs"
+                tabIndex={-1}
+                onClick={() => dictation.stop()}
+                className="-mr-2"
+              >
                 Stop
               </Button>
             )}
