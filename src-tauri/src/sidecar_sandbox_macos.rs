@@ -43,7 +43,7 @@ use crate::sidecar::{sbx, SbxError};
 /// sandboxed. This is the only binary we trust to impose the profile.
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
-/// The Seatbelt profile, with `(param "KEY")` placeholders for the five dynamic dirs (bound via `-D`)
+/// The Seatbelt profile, with `(param "KEY")` placeholders for the six dynamic dirs (bound via `-D`)
 /// and fixed system paths as literals. SBPL is evaluated last-match-wins, so `(deny default)` first then
 /// narrow `(allow …)` lines produce an allow-list. See the module docs for the security rationale of
 /// each block.
@@ -73,6 +73,12 @@ const PROFILE: &str = r#"(version 1)
     (subpath "/System/Library/dyld")
     (subpath "/System/Cryptexes/OS")
     (subpath "/System/Volumes/Preboot/Cryptexes/OS"))
+;; What the interpreter's own modules link to, where that lies outside its folder (Homebrew's `ssl`).
+(allow file-read* file-map-executable (subpath (param "LIBS")))
+
+;; --- The names in the root folder, and nothing below them: dyld lists it at every start since macOS 26,
+;; and ends the program without a word when it can't.
+(allow file-read-data (literal "/"))
 
 ;; --- Metadata (stat / path resolution) broadly: dyld and CoreFoundation stat paths across the whole
 ;; filesystem during load, so denying this cascades into boot failures. This exposes the vault's
@@ -125,11 +131,11 @@ pub struct Sandbox {
 
 impl Sandbox {
     /// Idempotent setup: create the staging dir, confirm `sandbox-exec` is present, and compute the
-    /// five `-D` path bindings. Returns `Err(SbxError)` — caller runs unconfined — only on a hard
+    /// six `-D` path bindings. Returns `Err(SbxError)` — caller runs unconfined — only on a hard
     /// failure (staging dir, or a missing `sandbox-exec`).
     ///
-    /// `base_python_home` is the base interpreter's `bin` dir (from `pyvenv.cfg` `home =`); its parent
-    /// (the install root, holding `bin` + `lib`) is what we grant, so `lib/pythonX.Y` is reachable. PM
+    /// `base_python_home` is the base interpreter's `bin` dir (from `pyvenv.cfg` `home =`), and
+    /// [`python_root`] the install root that is granted, so `lib/pythonX.Y` is reachable. PM
     /// ships its standalone interpreter under the `runtime/` dir, so this root is never `$HOME`.
     pub fn ensure(
         venv_dir: &Path,
@@ -161,27 +167,24 @@ impl Sandbox {
             ));
         }
 
-        // The base interpreter's install root: `pyvenv.cfg home=` is its `bin` dir, so grant the parent
-        // (which holds `bin` + `lib/pythonX.Y`). Never the grandparent — same over-broad-grant caution
-        // as the Linux arm — though PM's bundled interpreter lives under `runtime/`, well away from the
-        // vault regardless.
-        let pyroot = base_python_home
-            .parent()
-            .unwrap_or(base_python_home)
-            .to_path_buf();
-
+        // Each as the disk has it: the profile is matched against the real path of what is opened, so a
+        // folder named through a link would grant nothing.
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let pyroot = python_root(venv_dir, base_python_home);
+        let libs = python_libs(&pyroot);
         let params = vec![
-            ("VENV", venv_dir.to_path_buf()),
+            ("VENV", real(venv_dir)),
             ("PYROOT", pyroot),
-            ("SCRIPTS", script_dir.to_path_buf()),
-            ("MODELS", models_dir.to_path_buf()),
-            ("STAGING", staging_dir.clone()),
+            ("LIBS", libs.clone()),
+            ("SCRIPTS", real(script_dir)),
+            ("MODELS", real(models_dir)),
+            ("STAGING", real(&staging_dir)),
         ];
 
         // The concise "what the worker can see" set for the readout (system trees omitted for legibility).
         let granted = vec![
             venv_dir.to_path_buf(),
-            base_python_home.to_path_buf(),
+            libs,
             models_dir.to_path_buf(),
             script_dir.to_path_buf(),
             staging_dir.clone(),
@@ -248,6 +251,33 @@ impl Sandbox {
     }
 }
 
+/// The install root of the interpreter a venv runs: the folder that holds its `bin` and `lib`. Read from
+/// where the venv's own `python` link ends, because `pyvenv.cfg` can name a folder of links, as it does
+/// for Homebrew's (`/opt/homebrew/opt/python@3.14/bin`, for a file under `Cellar`). The folder above
+/// `home` is used only when the link can't be followed. Never the one above that, the same
+/// over-broad-grant caution as the Linux arm.
+fn python_root(venv_dir: &Path, base_python_home: &Path) -> PathBuf {
+    std::fs::canonicalize(venv_dir.join("bin/python"))
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()))
+        .unwrap_or_else(|| {
+            base_python_home
+                .parent()
+                .unwrap_or(base_python_home)
+                .to_path_buf()
+        })
+}
+
+/// Where the libraries lie that the interpreter at `root` links to. Homebrew keeps each of them, `openssl`
+/// say, in a folder of its own beside Python's under `Cellar`, so there it is that folder: installed
+/// programs, none of the user's files or of Homebrew's settings. Any other Python has its own in `root`.
+fn python_libs(root: &Path) -> PathBuf {
+    root.ancestors()
+        .find(|p| p.ends_with("Cellar"))
+        .unwrap_or(root)
+        .to_path_buf()
+}
+
 /// Post-fork, pre-exec: mark every inherited fd ≥ 3 close-on-exec so a leaked vault-DB handle or open
 /// TLS socket cannot ride into the confined worker (finding #2 — the sandbox restricts syscalls, not
 /// fds you already hold). macOS has no `close_range`/`closefrom`, so bound an `fcntl` loop by the fd
@@ -273,4 +303,21 @@ fn close_extra_fds() -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pythons_libraries_are_in_its_folder_or_in_homebrews() {
+        let brew = Path::new("/opt/homebrew/Cellar/python@3.14/3.14.1/Frameworks/Python.framework");
+        assert_eq!(python_libs(brew), Path::new("/opt/homebrew/Cellar"));
+        for own in [
+            "/Library/Frameworks/Python.framework/Versions/3.14",
+            "/Users/somebody/Library/Application Support/PM/runtime/python-standalone/python",
+        ] {
+            assert_eq!(python_libs(Path::new(own)), Path::new(own));
+        }
+    }
 }

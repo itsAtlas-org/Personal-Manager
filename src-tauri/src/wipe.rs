@@ -1027,11 +1027,11 @@ fn arm_full_uninstall(app: &AppHandle, report: &mut WipeReport) {
             );
         }
     }
-    // The Windows AppContainer PM creates to confine its document worker. Nothing has ever removed
-    // it, so a profile folder and a registry mapping outlive "remove PM completely". Must run after
-    // the worker is stopped — the API refuses while a process is still using the container.
+    // The Windows AppContainers PM creates to confine its document and speech workers. Nothing else
+    // removes them, so a profile folder and a registry mapping would outlive "remove PM completely".
+    // Must run after the workers are stopped — the API refuses while a process still uses a container.
     #[cfg(windows)]
-    crate::sidecar_sandbox::remove_container_profile();
+    crate::sidecar_sandbox::remove_container_profiles();
     report.full_purge = true;
 }
 
@@ -1758,6 +1758,11 @@ pub async fn wipe_pm_data(
     // --- 4. Regenerable components. Stop the sidecar (releases the interpreter's locks), then remove. ---
     if selection.regenerable {
         state.sidecar.prepare_for_runtime_removal();
+        {
+            // Waits for a download or a try that runs, so not on the async runtime.
+            let speech = app.state::<crate::speech::Speech>().inner().clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || speech.end_everything()).await;
+        }
         let runtime = paths::data_dir(&app)?.join("runtime");
         report.freed_bytes += dir_size(&runtime);
         remove_dir_all_retrying(&runtime);

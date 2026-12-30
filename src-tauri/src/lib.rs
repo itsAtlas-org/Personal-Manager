@@ -217,6 +217,7 @@ mod sidecar;
 // else in `sidecar_sandbox_linux` compiles. Only the Linux sandbox consumes it, so it's dead code
 // elsewhere; same arrangement as `sidecar_seccomp` below.
 mod sidecar_allowset;
+mod sidecar_engine;
 #[cfg(windows)]
 mod sidecar_sandbox;
 #[cfg(all(
@@ -226,6 +227,7 @@ mod sidecar_sandbox;
 mod sidecar_sandbox_linux;
 #[cfg(target_os = "macos")]
 mod sidecar_sandbox_macos;
+mod speech;
 // The seccomp filter builder is pure and platform-agnostic (its cBPF-interpreter tests run on every
 // platform); only the Linux sandbox installs what it produces, so it's dead code off Linux.
 mod sidecar_seccomp;
@@ -2377,6 +2379,8 @@ pub fn run() {
                     .map(|r| r.join("sidecar"))
                     .unwrap_or_else(|_| PathBuf::from("sidecar"))
             });
+            // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
+            app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
@@ -2621,6 +2625,13 @@ pub fn run() {
             commands::clear_direct_key,
             commands::set_direct_data_sharing,
             // Web search from chat (#593): the Brave key and the switch. The search is `send_message`'s.
+            commands::voice_status,
+            commands::install_voice,
+            commands::remove_voice,
+            commands::try_voice,
+            commands::stop_voice,
+            commands::set_voice_model,
+            commands::set_voice_language,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,

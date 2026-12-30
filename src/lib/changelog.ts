@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.320.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The first part of voice input: a speech model that runs on this computer. Settings › Voice downloads it (651 MB) and says who made it and under which licence. Nothing is downloaded before you ask.",
+      "Try it on this computer lets the model listen to its own recording and says plainly whether this computer keeps up, with the figures.",
+      "The speech engine runs in a locked-down process of its own that can't reach the internet. It uses about 1 GB of memory while it listens and gives it back a few minutes later.",
+    ],
+  },
+  {
     version: "3.314.0-alpha",
     date: "2026-12-30",
     highlights: [

@@ -187,7 +187,7 @@ describe("the one issue", () => {
 // resolution. A shebang script, so not on Windows (this runs on Linux in CI).
 describe.skipIf(process.platform === "win32")("resolving", () => {
   const hashesUnder = (dir) =>
-    ["requirements", "requirements-ocr"].flatMap((name) =>
+    ["requirements", "requirements-ocr", "requirements-voice"].flatMap((name) =>
       parseEntries(readFileSync(join(dir, "sidecar", `${name}.lock`), "utf8")).map((e) => e.hashes),
     );
 
@@ -212,8 +212,10 @@ const body = (name) => {
 };
 const uncut = args.includes("--no-deps");
 let out = uncut
-  ? body("requirements") + body("requirements-ocr")
-  : body(args.includes("-") ? "requirements-ocr" : "requirements");
+  ? body("requirements") + body("requirements-ocr") + body("requirements-voice")
+  : args.includes("sidecar/requirements-voice.txt")
+    ? body("requirements-voice")
+    : body(args.includes("-") ? "requirements-ocr" : "requirements");
 if (args.includes("--exclude-newer")) {
   out = out.replace(/( +--hash=\\S+)(?: \\\\\\n +--hash=\\S+)+/g, "$1");
 }
@@ -248,13 +250,15 @@ process.stdout.write((${edit})(out));
     expect(out).toMatch(/^changes=\["certifi: [0-9.]+ -> 9999\.1\.1"\]\n$/);
     // Each lock takes two calls: the cut one picks versions, the uncut one gives every hash.
     const calls = uvArgs.trim().split("\n");
-    expect(calls).toHaveLength(4);
-    for (const call of [calls[0], calls[2]]) {
+    expect(calls).toHaveLength(6);
+    for (const call of [calls[0], calls[2], calls[4]]) {
       expect(call).toContain("--exclude-newer ");
       expect(call).toContain("--exclude-newer-package pillow=");
       expect(call).toContain("--exclude-newer-package rapidocr=");
+      expect(call).toContain("--exclude-newer-package sherpa-onnx=");
     }
-    for (const call of [calls[1], calls[3]]) expect(call).not.toContain("--exclude-newer");
+    for (const call of [calls[1], calls[3], calls[5]])
+      expect(call).not.toContain("--exclude-newer");
     expect(hashes).toEqual(hashesUnder(ROOT));
   });
 

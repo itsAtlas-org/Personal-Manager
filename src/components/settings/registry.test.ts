@@ -29,7 +29,7 @@ describe("the Settings rail and the Local AI switch", () => {
     const off = visibleGroups(SETTINGS_GROUPS, { localAi: false, apps: true });
     expect(ids(off)).toEqual(SETTINGS_TABS.map((t) => t.id).filter((id) => id !== "localai"));
     const ai = off.find((g) => g.header === "AI");
-    expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "search"]);
+    expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "search", "voice"]);
     expect(off).toHaveLength(SETTINGS_GROUPS.length);
   });
 

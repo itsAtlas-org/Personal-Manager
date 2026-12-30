@@ -375,6 +375,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements.lock
           python -c "import markitdown, fastembed; print('sidecar deps import OK')"
+      # The speech engine installs into a venv of its own, from a lock of its own.
+      - name: Clean venv → hash-verified install → load the speech engine
+        shell: bash
+        env:
+          PM_REQUIRE_SPEECH: "1"
+        run: |
+          python -m venv .voice-venv
+          if [ -f .voice-venv/Scripts/activate ]; then
+            source .voice-venv/Scripts/activate
+          else
+            source .voice-venv/bin/activate
+          fi
+          pip install --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements-voice.lock
+          python sidecar/test_pm_voice.py
 
   publish:
     needs: [guards, build, python-smoke]

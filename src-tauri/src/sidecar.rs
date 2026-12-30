@@ -31,6 +31,7 @@ use serde_json::{json, Value};
 
 use crate::photos::ImageAnalysis;
 use crate::registry::{ModelEntry, Pooling, Source};
+use crate::sidecar_engine::{Engine, DOCUMENTS};
 
 /// The `hf` repo a locally-trained model is registered under.
 ///
@@ -704,24 +705,22 @@ pub(crate) const OCR_WEIGHTS_DIR: &str = "rapidocr";
 /// component would otherwise need remembering there too.
 const ALL_OPTIONAL_COMPONENTS: &[&OptionalComponent] = &[&OPTIONAL_OCR_COMPONENT];
 
-/// Where the sidecar script and its requirements live, and where the venv goes.
+/// Where a worker's script and its requirements live, and where the venv goes.
 pub struct SidecarPaths {
-    /// Directory containing `pm_sidecar.py` + `requirements.txt`.
+    /// Directory containing the engines' scripts and locks (`pm_sidecar.py`, `requirements.lock`).
     pub source_dir: PathBuf,
     /// The managed venv, e.g. `<data_dir>/runtime/venv`.
     pub venv_dir: PathBuf,
 }
 
 impl SidecarPaths {
-    fn script(&self) -> PathBuf {
-        self.source_dir.join("pm_sidecar.py")
-    }
-
-    /// The fully resolved, hash-pinned lock generated from `requirements.txt` — what pip actually
-    /// installs. `requirements.txt` pins only the top-level packages, so it stays the file a human
-    /// edits and `just lock-regen` regenerates this from it; nothing reads it at runtime.
-    fn lock(&self) -> PathBuf {
-        self.source_dir.join("requirements.lock")
+    /// The speech engine's own: `<data_dir>/runtime/voice/venv`, with its models and the sandbox's
+    /// staging folder beside it.
+    pub fn speech(source_dir: PathBuf, data_dir: &Path) -> Self {
+        Self {
+            source_dir,
+            venv_dir: data_dir.join("runtime").join("voice").join("venv"),
+        }
     }
 
     /// An optional component's lock (see [`OptionalComponent::lock`]).
@@ -794,14 +793,24 @@ impl SidecarPaths {
         self.venv_dir.parent().map(|p| p.join("tmp"))
     }
 
-    /// Where a standalone interpreter that must live OUTSIDE the install lands — a
-    /// sibling of the venv under `runtime/`, so it lives inside PM's data dir and
-    /// uninstalls with it. Two producers share the location (and its teardown):
+    /// `<data_dir>/runtime`, whichever engine these are the paths of.
+    fn runtime_dir(&self, engine: &Engine) -> Option<&Path> {
+        let beside = self.venv_dir.parent()?;
+        if engine.nested {
+            beside.parent()
+        } else {
+            Some(beside)
+        }
+    }
+
+    /// Where a standalone interpreter that must live OUTSIDE the install lands — in
+    /// `runtime/`, so it lives inside PM's data dir and uninstalls with it. Both engines' venvs
+    /// are built from the one copy (see [`BASE_PYTHON`]). Two producers share the location (and its teardown):
     /// the macOS runtime download ([`crate::python_fetch`]) and the Linux AppImage
     /// stable copy ([`Self::stable_bundled_python`]). Windows never populates it.
     #[cfg_attr(windows, allow(dead_code))]
-    fn downloaded_python_dir(&self) -> Option<PathBuf> {
-        self.venv_dir.parent().map(|p| p.join("python-standalone"))
+    fn downloaded_python_dir(&self, engine: &Engine) -> Option<PathBuf> {
+        Some(self.runtime_dir(engine)?.join("python-standalone"))
     }
 
     /// Linux: the stable home for the bundled interpreter when the app runs out of
@@ -815,7 +824,11 @@ impl SidecarPaths {
     /// against that instead. rpm and dev installs return `None`: their resource
     /// dir is already a stable path.
     #[cfg(target_os = "linux")]
-    fn stable_bundled_python(&self, bundled_exe: &Path) -> std::io::Result<Option<PathBuf>> {
+    fn stable_bundled_python(
+        &self,
+        engine: &Engine,
+        bundled_exe: &Path,
+    ) -> std::io::Result<Option<PathBuf>> {
         if !running_from_appimage(
             std::env::var("APPDIR").ok().as_deref(),
             std::env::var("APPIMAGE").ok().as_deref(),
@@ -824,9 +837,10 @@ impl SidecarPaths {
         }
         // bundled exe = <mount>/…/python/bin/python3 → ancestors().nth(2) is the
         // `python/` tree root fetch-python unpacked.
-        let (Some(src_tree), Some(dest_parent)) =
-            (bundled_exe.ancestors().nth(2), self.downloaded_python_dir())
-        else {
+        let (Some(src_tree), Some(dest_parent)) = (
+            bundled_exe.ancestors().nth(2),
+            self.downloaded_python_dir(engine),
+        ) else {
             return Ok(None);
         };
         let dest_tree = dest_parent.join("python");
@@ -1000,6 +1014,9 @@ pub mod sbx {
     pub const WIN_MODELS_GRANT: &str = "SBX-2104";
     /// Granting the container SID read/execute on the venv / base-python tree failed.
     pub const WIN_TREE_GRANT: &str = "SBX-2105";
+    /// The confined speech worker failed its post-spawn self-test (it could not load its libraries in
+    /// the container), so it was ended and run unconfined.
+    pub const WIN_PREFLIGHT: &str = "SBX-2106";
 
     // --- 4xxx Linux Landlock + seccomp (sidecar_sandbox_linux.rs) ---
     /// Building the Landlock filesystem ruleset failed on a kernel that HAS Landlock (a genuine error,
@@ -1217,7 +1234,8 @@ impl Drop for Process {
 }
 
 /// A worker with no process behind it, for tests of what PM does around the engine: each request is
-/// answered by a closure, on the thread that asks.
+/// answered by a closure, on the thread that asks. What it returns is the result, or with an
+/// `error_kind` in it the failure.
 #[cfg(test)]
 mod scripted {
     use super::*;
@@ -1241,7 +1259,12 @@ mod scripted {
                 }
                 let req: Value = serde_json::from_slice(&std::mem::take(&mut self.line))?;
                 let result = (self.answer)(req["method"].as_str().unwrap(), &req["params"]);
-                let reply = json!({ "id": req["id"], "ok": true, "result": result });
+                let mut reply = json!({ "id": req["id"], "ok": true, "result": result });
+                if result.get("error_kind").is_some() {
+                    reply = result;
+                    reply["id"] = req["id"].clone();
+                    reply["ok"] = json!(false);
+                }
                 let mut replies = self.replies.lock().unwrap();
                 replies.extend(format!("{reply}\n").as_bytes());
             }
@@ -1293,7 +1316,7 @@ mod scripted {
         #[cfg(unix)]
         pub(crate) fn seem_installed(&self) {
             std::fs::create_dir_all(&self.paths.source_dir).unwrap();
-            std::fs::write(self.paths.lock(), "").unwrap();
+            std::fs::write(self.lock(), "").unwrap();
             tests::fake_python(&self.paths.venv_dir, &self.paths.source_dir.join("log"), 12);
             std::fs::write(self.paths.ready_marker(), self.lock_hash().unwrap()).unwrap();
             assert!(self.is_ready());
@@ -1338,7 +1361,13 @@ impl Drop for Provisioning<'_> {
     }
 }
 
+/// Held while the interpreter the venvs are built from is looked for, downloaded or copied: the two
+/// engines share it, and may be set up at the same moment.
+static BASE_PYTHON: Mutex<()> = Mutex::new(());
+
 pub struct SidecarManager {
+    /// Which of PM's two engines this is.
+    engine: &'static Engine,
     paths: SidecarPaths,
     proc: Mutex<Option<Process>>,
     status: Mutex<SidecarStatus>,
@@ -1383,8 +1412,15 @@ pub struct SidecarManager {
 }
 
 impl SidecarManager {
+    /// The document engine.
     pub fn new(paths: SidecarPaths) -> Self {
+        Self::of(&DOCUMENTS, paths)
+    }
+
+    /// The manager of `engine`, whose venv `paths` names.
+    pub fn of(engine: &'static Engine, paths: SidecarPaths) -> Self {
         let manager = Self {
+            engine,
             paths,
             proc: Mutex::new(None),
             status: Mutex::new(SidecarStatus::NotInstalled),
@@ -1494,7 +1530,7 @@ impl SidecarManager {
     /// Before pip removes packages too, not only before `runtime/` goes: a worker that has read a
     /// photo has OpenCV's native libraries loaded, and Windows refuses to delete a DLL a running
     /// process has mapped, which would leave the package half removed.
-    fn stop_worker(&self) {
+    pub(crate) fn stop_worker(&self) {
         if let Ok(mut proc) = self.proc.lock() {
             proc.take(); // drop → Process::drop kills the child, freeing the interpreter's locks
         }
@@ -1564,11 +1600,22 @@ impl SidecarManager {
         }
     }
 
+    fn script(&self) -> PathBuf {
+        self.paths.source_dir.join(self.engine.script)
+    }
+
+    /// The fully resolved, hash-pinned lock generated from the engine's requirements file — what pip
+    /// actually installs. That file pins only the top-level packages, so it stays the one a human
+    /// edits and `just lock-regen` regenerates this from it; nothing reads it at runtime.
+    fn lock(&self) -> PathBuf {
+        self.paths.source_dir.join(self.engine.lock)
+    }
+
     fn provision(&self, on_progress: impl FnMut(f32)) -> std::result::Result<(), ProvisionError> {
         // The LOCK, not requirements.txt: the lock is what pip installs. requirements.txt is the
         // human-edited top-level list `just lock-regen` generates the lock from, and is not read
         // at runtime at all.
-        let lock = self.paths.lock();
+        let lock = self.lock();
         if !lock.exists() {
             return Err(ProvisionError {
                 kind: SidecarErrorKind::RequirementsMissing,
@@ -1618,6 +1665,7 @@ impl SidecarManager {
         let reinstall: Vec<&OptionalComponent> = ALL_OPTIONAL_COMPONENTS
             .iter()
             .copied()
+            .filter(|_| self.engine.documents)
             .filter(|c| {
                 should_reinstall_optional(
                     rebuild,
@@ -1720,14 +1768,17 @@ impl SidecarManager {
                 );
             }
         }
-        // What voice input left (see `retire_voice`), after the base install, not before: a failure
-        // part-way leaves the venv as usable as it was. Best-effort like the reinstalls above, and
-        // under the install lock this already holds. A rebuilt venv took the engine with it; the
-        // Whisper model and the rest outside the venv go here all the same.
-        self.retire_voice_locked();
-        // And what the enhanced map layout's download left (see `retire_tsne`): after the base
-        // install for the same reason, and a no-op on the venv this just rebuilt.
-        self.retire_tsne_locked();
+        // The clean-ups below are of what older versions put in the document engine's folders.
+        if self.engine.documents {
+            // What voice input left (see `retire_voice`), after the base install, not before: a failure
+            // part-way leaves the venv as usable as it was. Best-effort like the reinstalls above, and
+            // under the install lock this already holds. A rebuilt venv took the engine with it; the
+            // Whisper model and the rest outside the venv go here all the same.
+            self.retire_voice_locked();
+            // And what the enhanced map layout's download left (see `retire_tsne`): after the base
+            // install for the same reason, and a no-op on the venv this just rebuilt.
+            self.retire_tsne_locked();
+        }
 
         // Once more before the marker says the venv is current: no worker can have started since
         // the first stop (`_provisioning`), but one that did would be running libraries from part
@@ -1751,6 +1802,7 @@ impl SidecarManager {
         &self,
         #[allow(unused_variables, unused_mut)] mut on_progress: impl FnMut(f32),
     ) -> std::result::Result<PathBuf, ProvisionError> {
+        let _one_at_a_time = BASE_PYTHON.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(p) = self.paths.bundled_python() {
             // The app ships this interpreter, so we commit to it — but first make
             // sure it can actually start. A packaging defect that flattened the
@@ -1764,7 +1816,7 @@ impl SidecarManager {
                 // transient mount — hand the venv a stable copy instead, or the
                 // venv dies on the second launch (see stable_bundled_python).
                 #[cfg(target_os = "linux")]
-                match self.paths.stable_bundled_python(&p) {
+                match self.paths.stable_bundled_python(self.engine, &p) {
                     Ok(Some(stable)) => return Ok(stable),
                     Ok(None) => {}
                     Err(e) => {
@@ -1772,8 +1824,9 @@ impl SidecarManager {
                             kind: SidecarErrorKind::Unknown,
                             source: Error::Other(format!(
                                 "PM couldn't copy its bundled Python out of the AppImage \
-                                 into its data folder (needed so the document engine \
-                                 survives relaunches): {e}"
+                                 into its data folder (needed so the {} \
+                                 survives relaunches): {e}",
+                                self.engine.name
                             )),
                         });
                     }
@@ -1794,7 +1847,7 @@ impl SidecarManager {
         // error messages are provably unchanged. The downloaded interpreter is
         // version-checked (same defence the bundled one gets) before we trust it.
         #[cfg(target_os = "macos")]
-        if let Some(dest) = self.paths.downloaded_python_dir() {
+        if let Some(dest) = self.paths.downloaded_python_dir(self.engine) {
             match crate::python_fetch::fetch_macos_python(&dest, &mut on_progress) {
                 Ok(p) if detect_python_version(&p).is_some_and(meets_min) => return Ok(p),
                 Ok(p) => {
@@ -1819,8 +1872,8 @@ impl SidecarManager {
                     // the message reflects both ("none found, and the auto-download
                     // failed because …").
                     let base = match probe {
-                        BaseProbe::TooOld => too_old_message(),
-                        _ => missing_message(),
+                        BaseProbe::TooOld => too_old_message(self.engine),
+                        _ => missing_message(self.engine),
                     };
                     return Err(ProvisionError {
                         kind: SidecarErrorKind::PythonDownloadFailed,
@@ -1837,11 +1890,11 @@ impl SidecarManager {
             BaseProbe::Found(_) => unreachable!("handled by the early return above"),
             BaseProbe::TooOld => Err(ProvisionError {
                 kind: SidecarErrorKind::PythonTooOld,
-                source: Error::Other(too_old_message()),
+                source: Error::Other(too_old_message(self.engine)),
             }),
             BaseProbe::None => Err(ProvisionError {
                 kind: SidecarErrorKind::PythonMissing,
-                source: Error::Other(missing_message()),
+                source: Error::Other(missing_message(self.engine)),
             }),
         }
     }
@@ -1851,7 +1904,7 @@ impl SidecarManager {
     /// dependency without touching requirements.txt at all, and the venv would go on reporting
     /// Ready with the old resolution in it.
     fn lock_hash(&self) -> Result<String> {
-        let bytes = std::fs::read(self.paths.lock())?;
+        let bytes = std::fs::read(self.lock())?;
         Ok(crate::ingest::hex_digest(&bytes))
     }
 
@@ -1871,17 +1924,13 @@ impl SidecarManager {
         Ok(detect_python_version(&self.paths.venv_python()).is_some_and(meets_min))
     }
 
-    /// `<data_dir>/document-engine.log`. `venv_dir` is `<data_dir>/runtime/venv`,
-    /// so two parents up is the data home.
+    /// `<data_dir>/document-engine.log`, or `speech-engine.log`.
     fn engine_log_path(&self) -> Option<PathBuf> {
-        self.paths
-            .venv_dir
-            .parent()? // runtime/
-            .parent() // data home
-            .map(|d| d.join("document-engine.log"))
+        let data_dir = self.paths.runtime_dir(self.engine)?.parent()?;
+        Some(data_dir.join(format!("{}.log", self.engine.log)))
     }
 
-    /// Persist the latest document-engine setup failure (cause + full captured
+    /// Persist the latest engine setup failure (cause + full captured
     /// output) to a log in the data home, so a problem a user reports can be
     /// diagnosed afterwards. Best effort: a logging failure must never replace the
     /// real error. Overwrites rather than appends, so the file stays small and
@@ -1895,7 +1944,10 @@ impl SidecarManager {
         }
         let _ = std::fs::write(
             &path,
-            format!("document-engine setup failed (kind = {kind:?}):\n\n{message}\n"),
+            format!(
+                "{} setup failed (kind = {kind:?}):\n\n{message}\n",
+                self.engine.log
+            ),
         );
     }
 
@@ -2610,6 +2662,17 @@ impl SidecarManager {
         Ok(())
     }
 
+    /// [`Self::request`], for the engine whose methods aren't wrapped here (`crate::speech`).
+    pub(crate) fn call(&self, method: &str, params: Value) -> Result<Value> {
+        self.request(method, params)
+    }
+
+    /// Whether an engine was set up here before, current or not. One whose lock has moved on since is set
+    /// up again without asking: the user already said yes to it.
+    pub(crate) fn was_installed(&self) -> bool {
+        self.paths.ready_marker().exists()
+    }
+
     /// Send one request to the child and read its reply. Spawns the child lazily.
     /// Serialized by the process mutex, so the next stdout line is our reply.
     fn request(&self, method: &str, params: Value) -> Result<Value> {
@@ -2619,7 +2682,7 @@ impl SidecarManager {
         // only the id is stamped fresh on each send. There are at most two attempts: the second
         // happens only after a `model_not_cached` miss has been satisfied by `fetch_model`.
         let mut req = json!({ "id": 0u64, "method": method, "params": params });
-        let timeout = request_timeout(method);
+        let timeout = (self.engine.timeout)(method);
         let mut fetched = false;
         // Kept alive for the WHOLE request (including the fetch-and-retry) so the staged copy isn't
         // deleted mid-flight. Staged exactly once, and only AFTER the worker is spawned below — because
@@ -2725,16 +2788,14 @@ impl SidecarManager {
         // holds the install lock and takes `proc` to stop the worker, so waiting here on anything
         // the install holds would deadlock the two.
         if self.provisioning.load(Ordering::SeqCst) {
-            return Err(Error::Other(ENGINE_UPDATING.into()));
+            return Err(Error::Other(self.engine.updating.into()));
         }
         let py = self.paths.venv_python();
         if !py.exists() {
-            return Err(Error::Other(
-                "document engine is not installed yet — run setup first".into(),
-            ));
+            return Err(Error::Other(self.engine.missing.into()));
         }
 
-        let script = self.paths.script();
+        let script = self.script();
         let envs = self.worker_env();
 
         // Windows: confine the worker in a no-network AppContainer (issue #286). Best-effort — if the
@@ -2784,7 +2845,7 @@ impl SidecarManager {
 
         let mut child = command
             .spawn()
-            .map_err(|e| Error::Other(format!("could not start the document sidecar: {e}")))?;
+            .map_err(|e| Error::Other(format!("could not start the {}: {e}", self.engine.name)))?;
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Ok(Process {
@@ -2866,11 +2927,17 @@ impl SidecarManager {
                 "base python unresolved from pyvenv.cfg",
             ));
         };
-        let sandbox =
-            match Sandbox::ensure(venv_dir, &base, &models, &self.paths.source_dir, &runtime) {
-                Ok(s) => s,
-                Err(e) => return self.fall_open(e),
-            };
+        let sandbox = match Sandbox::ensure(
+            self.engine.container,
+            venv_dir,
+            &base,
+            &models,
+            &self.paths.source_dir,
+            &runtime,
+        ) {
+            Ok(s) => s,
+            Err(e) => return self.fall_open(e),
+        };
 
         let env_refs: Vec<(&str, &str)> =
             envs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -2882,6 +2949,19 @@ impl SidecarManager {
             };
         let stdin = confined.stdin.take().unwrap();
         let stdout = BufReader::new(confined.stdout.take().unwrap());
+        let mut proc = Process {
+            stdin: Box::new(stdin),
+            stdout: Box::new(stdout),
+            control: Box::new(confined),
+        };
+        // The document engine's libraries were proven in this container before it shipped, and its
+        // spawn is left as it was. The speech engine asks each time, as both do on the other systems.
+        if !self.engine.documents {
+            if let Err(e) = self.confined_preflight(&mut proc) {
+                drop(proc); // ends the confined worker
+                return self.fall_open(SbxError::new(sbx::WIN_PREFLIGHT, e));
+            }
+        }
         // Record the confined view for the Developer-mode readout BEFORE the sandbox moves into the
         // staging slot below. The AppContainer enforces both axes (no sockets + ACL read-set).
         *self.sandbox_report.lock().unwrap() = SandboxReport::Confined {
@@ -2891,11 +2971,7 @@ impl SidecarManager {
             layers: vec!["network".to_string(), "filesystem".to_string()],
         };
         *self.sandbox.lock().unwrap() = Some(sandbox);
-        Ok(Some(Process {
-            stdin: Box::new(stdin),
-            stdout: Box::new(stdout),
-            control: Box::new(confined),
-        }))
+        Ok(Some(proc))
     }
 
     /// Record a fall-open: log the coded reason, stamp the Developer-mode readout, and return `Ok(None)`
@@ -3165,8 +3241,9 @@ impl SidecarManager {
     /// it can boot, load its native libraries (onnxruntime's `.so`/`.dylib`, which the lazy imports a
     /// plain `ping` wouldn't touch), and read its model cache under the sandbox. Any failure — a dead
     /// worker, a timeout, or a non-ok reply — means the confinement broke the worker, so the caller
-    /// falls open. Shared by the Linux and macOS arms (Windows proves confinement a different way).
+    /// falls open. Shared by the Linux and macOS arms, and by the speech engine on Windows.
     #[cfg(any(
+        windows,
         target_os = "macos",
         all(
             target_os = "linux",
@@ -3209,7 +3286,7 @@ impl SidecarManager {
 
         let mut command = Command::new(&py);
         command
-            .arg(self.paths.script())
+            .arg(self.script())
             .arg("--fetch")
             // The one child that MAY reach the network: it only ever downloads a model named by
             // Rust and never touches untrusted file bytes. Force offline OFF (drop any inherited
@@ -3394,7 +3471,7 @@ fn read_reply_with_timeout(
 /// would break local ML — far worse than waiting. Values are intentionally round; tune on the
 /// live rig if a legitimate operation is ever cut short.
 /// Deadline for the `--fetch` helper (issue #286). A first model download is slow; this matches the
-/// worker's own download-bearing grace (`request_timeout` for embed/rerank/analyze_image) so the fetch
+/// worker's own download-bearing grace (`sidecar_engine::DOCUMENTS`' timeout for embed/rerank/analyze_image) so the fetch
 /// path is no more likely to time out than the inline first-use download it replaces.
 const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
@@ -3403,6 +3480,7 @@ const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 6
 /// slow disk; if it hasn't answered by now the confinement has almost certainly broken the worker, so
 /// we fall open.
 #[cfg(any(
+    windows,
     target_os = "macos",
     all(
         target_os = "linux",
@@ -3441,25 +3519,6 @@ fn fetch_params(method: &str, params: &Value) -> Value {
 /// classification without a live child.
 fn is_model_not_cached(reply: &Value) -> bool {
     reply["ok"].as_bool() != Some(true) && reply["error_kind"].as_str() == Some("model_not_cached")
-}
-
-fn request_timeout(method: &str) -> std::time::Duration {
-    use std::time::Duration;
-    match method {
-        // First use of any of these can download a model; keep the grace long.
-        "embed" | "rerank" | "analyze_image" => Duration::from_secs(30 * 60),
-        // CPU-bound conversion / parse of a possibly-large or pathological input.
-        "convert" | "analyze_spreadsheet" => Duration::from_secs(10 * 60),
-        // Pure tokeniser pass — fast once the tokeniser is loaded.
-        "count_tokens" => Duration::from_secs(5 * 60),
-        // A zip directory entry or a PDF trailer: milliseconds on any real file, and generous even
-        // for a damaged PDF whose cross-reference table has to be reconstructed by scanning. Kept
-        // well under the default so a stall on one file's properties can't hold a sync for ten
-        // minutes over a fact the document was free not to state in the first place.
-        "file_properties" => Duration::from_secs(2 * 60),
-        // Any other (or future) method: a safe, generous default.
-        _ => Duration::from_secs(10 * 60),
-    }
 }
 
 /// The flags every pip install of a lock passes, the base venv's and each optional component's.
@@ -3713,22 +3772,24 @@ fn classify_pip_failure(msg: &str) -> SidecarErrorKind {
 
 // Both messages name the floor from MIN_PYTHON itself, so raising it cannot leave them asking for
 // a version PM then refuses.
-fn missing_message() -> String {
+fn missing_message(engine: &Engine) -> String {
     let (major, minor) = MIN_PYTHON;
     let max_minor = MAX_PYTHON.1;
     format!(
-        "No Python interpreter was found. PM's document engine needs Python {major}.{minor} to \
+        "No Python interpreter was found. PM's {} needs Python {major}.{minor} to \
          {major}.{max_minor} — install it and make sure it's on your PATH, or set PM_PYTHON to \
-         its full path."
+         its full path.",
+        engine.name
     )
 }
 
-fn too_old_message() -> String {
+fn too_old_message(engine: &Engine) -> String {
     let (major, minor) = MIN_PYTHON;
     let max_minor = MAX_PYTHON.1;
     let mut m = format!(
-        "The Python that was found is older than {major}.{minor}, which PM's document engine \
-         requires. Install Python {major}.{minor} to {major}.{max_minor}, then retry."
+        "The Python that was found is older than {major}.{minor}, which PM's {} \
+         requires. Install Python {major}.{minor} to {major}.{max_minor}, then retry.",
+        engine.name
     );
     if std::env::var_os("PM_PYTHON").is_some() {
         m.push_str(" (PM_PYTHON points to an interpreter that is too old.)");
@@ -4587,7 +4648,7 @@ pub(crate) mod tests {
         );
         let mgr = SidecarManager::new(SidecarPaths {
             source_dir,
-            venv_dir,
+            venv_dir: venv_dir.clone(),
         });
 
         // First call is a convert (path-bearing) with NO prior ping — the SAME request triggers the
@@ -4601,6 +4662,7 @@ pub(crate) mod tests {
             markdown.contains("hello from a confined linux worker"),
             "convert output: {markdown:?}"
         );
+        confined_worker_reads_every_kind(&mgr, &venv_dir);
 
         // The sandbox handle is set, and (on a Landlock kernel) the readout enforces both axes.
         assert!(
@@ -4658,6 +4720,74 @@ pub(crate) mod tests {
                 "Landlock should deny reading an ungranted path: {probe:?}"
             );
         }
+    }
+
+    /// Small files of the kinds PM reads most, written by the engine's own Python (outside the sandbox).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    const SMOKE_FILES: &str = r##"
+import os, sys, zipfile
+os.chdir(sys.argv[1])
+WORDS = "Grapefruit meeting on Tuesday"
+import openpyxl
+book = openpyxl.Workbook()
+book.active.append(["day", "what"])
+book.active.append(["2026-01-02", WORDS])
+book.save("a.xlsx")
+import pptx
+deck = pptx.Presentation()
+deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = WORDS
+deck.save("a.pptx")
+OFFICE = "http://schemas.openxmlformats.org"
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+with zipfile.ZipFile("a.docx", "w") as z:
+    z.writestr("[Content_Types].xml", f'<Types xmlns="{OFFICE}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="{WORD}"/></Types>')
+    z.writestr("_rels/.rels", f'<Relationships xmlns="{OFFICE}/package/2006/relationships"><Relationship Id="r1" Type="{OFFICE}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    z.writestr("word/document.xml", f'<w:document xmlns:w="{OFFICE}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{WORDS}</w:t></w:r></w:p></w:body></w:document>')
+text = b"BT /F1 24 Tf 72 700 Td (" + WORDS.encode() + b") Tj ET"
+parts = [
+    b"<</Type/Catalog/Pages 2 0 R>>",
+    b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+    b"<</Length %d>>stream\n%s\nendstream" % (len(text), text),
+    b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+]
+out, places = b"%PDF-1.4\n", []
+for i, part in enumerate(parts, 1):
+    places.append(len(out))
+    out += b"%d 0 obj\n%s\nendobj\n" % (i, part)
+table = len(out)
+out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in places)
+with open("a.pdf", "wb") as f:
+    f.write(out + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % table)
+from PIL import Image
+Image.new("RGB", (90, 20), "white").save("a.jpg")
+"##;
+
+    /// Have the confined worker read one of each. A text file alone loads little of what the engine is
+    /// made of, and a sandbox that is too tight shows only where the rest of it loads.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn confined_worker_reads_every_kind(mgr: &SidecarManager, venv_dir: &Path) {
+        let dir = tempfile::tempdir().unwrap();
+        let made = std::process::Command::new(venv_dir.join("bin/python"))
+            .args(["-c", SMOKE_FILES])
+            .arg(dir.path())
+            .status()
+            .expect("the engine's Python runs");
+        assert!(made.success(), "the smoke files were not written: {made}");
+        for kind in ["docx", "pptx", "pdf"] {
+            let (markdown, _) = mgr
+                .convert(&dir.path().join(format!("a.{kind}")))
+                .unwrap_or_else(|e| panic!("confined convert of a {kind}: {e:#}"));
+            assert!(markdown.contains("Grapefruit"), "{kind}: {markdown:?}");
+        }
+        let sheets = mgr
+            .analyze_spreadsheet(&dir.path().join("a.xlsx"), "xlsx")
+            .expect("a confined spreadsheet");
+        assert_eq!(sheets.len(), 1);
+        let photo = mgr
+            .analyze_image(&dir.path().join("a.jpg"), false)
+            .expect("a confined photo");
+        assert_eq!((photo.width, photo.height), (Some(90), Some(20)));
     }
 
     /// The photo-OCR half of the Linux confinement (issue #617 finding 1): prove the OPTIONAL OCR
@@ -4818,8 +4948,7 @@ pub(crate) mod tests {
     /// worker — the Seatbelt profile refuses BOTH a direct outbound socket AND out-of-process DNS
     /// resolution (the mach-lookup-to-mDNSResponder exfil path, finding #1), and refuses reading a file
     /// outside the allow-set. `#[ignore]` + a `PM_SANDBOX_SMOKE_VENV` env because it needs the live venv
-    /// on a real Mac. This is the enforcement check neither the Windows dev box nor any CI job can run
-    /// (the macOS arm only compiles on `macos-latest` CI and only ENFORCES on a real Mac):
+    /// on a real Mac. `rust-os.yml` runs it on GitHub's, and by hand it is:
     ///   PM_SANDBOX_SMOKE_VENV="$HOME/Library/Application Support/Personal Manager/runtime/venv" \
     ///     cargo test --manifest-path src-tauri/Cargo.toml confined_worker_smoke_macos -- --ignored --nocapture
     #[test]
@@ -4845,7 +4974,7 @@ pub(crate) mod tests {
         );
         let mgr = SidecarManager::new(SidecarPaths {
             source_dir,
-            venv_dir,
+            venv_dir: venv_dir.clone(),
         });
 
         // First call is a convert (path-bearing) with NO prior ping — the SAME request triggers the
@@ -4859,6 +4988,7 @@ pub(crate) mod tests {
             markdown.contains("hello from a confined macos worker"),
             "convert output: {markdown:?}"
         );
+        confined_worker_reads_every_kind(&mgr, &venv_dir);
 
         // The sandbox handle is set and the readout enforces both axes (macOS is never Degraded).
         assert!(
@@ -6641,22 +6771,6 @@ done
     }
 
     #[test]
-    fn request_timeouts_are_generous_for_download_bearing_methods() {
-        // Methods that can trigger a first-use model download get the longest grace so a slow
-        // but real download is never mistaken for a hang; a plain tokeniser pass gets less; an
-        // unknown method still gets a safe non-zero default.
-        let secs = |m| request_timeout(m).as_secs();
-        assert_eq!(secs("embed"), 30 * 60);
-        assert_eq!(secs("analyze_image"), 30 * 60);
-        assert!(secs("count_tokens") < secs("embed"));
-        assert!(secs("count_tokens") > 0);
-        assert!(
-            secs("something_new") > 0,
-            "unknown methods get a safe default"
-        );
-    }
-
-    #[test]
     fn only_the_formats_that_state_an_author_are_asked() {
         // The gate that keeps a folder of plain-text notes from paying a sidecar round trip per
         // file to be told nothing. Extension match is case-insensitive: Windows hands back
@@ -6952,8 +7066,8 @@ done
     fn python_guidance_names_the_floor_pm_enforces() {
         // The messages used to spell the version out, so raising MIN_PYTHON would have left them
         // asking for a Python that PM then turns down.
-        assert!(missing_message().contains("needs Python 3.12 to 3.14"));
-        let too_old = too_old_message();
+        assert!(missing_message(&DOCUMENTS).contains("needs Python 3.12 to 3.14"));
+        let too_old = too_old_message(&DOCUMENTS);
         assert!(too_old.contains("older than 3.12"));
         assert!(too_old.contains("Install Python 3.12 to 3.14"));
     }

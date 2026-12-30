@@ -2072,6 +2072,28 @@ class FilePropertiesWireTest(unittest.TestCase):
         )
 
 
+class OwnFileTypesTest(unittest.TestCase):
+    """A Mac's sandbox refuses the web server's list of file types, so the engine never asks."""
+
+    def test_a_mac_reads_no_list_of_the_systems(self):
+        with tempfile.TemporaryDirectory() as d:
+            listed = os.path.join(d, "mime.types")
+            with open(listed, "w", encoding="utf-8") as f:
+                f.write("application/x-pm-test pmtest\n")
+            with mock.patch.object(S.mimetypes, "knownfiles", [listed]):
+                S._own_file_types("linux")
+                self.assertEqual(self._types_after_init().get(".pmtest"), "application/x-pm-test")
+                S._own_file_types("darwin")
+                self.assertNotIn(".pmtest", self._types_after_init())
+                self.assertEqual(self._types_after_init()[".pdf"], "application/pdf")
+        S.mimetypes.init()
+
+    @staticmethod
+    def _types_after_init():
+        S.mimetypes.init()  # What openpyxl does as it loads.
+        return S.mimetypes.types_map
+
+
 class ResourcePostureTest(unittest.TestCase):
     """The sidecar's memory and CPU posture — the settings that keep a long-lived helper from
     quietly eating the machine it runs on.

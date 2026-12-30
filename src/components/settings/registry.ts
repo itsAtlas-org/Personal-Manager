@@ -35,6 +35,7 @@ import {
   LookIcon,
   SearchIcon,
   StorageIcon,
+  VoiceIcon,
 } from "./tabIcons";
 
 /** The Connected apps section's anchor id, on the page of that name. */
@@ -101,6 +102,7 @@ export type SettingsTab =
   | "ai"
   | "localai"
   | "search"
+  | "voice"
   | "connectors"
   | "apps"
   | "data"
@@ -357,6 +359,27 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Web search",
             hint: "Let chat search the web",
             keywords: "web internet brave search key online",
+          },
+        ],
+      },
+      {
+        id: "voice",
+        label: "Voice",
+        Icon: VoiceIcon,
+        hint: "Turning speech into words on this computer",
+        keywords: "speech dictation dictate microphone talk speak transcribe",
+        sections: [
+          {
+            id: "sec-voice-model",
+            label: "Speech model",
+            hint: "The model that turns speech into words",
+            keywords: "download language nemotron nvidia offline private remove",
+          },
+          {
+            id: "sec-voice-try",
+            label: "Try it on this computer",
+            hint: "Whether this computer keeps up",
+            keywords: "test speed slow fast delay memory processor",
           },
         ],
       },

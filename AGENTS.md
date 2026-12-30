@@ -433,6 +433,14 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+- **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
+  document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
+  sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
+  `src-tauri/src/speech/` owns it: the hand-written list of models (`speech_models.json`, checked by
+  `just model-licences`), their download from Hugging Face at a pinned revision and hash, listening
+  sessions, and "Try it on this computer". Nothing of it is on a computer until the user presses
+  Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
+  passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
 
 ## Design system (V2)
 

@@ -77,6 +77,13 @@ function confirmCopy(c: StorageComponent): { title: string; body: string; danger
       body: "New photos and screenshots will be indexed by their date and location only, with no text. You can reinstall it any time — from here, or the next time you drop a photo.",
     };
   }
+  if (c.id === "voice") {
+    return {
+      title: "Remove the speech engine and its model?",
+      danger: true,
+      body: "PM can't turn speech into words on this computer until you download them again, in Settings → Voice.",
+    };
+  }
   return { title: `Remove ${c.label}?`, danger: true, body: "This component will be removed." };
 }
 

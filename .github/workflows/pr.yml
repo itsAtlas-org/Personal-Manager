@@ -163,6 +163,11 @@ jobs:
           "$RUNNER_TEMP/sidecar-venv/bin/python" -m pip install --disable-pip-version-check \
             --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements.lock
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_sidecar.py
+          # The speech engine's own venv, installed the same way: about 20 MB.
+          python -m venv "$RUNNER_TEMP/voice-venv"
+          "$RUNNER_TEMP/voice-venv/bin/python" -m pip install --disable-pip-version-check \
+            --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements-voice.lock
+          PM_REQUIRE_SPEECH=1 "$RUNNER_TEMP/voice-venv/bin/python" sidecar/test_pm_voice.py
 
   # --- secrets: gitleaks over the working tree AND git history ------------
   secrets:
