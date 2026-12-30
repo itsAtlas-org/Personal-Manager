@@ -3,7 +3,7 @@
 
 //! The Developer tab's trial of [`crate::assistant::work_log`]: which document tells the assistant what the
 //! user's other AI apps are doing, and reading it. PM reads it at its source when the person asks, and by
-//! itself about once an hour ([`super::read_at_source`]).
+//! itself when it changed, which it asks about once an hour ([`super::read_at_source`]).
 
 use chrono::Utc;
 use tauri::{AppHandle, Manager};
@@ -13,14 +13,14 @@ use crate::error::{Error, Result};
 use crate::AppState;
 
 use super::assistant_bundle::require_main_window;
-use super::read_at_source::text_of;
+use super::read_at_source::read_document;
 
 /// Read `wanted` at its source and keep what came of it. Holds nothing while it waits for the network.
 async fn read(app: &AppHandle, wanted: Wanted) -> Result<()> {
-    let text = text_of(app, wanted.document, false).await;
+    let read = read_document(app, wanted.document, false, wanted.seen.as_deref()).await;
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    work_log::keep_reading(&conn, &wanted, text.map_err(|e| e.to_string()), Utc::now())
+    work_log::keep_reading(&conn, &wanted, read.map_err(|e| e.to_string()), Utc::now())
 }
 
 async fn read_chosen(app: &AppHandle) -> Result<()> {

@@ -1963,6 +1963,8 @@ export interface MailAccount {
   needs_reconnect: boolean;
   /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
   can_file: boolean;
+  /** The person lets PM send from it. */
+  can_send: boolean;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -2090,6 +2092,56 @@ export interface OpenedMail {
   mail: MailMessage;
   no_text: string | null;
 }
+
+/** A mail being written (`mail::outbox::Draft`). It is in PM only until it is sent. */
+export interface MailDraft {
+  id: number;
+  source_id: string;
+  kind: MailDraftKind;
+  /** The mail it answers or hands on, while PM has it. */
+  about: number | null;
+  from_name: string;
+  to: MailParty[];
+  cc: MailParty[];
+  bcc: MailParty[];
+  subject: string;
+  text: string;
+  quote: { head: string; text: string; forwarded: boolean } | null;
+  /** "unsure": it may have gone out, and only the person can find out. */
+  state: "draft" | "sending" | "unsure";
+  /** Why it didn't go out. */
+  said: string | null;
+  /** The address the answered mail came from, when the answer doesn't go there. */
+  came_from: string | null;
+  /** How many files of a mail that is handed on don't go along. */
+  files_left: number;
+  changed_at: string;
+}
+export type MailDraftKind = "new" | "reply" | "reply_all" | "forward";
+
+/** What the person changed in a draft. */
+export interface MailDraftEdit extends Pick<
+  MailDraft,
+  "source_id" | "from_name" | "to" | "cc" | "bcc" | "subject" | "text"
+> {
+  /** Whether what is quoted stays. */
+  quoted: boolean;
+}
+
+/** A mail as it would go out (`mail::outbox::Look`). */
+export interface MailLookOver {
+  from: MailParty;
+  to: MailParty[];
+  cc: MailParty[];
+  bcc: MailParty[];
+  /** Of an answer: who gets it that wasn't on the mail it answers. */
+  added: string[];
+  subject: string;
+  words: string;
+  /** Sending asks for it: one changed letter makes another. */
+  seal: string;
+}
+export type MailSendOutcome = "sent" | "sent_without_copy" | "not_sent" | "unsure";
 
 /** One element of a mail as its sender made it (`mail::page::Element`): only what is on Rust's lists. */
 export interface MailElement {
@@ -2583,7 +2635,7 @@ export interface DriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -2928,7 +2980,7 @@ export interface OneDriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -3006,7 +3058,7 @@ export interface LocalFolderSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -6124,7 +6176,7 @@ export interface DayPlan extends DayPlanLists {
   cost_usd: number | null;
 }
 
-/** The "Daily plan" part of the Assistant tab. */
+/** The "Daily plan" part of the Assistant page in Settings. */
 export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;
@@ -6229,7 +6281,12 @@ export interface Watch {
   read_at: string | null;
   /** Why the last read of one of them failed. */
   error: string | null;
+  /** Whether its new entries are filed in projects. */
+  sorting: WatchSorting;
 }
+
+/** What PM does with a new entry: nothing, suggest a project and wait for the user, or file it at once. */
+export type WatchSorting = "off" | "ask" | "itself";
 
 export interface Watching {
   /** The assistant is on here, so PM reads them by itself. */
@@ -6254,6 +6311,55 @@ export interface WatchedEntry {
   found_at: string | null;
   /** The title of the document it is in. */
   document: string;
+}
+
+// ---- Entries filed in projects (#1513): `assistant/entry_filing.rs` ----
+
+/** An entry and the project it is in, or may belong to. Outside text, like {@link WatchedEntry}. */
+export interface EntryFiling extends Omit<WatchedEntry, "document"> {
+  /** The name of its document, and the document while PM has it. */
+  place: string;
+  document: number | null;
+  project: string | null;
+  /** Why the model thinks so; empty without a suggestion. */
+  reason: string;
+  /** The user filed it, or said yes. */
+  by_person: boolean;
+  /** When it was suggested or filed. */
+  at: string;
+}
+
+/** A name in the work log PM has no project for, with what the log says about it. */
+export interface WorkName {
+  name: string;
+  lines: string[];
+}
+
+/** What waits in Review out of the watched documents and the work log. */
+export interface EntriesWaiting {
+  entries: EntryFiling[];
+  names: WorkName[];
+  /** The projects to choose from. */
+  projects: string[];
+}
+
+/** Where the user says an entry belongs; null is nowhere. */
+export interface EntryDecision {
+  entry: number;
+  project: string | null;
+}
+
+/** What was filed in a project, and what the work log says about it. */
+export interface EntriesInProject {
+  entries: EntryFiling[];
+  work: {
+    app: string | null;
+    document: number;
+    updated: string | null;
+    /** `text` is what stands after the name. */
+    lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
+  } | null;
+  projects: string[];
 }
 
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----

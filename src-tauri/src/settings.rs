@@ -9,7 +9,7 @@
 
 use rusqlite::Connection;
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::error::{Error, Result};
 use crate::llm_gateway::{CloudProvider, Role};
@@ -434,6 +434,24 @@ pub fn ai_provider_status(
         background_local_configured,
         onboarding_done,
     })
+}
+
+/// Whether PM's first set-up is behind it, by the same rule as the page's (`aiGate.ts`): it was finished or
+/// skipped, or Chat has a model to ask. `false` while no store is open.
+pub fn is_set_up(app: &tauri::AppHandle) -> bool {
+    let chosen = || -> Result<bool> {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        Ok(db::get_bool(&conn, ONBOARDING_DONE_KEY, false)?
+            || crate::llm_gateway::local_configured(&conn, Role::Chat)?)
+    };
+    // The key last and with no guard held: it is in the keychain.
+    match chosen() {
+        Ok(chosen) => {
+            chosen || crate::llm_gateway::try_role_has_cloud(app, Role::Chat).unwrap_or(false)
+        }
+        Err(_) => false,
+    }
 }
 
 /// Mark first-run onboarding complete — the wizard's finish, or its "Set up AI later" link. Idempotent

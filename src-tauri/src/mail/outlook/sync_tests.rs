@@ -43,7 +43,7 @@ impl Store for TestStore {
 fn a_store() -> TestStore {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
-    store::link_outlook(&conn, "Mia@example.org").unwrap();
+    store::link_outlook(&conn, "Mia@example.org", false).unwrap();
     TestStore {
         conn,
         told: Cell::new(0),

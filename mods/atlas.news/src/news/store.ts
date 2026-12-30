@@ -11,11 +11,20 @@
 //   now. A value that can't be read is left alone for good.
 // - A publisher is not asked more often than its feed is worth, nor twice at once.
 // - The AI model may cost money. News asks it by itself at most once a day for today's briefing and
-//   once in 7 days for the week's. It notes the try before it asks: a tab switch ends the page, and
-//   with it the answer, but not the cost.
+//   once in 7 days for the week's. It notes the try before it asks: a tab switch ends the page, but
+//   not the cost. The answer isn't lost either: PM keeps it, and the next page picks it up.
 
 import { AI_OFF, isNotAllowed } from "../lib/permissions";
-import { CODE, PmError, complete, getStored, setStored, showOnFocus } from "../lib/pm";
+import {
+  CODE,
+  PmError,
+  complete,
+  getStored,
+  keptCompletion,
+  setStored,
+  showOnFocus,
+  type Completion,
+} from "../lib/pm";
 import {
   BRIEFING_LEAST,
   briefingRequest,
@@ -40,6 +49,7 @@ import {
   writeCache,
   writeSaved,
   writeSettings,
+  type Asked,
   type FeedCache,
   type KeptBriefings,
   type Read,
@@ -82,6 +92,8 @@ const JUST_READ = 2 * MINUTE;
 const JUST_FAILED = 10_000;
 /** Feeds read at a time. PM allows a mod 4 fetches at once. */
 const READ_AT_ONCE = 3;
+/** How often a page that opened while the model was still writing asks PM for the answer. */
+const ASK_AGAIN = 3_000;
 /** How often a change is made again because another window wrote first. */
 const STALE_TRIES = 3;
 
@@ -90,6 +102,7 @@ const SPANS: readonly Span[] = ["day", "week"];
 const NOT_SAVED = "Your change wasn't saved.";
 const TOO_FEW = "There aren't enough stories yet for a briefing.";
 const NO_POINTS = "The model's answer couldn't be used. Try again.";
+const NOT_FINISHED = "The last briefing wasn't finished. You can write it again.";
 const SETTINGS_LOCKED = "Your choices can't be read, so they can't be changed.";
 const SAVED_LOCKED = "Your saved stories can't be read, so nothing can be saved.";
 const SAVED_FULL = `You have ${SAVED_MOST} saved stories, which is as many as News keeps. Remove one to save another.`;
@@ -219,6 +232,10 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
   /** `opening`: storage is being read. Only while it is `open` is anything asked for or taken in. */
   let life: "new" | "opening" | "open" | "stopped" = "new";
   let timer: unknown = null;
+  /** The wait before PM is asked again for a kept answer. */
+  let askTimer: unknown = null;
+  /** The briefing the last page asked for and didn't get, until this one has it. */
+  let left: Asked | null = null;
   /** The feeds that were due when News opened are not all in yet. */
   let arriving = true;
   /** What PM's Focus was last given, and whether a feed was read since: PM shows when it got them. */
@@ -360,6 +377,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
     show: (kept, problem) => {
       // A failed write says nothing here either, and the briefing just written stays on the page.
       if (kept === null || problem !== null) return;
+      if (life === "opening") left = kept.asked;
       set({ briefings: { day: kept.day, week: kept.week } });
     },
     queue,
@@ -504,43 +522,85 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
 
   // --- briefings ---
 
+  /** The name PM keeps an answer under. */
+  const nameOf = ({ span, at }: Asked) => `${span}.${at}`;
+
   /** Write one briefing. False when that failed. */
   async function write(span: Span): Promise<boolean> {
+    const at = now();
     const { messages, maxTokens, used } = briefingRequest(
-      briefingStories(state.stories, span, now()),
+      briefingStories(state.stories, span, at),
       span,
     );
+    const stories = used.map(({ source, title, url }) => ({ source, title, url }));
+    const asked: Asked = { span, at, stories };
     set({ writing: span, briefingError: null });
+    // Noted before the model is asked. Without the note the next page couldn't read the answer, so
+    // PM isn't told to keep it.
+    const noted = (await briefingsShelf.change((kept) => ({ ...kept, asked }))) !== null;
+    return finish(asked, async () =>
+      life === "open" && state.settings.briefings
+        ? complete(messages, maxTokens, noted ? nameOf(asked) : undefined)
+        : null,
+    );
+  }
+
+  /** Make the briefing that was asked for of its answer, or say what went wrong. False when it did. */
+  async function finish(
+    { span, at, stories }: Asked,
+    answer: () => Promise<Completion | null>,
+  ): Promise<boolean> {
     let briefing: Briefing | null = null;
     let problem = NO_POINTS;
     try {
-      const { text, truncated, model } = await complete(messages, maxTokens);
-      const points = readBriefing(text, used, truncated);
-      if (points.length > 0) {
+      const got = await answer();
+      const points = got === null ? [] : readBriefing(got.text, stories, got.truncated);
+      if (got === null) problem = NOT_FINISHED;
+      else if (points.length > 0) {
         briefing = makeBriefing({
           points,
-          model,
-          read: used.length,
-          cutShort: truncated,
-          now: now(),
+          model: got.model,
+          read: stories.length,
+          cutShort: got.truncated,
+          now: at,
         });
       }
     } catch (error) {
       problem = isNotAllowed(error) ? AI_OFF : reasonOf(error);
     }
-    // Turned off, or closed, while the model was answering: nobody wants the answer any more.
-    if (life !== "open" || !state.settings.briefings) {
+    // The page has closed: the note stays, and with it the next page gets the answer.
+    if (life !== "open") {
       set({ writing: null });
       return true;
     }
-    if (briefing === null) {
-      set({ writing: null, briefingError: { span, text: problem } });
-      return false;
-    }
-    const written = { [span]: briefing };
-    void briefingsShelf.change((kept) => ({ ...kept, ...written }));
-    set({ writing: null, briefings: { ...state.briefings, ...written } });
-    return true;
+    // Turned off while the model was answering: nobody wants the answer any more.
+    const wanted = state.settings.briefings;
+    const written = wanted && briefing !== null ? { [span]: briefing } : {};
+    void briefingsShelf.change((kept) => ({ ...kept, ...written, asked: null }));
+    const failed = wanted && briefing === null;
+    set({
+      writing: null,
+      briefings: { ...state.briefings, ...written },
+      ...(failed ? { briefingError: { span, text: problem } } : {}),
+    });
+    return !failed;
+  }
+
+  /** Get the briefing that was still being written when News was last closed. */
+  async function pickUp(asked: Asked): Promise<void> {
+    if (state.settings.briefings) set({ writing: asked.span });
+    await finish(asked, async () => {
+      while (life === "open" && state.settings.briefings) {
+        const got = await keptCompletion(nameOf(asked));
+        if (got !== "running") return got;
+        await new Promise<void>((again) => {
+          askTimer = setTimer(again, ASK_AGAIN);
+        });
+      }
+      return null;
+    });
+    left = null;
+    void writeDue();
   }
 
   /** News may write a briefing by itself: it was told to, and the person hasn't just asked for one. */
@@ -566,7 +626,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
   /** News has opened and the last of its feeds is in: write the briefings that are due, if it was told
    *  to. Only then, because the person was told that it happens when they open News. */
   async function writeDue(): Promise<void> {
-    if (!arriving || desks.some((desk) => desk.busy !== null)) return;
+    if (!arriving || left !== null || desks.some((desk) => desk.busy !== null)) return;
     // None could be read, so there is only yesterday's news to sum up: wait for a round that can.
     const readable = desks.filter((desk) => desk.source.briefings && isOn(desk));
     if (state.internetOff) return;
@@ -599,6 +659,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
       if (life !== "opening") return;
       life = "open";
       lookLater();
+      if (left !== null) void pickUp(left);
       // With the stories kept from last time already there, a page that opens never looks empty first.
       await follow();
       set({ ready: true });
@@ -675,6 +736,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
     stop() {
       life = "stopped";
       clearTimer(timer);
+      clearTimer(askTimer);
     },
   };
 }

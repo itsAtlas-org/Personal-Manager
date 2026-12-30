@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
@@ -33,12 +34,18 @@ import type {
   DayPlanState,
   MailAccount,
   MailAfter,
+  MailDraft,
+  MailDraftEdit,
+  MailDraftKind,
   MailExpected,
   MailFiled,
   MailLook,
+  MailLookOver,
   MailPage,
+  MailParty,
   MailReady,
   MailScope,
+  MailSendOutcome,
   MailToFile,
   Meeting,
   OpenedMail,
@@ -316,8 +323,12 @@ import type {
   VoiceStatus,
   VoiceTidiedBy,
   WebSearchState,
+  WatchSorting,
   WatchedEntry,
   Watching,
+  EntriesInProject,
+  EntriesWaiting,
+  EntryDecision,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -1101,9 +1112,13 @@ export const documentEditText = (docId: number) =>
   invoke<DocumentEdit>("document_edit_text", { docId });
 
 /** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
- *  the last save answered with. */
-export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
-  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+ *  the last save answered with. `title` renames it; null leaves the title it has. */
+export const saveDocumentText = (
+  docId: number,
+  baseHash: string,
+  text: string,
+  title: string | null = null,
+) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
@@ -2052,13 +2067,14 @@ export const removeIcloudMail = (appleId: string) =>
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
- *  mail of `reconnect` too. Answers with the address. */
+ *  mail of `reconnect` too, and `sending` to let it send. Answers with the address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
   clientSecret?: string;
   projectOf?: string;
   filing?: boolean;
+  sending?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2066,14 +2082,16 @@ export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null) =>
-  invoke<string>("link_outlook_mail", { reconnect });
+ *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too.
+ *  Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null, sending = false) =>
+  invoke<string>("link_outlook_mail", { reconnect, sending });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
-// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox, and only
+// `sendMailDraft` sends a mail.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
 export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
@@ -2123,6 +2141,42 @@ export const expectedMailFolders = (ids: number[]) =>
 
 /** The mail in the inboxes that was read and has a folder PM expects, newest first. */
 export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
+
+// Writing and sending. A draft is in PM only. Sending takes two presses: `lookAtMailDraft` says exactly
+// what would go out, and `sendMailDraft` sends that and nothing else.
+
+/** Every mail being written, or that PM isn't sure went out. */
+export const mailDrafts = () => invoke<MailDraft[]>("mail_drafts");
+
+/** Start a mail: a new one from `sourceId`, or one about the mail `about`, from the account it came to. */
+export const startMailDraft = (o: { kind: MailDraftKind; sourceId?: string; about?: number }) =>
+  invoke<MailDraft>("start_mail_draft", o);
+
+/** Keep what was changed in a draft. */
+export const saveMailDraft = (id: number, edit: MailDraftEdit) =>
+  invoke<MailDraft>("save_mail_draft", { id, edit });
+
+/** Throw a draft away. */
+export const discardMailDraft = (id: number) => invoke<void>("discard_mail_draft", { id });
+
+/** What would go out now: from whom, to everybody by name, and every word. Sends nothing. */
+export const lookAtMailDraft = (id: number) => invoke<MailLookOver>("look_at_mail_draft", { id });
+
+/** Send a draft as the person was shown it. One that changed since isn't sent. */
+export const sendMailDraft = (id: number, seal: string) =>
+  invoke<MailSendOutcome>("send_mail_draft", { id, seal });
+
+/** Say whether a mail PM isn't sure of went out. */
+export const decideMailDraft = (id: number, went: boolean) =>
+  invoke<void>("decide_mail_draft", { id, went });
+
+/** Let PM send from an account, or not any more. Gmail and Outlook are turned on by their own sign-in
+ *  (`linkGoogleMail`, `linkOutlookMail`). */
+export const letMailSend = (sourceId: string, on: boolean) =>
+  invoke<void>("let_mail_send", { sourceId, on });
+
+/** People the person wrote to before whose name or address has these words, the most written to first. */
+export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
@@ -2645,14 +2699,7 @@ export const disconnectDrive = (email: string) =>
  *  keeps going if the user leaves Settings — progress arrives via the global `drive://sync` event
  *  (subscribe with {@link onDriveSync}). The returned promise resolves with the items-touched count
  *  when this call's sync finishes; it's fine to ignore it (the events + status drive the UI). */
-/** Sync Drive. `includeSharedWithMe` defaults to true on the backend when omitted — only the
- *  background poller's frequent passes set it false, because that corpus has no delta cursor and has
- *  to be re-walked in full (see lib/connectorPoll.ts). */
-export const syncDrive = (
-  email: string | null,
-  includeSharedWithMe?: boolean,
-  scheduled?: boolean,
-) => invoke<number>("sync_drive", { account: email, includeSharedWithMe, scheduled });
+export const syncDrive = (email: string | null) => invoke<number>("sync_drive", { account: email });
 
 /** Re-index ONE Drive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2777,8 +2824,8 @@ export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_on
 
 /** Start syncing one account (or all when `email` is null). Detached in the backend — progress
  *  arrives via the global `onedrive://sync` event (subscribe with {@link onOneDriveSync}). */
-export const syncOneDrive = (email: string | null, scheduled?: boolean) =>
-  invoke<number>("sync_onedrive", { account: email, scheduled });
+export const syncOneDrive = (email: string | null) =>
+  invoke<number>("sync_onedrive", { account: email });
 
 /** Re-index ONE OneDrive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2853,8 +2900,8 @@ export const icloudDrive = () => invoke<ICloudDrive>("icloud_drive");
 
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */
-export const syncLocalFolder = (folder: string | null, scheduled?: boolean) =>
-  invoke<number>("sync_local_folder", { folder, scheduled });
+export const syncLocalFolder = (folder: string | null) =>
+  invoke<number>("sync_local_folder", { folder });
 
 /** The current background local-sync snapshot — used to restore the progress UI on returning to Settings. */
 export const localFolderSyncStatus = () => invoke<LocalFolderSyncState>("local_folder_sync_status");
@@ -3042,6 +3089,17 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
+ *  No view when it has no file, or one PM only takes the text of. */
+export const viewDocument = (docId: number) => invoke<DocumentView>("view_document", { docId });
+
+/** Pages of the PDF that `viewDocument` opened, drawn `width` pixels wide. */
+export const viewDocumentPages = (docId: number, pages: number[], width: number) =>
+  invoke<{ pages: PageDrawn[] }>("view_document_pages", { docId, pages, width });
+
+/** Let go of the file `viewDocument` opened: the reader was closed. */
+export const closeDocumentView = () => invoke<void>("close_document_view");
 
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */
@@ -4016,9 +4074,11 @@ export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 /** The documents and folders PM watches for additions (#1513). */
 export const watchList = () => invoke<Watching>("watch_list");
 /** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
-export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+export const watchDocument = (document: number, sorting: WatchSorting) =>
+  invoke<Watching>("watch_document", { document, sorting });
 /** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
-export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+export const watchFolder = (folder: string, sorting: WatchSorting) =>
+  invoke<Watching>("watch_folder", { folder, sorting });
 /** Stop, and delete the entries. The document or folder stays. */
 export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
 /** Read one of them again now. */
@@ -4026,7 +4086,21 @@ export const readWatched = (watch: number) => invoke<Watching>("read_watched", {
 /** What is in one of them, the entries found last first. */
 export const watchedEntries = (watch: number) =>
   invoke<WatchedEntry[]>("watched_entries", { watch });
-/** Fires after what is watched, or what was found in it, changed. */
+/** Whether one watch's new entries are filed in projects, and whether PM asks first. */
+export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
+  invoke<void>("set_watch_sorting", { watch, sorting });
+/** The new entries, and the names in the work log, that wait in Review. */
+export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
+/** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
+export const fileEntries = (decisions: EntryDecision[]) =>
+  invoke<void>("file_entries", { decisions });
+/** Which project a name in the work log is, or null for none of them. */
+export const workNameIs = (name: string, project: string | null) =>
+  invoke<void>("work_name_is", { name, project });
+/** What was filed in a project, and what the work log says about it. */
+export const entriesInProject = (project: string) =>
+  invoke<EntriesInProject>("entries_in_project", { project });
+/** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
 

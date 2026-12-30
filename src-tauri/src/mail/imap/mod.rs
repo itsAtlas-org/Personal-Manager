@@ -4,10 +4,11 @@
 //! PM's own IMAP client: just enough of the protocol to read a mailbox and to move a mail to another of
 //! its folders.
 //!
-//! **What it can change.** Everything PM can say is a [`Command`]. Three of them change a mailbox:
-//! [`Command::Move`], [`Command::MarkSeen`] and [`Command::MakeFolder`], and `mail/filing.rs` alone says
-//! them, on the person's press. None deletes, empties, copies, renames or sends, so no mail can be lost
-//! by one that goes wrong. Reading opens a folder with `EXAMINE`, which the server itself holds
+//! **What it can change.** Everything PM can say is a [`Command`]. Four of them change a mailbox.
+//! [`Command::Move`], [`Command::MarkSeen`] and [`Command::MakeFolder`] are `mail/filing.rs`'s, and
+//! [`Command::Keep`], which puts a copy of a mail that went out in Sent, is `mail/send.rs`'s, each on the
+//! person's press. None deletes, empties, copies or renames, so no mail can be lost by one that goes
+//! wrong; sending is `mail/smtp.rs`'s. Reading opens a folder with `EXAMINE`, which the server itself holds
 //! read-only, and reads a message with `BODY.PEEK`, which leaves it unread (INVARIANTS.md I-47; tests
 //! read every command's words and who says them).
 //!
@@ -30,6 +31,7 @@ use zeroize::Zeroizing;
 
 use crate::error::Error;
 use crate::mail::gmail::Odd;
+use crate::mail::text::{self, Answering};
 use crate::secret::Secret;
 use parse::{Fetched, Response, Value, Verdict};
 
@@ -162,6 +164,19 @@ pub enum Command<'a> {
         /// How much of it.
         most: usize,
     },
+    /// Where answers to a message go, and the conversation before it.
+    Answering {
+        uid: u32,
+    },
+    /// Which messages of the open folder have this id of their own.
+    Called {
+        id: &'a str,
+    },
+    /// Put a message in a folder, marked read: `size` bytes, which follow once the server says so.
+    Keep {
+        folder: &'a str,
+        size: usize,
+    },
     Logout,
 }
 
@@ -221,6 +236,18 @@ impl Command<'_> {
                     "UID FETCH {} (UID BODY.PEEK[{part}]<0.{most}>)",
                     set_of(uids)
                 )
+            }
+            Command::Answering { uid } => format!(
+                "UID FETCH {uid} (UID BODY.PEEK[HEADER.FIELDS (REPLY-TO REFERENCES IN-REPLY-TO)])"
+            ),
+            Command::Called { id } => {
+                format!(
+                    "UID SEARCH HEADER MESSAGE-ID {}",
+                    quoted(&format!("<{id}>"))?.as_str()
+                )
+            }
+            Command::Keep { folder, size } => {
+                format!("APPEND {} (\\Seen) {{{size}}}", quoted(folder)?.as_str())
             }
             Command::Logout => "LOGOUT".to_string(),
         };
@@ -348,6 +375,16 @@ pub type Line = Client<TlsStream<TcpStream>>;
 
 /// Open a conversation with iCloud Mail over TLS, up to its greeting.
 pub async fn connect() -> Answer<Line> {
+    let tcp = TcpStream::connect((HOST, PORT));
+    let tcp = tokio::time::timeout(CONNECT_WAIT, tcp)
+        .await
+        .map_err(|_| MailError::Offline)?
+        .map_err(|_| MailError::Offline)?;
+    Client::greeted(secured(tcp, HOST).await?).await
+}
+
+/// `line` with TLS on it, once the other end has shown that it is `host`.
+pub(super) async fn secured<S: Wire>(line: S, host: &'static str) -> Answer<TlsStream<S>> {
     use tokio_rustls::rustls::{self, pki_types::ServerName};
     let setup = || -> Option<_> {
         let roots = rustls::RootCertStore {
@@ -360,29 +397,24 @@ pub async fn connect() -> Answer<Line> {
         .ok()?
         .with_root_certificates(roots)
         .with_no_client_auth();
-        Some((config, ServerName::try_from(HOST).ok()?))
+        Some((config, ServerName::try_from(host).ok()?))
     };
     let (config, name) =
         setup().ok_or(MailError::Failed("PM couldn't set up a safe connection."))?;
-    let stream = tokio::time::timeout(CONNECT_WAIT, async {
-        let tcp = TcpStream::connect((HOST, PORT)).await?;
-        tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
-            .connect(name, tcp)
-            .await
-    })
-    .await
-    .map_err(|_| MailError::Offline)?
-    .map_err(|e| {
-        // A certificate that doesn't check out is not "offline": something stands in between.
-        if e.kind() == std::io::ErrorKind::InvalidData {
-            MailError::Failed(
-                "PM couldn't confirm that it was talking to iCloud Mail, so it stopped.",
-            )
-        } else {
-            MailError::Offline
-        }
-    })?;
-    Client::greeted(stream).await
+    let connector = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config));
+    tokio::time::timeout(CONNECT_WAIT, connector.connect(name, line))
+        .await
+        .map_err(|_| MailError::Offline)?
+        .map_err(|e| {
+            // A certificate that doesn't check out is not "offline": something stands in between.
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                MailError::Failed(
+                    "PM couldn't confirm that it was talking to iCloud Mail, so it stopped.",
+                )
+            } else {
+                MailError::Offline
+            }
+        })
 }
 
 impl<S: Wire> Client<S> {
@@ -596,12 +628,44 @@ impl<S: Wire> Client<S> {
             .collect())
     }
 
+    /// What an answer to a message of the open folder needs of it.
+    pub async fn answering(&mut self, uid: u32) -> Answer<Option<Answering>> {
+        let answers = self.fetch(&Command::Answering { uid }).await?;
+        Ok(answers
+            .iter()
+            .find(|f| f.uid() == Some(uid))
+            .and_then(|f| f.section().and_then(Value::bytes))
+            .map(text::answering))
+    }
+
+    /// Put a copy of a mail that went out in `folder`, unless the server did that itself.
+    pub async fn keep_sent(&mut self, folder: &str, id: &str, mail: &str) -> Answer<()> {
+        self.examine(folder).await?;
+        let there = self.numbers(&Command::Called { id }).await?;
+        if there.is_some_and(|found| !found.is_empty()) {
+            return Ok(());
+        }
+        let size = mail.len();
+        self.say(&Command::Keep { folder, size }, mail.as_bytes())
+            .await?;
+        Ok(())
+    }
+
     /// Say goodbye. Best effort: everything PM read is already saved.
     pub async fn logout(mut self) {
         let _ = tokio::time::timeout(Duration::from_secs(5), self.run(&Command::Logout)).await;
     }
 
     async fn run(&mut self, command: &Command<'_>) -> std::result::Result<Vec<Said>, Refusal> {
+        self.say(command, &[]).await
+    }
+
+    /// Say a command, and `then` what follows it once the server asks for that.
+    async fn say(
+        &mut self,
+        command: &Command<'_>,
+        mut then: &[u8],
+    ) -> std::result::Result<Vec<Said>, Refusal> {
         self.sent += 1;
         let tag = format!("pm{}", self.sent);
         let line = command.line()?;
@@ -642,6 +706,16 @@ impl<S: Wire> Client<S> {
                 } if !matches!(command, Command::Logout) => return Err(MailError::Busy.into()),
                 Response::Status { code, .. } => said.push(Said::Status(code)),
                 Response::Data(values) => said.push(Said::Data(values)),
+                Response::More if !then.is_empty() => {
+                    let stream = self.stream.get_mut();
+                    wait(async {
+                        stream.write_all(then).await?;
+                        stream.write_all(b"\r\n").await?;
+                        stream.flush().await
+                    })
+                    .await?;
+                    then = &[];
+                }
                 Response::Done { .. } | Response::More => return Err(DIDNT_UNDERSTAND.into()),
             }
         }
@@ -770,6 +844,10 @@ mod tests {
                 most: TEXT_LIMIT,
             },
             Command::Present { uids: &uids },
+            Command::Answering { uid: 9 },
+            Command::Called {
+                id: "9@example.org",
+            },
             Command::Logout,
         ]
         .iter()
@@ -784,21 +862,24 @@ mod tests {
                 | Command::Present { .. }
                 | Command::Heads { .. }
                 | Command::Texts { .. }
+                | Command::Answering { .. }
+                | Command::Called { .. }
                 | Command::Logout => {}
                 Command::Select { .. }
                 | Command::Move { .. }
                 | Command::MarkSeen { .. }
-                | Command::MakeFolder { .. } => panic!("not a command that reads"),
+                | Command::MakeFolder { .. }
+                | Command::Keep { .. } => panic!("not a command that reads"),
             }
             c.line().map(|l| l.to_string()).unwrap()
         })
         .collect()
     }
 
-    /// The commands that change a mailbox, word for word: a move, the read mark and a new folder. Nothing
-    /// PM can say deletes, empties, copies, renames or sends.
+    /// The commands that change a mailbox, word for word: a move, the read mark, a new folder, and a copy of
+    /// what the person sent. Nothing PM can say deletes, empties, copies or renames.
     #[test]
-    fn three_commands_change_a_mailbox_and_none_can_lose_a_mail() {
+    fn four_commands_change_a_mailbox_and_none_can_lose_a_mail() {
         let uids = [9, 4, 5];
         let line = |c: Command<'_>| c.line().unwrap().to_string();
         assert_eq!(
@@ -817,14 +898,17 @@ mod tests {
             line(Command::MakeFolder { folder: "Trips" }),
             "CREATE \"Trips\""
         );
+        let folder = "Sent Messages";
+        assert_eq!(
+            line(Command::Keep { folder, size: 7 }),
+            "APPEND \"Sent Messages\" (\\Seen) {7}"
+        );
         let source = crate::mail::sources()
             .into_iter()
             .find(|(name, _)| *name == "imap/mod.rs")
             .unwrap()
             .1;
-        for never in [
-            "Deleted", "EXPUNGE", "\"DELETE", "\"RENAME", "APPEND", "UID COPY",
-        ] {
+        for never in ["Deleted", "EXPUNGE", "\"DELETE", "\"RENAME", "UID COPY"] {
             assert!(!source.contains(never), "{never}");
         }
     }
@@ -839,6 +923,11 @@ mod tests {
                     "{name} calls {call}"
                 );
             }
+            // The copy of what was sent is `send.rs`'s.
+            assert!(
+                !source.contains(".keep_sent(") || name == "send.rs",
+                "{name}"
+            );
         }
     }
 
@@ -935,10 +1024,11 @@ mod tests {
     #[test]
     fn the_password_goes_to_apples_mail_server_alone() {
         assert_eq!((HOST, PORT), ("imap.mail.me.com", 993));
-        // One way to a network in all of mail, and it names no host but that one.
+        // One way to a network in all of mail but for sending's (`smtp.rs`), and each names one host.
         for (name, source) in crate::mail::sources() {
             let opens = source.matches("TcpStream::connect(").count();
-            assert_eq!(opens, usize::from(name == "imap/mod.rs"), "{name}");
+            let may = ["imap/mod.rs", "smtp.rs"].contains(&name);
+            assert_eq!(opens, usize::from(may), "{name}");
             for other in ["reqwest", "UdpSocket", "dangerous()"] {
                 assert!(!source.contains(other), "{name} names {other}");
             }

@@ -7,6 +7,7 @@
 import type { Ref } from "react";
 import { mailboxState } from "../lib/mail";
 import type { MailAccount } from "../lib/types";
+import { StopSending } from "./mail/StopSending";
 import { PartBar } from "./connectors/ServiceParts";
 import { MailSync } from "./connectors/SyncButton";
 import { Button } from "./ui";
@@ -78,6 +79,7 @@ export function AppleMailPart({
                   </Button>
                 )
               : mailbox && <MailSync account={mailbox} disabled={busy} />}
+            {mailbox && <StopSending account={mailbox} />}
             <Button
               variant="tertiary"
               size="sm"
@@ -89,8 +91,8 @@ export function AppleMailPart({
             </Button>
           </PartBar>
           <p className="mt-2 text-xs text-ink3">
-            {mailbox && `${mailbox.address}. `}PM moves mail only when you file it, and never
-            deletes any.
+            {mailbox && `${mailbox.address}. `}PM moves mail only when you file it, sends only what
+            you press Send on, and never deletes any.
           </p>
         </>
       )}

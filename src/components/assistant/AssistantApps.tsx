@@ -11,7 +11,7 @@ import { assistantAppTalk, clearAssistantAppTalk, onAssistantChanged } from "../
 import { formatDateTime } from "../../lib/format";
 import type { AssistantAppTalk } from "../../lib/types";
 import { modBody, modText } from "../mods/modText";
-import { Button, Callout, Card } from "../ui";
+import { Button, Callout, SectionLabel } from "../ui";
 
 /** How many show before "Show all". */
 const FEW = 3;
@@ -47,17 +47,24 @@ export function AssistantApps() {
 
   if (talk.length === 0) return error ? <Callout size="md">{error}</Callout> : null;
   return (
-    <section aria-labelledby="assistant-apps" data-help="assistant-apps">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id="assistant-apps" className="pm-h2 mr-auto">
-          What apps asked it
-        </h2>
-        <Button variant="tertiary" onClick={() => void clear()}>
-          Clear
-        </Button>
-      </div>
+    <section
+      id="sec-assistant-apps"
+      data-settings-section
+      aria-labelledby="assistant-apps"
+      data-help="assistant-apps"
+    >
+      <SectionLabel
+        id="assistant-apps"
+        action={
+          <Button variant="tertiary" onClick={() => void clear()}>
+            Clear
+          </Button>
+        }
+      >
+        What apps asked it
+      </SectionLabel>
       {error && <Callout className="mt-3">{error}</Callout>}
-      <Card className="mt-3 px-4">
+      <div className="mt-3">
         <ul className="divide-y divide-rule">
           {talk.slice(0, all ? undefined : FEW).map((t) => (
             <li key={`${t.asked_at} ${t.app}`} className="py-2.5 [overflow-wrap:anywhere]">
@@ -73,7 +80,7 @@ export function AssistantApps() {
             </li>
           ))}
         </ul>
-      </Card>
+      </div>
       {talk.length > FEW && (
         <Button variant="tertiary" className="mt-2" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${talk.length}`}

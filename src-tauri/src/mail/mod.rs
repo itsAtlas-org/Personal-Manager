@@ -8,7 +8,12 @@
 //! - [`imap`]: iCloud's client. It talks to Apple's mail server and nothing else.
 //! - [`gmail`]: Gmail's client and its pass, only through Gmail's API. It reads; [`gmail::change`] is the
 //!   one part that changes a label.
-//! - [`outlook`]: Outlook's client and its pass. It can only read, and only through Microsoft Graph.
+//! - [`outlook`]: Outlook's client and its pass, only through Microsoft Graph. It reads.
+//! - [`outbox`]: the mails the person is writing, and what they see before one goes out.
+//! - [`letter`]: a mail as it goes out, letter for letter. Pure.
+//! - [`send`]: sending one, on the person's press: the one place a mail leaves by. [`gmail::send`],
+//!   [`outlook::send`] and [`smtp`] (iCloud's) are its three ways, each only once the person turned sending
+//!   on for the account.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: one iCloud account's pass.
@@ -20,7 +25,8 @@
 //!
 //! **What it never does** (INVARIANTS.md I-47). By itself it changes nothing in a mailbox: a mail opened in
 //! PM is still unread at its provider until the person files it, and PM remembers for itself that it was
-//! opened. It never deletes or sends. It loads no picture and no
+//! opened. It deletes nothing, and sends only what the person
+//! was shown and said yes to. It loads no picture and no
 //! page. It gives no model, mod, connected app, backup or export any of it. No address, subject or word
 //! of a mail reaches an error or a log.
 //!
@@ -36,10 +42,14 @@ pub mod filing;
 pub mod gmail;
 pub mod imap;
 pub mod learn;
+pub mod letter;
+pub mod outbox;
 pub mod outlook;
 pub mod page;
+pub mod send;
 pub mod shape;
 pub mod shown;
+pub mod smtp;
 pub mod store;
 pub mod sync;
 pub mod text;
@@ -68,6 +78,12 @@ pub const KEEP_TEXT_DAYS: i64 = 90;
 pub const CHANGED: &str = "mail://changed";
 
 const CADENCE: Duration = Duration::from_secs(5 * 60);
+/// While PM is on screen somebody may be waiting for a mail. Apple has a sign-in and a question about every
+/// folder each time, and says nothing of its limits: it is asked half as often.
+const ON_SCREEN: Duration = Duration::from_secs(60 - EARLY);
+const ON_SCREEN_ICLOUD: Duration = Duration::from_secs(2 * 60 - EARLY);
+/// A pass begins a moment after its tick, so the tick it is due at would come that moment too soon.
+const EARLY: u64 = 5;
 const TICK: Duration = Duration::from_secs(60);
 const FIRST_LOOK: Duration = Duration::from_secs(8);
 const POKE_EVERY: Duration = Duration::from_secs(60);
@@ -123,6 +139,8 @@ pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignI
                     address: address.to_string(),
                     login: login.to_string(),
                     files: false,
+                    sends: false,
+                    name: String::new(),
                 }));
             }
             Err(MailError::SignedOut) => {}
@@ -164,6 +182,8 @@ struct AccountRun {
 pub enum Trigger {
     /// The scheduler's tick: on its cadence.
     Tick,
+    /// The same while PM is on screen: this long after the last pass.
+    OnScreen(Duration),
     /// The Mail tab opened or the window came back: ahead of the cadence, never through a wait.
     Poke,
     /// The person asked: through a wait too.
@@ -173,10 +193,15 @@ pub enum Trigger {
 impl AccountRun {
     fn may_run(&self, now: DateTime<Utc>, trigger: Trigger) -> bool {
         let waits = |t: Option<DateTime<Utc>>| t.is_some_and(|t| now < t);
+        let long = |d: Duration| chrono::Duration::from_std(d).unwrap_or_default();
         match trigger {
             Trigger::Manual => true,
             Trigger::Poke => !waits(self.not_before),
             Trigger::Tick => !waits(self.not_before) && !waits(self.next_due),
+            Trigger::OnScreen(every) => {
+                let due = self.next_due.map(|t| t - long(CADENCE) + long(every));
+                !waits(self.not_before) && !waits(due)
+            }
         }
     }
 
@@ -220,6 +245,8 @@ pub struct Runtime {
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
     /// Filing goes one press at a time, over a connection that is kept between two.
     filing: tokio::sync::Mutex<Option<filing::Kept>>,
+    /// The drafts that are being sent, by their rows' ids.
+    sending: Mutex<Vec<i64>>,
     /// The pages of the mails opened last.
     pub pages: shown::Pages,
 }
@@ -324,6 +351,39 @@ impl Runtime {
     }
 }
 
+impl Runtime {
+    /// Remember that a draft is on its way, until what comes back is dropped.
+    fn sending(&self, id: i64) -> OnItsWay<'_> {
+        if let Ok(mut all) = self.sending.lock() {
+            all.push(id);
+        }
+        OnItsWay { runtime: self, id }
+    }
+
+    /// The drafts that are on their way.
+    pub fn on_the_way(&self) -> Vec<i64> {
+        self.sending
+            .lock()
+            .map(|all| all.clone())
+            .unwrap_or_default()
+    }
+}
+
+struct OnItsWay<'a> {
+    runtime: &'a Runtime,
+    id: i64,
+}
+
+impl Drop for OnItsWay<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut all) = self.runtime.sending.lock() {
+            if let Some(at) = all.iter().position(|id| *id == self.id) {
+                all.remove(at);
+            }
+        }
+    }
+}
+
 /// Holds the right to read an account; released on drop.
 struct Claim<'a> {
     runtime: &'a Runtime,
@@ -360,7 +420,7 @@ impl sync::Store for AppStore<'_> {
         }
         let write = || -> Result<Option<T>> {
             let now = store::account(&conn, &self.account.source_id)?;
-            if now.is_none_or(|a| a.sign_in != self.account.sign_in) {
+            if now.is_none_or(|a| !a.sign_in.same_mailbox(&self.account.sign_in)) {
                 return Ok(None);
             }
             f(&conn).map(Some)
@@ -432,6 +492,20 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
             client.logout().await;
             Ok(report)
         }
+    }
+}
+
+/// Whether somebody can see PM's window: it isn't closed to the tray, nor minimised.
+fn on_screen(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true))
+}
+
+/// How long after a pass the scheduler comes back to an account while PM is on screen.
+fn on_screen_every(provider: Provider) -> Duration {
+    match provider {
+        Provider::Icloud => ON_SCREEN_ICLOUD,
+        Provider::Gmail | Provider::Outlook => ON_SCREEN,
     }
 }
 
@@ -509,7 +583,13 @@ fn accounts_now(app: &AppHandle) -> Option<(u64, Vec<Account>)> {
 /// Read every account that is due, each by itself in the background. `None` when no store is open.
 fn look(app: &AppHandle, trigger: Trigger) -> Option<()> {
     let (epoch, accounts) = accounts_now(app)?;
+    let seen = trigger == Trigger::Tick && on_screen(app);
     for account in accounts {
+        let trigger = if seen {
+            Trigger::OnScreen(on_screen_every(account.provider))
+        } else {
+            trigger
+        };
         let app = app.clone();
         tauri::async_runtime::spawn(async move { read_one(&app, epoch, account, trigger).await });
     }
@@ -659,6 +739,12 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("filed.rs", shipped(include_str!("filed.rs"))),
         ("filing.rs", shipped(include_str!("filing.rs"))),
         ("learn.rs", shipped(include_str!("learn.rs"))),
+        ("letter.rs", shipped(include_str!("letter.rs"))),
+        ("outbox.rs", include_str!("outbox.rs")),
+        ("send.rs", include_str!("send.rs")),
+        ("smtp.rs", shipped(include_str!("smtp.rs"))),
+        ("gmail/send.rs", shipped(include_str!("gmail/send.rs"))),
+        ("outlook/send.rs", shipped(include_str!("outlook/send.rs"))),
         ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
@@ -725,6 +811,15 @@ mod tests {
         assert!(run.may_run(now, Trigger::Tick));
         run.record(Ok(done.clone()), now);
         assert!(!run.may_run(soon, Trigger::Tick) && run.may_run(soon, Trigger::Poke));
+        // While PM is on screen it is due sooner.
+        let minute = Trigger::OnScreen(ON_SCREEN);
+        assert!(!run.may_run(soon, minute));
+        assert!(run.may_run(now + chrono::Duration::seconds(60), minute));
+        assert!(!run.may_run(now + chrono::Duration::seconds(60), Trigger::Tick));
+        assert!(!run.may_run(
+            now + chrono::Duration::seconds(60),
+            Trigger::OnScreen(on_screen_every(Provider::Icloud))
+        ));
         // More to read, or offline: the next tick goes on.
         run.record(
             Ok(sync::Report {
@@ -739,6 +834,7 @@ mod tests {
         // Busy: only the person's own press goes through.
         run.record(Err(MailError::Busy), now);
         assert!(!run.may_run(soon, Trigger::Tick) && !run.may_run(soon, Trigger::Poke));
+        assert!(!run.may_run(soon, Trigger::OnScreen(Duration::ZERO)));
         assert!(run.may_run(soon, Trigger::Manual));
         let first = run.not_before;
         run.record(Err(MailError::Busy), now);
@@ -798,13 +894,14 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 13] = [
+        const MAY: [&str; 14] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_filing.rs",
             "commands/mail_google.rs",
             "commands/mail_outlook.rs",
+            "commands/mail_send.rs",
             "commands/connectors.rs",
             "commands/mail_page.rs",
             "commands/icloud.rs",
@@ -828,7 +925,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -845,6 +942,7 @@ mod tests {
                 source = source.replace("DROP TABLE mail_messages;", "");
                 source = source.replace("DROP TABLE mail_folders;", "");
                 source = source.replace("DROP TABLE mail_filings;", "");
+                source = source.replace("DROP TABLE mail_drafts;", "");
             }
             if names.is_match(&source) {
                 seen += 1;

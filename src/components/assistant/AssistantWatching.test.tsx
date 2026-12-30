@@ -14,6 +14,7 @@ const ipc = vi.hoisted(() => ({
   stopWatching: vi.fn(),
   readWatched: vi.fn(),
   watchedEntries: vi.fn(),
+  setWatchSorting: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ({
   ...ipc,
@@ -39,6 +40,7 @@ const LIST: Watch = {
   fresh: 1,
   read_at: "2026-12-30T07:00:00Z",
   error: null,
+  sorting: "off",
 };
 const ENTRY: WatchedEntry = {
   id: 1,
@@ -107,6 +109,17 @@ describe("Watching", () => {
     expect(container.textContent).toBe("");
   });
 
+  it("changes what happens to new entries, and says why it couldn't", async () => {
+    ipc.setWatchSorting.mockResolvedValueOnce(undefined).mockRejectedValueOnce("PM is locked.");
+    render(<AssistantWatching />);
+    const choice = await screen.findByLabelText<HTMLSelectElement>("New entries");
+    expect(choice.value).toBe("off");
+    fireEvent.change(choice, { target: { value: "itself" } });
+    expect(ipc.setWatchSorting).toHaveBeenCalledWith(3, "itself");
+    fireEvent.change(choice, { target: { value: "ask" } });
+    await screen.findByText("PM is locked.");
+  });
+
   it("shows why the last read failed", async () => {
     ipc.watchList.mockResolvedValue(now({ watches: [{ ...LIST, error: "No network." }] }));
     ipc.readWatched.mockRejectedValue("PM is locked.");
@@ -131,8 +144,20 @@ describe("WatchDialog", () => {
     screen.getByText(/keeps the entries on this computer, encrypted/);
     screen.getByText(/The assistant is off on this computer/);
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
-    expect(ipc.watchFolder).toHaveBeenCalledWith("f1");
+    expect(ipc.watchFolder).toHaveBeenCalledWith("f1", "ask");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("sends the choice about new entries along, and names the model only when one is asked", async () => {
+    ipc.watchDocument.mockResolvedValue(now());
+    render(
+      <WatchDialog ask={{ begin: "document", document: 4, name: "Ideas" }} on onClose={() => {}} />,
+    );
+    screen.getByText(/Your background AI model reads each new entry/);
+    fireEvent.click(screen.getByLabelText(/Don't file them/));
+    expect(screen.queryByText(/Your background AI model reads each new entry/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Watch" }));
+    await waitFor(() => expect(ipc.watchDocument).toHaveBeenCalledWith(4, "off"));
   });
 
   it("stays open with the reason when PM can't", async () => {

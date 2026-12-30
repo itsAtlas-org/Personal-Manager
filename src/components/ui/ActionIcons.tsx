@@ -146,3 +146,103 @@ export function ArchiveIcon() {
     </svg>
   );
 }
+
+/** An i in a circle: what is known about this. */
+export function InfoIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-3.5 w-3.5"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5" />
+      <path d="M12 7.5v.01" />
+    </svg>
+  );
+}
+
+/** Four corners, reaching outwards to grow or inwards to go back. */
+export function GrowIcon({ back = false }: { back?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-3.5 w-3.5"
+    >
+      <path
+        d={
+          back ? "M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" : "M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"
+        }
+      />
+    </svg>
+  );
+}
+
+/** An arrow back: answer a mail. */
+export function ReplyIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m9 7-6 5 6 5" />
+      <path d="M3 12h11a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+/** Two arrows back: answer everybody. */
+export function ReplyAllIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m7 7-5 5 5 5" />
+      <path d="m13 7-5 5 5 5" />
+      <path d="M8 12h7a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+/** An arrow on: hand a mail on. */
+export function ForwardIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m15 7 6 5-6 5" />
+      <path d="M21 12H10a6 6 0 0 0-6 6v1" />
+    </svg>
+  );
+}

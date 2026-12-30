@@ -86,7 +86,9 @@ export function ChatAccessButton({
             spacing="none"
             description={
               rule === "never" ? (
-                <span className="text-xs text-ink3">Off for every chat, in the Assistant tab.</span>
+                <span className="text-xs text-ink3">
+                  Off for every chat, in Settings, under Assistant.
+                </span>
               ) : undefined
             }
           >

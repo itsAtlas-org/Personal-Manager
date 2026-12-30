@@ -1691,6 +1691,7 @@ pub(super) async fn send(
     // paid for costs nothing more. Where PM decides, the model isn't asked either, and nothing is said:
     // the person asked for no search, and no key is no search.
     let goes_on = turn.history.iter().filter(|m| m.role == "user").count() > 1;
+    let could_search = may_decide && matches!(search, Some(Ok(_)));
     let search = match search {
         Some(Ok(search)) => {
             let paid_for = state.web_unanswered.find(chat, &turn.typed).is_some();
@@ -1816,6 +1817,17 @@ pub(super) async fn send(
             },
         );
         cache_through = cache_through.map(|at| at + 1);
+    }
+
+    if could_search && looks_up.is_none() && !retrieved.iter().any(RetrievedChunk::is_web) {
+        // Behind what is cached, which stays the same from turn to turn.
+        messages.insert(
+            cache_through.map_or(0, |at| at + 1),
+            openrouter::ChatMessage {
+                role: "system".into(),
+                content: web_decide::DIDNT_SEARCH.into(),
+            },
+        );
     }
 
     // Developer mode only (card #395): surface the exact assembled request — system instructions and

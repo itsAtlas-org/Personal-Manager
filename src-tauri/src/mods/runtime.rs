@@ -66,11 +66,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::http::{Method, Request, Response, StatusCode, Uri};
 use tauri::Url;
 use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
+use super::api::ModError;
 use super::confirm::{self, Ask, Bound};
 use super::engine::Platform;
 use super::folder::FolderSessions;
@@ -168,6 +170,28 @@ pub struct CallTicket {
     generation: u64,
     /// `AppState::store_epoch` when the session was minted.
     pub store_epoch: u64,
+    /// The kept answer this call is writing ([`ModRuntime::keep_answer`]), if it is: the call may then
+    /// go on after its frame has closed.
+    kept: Option<u64>,
+}
+
+/// An answer PM holds for a mod whose frame may be closed when it comes (`ai.complete` with `keep`):
+/// the latest one a mod asked for, in memory only.
+struct Kept {
+    /// Which call it is. Drawn from [`Inner::last_generation`], so a later one is never taken for it.
+    id: u64,
+    /// The mod's own name for it.
+    key: String,
+    /// The store of the session that asked: another store's session never gets it.
+    store_epoch: u64,
+    state: KeptAnswer,
+}
+
+/// How far a kept answer is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeptAnswer {
+    Running,
+    Done(Result<Value, ModError>),
 }
 
 /// A question taken by its token ([`ModRuntime::confirm_take`]): the ticket of the call that asked it
@@ -322,6 +346,9 @@ struct Inner {
     installed: HashMap<ModId, Arc<InstalledMod>>,
     tickets: HashMap<String, Ticket>,
     sessions: HashMap<String, Session>,
+    /// The answer kept for each mod. It outlives the mod's frames, and goes whenever the mod or the
+    /// store does, or PM locks.
+    kept: HashMap<ModId, Kept>,
     /// The last generation handed out.
     last_generation: u64,
     /// Outboxes of sessions this change ended, waiting to be told and closed once the lock is
@@ -369,6 +396,7 @@ impl Inner {
 
     fn drop_mod(&mut self, id: &ModId, ending: Ending) {
         self.tickets.retain(|_, t| &t.mod_id != id);
+        self.kept.remove(id);
         self.remove_sessions_where(ending, |s| &s.mod_id == id);
     }
 
@@ -581,6 +609,7 @@ impl ModRuntime {
         let mut inner = self.lock();
         inner.installed.clear();
         inner.tickets.clear();
+        inner.kept.clear();
         inner.remove_sessions_where(Ending::Silent, |_| true);
     }
 
@@ -666,6 +695,7 @@ impl ModRuntime {
                     mod_id: s.mod_id.clone(),
                     generation: s.generation,
                     store_epoch: s.store_epoch,
+                    kept: None,
                 },
                 outbox: Arc::clone(&s.outbox),
             })
@@ -743,6 +773,7 @@ impl ModRuntime {
     /// lock check first.
     pub fn bump_all(&self) {
         let mut inner = self.lock();
+        inner.kept.clear();
         let ids: Vec<String> = inner.sessions.keys().cloned().collect();
         for id in ids {
             let next = inner.next_generation();
@@ -933,6 +964,7 @@ impl ModRuntime {
                 mod_id: mod_id.clone(),
                 generation: *generation,
                 store_epoch: *store_epoch,
+                kept: None,
             }),
             Some(_) => Err(FrameError::NotReady),
             None => Err(FrameError::ClosedOrUnknown),
@@ -941,13 +973,78 @@ impl ModRuntime {
 
     /// Whether a call begun with `ticket` may go on: its session is still open and live, for the
     /// same mod, at the same generation. The dispatcher asks after every `.await` and immediately
-    /// before any commit.
+    /// before any commit. A call whose answer is kept may also go on for as long as it is: its frame
+    /// closing ends nothing, and everything else that ends a session drops the kept answer.
     pub fn still_current(&self, ticket: &CallTicket) -> Result<(), FrameError> {
         let inner = self.lock();
+        let is_kept = inner.kept.get(&ticket.mod_id).is_some_and(|kept| {
+            Some(kept.id) == ticket.kept && kept.store_epoch == ticket.store_epoch
+        });
         match inner.sessions.get(&ticket.session) {
             Some(session) if session.is_current(ticket) => Ok(()),
+            _ if is_kept => Ok(()),
             _ => Err(FrameError::ClosedOrUnknown),
         }
+    }
+
+    /// Keep the answer of the call `ticket` began, under the mod's own name for it, in place of the
+    /// one kept before. The ticket that comes back is the one the call goes on with.
+    pub fn keep_answer(&self, ticket: &CallTicket, key: &str) -> Result<CallTicket, FrameError> {
+        let mut inner = self.lock();
+        match inner.sessions.get(&ticket.session) {
+            Some(session) if session.is_current(ticket) => {}
+            _ => return Err(FrameError::ClosedOrUnknown),
+        }
+        let id = inner.next_generation();
+        inner.kept.insert(
+            ticket.mod_id.clone(),
+            Kept {
+                id,
+                key: key.to_owned(),
+                store_epoch: ticket.store_epoch,
+                state: KeptAnswer::Running,
+            },
+        );
+        Ok(CallTicket {
+            kept: Some(id),
+            ..ticket.clone()
+        })
+    }
+
+    /// The call `ticket` has ended: hold what came of it, or with `None` keep nothing. Does nothing
+    /// when its place is gone or another call's.
+    pub fn answer_kept(&self, ticket: &CallTicket, answer: Option<Result<Value, ModError>>) {
+        let mut inner = self.lock();
+        let Some(kept) = inner
+            .kept
+            .get_mut(&ticket.mod_id)
+            .filter(|kept| Some(kept.id) == ticket.kept)
+        else {
+            return;
+        };
+        match answer {
+            Some(answer) => kept.state = KeptAnswer::Done(answer),
+            None => {
+                inner.kept.remove(&ticket.mod_id);
+            }
+        }
+    }
+
+    /// Whether the kept answer `ticket` writes is still to come.
+    pub fn kept_is_running(&self, ticket: &CallTicket) -> bool {
+        self.lock()
+            .kept
+            .get(&ticket.mod_id)
+            .is_some_and(|k| Some(k.id) == ticket.kept && k.state == KeptAnswer::Running)
+    }
+
+    /// What is kept for the call's mod under `key`, if anything is.
+    pub fn kept_answer(&self, ticket: &CallTicket, key: &str) -> Option<KeptAnswer> {
+        self.lock()
+            .kept
+            .get(&ticket.mod_id)
+            .filter(|kept| kept.key == key && kept.store_epoch == ticket.store_epoch)
+            .map(|kept| kept.state.clone())
     }
 
     /// Count one more key-field ask (`secrets.set`) against the call's session, if it is still
@@ -1044,6 +1141,7 @@ impl ModRuntime {
                 mod_id: session.mod_id.clone(),
                 generation: session.generation,
                 store_epoch: session.store_epoch,
+                kept: None,
             },
             ask: taken.ask,
         })
@@ -1657,6 +1755,75 @@ mod tests {
         rt.close(&a.session);
         assert_eq!(rt.still_current(&a), Err(FrameError::ClosedOrUnknown));
         assert_eq!(rt.still_current(&b), Ok(()));
+    }
+
+    /// A kept answer outlives its frame, a reload of PM's page too, and nothing else: whatever else
+    /// ends a session drops it, with the call that was writing it.
+    #[test]
+    fn a_kept_answer_outlives_its_frame_and_nothing_else() {
+        fn live(rt: &ModRuntime) -> CallTicket {
+            let opened = rt.open_frame(&id("atlas.map")).unwrap();
+            assert!(is_document(&get(rt, "main", &opened.entry_url)));
+            rt.begin_call(&opened.session).unwrap()
+        }
+        type Event = (&'static str, fn(&ModRuntime, &CallTicket), bool);
+        let events: [Event; 8] = [
+            ("close", |rt, t| rt.close(&t.session), true),
+            ("reload", |rt, _| rt.close_all(), true),
+            ("lock", |rt, _| rt.bump_all(), false),
+            ("pause", |rt, _| rt.pause(&id("atlas.map")), false),
+            ("uninstall", |rt, _| rt.uninstall(&id("atlas.map")), false),
+            (
+                "update",
+                |rt, _| {
+                    let again = rt.lock().installed[&id("atlas.map")].as_ref().clone();
+                    rt.install(again);
+                },
+                false,
+            ),
+            ("store closed", |rt, _| rt.clear(), false),
+            (
+                "registry reloaded without it",
+                |rt, _| rt.replace_all(Vec::new(), &HashSet::new()),
+                false,
+            ),
+        ];
+        for (what, event, lives) in events {
+            let s = setup(Platform::Linux);
+            let rt = &s.runtime;
+            let ticket = live(rt);
+            let call = rt.keep_answer(&ticket, "one").unwrap();
+            assert_eq!(rt.kept_answer(&ticket, "one"), Some(KeptAnswer::Running));
+            assert_eq!(rt.kept_answer(&ticket, "two"), None);
+            event(rt, &ticket);
+            assert_eq!(rt.still_current(&call).is_ok(), lives, "{what}");
+            // Only the call that writes the answer goes on, never its frame's others.
+            assert!(rt.still_current(&ticket).is_err(), "{what}");
+            rt.answer_kept(&call, Some(Ok(Value::from("text"))));
+            let want = lives.then(|| KeptAnswer::Done(Ok(Value::from("text"))));
+            assert_eq!(rt.kept_answer(&ticket, "one"), want, "{what}");
+        }
+        // The next one takes its place, and the first can't write over it.
+        let s = setup(Platform::Linux);
+        let rt = &s.runtime;
+        let ticket = live(rt);
+        let first = rt.keep_answer(&ticket, "one").unwrap();
+        let second = rt.keep_answer(&ticket, "two").unwrap();
+        rt.answer_kept(&first, Some(Ok(Value::Null)));
+        assert_eq!(rt.kept_answer(&ticket, "one"), None);
+        assert_eq!(rt.kept_answer(&ticket, "two"), Some(KeptAnswer::Running));
+        rt.answer_kept(&second, None);
+        assert_eq!(rt.kept_answer(&ticket, "two"), None);
+        // Another store's session doesn't get it, and a call that has ended can't keep one.
+        let kept = rt.keep_answer(&ticket, "one").unwrap();
+        let other_store = CallTicket {
+            store_epoch: ticket.store_epoch + 1,
+            ..kept.clone()
+        };
+        assert_eq!(rt.kept_answer(&other_store, "one"), None);
+        assert!(rt.still_current(&other_store).is_err());
+        rt.close(&ticket.session);
+        assert!(rt.keep_answer(&ticket, "one").is_err());
     }
 
     /// The confirm registry in the runtime (`confirm`): a token is minted for a call's own session, is

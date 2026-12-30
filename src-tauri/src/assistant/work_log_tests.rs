@@ -44,12 +44,20 @@ fn connected(conn: &Connection, id: i64, file: &str, title: &str) {
     locations::backfill_keys(conn).unwrap();
 }
 
+/// What a source says: `text`, by its name for it.
+fn said(text: &str, version: Option<&str>) -> Reading {
+    Reading::Text {
+        text: text.into(),
+        version: version.map(Into::into),
+    }
+}
+
 /// The log chosen, and read as `text`.
 fn read_as(conn: &Connection, text: &str) {
     connected(conn, 1, FILE, "Claude work status");
     choose(conn, &link()).unwrap();
     let wanted = to_read(conn).unwrap().unwrap();
-    keep_reading(conn, &wanted, Ok(text.into()), now()).unwrap();
+    keep_reading(conn, &wanted, Ok(said(text, None)), now()).unwrap();
 }
 
 fn bundle(conn: &Connection) -> crate::assistant::bundle::Part {
@@ -260,7 +268,7 @@ fn an_old_log_says_that_it_is() {
 
 fn read_again(conn: &Connection, text: &str, now: DateTime<Utc>) {
     let wanted = to_read(conn).unwrap().unwrap();
-    keep_reading(conn, &wanted, Ok(text.into()), now).unwrap();
+    keep_reading(conn, &wanted, Ok(said(text, None)), now).unwrap();
 }
 
 #[test]
@@ -281,6 +289,30 @@ fn it_is_read_again_after_a_while_and_a_failure_keeps_the_last_text() {
     assert!(due(&conn, later).unwrap().is_none());
     read_again(&conn, LOG, later);
     assert!(state(&conn, later).unwrap().unwrap().error.is_none());
+}
+
+#[test]
+fn it_is_fetched_again_only_when_it_changed() {
+    let (_d, conn) = store();
+    read_as(&conn, LOG);
+    let hour = |n: i64| now() + TimeDelta::minutes(source::AGAIN_MINUTES * n);
+    let wanted = due(&conn, hour(1)).unwrap().unwrap();
+    assert_eq!(wanted.seen, None, "the source had no word for it");
+    keep_reading(&conn, &wanted, Ok(said(LOG, Some("v1"))), hour(1)).unwrap();
+    let wanted = due(&conn, hour(2)).unwrap().unwrap();
+    assert_eq!(wanted.seen.as_deref(), Some("v1"));
+    keep_reading(&conn, &wanted, Ok(Reading::Same), hour(2)).unwrap();
+    let after = state(&conn, hour(2)).unwrap().unwrap();
+    assert_eq!((after.lines.len(), after.error), (4, None));
+    assert!(due(&conn, hour(2)).unwrap().is_none());
+    // The person's own press fetches it in any case.
+    assert_eq!(to_read(&conn).unwrap().unwrap().seen, None);
+
+    // What was read went with the document, so the source's word for it did too.
+    conn.execute("DELETE FROM documents", []).unwrap();
+    assert!(due(&conn, hour(3)).unwrap().is_none());
+    connected(&conn, 1, FILE, "Claude work status");
+    assert_eq!(due(&conn, hour(3)).unwrap().unwrap().seen, None);
 }
 
 #[test]
@@ -341,11 +373,11 @@ fn its_text_goes_when_it_is_stopped_or_leaves_pm() {
     stop(&conn).unwrap();
     assert!(section(&conn, now()).unwrap().is_none());
     // One that was still being read comes too late.
-    keep_reading(&conn, &wanted, Ok(LOG.into()), now()).unwrap();
+    keep_reading(&conn, &wanted, Ok(said(LOG, None)), now()).unwrap();
     assert!(db::get_setting(&conn, KEY).unwrap().is_none());
 
     choose(&conn, &link()).unwrap();
-    keep_reading(&conn, &wanted, Ok(LOG.into()), now()).unwrap();
+    keep_reading(&conn, &wanted, Ok(said(LOG, None)), now()).unwrap();
     conn.execute("DELETE FROM documents", []).unwrap();
     assert!(section(&conn, now()).unwrap().is_none());
     assert!(due(&conn, now()).unwrap().is_none());

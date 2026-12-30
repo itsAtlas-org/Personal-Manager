@@ -76,7 +76,15 @@ fn the_lines_say_when_and_what() {
         said.contains("Order seeds (overdue, was due Tue 2026-12-29)"),
         "{said}"
     );
-    assert!(said.contains("Call the bank (done 2026-12-28)"), "{said}");
+    // What is done isn't on, unless the question is about that or names it.
+    assert!(!said.contains("Call the bank"), "{said}");
+    for question in [
+        "What did they finish this week?",
+        "How is the bank call going?",
+    ] {
+        let (said, _) = sent(question, &some_rows());
+        assert!(said.contains("Call the bank (done 2026-12-28)"), "{said}");
+    }
     assert!(
         said.contains("Thu 2026-12-31 14:00–14:30 Dentist"),
         "{said}"
@@ -88,10 +96,92 @@ fn the_lines_say_when_and_what() {
     );
     assert!(said.contains("The app \"Desk\" asks:\nWhat is on this week?\n\nPM adds: "));
     // What is on the days asked for says so, and nothing else does.
-    assert!(said.contains("] On those days: Order seeds"), "{said}");
-    assert!(said.contains("] On those days: Thu 2026-12-31"), "{said}");
+    assert!(said.contains("] Due on those days: Order seeds"), "{said}");
+    assert!(
+        said.contains("] Is on those days: Thu 2026-12-31"),
+        "{said}"
+    );
     assert!(said.contains("] Paint the fence"), "{said}");
     assert!(refs.iter().any(|r| r.label == "Dentist"));
+}
+
+fn planned(id: i64, title: &str, due: &str, from: &str, to: &str) -> Value {
+    json!({"id": id, "title": title, "status": "doing", "effective_deadline": due, "do_start": from, "do_end": to})
+}
+
+/// From a test on 30-12-2026, with invented names. A task due after the week was marked as one of its days for
+/// being planned then, and those due in it weren't, for being planned before it.
+fn a_week() -> Rows {
+    Rows {
+        projects: Some(Vec::new()),
+        tasks: Some(vec![
+            planned(1, "Pitch notes", "2027-01-02", "2026-12-27", "2026-12-30"),
+            planned(
+                2,
+                "Harbour drawings",
+                "2027-01-02",
+                "2026-12-27",
+                "2026-12-30",
+            ),
+            planned(
+                3,
+                "Book the restaurant",
+                "2026-12-31",
+                "2026-12-14",
+                "2026-12-31",
+            ),
+            planned(
+                4,
+                "Check the phone bill",
+                "2027-01-22",
+                "2027-01-01",
+                "2027-01-03",
+            ),
+            json!({"id": 5, "title": "Send the invites", "status": "done",
+                   "completed_at": "2026-12-29T10:00:00.000Z", "effective_deadline": "2027-01-02"}),
+        ]),
+        milestones: Some(vec![
+            json!({"id": 9, "label": "Last day before the trip", "project_name": "Harbour",
+                   "due_date": "2027-01-02", "status": "on_track"}),
+        ]),
+        ..Rows::default()
+    }
+}
+
+#[test]
+fn what_is_due_is_marked_by_its_deadline_and_not_by_its_plan() {
+    let (said, _) = sent("What's due this week?", &a_week());
+    for due in [
+        "Due on those days: Pitch notes (started, due Sat 2027-01-02, planned for Sun 2026-12-27 to Wed 2026-12-30)",
+        "Due on those days: Harbour drawings",
+        "Due on those days: Book the restaurant",
+        "Due on those days: Last day before the trip",
+    ] {
+        assert!(said.contains(due), "no {due}\n{said}");
+    }
+    assert!(said.contains("] Check the phone bill"), "{said}");
+    assert!(!said.contains("Send the invites"), "{said}");
+    let (said, _) = sent("What is on this week?", &a_week());
+    assert!(
+        said.contains("Planned on those days: Check the phone bill"),
+        "{said}"
+    );
+    assert!(said.contains("3 tasks due, 4 tasks planned"), "{said}");
+}
+
+#[test]
+fn an_answer_keeps_the_names_that_stood_as_ids() {
+    let (_, refs) = sent("What's due this week?", &a_week());
+    let id = |label: &str| &refs.iter().find(|r| r.label == label).unwrap().id;
+    let written = format!(
+        "In the week, only [{}] and [{}] are due.",
+        id("Pitch notes"),
+        id("Harbour drawings")
+    );
+    assert_eq!(
+        reply(&written, &refs).text,
+        "In the week, only \"Pitch notes\" and \"Harbour drawings\" are due."
+    );
 }
 
 /// A model that sees no line about a day can't tell "nothing is on" from "I wasn't told".

@@ -53,8 +53,16 @@
 //! reaches a mod (`openrouter.rs` embeds provider detail in its errors): every failure is one of
 //! [`ModError`]'s fixed sentences, and the model's name is told only when it is one of the route's
 //! own listed models. PM adds nothing to the mod's prompt and trusts nothing from it: the messages
-//! go to the model exactly as written, and the answer is handed to the mod and kept nowhere in PM,
+//! go to the model exactly as written, and the answer is handed to the mod and to nothing else in PM,
 //! so a mod's text never becomes part of a prompt PM builds for itself.
+//!
+//! **An answer can wait for its mod.** A mod's page ends when the person goes to another tab, and its
+//! calls with it. A call that names a `keep` goes on ([`ModRuntime::keep_answer`]): PM holds that one
+//! answer in memory until the mod asks for it (`ai.kept`), asks for another, is paused, updated or
+//! removed, or PM locks or closes. Every check above still runs; only "is the frame still there" is
+//! not asked.
+//!
+//! [`ModRuntime::keep_answer`]: crate::mods::runtime::ModRuntime::keep_answer
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,6 +81,7 @@ use crate::local_slot::EndpointClass;
 use crate::mods::ai as money;
 use crate::mods::ids::ModId;
 use crate::mods::own_key::{self, Terms};
+use crate::mods::runtime::{CallTicket, KeptAnswer};
 use crate::openrouter::{ChatMessage, Completion};
 use crate::wire_mark::WireMark;
 
@@ -254,6 +263,27 @@ struct Args {
     messages: Vec<Message>,
     #[serde(rename = "maxTokens")]
     max_tokens: u32,
+    /// The mod's own name for the answer, when it is to wait for the mod.
+    #[serde(default)]
+    keep: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeptArgs {
+    keep: String,
+}
+
+/// The name a mod gives an answer that waits for it: short, plain, its own.
+fn check_keep(keep: &str) -> Result<(), ModError> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    if keep.is_empty() || keep.len() > limits::MAX_AI_KEEP_NAME || !keep.chars().all(plain) {
+        return Err(ModError::bad_args(format!(
+            "keep is 1 to {} letters, digits, dots, dashes or underscores.",
+            limits::MAX_AI_KEEP_NAME
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -270,6 +300,7 @@ struct Request {
     max_tokens: u32,
     /// The bound on the prompt's tokens the price is booked on.
     prompt_bytes: u64,
+    keep: Option<String>,
 }
 
 impl Request {
@@ -277,7 +308,11 @@ impl Request {
         let Args {
             messages,
             max_tokens,
+            keep,
         } = parse(args)?;
+        if let Some(keep) = &keep {
+            check_keep(keep)?;
+        }
         if messages.is_empty() || messages.len() > limits::MAX_AI_MESSAGES {
             return Err(ModError::bad_args(format!(
                 "Send between 1 and {} messages.",
@@ -318,6 +353,7 @@ impl Request {
                 .collect(),
             max_tokens: max_tokens.min(limits::MAX_AI_OUTPUT_TOKENS),
             prompt_bytes,
+            keep,
         })
     }
 }
@@ -443,13 +479,41 @@ pub(super) fn settle_failed_in<H: Host>(host: &H, slot: &Slot, reached_wire: boo
 
 // --- the handler --------------------------------------------------------------------------------
 
-/// `ai.complete({messages, maxTokens})` → `{text, truncated, model?}`.
+/// `ai.complete({messages, maxTokens, keep?})` → `{text, truncated, model?}`.
 pub(super) async fn complete<H: Host>(
     host: &H,
     auth: &Authorised,
     args: &Value,
 ) -> Result<Reply, ModError> {
     run(host, auth, args, limits::CALL_TIMEOUT).await
+}
+
+/// `ai.kept({keep})` → null when PM holds nothing under that name, `{running: true}` while the model
+/// still answers, and then what `ai.complete` gave (its refusal, if it was one). Asks no model.
+pub(super) fn kept<H: Host>(host: &H, auth: &Authorised, args: &Value) -> Result<Reply, ModError> {
+    let KeptArgs { keep } = parse(args)?;
+    check_keep(&keep)?;
+    still_current(host, auth)?;
+    let value = match host.runtime().kept_answer(&auth.ticket, &keep) {
+        None => Value::Null,
+        Some(KeptAnswer::Running) => json!({"running": true}),
+        Some(KeptAnswer::Done(answer)) => answer?,
+    };
+    Ok(Reply::value(value))
+}
+
+/// The place of an answer that waits for its mod. A call dropped before it ends leaves none behind.
+struct KeptPlace<'a, H: Host> {
+    host: &'a H,
+    ticket: CallTicket,
+}
+
+impl<H: Host> Drop for KeptPlace<'_, H> {
+    fn drop(&mut self) {
+        if self.host.runtime().kept_is_running(&self.ticket) {
+            self.host.runtime().answer_kept(&self.ticket, None);
+        }
+    }
 }
 
 /// [`complete`] with the model call's deadline given (a test's short one).
@@ -460,7 +524,36 @@ pub(super) async fn run<H: Host>(
     limit: Duration,
 ) -> Result<Reply, ModError> {
     let request = Request::parse(args)?;
+    let Some(keep) = &request.keep else {
+        return answer(host, auth, request, limit).await;
+    };
+    let ticket = host
+        .runtime()
+        .keep_answer(&auth.ticket, keep)
+        .map_err(|_| ModError::session_ended())?;
+    let place = KeptPlace { host, ticket };
+    let auth = Authorised {
+        ticket: place.ticket.clone(),
+        row: auth.row,
+    };
+    let answered = answer(host, &auth, request, limit).await;
+    let outcome = match &answered {
+        Ok(Reply::Value { value }) => Some(Ok(value.clone())),
+        // PM's page asks the person and calls again: there is nothing to come back for.
+        Err(e) if e.code != Code::NeedsPrompt => Some(Err(e.clone())),
+        _ => None,
+    };
+    host.runtime().answer_kept(&place.ticket, outcome);
+    answered
+}
 
+/// Steps 2 to 6.
+async fn answer<H: Host>(
+    host: &H,
+    auth: &Authorised,
+    request: Request,
+    limit: Duration,
+) -> Result<Reply, ModError> {
     // 2. The route.
     let plan = {
         let host = host.clone();

@@ -34,7 +34,7 @@ async fn linked() -> (TestStore, Gmail) {
     let (store, gmail) = (a_store(), a_mailbox());
     let trips = ("Label_2".to_string(), "Trips".to_string());
     gmail.labels.borrow_mut().push(trips);
-    store::link_gmail(&store.conn, "mia@example.org", true).unwrap();
+    store::link_gmail(&store.conn, "mia@example.org", true, false).unwrap();
     read(&store, &gmail).await.unwrap();
     gmail.asked.borrow_mut().clear();
     (store, gmail)
@@ -421,7 +421,7 @@ async fn nothing_is_filed_until_it_is_turned_on() {
 fn how_long_gmail_takes() {
     let store = a_store();
     let conn = &store.conn;
-    store::link_gmail(conn, "mia@example.org", true).unwrap();
+    store::link_gmail(conn, "mia@example.org", true, false).unwrap();
     conn.execute_batch(
         "INSERT INTO mail_folders(id, source_id, path, name, role) VALUES \
              (1, 'gmail:mia@example.org', '', 'All mail', 'all'), \

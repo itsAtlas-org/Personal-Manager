@@ -80,6 +80,9 @@ fn documents_timeout(method: &str) -> Duration {
         // well under the default so a stall on one file's properties can't hold a sync for ten
         // minutes over a fact the document was free not to state in the first place.
         "file_properties" => Duration::from_secs(2 * 60),
+        // Somebody is looking at the reader. A file that takes longer than this shows as its text.
+        "view" => Duration::from_secs(3 * 60),
+        "view_pages" => Duration::from_secs(60),
         // Any other (or future) method: a safe, generous default.
         _ => Duration::from_secs(10 * 60),
     }

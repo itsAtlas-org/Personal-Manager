@@ -9,6 +9,7 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State};
 
+use crate::assistant::source::Reading;
 use crate::blocking::spawn_blocking_result;
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
@@ -359,7 +360,7 @@ pub async fn reindex_drive(app: AppHandle, account: String) -> Result<usize> {
         let conn = state.conn()?;
         drive::clear_cursors(&conn, &account)?;
     }
-    sync_drive(app, Some(account), Some(true), None).await
+    sync_drive(app, Some(account)).await
 }
 
 /// Re-index one OneDrive account from scratch — the sibling of [`reindex_drive`]; same guard, same
@@ -376,7 +377,7 @@ pub async fn reindex_onedrive(app: AppHandle, account: String) -> Result<usize> 
         let conn = state.conn()?;
         onedrive::clear_cursor(&conn, &account)?;
     }
-    sync_onedrive(app, Some(account), None).await
+    sync_onedrive(app, Some(account)).await
 }
 
 /// The rows half of the connector reset (#1019), inside the caller's transaction: every index-only
@@ -475,22 +476,12 @@ pub async fn reset_connector_documents(app: AppHandle) -> Result<usize> {
 /// Sync one Drive account (or every account when `account` is `None`) into the index-only store. See
 /// [`cloud_sync::drive_sync_core`] for the behaviour; this is the command the UI's "Sync now" calls.
 ///
-/// `includeSharedWithMe` defaults to TRUE when omitted, so every existing caller — and any future
-/// one that forgets the argument — keeps syncing the full corpus. Only the background poller's
-/// frequent passes opt out, because that corpus has no delta cursor and must be re-walked in full.
-///
-/// `scheduled` is true only for that poller's passes: nobody asked for them, so one that finds
-/// nothing says nothing ([`crate::connector_sync::settle_report`]).
+/// It always looks at "Shared with me" too: somebody who pressed the button wants everything looked at.
+/// PM's own passes ([`crate::connector_schedule`]) leave it out most of the time.
 #[tauri::command]
-pub async fn sync_drive(
-    app: AppHandle,
-    account: Option<String>,
-    include_shared_with_me: Option<bool>,
-    scheduled: Option<bool>,
-) -> Result<usize> {
+pub async fn sync_drive(app: AppHandle, account: Option<String>) -> Result<usize> {
     refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
-    let by = StartedBy::from_person(!scheduled.unwrap_or(false));
-    cloud_sync::drive_sync_core(&app, account, include_shared_with_me.unwrap_or(true), by).await
+    cloud_sync::drive_sync_core(&app, account, true, StartedBy::Person).await
 }
 
 /// Ask the running sync to stop after the current file. Already-indexed files are kept; the rest are
@@ -609,16 +600,10 @@ pub fn stop_local_folder_sync(state: State<'_, AppState>) -> Result<()> {
 }
 
 /// Sync one tracked folder (or every folder when `folder` is `None`) — the "Sync now" command.
-/// `scheduled`: see [`sync_drive`].
 #[tauri::command]
-pub async fn sync_local_folder(
-    app: AppHandle,
-    folder: Option<String>,
-    scheduled: Option<bool>,
-) -> Result<usize> {
+pub async fn sync_local_folder(app: AppHandle, folder: Option<String>) -> Result<usize> {
     refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
-    let by = StartedBy::from_person(!scheduled.unwrap_or(false));
-    localfolder::local_sync_core(&app, folder, by).await
+    localfolder::local_sync_core(&app, folder, StartedBy::Person).await
 }
 
 /// Resume a local-folder sync a previous session started but didn't finish (closed/crashed mid-index).
@@ -638,6 +623,34 @@ pub fn resume_local_folder_sync(app: AppHandle) -> Result<bool> {
     )
 }
 
+/// An index-only document found at its source, before its text is fetched.
+enum AtSource {
+    Local(std::path::PathBuf),
+    Drive(String, drive::DriveFile),
+    OneDrive(String, onedrive::DriveItem),
+}
+
+impl AtSource {
+    /// The source's word for the text it has now, which changes when the text does: a checksum or a time.
+    /// Costs nothing more than finding the document did.
+    fn version(&self) -> Option<String> {
+        match self {
+            AtSource::Local(path) => {
+                let about = std::fs::metadata(path).ok()?;
+                let changed = about.modified().ok()?;
+                let changed = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
+                Some(format!("{}:{}", about.len(), changed.as_nanos()))
+            }
+            AtSource::Drive(_, file) => file.content_hash(),
+            AtSource::OneDrive(_, item) => item.content_hash(),
+        }
+    }
+}
+
+/// What [`fetch_index_only`] came to: the text, the place it was read from, and the source's word for it.
+/// `None` when the source still has the version that was seen.
+type Fetched = Option<(String, crate::locations::Location, Option<String>)>;
+
 /// Fetch one index-only item's current body live from its source, converted to the same indexable
 /// text the ingest path produces and **trimmed identically** (`input.body.trim()`, index_only.rs), so
 /// its bytes match the string the stored chunk offsets were computed against. Shared by the reader
@@ -647,6 +660,15 @@ async fn fetch_index_only_text(
     app: &AppHandle,
     doc_id: i64,
 ) -> Result<(String, crate::locations::Location)> {
+    let (body, location, _) = fetch_index_only(app, doc_id, None)
+        .await?
+        .ok_or_else(|| Error::Other("This file has no extractable text to show.".into()))?;
+    Ok((body, location))
+}
+
+/// [`fetch_index_only_text`], unless the source still has the version `seen`: then one small request
+/// answers it, and no text is fetched.
+async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> Result<Fetched> {
     // The LIVE location, not the identity anchor (#710). A document reachable at two places opens
     // from whichever one is still there — which is the point of the model: the anchor is an identity,
     // and a file deleted from the account that happened to index it first must not take the copy in
@@ -678,20 +700,9 @@ async fn fetch_index_only_text(
     let source_id = location.source_id.clone();
     let external_ref = location.external_ref.clone();
     let state = app.state::<AppState>();
-    // `ensure_installed` is blocking (first run installs the venv + deps) — run it on the blocking
-    // pool so it never pins a tokio worker (F-41). The cloned handle reaches AppState in the closure.
-    {
-        let app = app.clone();
-        spawn_blocking_result("sidecar install", move || {
-            app.state::<AppState>().sidecar.ensure_installed()
-        })
-        .await?;
-    }
-    let no_text = || Error::Other("This file has no extractable text to show.".into());
-    // Fetch the body live and convert it exactly like a fresh index. Dispatch on the source-id
-    // provider prefix; the trailing segment after the last `:` is the provider's file id (Drive
-    // fileIds and Graph itemIds carry no `:`). Every branch yields a String, trimmed uniformly below.
-    let raw = if source_id.starts_with("local:") {
+    // Dispatch on the source-id provider prefix; the trailing segment after the last `:` is the
+    // provider's file id (Drive fileIds and Graph itemIds carry no `:`).
+    let found = if source_id.starts_with("local:") {
         // Local folder: the body is on disk at the stored path (its `external_ref`).
         let path = external_ref
             .ok_or_else(|| Error::Other("This indexed file has no stored path.".into()))?;
@@ -701,21 +712,7 @@ async fn fetch_index_only_text(
                 "This file is no longer at its saved location.".into(),
             ));
         }
-        // Opened or asked about, so it may be downloaded, whatever its folder says of the others. Before
-        // the conversion, which one slow download would hold up for every other file.
-        if cloud_files::only_in_cloud(&path) {
-            cloud_files::download(&path).await.map_err(|_| {
-                Error::Other(
-                    "This file is only in the cloud, and couldn't be downloaded just now.".into(),
-                )
-            })?;
-        }
-        let app2 = app.clone();
-        let (markdown, _title) = spawn_blocking_result("local convert", move || {
-            app2.state::<AppState>().sidecar.convert(&path)
-        })
-        .await?;
-        markdown
+        AtSource::Local(path)
     } else {
         let item_id = source_id
             .rsplit_once(':')
@@ -729,17 +726,58 @@ async fn fetch_index_only_text(
         };
         if let Some(token_key) = drive_token_key {
             let file = drive::fetch_file(&token_key, &item_id).await?;
-            drive::fetch_body(state.inner(), &token_key, &file)
-                .await?
-                .ok_or_else(no_text)?
+            AtSource::Drive(token_key, file)
         } else if let Some(email) = onedrive::account_of(&source_id) {
             let token_key = onedrive::account_token_key(&email);
             let item = onedrive::fetch_item(&token_key, &item_id).await?;
+            AtSource::OneDrive(token_key, item)
+        } else {
+            return Err(Error::Other("Unrecognised index-only source.".into()));
+        }
+    };
+    // Asked before the text is fetched, so a change made in between is found the next time.
+    let version = found.version();
+    if version.is_some() && version.as_deref() == seen {
+        return Ok(None);
+    }
+    // `ensure_installed` is blocking (first run installs the venv + deps) — run it on the blocking
+    // pool so it never pins a tokio worker (F-41). The cloned handle reaches AppState in the closure.
+    {
+        let app = app.clone();
+        spawn_blocking_result("sidecar install", move || {
+            app.state::<AppState>().sidecar.ensure_installed()
+        })
+        .await?;
+    }
+    let no_text = || Error::Other("This file has no extractable text to show.".into());
+    // Fetch the body live and convert it exactly like a fresh index. Every branch yields a String,
+    // trimmed uniformly below.
+    let raw = match found {
+        AtSource::Local(path) => {
+            // Opened or asked about, so it may be downloaded, whatever its folder says of the others. Before
+            // the conversion, which one slow download would hold up for every other file.
+            if cloud_files::only_in_cloud(&path) {
+                cloud_files::download(&path).await.map_err(|_| {
+                    Error::Other(
+                        "This file is only in the cloud, and couldn't be downloaded just now."
+                            .into(),
+                    )
+                })?;
+            }
+            let app2 = app.clone();
+            let (markdown, _title) = spawn_blocking_result("local convert", move || {
+                app2.state::<AppState>().sidecar.convert(&path)
+            })
+            .await?;
+            markdown
+        }
+        AtSource::Drive(token_key, file) => drive::fetch_body(state.inner(), &token_key, &file)
+            .await?
+            .ok_or_else(no_text)?,
+        AtSource::OneDrive(token_key, item) => {
             onedrive::fetch_body(state.inner(), &token_key, &item)
                 .await?
                 .ok_or_else(no_text)?
-        } else {
-            return Err(Error::Other("Unrecognised index-only source.".into()));
         }
     };
     // Trim on EVERY branch, not just local: the chunk offsets index `input.body.trim()`, so the
@@ -748,7 +786,23 @@ async fn fetch_index_only_text(
     if body.is_empty() {
         return Err(no_text());
     }
-    Ok((body, location))
+    Ok(Some((body, location, version)))
+}
+
+/// A document for the assistant, which comes back to it ([`super::read_at_source`]): its text, unless the
+/// source still has the version `seen`.
+pub(super) async fn read_if_changed(
+    app: &AppHandle,
+    doc_id: i64,
+    seen: Option<&str>,
+) -> Result<Reading> {
+    let fetched = fetch_index_only(app, doc_id, seen).await?;
+    Ok(
+        fetched.map_or(Reading::Same, |(text, _, version)| Reading::Text {
+            text,
+            version,
+        }),
+    )
 }
 
 /// Refuse a document whose file is only in the cloud, in a folder that may not download such files: for a
@@ -1116,17 +1170,11 @@ pub fn onedrive_sync_status(state: State<'_, AppState>) -> Result<crate::CloudSy
 }
 
 /// Sync one OneDrive account (or every account when `account` is `None`). The command the UI's
-/// "Sync now" calls; see [`cloud_sync::onedrive_sync_core`] for the behaviour. `scheduled`: see
-/// [`sync_drive`].
+/// "Sync now" calls; see [`cloud_sync::onedrive_sync_core`] for the behaviour.
 #[tauri::command]
-pub async fn sync_onedrive(
-    app: AppHandle,
-    account: Option<String>,
-    scheduled: Option<bool>,
-) -> Result<usize> {
+pub async fn sync_onedrive(app: AppHandle, account: Option<String>) -> Result<usize> {
     refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
-    let by = StartedBy::from_person(!scheduled.unwrap_or(false));
-    cloud_sync::onedrive_sync_core(&app, account, by).await
+    cloud_sync::onedrive_sync_core(&app, account, StartedBy::Person).await
 }
 
 /// Ask the running OneDrive sync to stop after the current file (kept-so-far stays indexed).

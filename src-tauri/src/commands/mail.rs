@@ -7,7 +7,8 @@
 //!
 //! **Every command belongs to the main window and the vault's owner.** A mailbox is one person's, also
 //! where the vault is shared, so somebody who joined it gets no mail from any of these. Nothing here
-//! changes a mailbox: that is `commands::mail_filing` (INVARIANTS.md I-47).
+//! changes a mailbox or sends: that is `commands::mail_filing` and `commands::mail_send` (INVARIANTS.md
+//! I-47).
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -49,6 +50,8 @@ pub struct MailAccount {
     pub needs_reconnect: bool,
     /// Mail in it can be moved to a folder from PM.
     pub can_file: bool,
+    /// The person lets PM send from it.
+    pub can_send: bool,
     pub live: Live,
 }
 
@@ -73,6 +76,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             needs_reconnect: a.refused || !mail::may_sign_in(&a),
             live: state.mail.live(&a.source_id, epoch),
             can_file: filed::can_file(&a),
+            can_send: a.sign_in.sends,
             address: a.sign_in.address,
             source_id: a.source_id,
             provider: a.provider,

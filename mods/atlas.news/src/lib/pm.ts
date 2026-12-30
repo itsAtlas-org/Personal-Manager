@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The News page's door to PM: the six calls it makes, each over the bridge (src/kit/host.ts). The
+// The News page's door to PM: the calls it makes, each over the bridge (src/kit/host.ts). The
 // frame has no network and no `localStorage` of its own; this file and the page's start-up (frame/)
 // are the only places that know that.
 //
@@ -174,17 +174,33 @@ export interface Completion {
   model: string;
 }
 
-/** Ask the model the person chose in PM. It can cost them money, and PM asks them first the first
- *  time, so this can take as long as they do. */
-export async function complete(
-  messages: readonly ChatMessage[],
-  maxTokens: number,
-): Promise<Completion> {
-  const reply = await call("ai.complete", { messages, maxTokens });
-  if (!isRecord(reply) || typeof reply.text !== "string") throw new PmAnswerError("ai.complete");
+function readCompletion(method: string, reply: unknown): Completion {
+  if (!isRecord(reply) || typeof reply.text !== "string") throw new PmAnswerError(method);
   return {
     text: reply.text,
     truncated: reply.truncated === true,
     model: typeof reply.model === "string" ? reply.model : "",
   };
+}
+
+/** Ask the model the person chose in PM. It can cost them money, and PM asks them first the first
+ *  time, so this can take as long as they do. With `keep`, a name for the answer, the model goes on
+ *  when this page closes, and the next one gets it from `keptCompletion`. */
+export async function complete(
+  messages: readonly ChatMessage[],
+  maxTokens: number,
+  keep?: string,
+): Promise<Completion> {
+  const named = keep === undefined ? {} : { keep };
+  const reply = await call("ai.complete", { messages, maxTokens, ...named });
+  return readCompletion("ai.complete", reply);
+}
+
+/** The answer PM kept under this name: "running" while the model still writes it, null when PM holds
+ *  none. Rejects as `complete` would have. */
+export async function keptCompletion(keep: string): Promise<Completion | "running" | null> {
+  const reply = await call("ai.kept", { keep });
+  if (reply === null) return null;
+  if (isRecord(reply) && reply.running === true) return "running";
+  return readCompletion("ai.kept", reply);
 }

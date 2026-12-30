@@ -9,18 +9,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { chooseWorkLog, readWorkLog, stopWorkLog, workLogState } from "../../lib/ipc";
-import type { WorkLog, WorkLogPart } from "../../lib/types";
+import { WORK_PARTS } from "../../lib/entryFiling";
+import type { WorkLog } from "../../lib/types";
 import { Button, Callout, Explain, Input } from "../ui";
 import { DevPanel } from "./DevPanel";
-
-const PARTS: { part: WorkLogPart; label: string }[] = [
-  { part: "waiting", label: "Waiting on you" },
-  { part: "working", label: "Working now" },
-  { part: "other", label: "Other lines" },
-  { part: "quiet", label: "Quiet" },
-  { part: "finished", label: "Finished" },
-  { part: "notes", label: "Notes" },
-];
 
 /** The layout PM knows, as another app would be told to write it. */
 const LAYOUT = `Work in Claude
@@ -66,8 +58,8 @@ export function WorkLogPanel() {
         <Explain title="How does this work?">
           <p>
             Have a scheduled task in the other app write a Google document in a Drive you connected
-            to PM. While the assistant is on, PM reads it about once an hour, and before it plans
-            your day.
+            to PM. While the assistant is on, PM asks about once an hour whether it changed, and
+            before it plans your day, and reads it when it did. No AI model is used for that.
           </p>
           <p>
             PM remembers the lines and since when they are there. The model your assistant uses gets
@@ -142,7 +134,7 @@ function Shown({ log }: { log: WorkLog }) {
           )}
           {log.read_at && (
             <>
-              Read <span className="font-num">{formatDateTime(log.read_at)}</span>.{" "}
+              Checked <span className="font-num">{formatDateTime(log.read_at)}</span>.{" "}
             </>
           )}
           {log.remembered_since && (
@@ -156,7 +148,7 @@ function Shown({ log }: { log: WorkLog }) {
         {log.age && <p>Note: {log.age}.</p>}
       </div>
       {log.error && <Callout>PM couldn&apos;t read it the last time. {log.error}</Callout>}
-      {PARTS.map(({ part, label }) => {
+      {WORK_PARTS.map(({ part, label }) => {
         const lines = log.lines.filter((l) => l.part === part);
         return (
           lines.length > 0 && (
