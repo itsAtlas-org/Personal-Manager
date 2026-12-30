@@ -18,6 +18,17 @@ import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { OutlookMailConnection } from "./OutlookMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
+import { AccountBoard, type BoardService } from "./connectors/AccountBoard";
+import {
+  CalendarGlyph,
+  CloudGlyph,
+  FilesGlyph,
+  FolderGlyph,
+  LinkGlyph,
+  MailGlyph,
+  PeopleGlyph,
+  PersonGlyph,
+} from "./connectors/serviceIcons";
 import {
   ConnectorSummaryContext,
   rowState,
@@ -180,6 +191,47 @@ function ThisDevice({ state }: { state: RowState }) {
   );
 }
 
+const GOOGLE_SERVICES: BoardService[] = [
+  {
+    key: "calendar",
+    name: "Calendar",
+    icon: <CalendarGlyph />,
+    helpId: "settings-calendar-google",
+  },
+  {
+    key: "contacts",
+    name: "Contacts",
+    icon: <PeopleGlyph />,
+    helpId: "settings-contacts",
+    anchor: CONNECTOR_ANCHORS.googleContacts,
+  },
+  { key: "drive", name: "Drive", icon: <FilesGlyph />, helpId: "settings-drive" },
+  {
+    key: "mail",
+    name: "Gmail",
+    icon: <MailGlyph />,
+    helpId: "settings-gmail",
+    anchor: CONNECTOR_ANCHORS.googleMail,
+  },
+];
+
+const MICROSOFT_SERVICES: BoardService[] = [
+  { key: "drive", name: "OneDrive", icon: <FilesGlyph />, helpId: "settings-onedrive" },
+  {
+    key: "calendar",
+    name: "Calendar",
+    icon: <CalendarGlyph />,
+    helpId: "settings-calendar-microsoft",
+  },
+  {
+    key: "mail",
+    name: "Mail",
+    icon: <MailGlyph />,
+    helpId: "settings-outlook-mail",
+    anchor: CONNECTOR_ANCHORS.microsoftMail,
+  },
+];
+
 /**
  * The **Google** row: the one BYO Google client (shared by Calendar, Contacts, Drive and Gmail)
  * set up once at the top, the "more than one account?" guidance beside it, then each Google service.
@@ -225,36 +277,39 @@ function GoogleProvider({ state }: { state: RowState }) {
       icon={<CalendarGlyph />}
       state={state}
     >
-      <GoogleCredentialBlock configured={configured} onChange={onClientChange} />
-      {configured && <GoogleMultiAccountHelp />}
-      <Divider />
-      <CalendarConnection
-        provider="google"
-        refreshSignal={signal}
-        grantOutcome={grantOutcome}
-        onGrantOutcome={setGrantOutcome}
-      />
-      <Divider />
-      <ContactsConnection
-        configured={configured}
-        refreshSignal={signal}
-        grantOutcome={grantOutcome}
-        onGrantOutcome={setGrantOutcome}
-      />
-      <Divider />
-      <CloudDriveConnection
-        provider="google"
-        refreshSignal={signal}
-        grantOutcome={grantOutcome}
-        onGrantOutcome={setGrantOutcome}
-      />
-      <Divider />
-      <GoogleMailConnection
-        configured={configured}
-        refreshSignal={signal}
-        grantOutcome={grantOutcome}
-        onGrantOutcome={setGrantOutcome}
-      />
+      {!configured && <GoogleCredentialBlock configured={false} onChange={onClientChange} />}
+      <AccountBoard company="Google" services={GOOGLE_SERVICES}>
+        <CalendarConnection
+          provider="google"
+          refreshSignal={signal}
+          grantOutcome={grantOutcome}
+          onGrantOutcome={setGrantOutcome}
+        />
+        <ContactsConnection
+          configured={configured}
+          refreshSignal={signal}
+          grantOutcome={grantOutcome}
+          onGrantOutcome={setGrantOutcome}
+        />
+        <CloudDriveConnection
+          provider="google"
+          refreshSignal={signal}
+          grantOutcome={grantOutcome}
+          onGrantOutcome={setGrantOutcome}
+        />
+        <GoogleMailConnection
+          configured={configured}
+          refreshSignal={signal}
+          grantOutcome={grantOutcome}
+          onGrantOutcome={setGrantOutcome}
+        />
+      </AccountBoard>
+      {configured && (
+        <div className="conn-below">
+          <GoogleMultiAccountHelp />
+          <GoogleCredentialBlock configured onChange={onClientChange} />
+        </div>
+      )}
     </ConnectorRow>
   );
 }
@@ -294,13 +349,17 @@ function MicrosoftProvider({ state }: { state: RowState }) {
       icon={<CloudGlyph />}
       state={state}
     >
-      <MicrosoftCredentialBlock configured={configured} onChange={onClientChange} />
-      <Divider />
-      <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
-      <Divider />
-      <CalendarConnection provider="microsoft" refreshSignal={signal} />
-      <Divider />
-      <OutlookMailConnection configured={configured} refreshSignal={signal} />
+      {!configured && <MicrosoftCredentialBlock configured={false} onChange={onClientChange} />}
+      <AccountBoard company="Microsoft" services={MICROSOFT_SERVICES}>
+        <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
+        <CalendarConnection provider="microsoft" refreshSignal={signal} />
+        <OutlookMailConnection configured={configured} refreshSignal={signal} />
+      </AccountBoard>
+      {configured && (
+        <div className="conn-below">
+          <MicrosoftCredentialBlock configured onChange={onClientChange} />
+        </div>
+      )}
     </ConnectorRow>
   );
 }
@@ -375,9 +434,9 @@ function GoogleMultiAccountHelp() {
           (<span className="text-ink2">+ Add users</span>).
         </li>
         <li>
-          Add it in PM with <span className="text-ink2">Add another account</span> under Calendar or
-          Drive, or <span className="text-ink2">Link another</span> under Gmail. Google shows its
-          account chooser, so pick the <em>different</em> account. Each account is independent.
+          Press <span className="text-ink2">Add a Google account</span> above and pick what PM
+          should get from it. Google shows its account chooser, so pick the <em>different</em>{" "}
+          account. Each account is independent.
         </li>
       </ol>
       <p>
@@ -468,45 +527,3 @@ function ComingSoonRow({ name }: { name: string }) {
     </div>
   );
 }
-
-function Glyph({ children }: { children: ReactNode }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="h-5 w-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {children}
-    </svg>
-  );
-}
-const CalendarGlyph = () => (
-  <Glyph>
-    <path d="M4 6h16v15H4zM4 11h16M8 3v4M16 3v4" />
-  </Glyph>
-);
-const CloudGlyph = () => (
-  <Glyph>
-    <path d="M7 19a5 5 0 0 1-.5-10A6 6 0 0 1 18 10.5 4.3 4.3 0 0 1 17.5 19z" />
-  </Glyph>
-);
-const PersonGlyph = () => (
-  <Glyph>
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
-  </Glyph>
-);
-const FolderGlyph = () => (
-  <Glyph>
-    <path d="M3 6h6l2 3h10v10H3z" />
-  </Glyph>
-);
-const LinkGlyph = () => (
-  <Glyph>
-    <path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1" />
-  </Glyph>
-);

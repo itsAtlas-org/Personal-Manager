@@ -5,7 +5,7 @@
 //!
 //! Tags accumulated by the filing AI one batch at a time, with no view of the rest of the store and
 //! — until #578 — no knowledge of what labels already existed. The result is a vocabulary of
-//! one-off coinages: `ammun`, `chair-application`, `placement`. Each is a defensible label for the
+//! one-off coinages: `lantern`, `boiler-quote`, `raffle`. Each is a defensible label for the
 //! document it sits on and useless as a label, because a tag that lands on one document groups
 //! nothing. Since #276 that costs retrieval, not just tidiness: tags scope a chat and back search.
 //!
@@ -337,7 +337,7 @@ struct AssignEntry {
 /// Parse the assignment reply into one slot per input document, in input order.
 ///
 /// **Anything outside the vocabulary is dropped**, which is the point of having one: a model that
-/// invents `chair-application` anyway must not be able to reintroduce the very vocabulary this pass
+/// invents `boiler-quote` anyway must not be able to reintroduce the very vocabulary this pass
 /// exists to replace. A document the model skipped comes back `None` (untouched), NOT `Some(vec![])`
 /// — the difference is "no answer" versus "no tags", and only the second should clear a document.
 pub fn parse_assignments(
@@ -603,7 +603,7 @@ mod tests {
     fn an_invented_tag_is_dropped_but_the_rest_of_the_document_survives() {
         let vocab = vec!["invoice".to_string(), "tax".to_string()];
         let got = parse_assignments(
-            r#"{"assignments": [{"index": 1, "tags": ["invoice", "chair-application", "tax"]}]}"#,
+            r#"{"assignments": [{"index": 1, "tags": ["invoice", "boiler-quote", "tax"]}]}"#,
             1,
             &vocab,
         );
@@ -865,12 +865,12 @@ mod tests {
     #[test]
     fn a_staged_proposal_reads_back_with_the_current_tags_beside_it() {
         let (_d, conn) = store();
-        doc(&conn, 1, "Invoice", &["ammun"]);
+        doc(&conn, 1, "Invoice", &["lantern"]);
         stage(&conn, 1, &["invoice".into()]).unwrap();
 
         let rows = pending(&conn).unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].current_tags, vec!["ammun"]);
+        assert_eq!(rows[0].current_tags, vec!["lantern"]);
         assert_eq!(rows[0].proposed_tags, vec!["invoice"]);
     }
 
@@ -904,7 +904,7 @@ mod tests {
 
         // The model named tags; none of them are in the list. Not an answer.
         let out = parse_assignments(
-            r#"{"assignments":[{"index":1,"tags":["chair-application","ammun"]}]}"#,
+            r#"{"assignments":[{"index":1,"tags":["boiler-quote","lantern"]}]}"#,
             1,
             &vocab,
         );
@@ -921,7 +921,7 @@ mod tests {
 
         // And a partial match is still an answer: what survived is what applies.
         let out = parse_assignments(
-            r#"{"assignments":[{"index":1,"tags":["ammun","invoice"]}]}"#,
+            r#"{"assignments":[{"index":1,"tags":["lantern","invoice"]}]}"#,
             1,
             &vocab,
         );
@@ -929,11 +929,11 @@ mod tests {
     }
 
     /// Clearing a document's tags entirely is a real proposal — that is how a one-off label like
-    /// `ammun` gets removed when the new vocabulary has nothing that fits.
+    /// `lantern` gets removed when the new vocabulary has nothing that fits.
     #[test]
     fn emptying_a_documents_tags_is_offered_as_a_change() {
         let (_d, conn) = store();
-        doc(&conn, 1, "Odd one", &["ammun"]);
+        doc(&conn, 1, "Odd one", &["lantern"]);
         stage(&conn, 1, &[]).unwrap();
         let rows = pending(&conn).unwrap();
         assert_eq!(rows.len(), 1);

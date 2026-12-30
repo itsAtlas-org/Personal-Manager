@@ -5,9 +5,16 @@
 // labels. A Keep in sync account has three choices; a Copy once account has two, applied by its next
 // copy.
 
-import { COPY_LISTS_WORDS, listsCopiedWords, listsIntro, listsWords } from "../lib/contactsWords";
+import {
+  COPY_LISTS_WORDS,
+  LISTS_SHORT,
+  listsCopiedWords,
+  listsIntro,
+  listsSentWords,
+  listsWords,
+} from "../lib/contactsWords";
 import type { ContactsAccount, ContactsListsMode } from "../lib/types";
-import { Button, RadioChoice } from "./ui";
+import { Button, Explain, RadioChoice } from "./ui";
 
 export function ContactsListsChoice({
   account: a,
@@ -30,32 +37,54 @@ export function ContactsListsChoice({
   // Copying is last: an arrow key chooses the radio it lands on, so a choice that starts something
   // must not lie on the way between the other two.
   const values = live ? (["keep", "off", "once"] as const) : (["keep", "off"] as const);
+  const wordsOf = (value: ContactsListsMode) =>
+    live ? words[value] : COPY_LISTS_WORDS[value === "off" ? "off" : "keep"];
   const cantCopy = busy || copied === null;
   return (
-    <fieldset className="mt-2 flex flex-col">
-      <legend className="text-sm text-ink2">Lists</legend>
-      <p className="text-xs text-ink4">
-        {listsIntro(a.provider)}
-        {!live && " Your choice applies the next time PM copies your contacts."}
-        {live && paused && " A new choice takes effect when Sync is on."}
-      </p>
-      {values.map((value) => {
-        const said = live ? words[value] : COPY_LISTS_WORDS[value === "off" ? "off" : "keep"];
-        return (
+    <fieldset className="conn-group">
+      <legend className="flex items-center gap-1 text-sm text-ink2">
+        Lists
+        <Explain title="What can PM do with my lists?">
+          <p>{listsIntro(a.provider)}</p>
+          {values.map((value) => {
+            const said = wordsOf(value);
+            return (
+              <p key={value}>
+                <span className="font-medium text-ink">{said.label}</span>: {said.detail}
+              </p>
+            );
+          })}
+        </Explain>
+      </legend>
+      {!live && (
+        <p className="text-xs text-ink3">
+          Your choice applies the next time PM copies your contacts.
+        </p>
+      )}
+      {live && paused && (
+        <p className="text-xs text-ink3">A new choice takes effect when Sync is on.</p>
+      )}
+      <div className="conn-choices">
+        {values.map((value) => (
           <RadioChoice
             key={value}
             name={name}
             value={value}
             current={current}
             onSelect={onChoose}
-            label={said.label}
-            detail={said.detail}
+            label={wordsOf(value).label}
+            detail={
+              live ? LISTS_SHORT.live[value] : LISTS_SHORT.once[value === "off" ? "off" : "keep"]
+            }
             disabled={false}
             // Not `disabled`: the question about waiting changes gives focus back to the choice.
             busy={busy}
           />
-        );
-      })}
+        ))}
+      </div>
+      {live && mode === "keep" && a.sending === "on" && (
+        <p className="px-2 text-xs text-ink3">{listsSentWords(a.provider)}</p>
+      )}
       {live && mode === "once" && (
         <div className="flex flex-wrap items-center gap-2 px-2">
           <p className="text-xs text-ink3">{listsCopiedWords(copied, paused)}</p>
