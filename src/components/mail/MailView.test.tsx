@@ -34,6 +34,12 @@ const ipc = vi.hoisted(() => ({
   peopleGuestMatches: vi.fn(async () => []),
   mailPeople: vi.fn(async () => []),
   mailReadyToFile: vi.fn(async () => []),
+  mailTidyMoves: vi.fn(),
+  mailTidyPiles: vi.fn(async () => ({ piles: [], rest: 0 })),
+  mailTidyMails: vi.fn(async () => []),
+  moveMailPile: vi.fn(),
+  leaveMailPile: vi.fn(),
+  sayToMailMove: vi.fn(),
 }));
 const mail = vi.hoisted(() => ({ changed: () => {} }));
 vi.mock("../../lib/ipc", () => ({
@@ -130,6 +136,7 @@ beforeEach(async () => {
   await hydrateStoredPrefs();
   ipc.setPref.mockResolvedValue(undefined);
   ipc.mailDrafts.mockResolvedValue([]);
+  ipc.mailTidyMoves.mockResolvedValue([]);
   ipc.mailLists.mockResolvedValue({ you: 1, others: 2, newsletters: 3, tags: [], coming: false });
   ipc.syncMailIfDue.mockResolvedValue(undefined);
   ipc.syncMailNow.mockResolvedValue(undefined);
@@ -955,5 +962,52 @@ describe("tags", () => {
     fireEvent.contextMenu(column().getByRole("button", { name: /^Boat/ }));
     await press("Hide Boat (tag)", "menuitem");
     expect(screen.queryByRole("list", { name: "Tags" })).toBeNull();
+  });
+});
+
+describe("tidying up a large inbox", () => {
+  const move = {
+    id: 5,
+    source_id: `mail:${SAM}`,
+    who: "at:shop.example",
+    name: "Corner Shop",
+    folder: 2,
+    state: "moving",
+    mails: 480,
+    moved: 120,
+    to_go: 360,
+    trouble: null,
+  };
+
+  it("is offered where PM may file, and says over the list how far it is", async () => {
+    await show();
+    await press("Tidy up");
+    expect(ipc.mailTidyPiles).toHaveBeenCalledWith(`mail:${SAM}`, 14);
+    await press("Close");
+    expect(screen.queryByRole("progressbar", { name: "Tidying up" })).toBeNull();
+    ipc.mailTidyMoves.mockResolvedValue([move]);
+    ipc.mailOverview.mockResolvedValue([account(SAM, 1), account(WORK, 11)]);
+    act(() => mail.changed());
+    const words = "Corner Shop: 120 of 480 moved to Travel";
+    const bar = await screen.findByRole("progressbar", { name: "Tidying up" });
+    expect(bar.getAttribute("aria-valuetext")).toBe(words);
+    await press(words);
+    expect(screen.getByRole("dialog", { name: "Tidy up" })).toBeTruthy();
+    cleanup();
+    ipc.mailOverview.mockResolvedValue([{ ...account(SAM, 1), can_file: false }]);
+    await show();
+    expect(screen.queryByRole("button", { name: "Tidy up" })).toBeNull();
+  });
+
+  it("hands a finished move on to a new rule", async () => {
+    ipc.mailTidyMoves.mockResolvedValue([{ ...move, state: "done", moved: 480, to_go: 0 }]);
+    await show();
+    await press("Tidy up");
+    await press("Do this with new mail too");
+    const rule = within(screen.getByRole("dialog", { name: "New rule" }));
+    expect(rule.getByRole<HTMLInputElement>("textbox", { name: "From" }).value).toBe(
+      "shop.example",
+    );
+    expect(rule.getByRole("button", { name: /Travel/ })).toBeTruthy();
   });
 });

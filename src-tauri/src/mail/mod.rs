@@ -51,6 +51,7 @@ pub mod letter;
 pub mod outbox;
 pub mod outlook;
 pub mod page;
+pub mod piles;
 pub mod provider_rules;
 pub mod rules;
 pub mod send;
@@ -60,6 +61,7 @@ pub mod smtp;
 pub mod store;
 pub mod sync;
 pub mod text;
+pub mod tidy;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -255,6 +257,8 @@ pub struct Runtime {
     filing: tokio::sync::Mutex<Option<filing::Kept>>,
     /// The rules at a provider change one at a time.
     ruling: tokio::sync::Mutex<()>,
+    /// The piles a person said yes to are moved one after the other.
+    tidying: tidy::Working,
     /// The drafts that are being sent, by their rows' ids.
     sending: Mutex<Vec<i64>>,
     /// The pages of the mails opened last.
@@ -672,6 +676,7 @@ pub fn spawn_scheduler(app: AppHandle) {
         loop {
             tokio::time::sleep(wait).await;
             filing::let_go(&app).await;
+            tidy::go(&app);
             // With no store open yet, look again soon.
             if look(&app, Trigger::Tick).is_some() {
                 wait = TICK;
@@ -928,7 +933,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 16] = [
+        const MAY: [&str; 17] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
@@ -940,6 +945,7 @@ mod tests {
             "commands/connectors.rs",
             "commands/mail_page.rs",
             "commands/mail_rules.rs",
+            "commands/mail_tidy.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",
@@ -961,7 +967,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_tags\b|\bmail_tagged\b|\bmail_rules\b|\bmail_ruled\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_tags\b|\bmail_tagged\b|\bmail_rules\b|\bmail_ruled\b|\bmail_tidying\b|\bmail_tidying_mails\b|\bmail_tidy_left\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -975,6 +981,9 @@ mod tests {
             if name == "db/mod.rs" {
                 // Its tests take a store back to before mail, which is all it may say of it.
                 source = source.replace("DROP TABLE mail_ruled;", "");
+                source = source.replace("DROP TABLE mail_tidying_mails;", "");
+                source = source.replace("DROP TABLE mail_tidying;", "");
+                source = source.replace("DROP TABLE mail_tidy_left;", "");
                 source = source.replace("DROP TABLE mail_rules;", "");
                 source = source.replace("ALTER TABLE mail_filings DROP COLUMN by_rule;", "");
                 source = source.replace("DROP TABLE mail_labels;", "");

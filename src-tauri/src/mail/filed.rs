@@ -278,6 +278,33 @@ pub struct Back {
     pub gone: usize,
 }
 
+impl Back {
+    /// Keep the first `most` mails, and say whether there were more.
+    pub fn only(&mut self, most: usize) -> bool {
+        let all: usize = self.groups.iter().map(|g| g.items.len()).sum();
+        let mut room = most;
+        for group in &mut self.groups {
+            group.items.truncate(room);
+            room -= group.items.len();
+        }
+        self.groups.retain(|g| !g.items.is_empty());
+        all > most
+    }
+}
+
+/// Whatever came of taking these back, they aren't asked for again.
+pub fn over(conn: &Connection, back: &Back) -> Result<()> {
+    for filing in back
+        .groups
+        .iter()
+        .flat_map(|g| &g.items)
+        .filter_map(|i| i.undoes)
+    {
+        conn.execute("UPDATE mail_filings SET undone = 1 WHERE id = ?1", [filing])?;
+    }
+    Ok(())
+}
+
 pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
     let rows: Vec<Row> = conn
         .prepare(
@@ -843,6 +870,27 @@ pub fn expected(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, Expected>
         }
     }
     Ok(out)
+}
+
+/// The folder PM expects the mail of each of these senders in, whatever its subject.
+pub fn folders_for(
+    conn: &Connection,
+    source_id: &str,
+    senders: &[(String, Option<String>)],
+) -> Result<Vec<Option<i64>>> {
+    let mut expecting = Expecting::new(conn);
+    senders
+        .iter()
+        .map(|(sender, list)| {
+            let known = Known {
+                source_id: source_id.to_string(),
+                sender: sender.clone(),
+                list: list.clone(),
+                key: String::new(),
+            };
+            Ok(expecting.of(known)?.guess.map(|g| g.folder))
+        })
+        .collect()
 }
 
 /// The read mail of the inboxes that PM expects in a folder, newest first.

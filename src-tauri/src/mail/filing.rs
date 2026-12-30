@@ -3,8 +3,9 @@
 
 //! Filing: the one place where PM changes a mailbox (INVARIANTS.md I-47). A mail goes to another folder
 //! of its account, a folder is made, and a press is taken back. Each of them is a press of the person's
-//! (`commands/mail_filing.rs`), or a rule they made and said yes to ([`rules`](super::rules)), which can move
-//! a mail and mark it read and no more. No model, mod or connected app calls this.
+//! (`commands/mail_filing.rs`), a pile of a large inbox they said yes to ([`tidy`](super::tidy)), or a rule
+//! they made and said yes to ([`rules`](super::rules)), which can move a mail and mark it read and no more. No
+//! model, mod or connected app calls this.
 //!
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
 //! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
@@ -289,10 +290,55 @@ pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
         let conn = state.conn()?;
         filed::groups(&conn, wanted)?
     };
-    let mut done = move_all(app, &mut kept, &groups, By::Person).await;
+    let mut done = move_all(app, &mut kept, &groups, By::Person, now()).await;
     let known: usize = groups.iter().map(|g| g.items.len()).sum();
     done.missing += wanted.len().saturating_sub(known);
     Ok(done)
+}
+
+/// File a part of a pile the person said yes to ([`tidy`](super::tidy)). All parts are one `press`.
+pub(super) async fn file_part(
+    app: &AppHandle,
+    epoch: u64,
+    wanted: &[Wanted],
+    press: i64,
+) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let groups = {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        filed::groups(&conn, wanted)?
+    };
+    Ok(move_all(app, &mut kept, &groups, By::Person, press).await)
+}
+
+/// Take a part of a press back, and say whether there is more of it. What isn't found counts as missing, and
+/// isn't asked for again.
+pub(super) async fn undo_part(
+    app: &AppHandle,
+    epoch: u64,
+    press: i64,
+    most: usize,
+) -> Result<(Filed, bool)> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let mut back = {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        filed::groups_back(&conn, press)?
+    };
+    let more = back.only(most);
+    let mut done = move_all(app, &mut kept, &back.groups, By::Person, press).await;
+    if done.stopped.is_none() {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        filed::over(&conn, &back)?;
+    }
+    if !more {
+        done.missing += back.gone + back.stuck;
+    }
+    Ok((done, more))
 }
 
 /// File mails because a rule says so. PM doesn't learn from it where the person puts such mail: it lies there,
@@ -304,7 +350,7 @@ pub(super) async fn file_by_rule(app: &AppHandle, wanted: &[Wanted], by: By) -> 
         let conn = state.conn()?;
         filed::groups(&conn, wanted)?
     };
-    let done = move_all(app, &mut kept, &groups, by).await;
+    let done = move_all(app, &mut kept, &groups, by, now()).await;
     if let Some(press) = done.press {
         let conn = state.conn()?;
         filed::was_a_rule(&conn, press)?;
@@ -417,7 +463,7 @@ pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
         let conn = state.conn()?;
         filed::groups_back(&conn, press)?
     };
-    let mut done = move_all(app, &mut kept, &back.groups, By::Person).await;
+    let mut done = move_all(app, &mut kept, &back.groups, By::Person, now()).await;
     done.press = None;
     done.missing += back.gone;
     if back.stuck > 0 && done.stopped.is_none() {
@@ -428,8 +474,18 @@ pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
     Ok(done)
 }
 
-async fn move_all(app: &AppHandle, kept: &mut Option<Kept>, groups: &[Group], by: By) -> Filed {
-    let press = Utc::now().timestamp_millis();
+/// The number of a new press.
+fn now() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+async fn move_all(
+    app: &AppHandle,
+    kept: &mut Option<Kept>,
+    groups: &[Group],
+    by: By,
+    press: i64,
+) -> Filed {
     let mut done = Filed::default();
     let mut accounts: Vec<&str> = groups.iter().map(|g| g.source_id.as_str()).collect();
     accounts.sort_unstable();

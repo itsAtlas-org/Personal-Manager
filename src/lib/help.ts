@@ -120,6 +120,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Sort what you've read",
     body: "Everything in your inboxes that you've read and PM has a folder for, up to 200 at a time. Untick what should stay, change a folder where PM is wrong, then move the lot with one press. Mail PM isn't sure about isn't in the list. Undo puts all of it back.",
   },
+  "mail-tidy": {
+    title: "Tidy up",
+    body: "For an inbox that got too full. PM puts its mail into groups by who sent it, counting on this computer with no AI, and names a folder for each: the one such mail went to before, or a new one. Open a group to see its mails and untick what should stay. Nothing moves before you press Move, and then only that group. Mail that you flagged, that waits for your answer, or that is newer than you say stays out. PM moves a hundred mails at a time and goes on by itself, also after you closed it in between. Undo puts the whole group back, for a week. Nothing is ever deleted.",
+  },
   "mail-open": {
     title: "Reading a mail",
     body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting.",

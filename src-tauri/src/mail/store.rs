@@ -17,6 +17,7 @@ mod outlook;
 mod rules;
 mod tags;
 mod threads;
+mod tidy;
 mod waiting;
 
 use std::collections::{HashMap, HashSet};
@@ -36,6 +37,7 @@ pub use outlook::*;
 pub use rules::*;
 pub use tags::*;
 pub use threads::*;
+pub use tidy::*;
 pub use waiting::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.

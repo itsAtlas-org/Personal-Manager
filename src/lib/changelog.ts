@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.359.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Tidy up in Mail: PM groups a full inbox by sender and moves each group to a folder once you say yes. You can stop it, go on later, and undo a group for a week.",
+    ],
+  },
+  {
     version: "3.358.0-alpha",
     date: "2026-12-30",
     highlights: [

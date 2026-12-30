@@ -25,6 +25,7 @@ const ipc = vi.hoisted(() => ({
   expectedMailFolders: vi.fn(),
   mailDrafts: vi.fn(async () => []),
   mailReadyToFile: vi.fn(),
+  mailTidyMoves: vi.fn(async () => []),
   mailLists: vi.fn(async () => ({ you: 0, others: 0, newsletters: 0, tags: [], coming: false })),
   linkGoogleMail: vi.fn(),
 }));

@@ -59,6 +59,8 @@ const ASKS = { gmail: "Google", outlook: "Microsoft", icloud: "Apple" };
 interface Props {
   accounts: readonly MailAccount[];
   tags: readonly MailTag[];
+  /** One to begin with, for the person to look over. */
+  first?: RuleForm | null;
   onClose: () => void;
   /** A tag or a folder was made, or a rule changed what mail is where. */
   onChanged: () => void;
@@ -66,10 +68,10 @@ interface Props {
   onDid: (done: MailFiled, folder: string | null, archived: boolean) => void;
 }
 
-export function MailRules({ accounts, tags, onClose, onChanged, onDid }: Props) {
+export function MailRules({ accounts, tags, first, onClose, onChanged, onDid }: Props) {
   const [rules, setRules] = useState<MailRule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<RuleForm | null>(null);
+  const [form, setForm] = useState<RuleForm | null>(first ?? null);
   const [theirs, setTheirs] = useState<Record<string, MailRuleThere[] | string>>({});
   const accountOf = (id: string) => accounts.find((a) => a.source_id === id);
 

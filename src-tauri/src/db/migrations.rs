@@ -2687,6 +2687,37 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE mail_rules ADD COLUMN at_provider INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE mail_rules ADD COLUMN there TEXT;  -- the provider's id for it, NULL = off, or it runs in PM
     "#,
+    // v95: tidying up a large inbox (`mail/store/tidy.rs`, I-47): the piles the person said yes to, the mails
+    // of each that are still to go, and the piles they left alone. A mail that goes from PM's copy goes from
+    // its pile. Three new tables and an index, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_tidying (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        who       TEXT NOT NULL,              -- piles::Pile::who
+        name      TEXT NOT NULL,              -- what the pile was called
+        folder_id INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        press     INTEGER NOT NULL,           -- mail_filings.press of all of it
+        state     TEXT NOT NULL,              -- tidy::State
+        mails     INTEGER NOT NULL,           -- how many it was for
+        tries     INTEGER NOT NULL DEFAULT 0, -- how often in a row it couldn't go on
+        trouble   TEXT,                       -- why, in PM's own words
+        at        TEXT NOT NULL               -- when it began, or was done
+    );
+    CREATE TABLE mail_tidying_mails (
+        move INTEGER NOT NULL REFERENCES mail_tidying(id) ON DELETE CASCADE,
+        mail INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+        PRIMARY KEY (move, mail)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_tidying_mails_mail ON mail_tidying_mails(mail);
+    CREATE TABLE mail_tidy_left (
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        who       TEXT NOT NULL,
+        PRIMARY KEY (source_id, who)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2790,6 +2821,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_tidying_mails;
+             DROP TABLE mail_tidying;
+             DROP TABLE mail_tidy_left;
              DROP TABLE mail_ruled;
              DROP TABLE mail_rules;
              ALTER TABLE mail_filings DROP COLUMN by_rule;
@@ -3126,7 +3160,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 94,
+            version, 95,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3180,7 +3214,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, and those that run at the provider v94)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6687,6 +6721,20 @@ mod tests {
         assert_eq!(sql.matches("ALTER TABLE MAIL_RULES ADD COLUMN").count(), 2);
         assert_eq!(sql.matches(';').count(), 2);
         assert!(sql.contains("AT_PROVIDER INTEGER NOT NULL DEFAULT 0"));
+    }
+
+    #[test]
+    fn the_tidying_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mail_tidying "))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
     }
 
     #[test]
