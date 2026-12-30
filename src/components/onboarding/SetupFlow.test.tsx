@@ -22,6 +22,8 @@ const { world } = vi.hoisted(() => ({
     switchOn: false,
     /** Whether an OpenRouter key is kept, where that differs from the chat model having a key. */
     openRouterKey: null as boolean | null,
+    /** iCloud Drive's folder on this computer. */
+    icloud: { system: "macos", path: null } as { system: string; path: string | null },
     /** The projects PM holds. */
     projects: [] as Record<string, unknown>[],
     /** A command that fails the next time it is called. */
@@ -58,6 +60,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       },
       list_local_folders: () => [],
       list_ics_feeds: () => [],
+      icloud_drive: () => world.icloud,
       add_local_folder: () => "key-1",
       list_project_overviews: () => world.projects,
     };
@@ -89,6 +92,7 @@ beforeEach(() => {
   world.openRouterKey = null;
   world.failOnce = null;
   world.projects = [];
+  world.icloud = { system: "macos", path: null };
   world.status.has_cloud_key = false;
   world.status.local_configured = false;
 });
@@ -192,6 +196,32 @@ describe("a first run", () => {
       "sync_local_folder",
       "set_onboarding_done",
     ]);
+  });
+
+  it("offers iCloud Drive where this computer has it, and adds it at the end", async () => {
+    world.icloud = { system: "macos", path: "/home/sam/iCloudDrive" };
+    const onDone = await open();
+    await next();
+    press("Add iCloud Drive");
+    expect(await screen.findByText("iCloud Drive, added when you finish")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add iCloud Drive" })).toBeNull();
+    expect(writes()).toEqual([]);
+    await next();
+    pick("Nobody yet");
+    await next();
+    await next();
+    await finish(onDone);
+    expect(world.calls.find((c) => c.cmd === "add_local_folder")?.args.path).toBe(
+      "/home/sam/iCloudDrive",
+    );
+  });
+
+  it("says why iCloud Drive isn't offered", async () => {
+    world.icloud = { system: "linux", path: null };
+    await open();
+    await next();
+    expect(screen.getByText(/iCloud Drive can’t be read on Linux/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add iCloud Drive" })).toBeNull();
   });
 
   it("keeps the answers on the way back", async () => {

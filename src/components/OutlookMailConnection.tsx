@@ -13,11 +13,12 @@ import type { MailAccount } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { mailTile } from "./connectors/tiles";
+import { mailSync, mailTile } from "./connectors/tiles";
+import { MailSync } from "./connectors/SyncButton";
 import { useOnBoard } from "./connectors/board";
 import {
   AddByBrowser,
-  PartFoot,
+  PartBar,
   ServiceParts,
   SignInFirst,
   type AccountPart,
@@ -86,6 +87,7 @@ export function OutlookMailConnection({
               : null,
           lastSync: newest(linked.map((a) => a.last_synced_at)),
           syncing: linked.some((a) => a.live.reading),
+          syncs: linked.flatMap((a) => mailSync(a) ?? []),
         },
   );
 
@@ -97,8 +99,9 @@ export function OutlookMailConnection({
       : accounts.map((a) => ({
           account: a.address,
           ...mailTile(a),
+          sync: mailSync(a),
           body: (
-            <PartFoot
+            <PartBar
               status={
                 <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                   {a.needs_reconnect
@@ -117,6 +120,7 @@ export function OutlookMailConnection({
                   {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
                 </Button>
               )}
+              <MailSync account={a} disabled={busy !== null} />
               <Button
                 variant="tertiary"
                 size="sm"
@@ -126,7 +130,7 @@ export function OutlookMailConnection({
               >
                 Remove
               </Button>
-            </PartFoot>
+            </PartBar>
           ),
         }));
 

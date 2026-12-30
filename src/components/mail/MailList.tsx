@@ -13,7 +13,7 @@ import {
   subjectWords,
   whereWords,
 } from "../../lib/mail";
-import { starWord } from "../../lib/mailFolders";
+import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailRow } from "../../lib/types";
 import { Button } from "../ui";
@@ -44,7 +44,7 @@ interface Props {
   loadingMore: boolean;
   now: Date;
   /** The folder a mail that was read is expected in, and why. */
-  folderFor: (row: MailRow) => { name: string; why: string } | null;
+  folderFor: (row: MailRow) => { name: string; title: string } | null;
   onFile: (row: MailRow) => void;
   onOpen: (row: MailRow) => void;
   onMore: () => void;
@@ -138,9 +138,12 @@ export function MailList(p: Props) {
                       </span>
                     )}
                     {labels.length > 0 && (
-                      <span className="min-w-0 truncate rounded-full border border-ink4 px-1.5 text-ink3">
+                      <span
+                        title={labels.join(", ")}
+                        className="min-w-0 truncate rounded-full border border-ink4 px-1.5 text-ink3"
+                      >
                         <span className="sr-only">Labels: </span>
-                        {labels.join(", ")}
+                        {labels.map(folderEnd).join(", ")}
                       </span>
                     )}
                     <span className="ml-auto shrink-0 text-ink3">{marks}</span>
@@ -150,12 +153,12 @@ export function MailList(p: Props) {
               {folder && (
                 <Button
                   size="xs"
-                  title={folder.why}
+                  title={folder.title}
                   aria-label={`Move ${subjectWords(m.subject)} to ${folder.name}`}
                   onClick={() => p.onFile(m)}
                   className="max-w-[8rem] shrink-0 self-center truncate"
                 >
-                  To {folder.name}
+                  To {folderEnd(folder.name)}
                 </Button>
               )}
             </div>

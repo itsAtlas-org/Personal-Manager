@@ -642,7 +642,7 @@ pub async fn contacts_sync_status(
 }
 
 /// Read what is due from Google now, for one account or every one, and answer with the state it left.
-/// A pass already running is not started twice: the answer is the state as it stands.
+/// Waits its turn behind a pass that is already running.
 #[tauri::command]
 pub async fn sync_contacts_now(
     window: tauri::Window,
@@ -651,12 +651,7 @@ pub async fn sync_contacts_now(
 ) -> Result<Vec<contacts_sync::status::AccountStatus>> {
     require_people_main_window(&window)?;
     let only = email.map(|e| contacts_accounts::key_of(&e));
-    contacts_sync::run_accounts(
-        &app,
-        only.as_deref().map(Acct::google),
-        contacts_sync::Trigger::Manual,
-    )
-    .await;
+    contacts_sync::read_now(&app, only.as_deref().map(Acct::google)).await;
     read_sync_status(&app)
 }
 

@@ -12,5 +12,8 @@
   <!-- The same for what the Mac plays (src/speech/system_sound/macos.rs). Without it there is only silence. -->
   <key>NSAudioCaptureUsageDescription</key>
   <string>PM records what your Mac plays only while it records a meeting, so that the others in an online call are written down too.</string>
+  <!-- What macOS shows when it asks whether PM may read iCloud Drive, or another cloud folder. -->
+  <key>NSFileProviderDomainUsageDescription</key>
+  <string>PM reads the files in the folders you add, so you can search them and ask about them.</string>
 </dict>
 </plist>

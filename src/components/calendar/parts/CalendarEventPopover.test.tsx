@@ -37,6 +37,10 @@ vi.mock("../../../lib/ipc", () => ({
   eventProject: () => new Promise(() => {}),
   setEventProject: () => new Promise(() => {}),
   onEventProjectsChanged: async () => () => {},
+  // Who is on it in PM (PeopleOnEvent.test.tsx): no answer, so nothing shows.
+  eventKept: () => new Promise(() => {}),
+  onEventKeptChanged: async () => () => {},
+  onPeopleChanged: async () => () => {},
 }));
 
 // The description is untrusted provider text and renders through the real sanitising boundary in the

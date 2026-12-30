@@ -79,6 +79,8 @@ beforeEach(() => {
   ipc.known.onEventProjectsChanged = listens(() => changed);
   ipc.known.onCalendarSynced = listens(() => synced);
   ipc.known.setEventProject = vi.fn(async () => ({}));
+  // Who is on it in PM has its own tests (PeopleOnEvent.test.tsx): no answer, so nothing shows.
+  ipc.known.eventKept = vi.fn(() => new Promise(() => {}));
   ipc.known.calendarOverview = vi.fn(async () => ({
     calendars: [{ id: "google-home", name: "Home", provider: "google" }],
   }));

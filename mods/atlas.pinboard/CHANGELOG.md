@@ -3,11 +3,18 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
-## 1.4.0
+## 1.5.0
 
 - Speak instead of typing. With the Voice mod on, the microphone is on every text box of the board (notes,
   titles, lists and timelines), and its shortcut works here too. PM listens; the Pinboard gets the words.
 - Needs a PM with mod API 1.9.
+
+## 1.4.0
+
+- The cards wear the same colours in every look again, light and dark: the ones they had before the looks
+  came. "Standard colours", at the top of the Pinboard, turns that off for a look's own colours.
+- In Skylight's own colours, the notes no longer all come out the same grey in the dark, and are clearer
+  in the light.
 
 ## 1.3.0
 

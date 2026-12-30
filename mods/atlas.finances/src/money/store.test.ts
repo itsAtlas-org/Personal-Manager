@@ -221,6 +221,29 @@ describe("what is brought in from a calendar", () => {
     expect(store.get().notice).toBe("2 were here already.");
   });
 
+  it("waits for the list to be read when it comes with the tab's first moment", async () => {
+    const pm = await memoryPm({
+      seed: { subscriptions: { v: 1, items: [sub({ source: "music@example.com" })] } },
+    });
+    let ids = 0;
+    store = createMoneyStore({
+      today: () => "2026-12-20",
+      newId: () => `new${++ids}`,
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    const started = store.start();
+    store.bringIn([event()]);
+    store.bringIn([event({ source: "music@example.com" })]);
+    await started;
+    await settled(pm);
+    expect(store.get().waiting).toEqual([{ id: "new1", ...event() }]);
+    expect(waiting(pm)).toEqual({ v: 1, items: [{ id: "new1", ...event() }] });
+    // One alone that is there already is said too.
+    store.bringIn([event()]);
+    expect(store.get().notice).toBe("That event is here already.");
+  });
+
   it("keeps one whose draft can't be kept, and drops one that is left out", async () => {
     const pm = await open();
     store.bringIn([event()]);
