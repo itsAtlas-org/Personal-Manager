@@ -39,6 +39,7 @@ pub struct Lists {
     pub others: usize,
     /// Of the newsletters, the unread ones.
     pub newsletters: i64,
+    pub tags: Vec<super::TagRow>,
     /// PM still asks which of the mail it has belongs together.
     pub coming: bool,
 }
@@ -61,6 +62,7 @@ pub fn lists(conn: &Connection, now: DateTime<Utc>) -> Result<Lists> {
         you: count(Waiting::You),
         others: count(Waiting::Others),
         newsletters,
+        tags: super::tags(conn)?,
         coming,
     })
 }

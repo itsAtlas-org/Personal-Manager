@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.356.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put your own tags on mail, the same for all your accounts. A tag stays on its mail when you file it somewhere else.",
+      "Tags are PM's own, so Gmail, Outlook and iCloud don't show them.",
+    ],
+  },
+  {
     version: "3.355.0-alpha",
     date: "2026-12-30",
     highlights: [

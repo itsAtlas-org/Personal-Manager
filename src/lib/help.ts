@@ -96,6 +96,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Waiting and newsletters",
     body: "PM works these lists out by plain rules on this computer, with no AI. Waiting on you: the last mail of a conversation is from a person, is addressed to you and asks something, such as a question. Waiting on others: you wrote last and asked. Both look at the last 60 days and only at what the sender wrote, not at what they quote. PM can be wrong: Not waiting on an open mail takes the conversation off until a newer mail comes in it, and an answer does so by itself. Newsletters has the mail you could unsubscribe from. The mail stays where it is, in your mailbox too. Right-click a list to hide it.",
   },
+  "mail-tags": {
+    title: "Tags",
+    body: "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
+  },
   "mail-list": {
     title: "The mail list",
     body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",

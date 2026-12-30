@@ -28,6 +28,7 @@ const opened = (id = 7): OpenedMail => ({
       source_id: "mail:sam@icloud.com",
       folder: "Inbox",
       labels: [],
+      tags: [],
       from: { name: "Pier 4", address: "news@pier4.example" },
       to: [],
       subject: "The room is yours",
@@ -96,6 +97,7 @@ async function show(mail = opened(), wordsOnly = false) {
         others={false}
         wordsOnly={wordsOnly}
         onWordsOnly={onWordsOnly}
+        onUntag={vi.fn()}
         onUnread={() => {}}
         onRetry={() => {}}
       />

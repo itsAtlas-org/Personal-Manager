@@ -313,6 +313,7 @@ fn the_tab_lists_them_and_counts_them() {
             you: 1,
             others: 1,
             newsletters: 1,
+            tags: Vec::new(),
             coming: false
         }
     );

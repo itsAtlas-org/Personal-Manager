@@ -2632,6 +2632,23 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source_id, thread)
     ) WITHOUT ROWID;
     "#,
+    // v92: the person's own tags on mail (`mail/store/tags.rs`, I-47). A mail is named by its own id and not by
+    // its row, which is a new one once it moves or is read again. Two new tables and an index, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_tags (
+        id   INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL COLLATE NOCASE UNIQUE
+    );
+    CREATE TABLE mail_tagged (
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        mail      TEXT NOT NULL,  -- tags::KEY
+        tag_id    INTEGER NOT NULL REFERENCES mail_tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (source_id, mail, tag_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_tagged_tag ON mail_tagged(tag_id);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2735,6 +2752,8 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_tagged;
+             DROP TABLE mail_tags;
              DROP TABLE mail_not_waiting;
              DROP INDEX idx_mail_messages_thread;
              ALTER TABLE mail_messages DROP COLUMN thread;
@@ -3066,7 +3085,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 91,
+            version, 92,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3119,7 +3138,7 @@ mod tests {
              who a relation is is v85, usage_log's speech kind is v86, \
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
-             and which mails are one conversation is v91)"
+             which mails are one conversation is v91, and the person's tags on mail are v92)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6590,6 +6609,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_not_waiting"), 0);
+    }
+
+    /// Tags on mail: two new tables, and nothing that exists is touched.
+    #[test]
+    fn the_mail_tags_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mail_tags"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
     }
 
     /// The step only creates its table and its two indexes: nothing existing is changed.

@@ -2215,6 +2215,9 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   mailbox nothing. "Not waiting" is remembered in PM only (`mail_not_waiting`, in no backup or export). Which mails are one
   conversation is what Gmail and Outlook say, and for iCloud the ids in the mails' headers
   (`mail/store/threads.rs`), so what a stranger writes there can at most put a mail in the wrong conversation.
+- **Tags are the person's own words, kept in PM only** (`mail/store/tags.rs`, `mail_tags` and `mail_tagged`, in no
+  backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
+  Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.
 - **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch the four tables of a mailbox's copy**, but for the line that takes them out of a
   backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get

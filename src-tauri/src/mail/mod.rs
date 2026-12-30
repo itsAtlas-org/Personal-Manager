@@ -766,6 +766,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("shown.rs", shipped(include_str!("shown.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
         ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
+        ("store/tags.rs", shipped(include_str!("store/tags.rs"))),
         (
             "store/threads.rs",
             shipped(include_str!("store/threads.rs")),
@@ -937,7 +938,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_tags\b|\bmail_tagged\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -952,6 +953,8 @@ mod tests {
                 // Its tests take a store back to before mail, which is all it may say of it.
                 source = source.replace("DROP TABLE mail_labels;", "");
                 source = source.replace("DROP TABLE mail_not_waiting;", "");
+                source = source.replace("DROP TABLE mail_tagged;", "");
+                source = source.replace("DROP TABLE mail_tags;", "");
                 source = source.replace("ALTER TABLE mail_messages DROP COLUMN thread;", "");
                 source = source.replace("DROP TABLE mail_messages;", "");
                 source = source.replace("DROP TABLE mail_folders;", "");

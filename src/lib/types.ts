@@ -2026,14 +2026,23 @@ export type MailScope =
   /** The conversations in which somebody waits, by the last mail of each. */
   | { kind: "waiting"; list: "you" | "others" }
   /** What came through a mailing list. */
-  | { kind: "newsletters" };
+  | { kind: "newsletters" }
+  /** What has a tag of the person's. */
+  | { kind: "tag"; id: number };
 
-/** The numbers beside the lists PM makes itself. */
+export interface MailTag {
+  id: number;
+  name: string;
+}
+
+/** The lists PM keeps itself: how much is in each, and the person's tags. */
 export interface MailLists {
   you: number;
   others: number;
   /** The unread ones. */
   newsletters: number;
+  /** By name, each with how many mails have it and how many of them are unread. */
+  tags: (MailTag & { mails: number; unread: number })[];
   /** PM still asks which of the mail it has belongs together. */
   coming: boolean;
 }
@@ -2051,6 +2060,8 @@ export interface MailRow {
   folder: string;
   /** The user's own Gmail labels on it. */
   labels: string[];
+  /** And their tags, which are PM's own. */
+  tags: MailTag[];
   from: MailParty;
   /** Of what the person sent or has a draft of, whom it is to: the first few. Of other mail, nobody. */
   to: MailParty[];

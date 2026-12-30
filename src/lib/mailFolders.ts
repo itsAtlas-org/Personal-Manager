@@ -185,6 +185,7 @@ export function stillComing(scope: MailScope, accounts: readonly MailAccount[]):
         case "everything":
         case "waiting":
         case "newsletters":
+        case "tag":
           return a.folders.some((f) => f.coming);
       }
     });
@@ -203,6 +204,7 @@ export const sameScope = (a: MailScope | null, b: MailScope | null): boolean =>
   b !== null &&
   a.kind === b.kind &&
   (a.kind !== "folder" || (b.kind === "folder" && a.id === b.id)) &&
+  (a.kind !== "tag" || (b.kind === "tag" && a.id === b.id)) &&
   (a.kind !== "waiting" || (b.kind === "waiting" && a.list === b.list)) &&
   (a.kind !== "role" || (b.kind === "role" && a.role === b.role)) &&
   (a.kind !== "flagged" || (b.kind === "flagged" && a.source_id === b.source_id));
