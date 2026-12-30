@@ -539,7 +539,7 @@ pub struct Watch {
 }
 
 pub fn list(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Watch>> {
-    let since = stamp(now - chrono::TimeDelta::days(FRESH_DAYS));
+    let since = fresh_since(now);
     let mut stmt = conn.prepare(
         "SELECT w.id, w.kind, w.name, w.key, \
                 (SELECT count(*) FROM watched_documents d WHERE d.watch_id = w.id), \
@@ -613,6 +613,83 @@ pub fn shown(conn: &Connection, watch: i64, most: usize) -> Result<Vec<Shown>> {
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+// --- for the line of the day ([`super::pick`]) ---
+
+/// An entry, with where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub id: i64,
+    pub entry: Entry,
+    pub fresh: bool,
+    /// The name of its document, and the document while PM has it.
+    pub place: String,
+    pub document: Option<i64>,
+}
+
+const FOUND: &str = "SELECT e.*, d.name AS stands_in, d.key AS document_key, \
+                            coalesce(e.found_at >= ?1, 0) AS fresh \
+                       FROM watched_entries e JOIN watched_documents d ON d.id = e.document_id";
+
+fn found(conn: &Connection, r: &SqlRow) -> Result<Found> {
+    let key: String = r.get("document_key")?;
+    Ok(Found {
+        id: r.get("id")?,
+        entry: entry_of(r)?,
+        fresh: r.get("fresh")?,
+        place: r.get("stands_in")?,
+        document: source::row(conn, &key)?.map(|row| row.id),
+    })
+}
+
+fn fresh_since(now: DateTime<Utc>) -> String {
+    stamp(now - chrono::TimeDelta::days(FRESH_DAYS))
+}
+
+/// One entry, while it is kept.
+pub fn entry(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<Option<Found>> {
+    let mut stmt = conn.prepare(&format!("{FOUND} WHERE e.id = ?2"))?;
+    let mut rows = stmt.query(params![fresh_since(now), id])?;
+    rows.next()?.map(|r| found(conn, r)).transpose()
+}
+
+/// Entries that `wanted` takes: at most `new` of those found in the last days, the last found first, and then
+/// at most `old` others of documents that are lists of entries, in an order that `seed` decides. Other
+/// documents have headings and paragraphs, and an old one of those says nothing by itself.
+pub fn entries_for_a_day(
+    conn: &Connection,
+    now: DateTime<Utc>,
+    seed: i64,
+    (new, old): (usize, usize),
+    mut wanted: impl FnMut(&Entry) -> Result<bool>,
+) -> Result<Vec<Found>> {
+    let since = fresh_since(now);
+    let mut out = Vec::new();
+    let mut take = |sql: &str, seed: i64, most: usize| -> Result<()> {
+        let mut stmt = conn.prepare(&format!("{FOUND} {sql}"))?;
+        let mut rows = stmt.query(params![since, seed])?;
+        let most = out.len() + most;
+        while out.len() < most {
+            let Some(row) = rows.next()? else { break };
+            if wanted(&entry_of(row)?)? {
+                out.push(found(conn, row)?);
+            }
+        }
+        Ok(())
+    };
+    take(
+        "WHERE e.found_at >= ?1 AND ?2 = ?2 ORDER BY e.found_at DESC, e.document_id, e.place",
+        seed,
+        new,
+    )?;
+    take(
+        "WHERE coalesce(e.found_at, '') < ?1 AND d.layout = 'entries' \
+         ORDER BY (e.id * ?2) % 2147483647, e.id",
+        seed,
+        old,
+    )?;
+    Ok(out)
 }
 
 #[cfg(test)]

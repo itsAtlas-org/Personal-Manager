@@ -253,17 +253,6 @@ pub struct Ask {
     pub summary: String,
 }
 
-/// The line along the top of Focus today, if there is one.
-#[tauri::command]
-pub async fn focus_strip(webview: Webview) -> ModsResult<Option<strip::Shown>> {
-    blocking(&webview, |app| {
-        let conn = app.store().conn().map_err(ModsError::internal)?;
-        let day = crate::clock::today_sql_in(crate::commands::resolve_zone(&conn));
-        strip::today(&conn, app.engine_sealed(), &day).map_err(ModsError::internal)
-    })
-    .await
-}
-
 /// The mods' panels on Focus.
 #[tauri::command]
 pub async fn focus_panels(webview: Webview) -> ModsResult<Vec<Panel>> {

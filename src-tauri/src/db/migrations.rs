@@ -2491,6 +2491,19 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_watched_entries_found ON watched_entries(found_at DESC) WHERE found_at IS NOT NULL;
     "#,
+    // v84: which lines were on top of Focus, and which the person sent away (#1514, `focus_shown`, the only
+    // code that touches this). By a hash, so it says of no line what it said. One new table, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE focus_shown (
+        key      TEXT PRIMARY KEY,               -- focus_shown::key_of
+        shown_on TEXT,                           -- the last day it was PM's line of the day
+        again_on TEXT,                           -- "Later": the day it may be back, NULL = not sent away
+        never    INTEGER NOT NULL DEFAULT 0      -- "Don't show again"
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2612,6 +2625,7 @@ mod tests {
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
              DROP TABLE mod_focus_lines;
+             DROP TABLE focus_shown;
              DROP TABLE watched_entries;
              DROP TABLE watched_documents;
              DROP TABLE watches;
@@ -2915,7 +2929,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 83,
+            version, 84,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2964,7 +2978,7 @@ mod tests {
              what the assistant suggested and changed is v76; \
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
              which mail was filed where is v80, the lines a mod puts on Focus are v82, \
-             what the person watches is v83)"
+             what the person watches is v83, which lines Focus showed is v84)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6280,6 +6294,20 @@ mod tests {
             "INSERT ",
             "GUARD:ALLOW",
         ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What Focus showed is one new table.
+    #[test]
+    fn the_focus_shown_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE focus_shown"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches(" TABLE ").count(), 1);
+        for forbidden in ["UPDATE ", "ALTER ", "DELETE ", "DROP ", "INSERT "] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
     }

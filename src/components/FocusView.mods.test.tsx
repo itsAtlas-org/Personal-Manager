@@ -7,13 +7,17 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FocusModPanel, FocusStripLine } from "../lib/types";
+import type { AssistantEntry, FocusModPanel, FocusStripLine } from "../lib/types";
 
 const ipc = vi.hoisted(() => ({
   focusPanels: vi.fn(),
   focusStrip: vi.fn(),
   openFocusLine: vi.fn(),
   onFocusPanelsChanged: vi.fn(),
+  sendFocusLineAway: vi.fn(),
+  focusPickTask: vi.fn(),
+  decideAssistantChanges: vi.fn(),
+  openUrl: vi.fn(async () => {}),
 }));
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -44,6 +48,7 @@ import {
   resetFocusViewPrefs,
 } from "../lib/focusPrefs";
 import { ModRowsContext } from "../lib/modRows";
+import { useTargetOpener } from "../lib/targets";
 import { ThemeProvider } from "../theme";
 import { FocusView } from "./FocusView";
 import { mod } from "./mods/modFixtures";
@@ -197,6 +202,8 @@ describe("the line of the day", () => {
   const quote: FocusStripLine = {
     from: { mod_id: "acme.news", label: "Quotes", tab: "News" },
     line: { id: "q", text: "A <i>plain</i> thought", detail: "Someone", site: null },
+    key: "k",
+    pick: null,
   };
   const strip = () => screen.queryByRole("region", { name: "Line of the day" });
   const show = (line: FocusStripLine | null) => {
@@ -211,7 +218,7 @@ describe("the line of the day", () => {
     expect(bar.textContent).toMatch(/^A <i>plain<\/i> thoughtSomeone.*From.*Acme News/);
     const first = document.querySelector("[data-focus-panel]")!;
     expect(bar.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(within(bar).getByRole("button"));
+    fireEvent.click(within(bar).getByRole("button", { name: /thought/ }));
     expect(onOpenMod).toHaveBeenCalledWith("mod:acme.news");
     await show(null);
     expect(strip()).toBeNull();
@@ -225,17 +232,115 @@ describe("the line of the day", () => {
     });
     await mount();
     await act(async () => {
-      fireEvent.click(within(strip()!).getByRole("button"));
+      fireEvent.click(within(strip()!).getByRole("button", { name: /thought/ }));
     });
     expect(ipc.openFocusLine).toHaveBeenCalledWith("acme.news", "q", null);
     expect(screen.getByText(/Open https:\/\/example\.com/)).toBeTruthy();
   });
 
-  it("can be PM's own, which nobody is named for", async () => {
-    ipc.focusStrip.mockResolvedValue({ from: null, line: quote.line });
+  const picked: FocusStripLine = {
+    from: null,
+    line: { id: "k", text: "Try <b>this</b>", detail: "It says so.", site: "example.org" },
+    key: "k",
+    pick: {
+      why: "",
+      check: "By hand.",
+      source: "A list.",
+      place: "Ideas",
+      document: "#pm-open/document/3",
+      link: "https://example.org/a",
+    },
+  };
+  const suggested: AssistantEntry = {
+    id: 5,
+    batch: 1,
+    origin: { from: "pick", conversation: null, message: null },
+    said: "The line of the day",
+    small: false,
+    state: "proposed",
+    change: {
+      kind: "add_task",
+      title: "Try <b>this</b>",
+      why: null,
+      project: null,
+      milestone_id: null,
+      do_start: null,
+      do_end: null,
+      deadline: null,
+    },
+    about: "Try <b>this</b>",
+    project: null,
+    fields: [],
+    becomes: null,
+    reason: "",
+    based_on: ["Ideas"],
+    since: [],
+    at: "2026-12-30T10:00:00.000Z",
+    undone_at: null,
+  };
+  const press = (name: string) =>
+    act(async () => fireEvent.click(within(strip()!).getByRole("button", { name })));
+
+  it("can be PM's pick, which shows what its entry says of itself and opens its address", async () => {
+    ipc.focusStrip.mockResolvedValue(picked);
     await mount();
-    expect(strip()!.textContent).toBe("A <i>plain</i> thoughtSomeone");
-    expect(within(strip()!).queryByRole("button")).toBeNull();
+    expect(strip()!.textContent).toMatch(
+      /^Try <b>this<\/b>It says so\.Check: By hand\. · Source: A list\. · From Ideas/,
+    );
+    await press("Open");
+    expect(ipc.openUrl).toHaveBeenCalledWith("https://example.org/a");
+    expect(ipc.openFocusLine).not.toHaveBeenCalled();
+  });
+
+  it("opens the document where the entry has no address, and nothing where that is gone", async () => {
+    const open = vi.fn();
+    const Opener = () => (useTargetOpener(open), null);
+    render(<Opener />);
+    ipc.focusStrip.mockResolvedValue({ ...picked, pick: { ...picked.pick!, link: null } });
+    await mount();
+    await press("Open");
+    expect(open).toHaveBeenCalledWith("#pm-open/document/3");
+    await show({ ...picked, pick: { ...picked.pick!, link: null, document: null } });
+    expect(within(strip()!).queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
+  it("goes for a week or for good, with Undo even when nothing takes its place", async () => {
+    ipc.focusStrip.mockResolvedValue(picked);
+    ipc.sendFocusLineAway.mockResolvedValue(undefined);
+    await mount();
+    await press("Later");
+    expect(ipc.sendFocusLineAway).toHaveBeenLastCalledWith("k", "later");
+    await press("Don't show again");
+    expect(ipc.sendFocusLineAway).toHaveBeenLastCalledWith("k", "for_good");
+    await show(null);
+    expect(strip()).toBeNull();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Undo: It won't be shown again." })),
+    );
+    expect(ipc.sendFocusLineAway).toHaveBeenLastCalledWith("k", "back");
+  });
+
+  it("says so when it couldn't be sent away", async () => {
+    ipc.focusStrip.mockResolvedValue(quote);
+    ipc.sendFocusLineAway.mockRejectedValue("The vault is locked.");
+    await mount();
+    await press("Later");
+    expect(screen.getByText("The vault is locked.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("becomes a task only after a yes", async () => {
+    ipc.focusStrip.mockResolvedValue(picked);
+    ipc.focusPickTask.mockResolvedValueOnce({ entries: [], dropped: 1, offer: false });
+    await mount();
+    await press("Make it a task");
+    expect(screen.getByText("PM couldn't make a task of this.")).toBeTruthy();
+    ipc.focusPickTask.mockResolvedValueOnce({ entries: [suggested], dropped: 0, offer: false });
+    ipc.decideAssistantChanges.mockResolvedValue([{ result: "done", id: 5 }]);
+    await press("Make it a task");
+    expect(ipc.decideAssistantChanges).not.toHaveBeenCalled();
+    await press("Yes");
+    expect(ipc.decideAssistantChanges).toHaveBeenCalledWith([5], true, false);
   });
 
   it("is switched off in the Panels list, which names it only while there is one", async () => {

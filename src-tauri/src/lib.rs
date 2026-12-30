@@ -78,6 +78,7 @@ mod fit;
 // populates first-class flag records, the briefing renders the active set, and a backstop
 // scheduler keeps them current. Assertion/resolution and chat grounding arrive in the following PRs.
 mod flags;
+mod focus_shown;
 mod fts_segment;
 // Upper bounds on the futures of PM's heaviest async paths, so a thread's stack holds them
 // (test-only).
@@ -3162,7 +3163,9 @@ pub fn run() {
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
             mods::focus::focus_panels,
-            mods::focus::focus_strip,
+            commands::focus_strip,
+            commands::send_focus_line_away,
+            commands::focus_pick_task,
             mods::focus::open_focus_line,
             mods::tab::commands::list_mods,
             mods::tab::commands::mod_icon,

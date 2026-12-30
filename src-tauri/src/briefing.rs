@@ -1177,6 +1177,7 @@ pub fn spawn_briefing_scheduler(app: AppHandle) {
 
             // The assistant's plan of the day first: while it stands, the check below asks no model.
             crate::commands::plan_the_day_if_due(&app).await;
+            crate::commands::pick_the_line_if_due(&app).await;
 
             // Everything in this block is synchronous, so no guard crosses the `.await` below.
             let due = {

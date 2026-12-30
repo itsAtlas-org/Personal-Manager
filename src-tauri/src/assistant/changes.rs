@@ -56,11 +56,19 @@ pub enum From {
     Notice,
     /// Taken from an answer in a chat.
     Chat,
+    /// "Make it a task" on the line of the day.
+    Pick,
     Elsewhere,
 }
 
 impl From {
-    const KNOWN: [From; 4] = [From::Focus, From::Report, From::Notice, From::Chat];
+    const KNOWN: [From; 5] = [
+        From::Focus,
+        From::Report,
+        From::Notice,
+        From::Chat,
+        From::Pick,
+    ];
 
     fn word(self) -> &'static str {
         match self {
@@ -68,6 +76,7 @@ impl From {
             From::Report => "report",
             From::Notice => "notice",
             From::Chat => "chat",
+            From::Pick => "pick",
             From::Elsewhere => "elsewhere",
         }
     }

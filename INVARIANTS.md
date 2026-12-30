@@ -759,7 +759,10 @@ bundle like every other, no chat is given them, and what PM remembers of them is
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
 be chosen. The same goes for the entries of a document the person asked PM to watch (`assistant/entries.rs`):
 they are split and compared in code, kept without control or invisible characters, drawn as plain text, and only
-an `http` or `https` address without a name or password in it is kept as a link.
+an `http` or `https` address without a name or password in it is kept as a link. A few of them a day go into the
+plan's request as data between fences, one line each, to pick the line on top of Focus (`assistant/pick.rs`).
+What comes back is only which one: PM shows the entry's own words, and a reply that names none of them leaves
+the choice to PM.
 
 **A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
 `assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
@@ -1998,7 +2001,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   at once, with Undo in sight, when the person chose that on this computer (`Small::AtOnce`), it comes from a
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
-  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026). So does "Make it a task" on
+  the line of the day, whose words are a document's (`commands/focus_line.rs`).
 - **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).

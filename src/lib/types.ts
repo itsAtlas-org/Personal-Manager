@@ -1371,10 +1371,24 @@ export interface FocusLine {
 }
 
 /** The line along the top of Focus (#1272): one a day. `from` is the mod it is from, or null when it is
- *  PM's own. A mod's words are never markup. */
+ *  PM's own pick (#1514), and then `pick` says where it is from. The words are never markup. */
 export interface FocusStripLine {
   from: { mod_id: string; label: string; tab: string | null } | null;
   line: FocusLine;
+  /** What it is sent away by. */
+  key: string;
+  pick: FocusPick | null;
+}
+
+/** What a watched entry says of itself; empty where it says nothing. `document` is the address of the
+ *  document it stands in (`lib/targets.ts`), and `place` its name. */
+export interface FocusPick {
+  why: string;
+  check: string;
+  source: string;
+  place: string;
+  document: string | null;
+  link: string | null;
 }
 
 /** What a press on a line came to: `opened`, or PM's question first (`ask`), about the address that goes
@@ -5990,7 +6004,7 @@ export interface AssistantEntry {
   id: number;
   batch: number;
   origin: {
-    from: "focus" | "report" | "notice" | "chat" | "elsewhere";
+    from: "focus" | "report" | "notice" | "chat" | "pick" | "elsewhere";
     conversation: number | null;
     message: number | null;
   };

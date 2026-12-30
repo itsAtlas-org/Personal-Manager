@@ -32,6 +32,7 @@ mod conversations;
 // in front of a reply, and the not-working card (`crate::offers`) asks it too.
 pub(crate) mod direct_keys;
 mod export;
+mod focus_line;
 mod icloud;
 mod keys;
 mod mail;
@@ -79,6 +80,7 @@ pub use contacts_microsoft::*;
 pub use conversations::*;
 pub use direct_keys::*;
 pub use export::*;
+pub use focus_line::*;
 pub use icloud::*;
 pub use keys::*;
 pub use mail::*;

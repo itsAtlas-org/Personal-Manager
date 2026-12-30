@@ -161,7 +161,9 @@ release remain the open post-v1 work.
     own, and each line is a source of its own (`W1`).
     `assistant/watch.rs` holds the documents and folders the user asked PM to watch (#1513): `entries.rs` splits a
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
-    touches the three tables. Stopping deletes the entries.
+    touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
+    of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
     Both are read at the source by one schedule, `commands/read_at_source.rs`, about once an hour while the
     assistant is on and before a plan is made. Another document to read again and again joins it there, named by
     `assistant/source.rs`'s key; don't write a second reader.
@@ -394,9 +396,9 @@ release remain the open post-v1 work.
     its stored rows without running it, a paused mod left out (the page's half is
     `src/lib/calendarOverlays.ts`); `focus.rs` is the same for the panel of every mod that declares
     `focus.panel` (`src/lib/focusModPanels.ts`, `FocusModPanel.tsx`), and opens the address of a pressed
-    line itself; `focus/strip.rs` picks the one line a day along the top of Focus, PM's own first
-    (`put_own`) and then a line of a mod whose panel has the shape `strip` (`FocusStrip.tsx`; the
-    quotes in `mods/atlas.quotes/` are the first);
+    line itself; `focus/strip.rs` picks the line a day of a mod whose panel has the shape `strip` (the
+    quotes in `mods/atlas.quotes/` are the first), which is on top of Focus (`FocusStrip.tsx`,
+    `commands/focus_line.rs`) when PM has no pick of its own;
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never

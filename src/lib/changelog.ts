@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.303.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The line along the top of Focus can be PM's pick of the day: something from the documents you watch, or a story you saved in News. On a full day it is a quote or a reminder instead, or nothing. It shows the entry's own Check and Source, and PM looks nothing up on the web for it.",
+      "Open it, make it a task (PM asks first), send it away for a week with Later, or press Don't show again. The last two have Undo, and work for the quotes too.",
+      "The daily plan's one request does the picking, so it costs no extra request. Without a plan, PM picks by itself, without AI.",
+    ],
+  },
+  {
     version: "3.302.0-alpha",
     date: "2026-12-30",
     highlights: [

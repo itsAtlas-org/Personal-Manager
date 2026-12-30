@@ -1,33 +1,35 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The strip along the top of Focus (#1272): one line a day. PM may put a line of its own there
-//! ([`put_own`]), and that one is shown before any mod's. Otherwise it is a line of a mod whose
-//! `focus.panel` has the shape `strip`: such a mod sends its whole list, and PM shows the next one of it
-//! each day, so that a mod need not run for tomorrow's to be there and nothing comes twice before
-//! everything came once. With several such mods, they take turns by the day.
+//! The mods' lines in the strip along the top of Focus (#1272): one a day, on a day PM has none of its own
+//! ([`crate::assistant::pick`], shown before any mod's). It is a line of a mod whose `focus.panel` has the
+//! shape `strip`: such a mod sends its whole list, and PM shows the next one of it each day, so that a mod
+//! need not run for tomorrow's to be there and nothing comes twice before everything came once. With several
+//! such mods, they take turns by the day.
 //!
-//! A day's line stays all day, unless its mod is gone or took it away. What PM remembers for that is one
-//! row of `settings`: the day, whose line it was, and for each mod where in its list PM is.
+//! A day's line stays all day, unless its mod is gone or took it away, or the person sent it away
+//! ([`crate::focus_shown`]). What PM remembers for that is one row of `settings`: the day, whose line it
+//! was, and for each mod where in its list PM is.
 
 use std::collections::BTreeMap;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::{drawing, lines_of, Line};
-use crate::db;
+use super::{drawing, lines_of, Declaring, Line};
 use crate::error::{Error, Result};
 use crate::mods::api::limits::FOCUS_STRIP_MAX_LINES;
+use crate::{db, focus_shown};
 
 const KEY: &str = "focus_strip";
 
-/// What the strip shows, as `focus_strip` answers it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// A mod's line, and whose it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
-    /// Whose line it is; none for PM's own.
-    pub from: Option<From>,
+    pub from: From,
     pub line: Line,
+    /// What [`crate::focus_shown`] knows it by.
+    pub key: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -38,21 +40,8 @@ pub struct From {
     pub tab: Option<String>,
 }
 
-/// A line of PM's own, for one day. Plain text: whoever makes it tidies it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Own {
-    /// `2026-12-30`, in the person's zone.
-    pub day: String,
-    pub id: String,
-    pub text: String,
-    #[serde(default)]
-    pub detail: Option<String>,
-}
-
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
-    #[serde(default)]
-    own: Option<Own>,
     /// The day, and the mod whose line was shown on it.
     #[serde(default)]
     day: String,
@@ -76,42 +65,69 @@ fn keep(conn: &Connection, state: &Kept) -> Result<()> {
     db::set_setting(conn, KEY, &text)
 }
 
-/// Put a line of PM's own in the strip for its day, or take it away. Tell the page with
-/// [`super::announce_changed`] once no guard is held. Until then only tests call it.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the daily pick (#1514) is its first caller")
-)]
-pub fn put_own(conn: &Connection, own: Option<Own>) -> Result<()> {
-    let mut state = kept(conn)?;
-    if state.own != own {
-        state.own = own;
-        keep(conn, &state)?;
-    }
-    Ok(())
+/// What a line is known by when it is sent away. A mod's address stays in the backend, so its words count.
+fn key_of(line: &Line) -> String {
+    focus_shown::key_of(None, &line.text)
 }
 
-/// The line of `day`, chosen now if it wasn't yet.
-pub fn today(conn: &Connection, engine_sealed: bool, day: &str) -> Result<Option<Shown>> {
-    let mut state = kept(conn)?;
-    if let Some(own) = state.own.as_ref().filter(|own| own.day == day) {
-        return Ok(Some(Shown {
-            from: None,
-            line: Line {
-                id: own.id.clone(),
-                text: own.text.clone(),
-                detail: own.detail.clone(),
-                site: None,
-            },
-        }));
-    }
+/// Each mod with the lines of it that may be shown on `day`, without the mods that have none.
+fn lists(conn: &Connection, engine_sealed: bool, day: &str) -> Result<Vec<(Declaring, Vec<Line>)>> {
     let mut lists = Vec::new();
     for m in drawing(conn, true)? {
-        let (_, lines) = lines_of(conn, &m.id, engine_sealed, FOCUS_STRIP_MAX_LINES)?;
+        let (_, all) = lines_of(conn, &m.id, engine_sealed, FOCUS_STRIP_MAX_LINES)?;
+        let mut lines = Vec::new();
+        for line in all {
+            if !focus_shown::is_hidden(conn, &key_of(&line), day)? {
+                lines.push(line);
+            }
+        }
         if !lines.is_empty() {
             lists.push((m, lines));
         }
     }
+    Ok(lists)
+}
+
+/// The line of `day`, chosen now if it wasn't yet.
+pub fn today(conn: &Connection, engine_sealed: bool, day: &str) -> Result<Option<Shown>> {
+    let Some((shown, chosen)) = next(conn, engine_sealed, day)? else {
+        return Ok(None);
+    };
+    if let Some(state) = chosen {
+        keep(conn, &state)?;
+    }
+    Ok(Some(shown))
+}
+
+/// What [`today`] would show, without choosing it: a line nobody sees keeps its turn.
+pub fn waiting(conn: &Connection, day: &str) -> Result<Option<Shown>> {
+    // Which site a line opens is the only thing the seal decides, and nobody presses this one.
+    Ok(next(conn, false, day)?.map(|(shown, _)| shown))
+}
+
+/// Put a line back that was sent away, as the one of `day`. No answer when no mod has it any more.
+pub fn put_back(conn: &Connection, day: &str, key: &str) -> Result<()> {
+    for (m, lines) in lists(conn, false, day)? {
+        if let Some(at) = lines.iter().position(|l| key_of(l) == key) {
+            let mut state = kept(conn)?;
+            let of = m.id.as_str().to_owned();
+            state.at.insert(of.clone(), (lines[at].id.clone(), at));
+            state.day = day.to_owned();
+            state.of = of;
+            return keep(conn, &state);
+        }
+    }
+    Ok(())
+}
+
+/// The line of `day`, and what to remember if it is only chosen now.
+fn next(
+    conn: &Connection,
+    engine_sealed: bool,
+    day: &str,
+) -> Result<Option<(Shown, Option<Kept>)>> {
+    let mut state = kept(conn)?;
+    let mut lists = lists(conn, engine_sealed, day)?;
     let same_day = state.day == day;
     let place = |of: &str, lines: &[Line]| {
         let (last, was) = state.at.get(of)?;
@@ -153,16 +169,17 @@ pub fn today(conn: &Connection, engine_sealed: bool, day: &str) -> Result<Option
         state.at.insert(of.clone(), (line.id.clone(), which));
         state.day = day.to_owned();
         state.of.clone_from(&of);
-        keep(conn, &state)?;
     }
-    Ok(Some(Shown {
-        from: Some(From {
+    let shown = Shown {
+        from: From {
             mod_id: of,
             label: m.label,
             tab: m.tab,
-        }),
+        },
+        key: key_of(&line),
         line,
-    }))
+    };
+    Ok(Some((shown, still.is_none().then_some(state))))
 }
 
 #[cfg(test)]
