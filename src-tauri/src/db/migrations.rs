@@ -2526,6 +2526,32 @@ const MIGRATIONS: &[&str] = &[
      WHERE type = 'table' AND name = 'usage_log';
     PRAGMA writable_schema = OFF;
     "#,
+    // v87: what the user keeps beside a calendar event, in PM alone (`event_kept.rs`): who is coming, which
+    // invites nobody, and how long before it PM reminds. Keyed as `event_projects` (v70) is, by the event's
+    // iCal UID and `''` or one occurrence's slot, and off the mirror for the same reason. `coming` 0 and no
+    // `days_before` are answers too: not this once, though the whole series says so. New tables only, so no
+    // backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the first table's name.
+    r#"
+    CREATE TABLE event_people (
+        event_uid   TEXT NOT NULL,             -- soft link (I-04): the iCal UID, no FK
+        event_start TEXT NOT NULL DEFAULT '',  -- '' = the whole event or series; else one occurrence's slot
+        person_id   INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        coming      INTEGER NOT NULL DEFAULT 1,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY (event_uid, event_start, person_id)
+    );
+    CREATE INDEX idx_event_people_person ON event_people(person_id);
+    CREATE TABLE event_reminders (
+        event_uid   TEXT NOT NULL,
+        event_start TEXT NOT NULL DEFAULT '',
+        days_before INTEGER,                   -- NULL = no reminder for this one
+        seen_day    TEXT,                      -- the day of the last one "Got it" was said of
+        PRIMARY KEY (event_uid, event_start)
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2629,6 +2655,8 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE event_people;
+             DROP TABLE event_reminders;
              DROP TABLE person_distinct_pairs;
              DROP TABLE person_projects;
              DROP TABLE meet_prompt_answers;
@@ -2951,7 +2979,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 86,
+            version, 87,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3001,7 +3029,8 @@ mod tests {
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
              which mail was filed where is v80, the lines a mod puts on Focus are v82, \
              what the person watches is v83, which lines Focus showed is v84, \
-             who a relation is is v85, usage_log's speech kind is v86)"
+             who a relation is is v85, usage_log's speech kind is v86, \
+             who is coming to an event is v87)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6353,6 +6382,29 @@ mod tests {
             "DROP ",
             "INSERT ",
             "NOT NULL DEFAULT",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What is kept beside an event: two new tables and an index, and nothing else is touched.
+    #[test]
+    fn the_event_people_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE event_people"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE ").count(), 3);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
         ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }

@@ -271,6 +271,9 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
+    `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
+    same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
+    `commands/event_people.rs` is the commands, and no model path reads either);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
     and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it

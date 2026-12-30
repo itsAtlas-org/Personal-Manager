@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.331.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put people on a calendar event without inviting them. Nobody is emailed, and only PM knows: they are in the event's details, and each name opens that contact.",
+      "Type @ in an event's title or location to pick a contact. The calendar gets the plain name, and in PM it is a link.",
+      "Choose Reminder in an event's details and Focus tells you ahead of time, as in Concert with Sam, in a week. It can be on the day or up to a month before, and stays until the event is over or you press Got it.",
+    ],
+  },
+  {
     version: "3.325.0-alpha",
     date: "2026-12-30",
     highlights: [

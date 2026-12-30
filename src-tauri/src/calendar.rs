@@ -3033,6 +3033,9 @@ enum Which<'a> {
     /// ([`crate::milestones::calendar_occurrences_by_uid`]). A first cut, by UID and by the series a
     /// part was split from in Google; [`crate::event_projects::Links::answer`] has the last word.
     OfProject(&'a str),
+    /// Those the user has PM remind them of, on any calendar, for the same reason. A first cut too:
+    /// [`crate::event_kept::due`] has the last word.
+    Reminded,
     /// Those on a calendar that isn't quiet with one of these titles and places, a JSON list of what
     /// [`agenda_titles`] gives.
     Titled(&'a str),
@@ -3065,6 +3068,13 @@ fn agenda_of(
                   AND substr(series_id, 1, instr(series_id, '_R') - 1) || '@google.com' IN \
                       (SELECT event_uid FROM event_projects \
                         WHERE project_name = ?5 AND event_start = '')))"
+        }
+        Which::Reminded => {
+            "(uid IN (SELECT event_uid FROM event_reminders WHERE days_before IS NOT NULL) \
+              OR (instr(series_id, '_R') > 1 \
+                  AND substr(series_id, 1, instr(series_id, '_R') - 1) || '@google.com' IN \
+                      (SELECT event_uid FROM event_reminders \
+                        WHERE days_before IS NOT NULL AND event_start = '')))"
         }
         Which::Titled(keys) => {
             args.push(keys);
@@ -3221,6 +3231,16 @@ pub(crate) fn agenda_of_project(
     today: &str,
 ) -> Result<Vec<AgendaEvent>> {
     agenda_of(conn, Which::OfProject(project), days, limit, today, "now")
+}
+
+/// The strict forward agenda of the events the user has PM remind them of ([`crate::event_kept::due`]).
+pub(crate) fn agenda_reminded(
+    conn: &Connection,
+    days: i64,
+    limit: usize,
+    today: &str,
+) -> Result<Vec<AgendaEvent>> {
+    agenda_of(conn, Which::Reminded, days, limit, today, "now")
 }
 
 /// The strict forward agenda as a plain event list, capped for display, without what the user

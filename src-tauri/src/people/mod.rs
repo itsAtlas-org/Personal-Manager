@@ -51,6 +51,7 @@ pub mod me;
 pub mod meet;
 pub mod merge;
 pub mod name_check;
+pub mod on_events;
 pub mod order;
 pub mod outbox;
 pub mod pairs;
