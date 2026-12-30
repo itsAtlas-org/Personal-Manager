@@ -2366,10 +2366,28 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_received ON mail_messages(folder_id, received_at DESC, id DESC);
     CREATE INDEX idx_mail_messages_message_id ON mail_messages(message_id) WHERE message_id IS NOT NULL;
     "#,
-    // v79: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
+    // v79: Gmail (`mail/store/gmail.rs`, I-47). Gmail keeps a mail once and puts labels on it, so its mail
+    // stands in one folder of its account (`mail_folders.role = 'all'`) and `mail_labels` says which others
+    // it is in. `remote_id` is Gmail's own id of a mail; iCloud's has none, and is found by its number.
+    // An empty table and an empty column: no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    ALTER TABLE mail_messages ADD COLUMN remote_id TEXT;
+    CREATE UNIQUE INDEX idx_mail_messages_remote ON mail_messages(folder_id, remote_id) WHERE remote_id IS NOT NULL;
+    CREATE TABLE mail_labels (
+        message_id INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+        folder_id  INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        PRIMARY KEY (message_id, folder_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_labels_folder ON mail_labels(folder_id);
+    "#,
+    // v80: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
     // learns from, how a press is taken back, and what keeps a sync that began before a move from bringing
     // the mail back. It goes with its folder, and so with its account. The indexes find the earlier mail of
-    // a sender or a list, and the two on the mail hold all that is read of it, so a large mailbox stays quick. One new table, no backfill.
+    // a sender or a list, and the two on the mail hold all that is read of it, so a large
+    // mailbox stays quick. One new table, no backfill.
     //
     // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
     // finds it by the table's name.
@@ -2534,6 +2552,7 @@ mod tests {
              DROP TABLE document_locations;
              DROP TABLE document_shapes;
              DROP TABLE mail_filings;
+             DROP TABLE mail_labels;
              DROP TABLE mail_messages;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
@@ -2817,7 +2836,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 79,
+            version, 80,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2864,8 +2883,8 @@ mod tests {
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
-             what was asked in the Focus box is v77; mail is v78; \
-             which mail was filed where is v79)"
+             what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
+             which mail was filed where is v80)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

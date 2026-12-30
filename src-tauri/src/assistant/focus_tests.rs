@@ -32,12 +32,44 @@ fn say(conn: &Connection, question: &str, answer: &str, hours_ago: i64) -> i64 {
         model: "m",
         local: true,
         asked_at: now() - Duration::hours(hours_ago),
+        about_pm: None,
     };
     keep(conn, &new, now()).unwrap().id
 }
 
 fn questions(of: &[Exchange]) -> Vec<&str> {
     of.iter().map(|e| e.question.as_str()).collect()
+}
+
+/// What an answer about PM offers is kept with it, and one a later PM wrote otherwise is still an answer.
+#[test]
+fn what_an_answer_about_pm_offers_comes_back_with_it() {
+    let (_dir, conn) = store();
+    let offer = Offer {
+        prompt: Some("Add a timer".into()),
+        wish: true,
+        ..Offer::default()
+    };
+    let new = New {
+        question: "I want a timer",
+        answer: "PM has none.",
+        model: "m",
+        local: true,
+        asked_at: now(),
+        about_pm: Some(&offer),
+    };
+    assert!(keep(&conn, &new, now()).unwrap().about_pm == Some(offer));
+    say(&conn, "what's on today?", "Nothing.", 0);
+    for (extra, kept) in [("{\"about_pm\":{\"wish\":true}}", true), ("[1]", false)] {
+        conn.execute(
+            "UPDATE assistant_exchanges SET extra = ?1 WHERE id = 1",
+            [extra],
+        )
+        .unwrap();
+        let all = all(&conn, now()).unwrap();
+        assert!(all[0].about_pm.is_none());
+        assert_eq!(all[1].about_pm.is_some(), kept, "{extra}");
+    }
 }
 
 #[test]

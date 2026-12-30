@@ -5,7 +5,14 @@
 // accounts every row says which inbox it came to, in words beside the account's colour.
 
 import { useRef, type KeyboardEvent } from "react";
-import { dayHeading, mailTime, partyName, subjectWords, whereWords } from "../../lib/mail";
+import {
+  dayHeading,
+  labelsToShow,
+  mailTime,
+  partyName,
+  subjectWords,
+  whereWords,
+} from "../../lib/mail";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailRow } from "../../lib/types";
 import { Button } from "../ui";
@@ -30,6 +37,8 @@ interface Props {
   withFolder: boolean;
   /** One account's own folder: nothing to tell apart. */
   oneAccount: boolean;
+  /** The label that is open: every row has it, so none says it. */
+  openLabel: string | null;
   more: boolean;
   loadingMore: boolean;
   now: Date;
@@ -74,6 +83,7 @@ export function MailList(p: Props) {
         const marks = marksOf(m);
         // Read, so dealt with: what is left is to put it away.
         const folder = m.unread ? null : p.folderFor(m);
+        const labels = labelsToShow(m, p.withFolder, p.openLabel);
         return (
           <li key={m.id}>
             {newDay && (
@@ -114,13 +124,19 @@ export function MailList(p: Props) {
                   {subjectWords(m.subject)}
                 </span>
                 {m.snippet && <span className="block truncate text-xs text-ink3">{m.snippet}</span>}
-                {(where || marks) && (
+                {(where || marks || labels.length > 0) && (
                   <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink2">
                     {mixed && color && <AccountDot color={color} />}
                     {where && (
                       <span className="min-w-0 truncate">
                         <span className="sr-only">In </span>
                         {where}
+                      </span>
+                    )}
+                    {labels.length > 0 && (
+                      <span className="min-w-0 truncate rounded-full border border-ink4 px-1.5 text-ink3">
+                        <span className="sr-only">Labels: </span>
+                        {labels.join(", ")}
                       </span>
                     )}
                     <span className="ml-auto shrink-0 text-ink3">{marks}</span>

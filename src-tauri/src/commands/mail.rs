@@ -3,7 +3,7 @@
 
 //! The Mail tab: what is in the linked mailboxes, one mail, and a look for new mail. Thin commands over
 //! [`crate::mail`], which owns the rules. Linking an account is in `commands::icloud`, with the rest of
-//! what an Apple account can do.
+//! what an Apple account can do, and in `commands::mail_google`.
 //!
 //! **Every command belongs to the main window and the vault's owner.** A mailbox is one person's, also
 //! where the vault is shared, so somebody who joined it gets no mail from any of these. Nothing here
@@ -13,9 +13,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
-use crate::mail::store::{self, FolderRow, Mail, Page, Wanted};
+use crate::mail::store::{self, FolderRow, Mail, Page, Provider, Wanted};
 use crate::mail::{self, filed, Live};
-use crate::{icloud_accounts, AppState};
+use crate::AppState;
 
 use super::shared::main_window_ok;
 use super::vaults::owns_vault;
@@ -39,11 +39,13 @@ pub(super) fn require_own_mail(window: &tauri::Window, app: &AppHandle) -> Resul
 #[derive(Debug, Serialize)]
 pub struct MailAccount {
     pub source_id: String,
-    pub apple_id: String,
+    pub provider: Provider,
+    /// The Apple ID or the Google address whose sign-in opens it.
+    pub owner: String,
     pub address: String,
     pub folders: Vec<FolderRow>,
     pub last_synced_at: Option<String>,
-    /// PM has no password for it, or Apple refused the one it has.
+    /// PM has no sign-in for it, or the one it has was refused.
     pub needs_reconnect: bool,
     /// Mail in it can be moved to a folder from PM.
     pub can_file: bool,
@@ -68,12 +70,13 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
         .map(|a| MailAccount {
             folders: folders.remove(&a.source_id).unwrap_or_default(),
             // The keychain after the guard is released: it can wait on an unlock prompt.
-            needs_reconnect: a.refused || !icloud_accounts::may_have_password(&a.apple_id),
+            needs_reconnect: a.refused || !mail::may_sign_in(&a),
             live: state.mail.live(&a.source_id, epoch),
             can_file: filed::can_file(&a.source_id),
             address: a.sign_in.address,
             source_id: a.source_id,
-            apple_id: a.apple_id,
+            provider: a.provider,
+            owner: a.owner,
             last_synced_at: a.last_synced_at,
         })
         .collect())
@@ -109,9 +112,13 @@ pub async fn open_mail(window: tauri::Window, app: AppHandle, id: i64) -> Result
     let mut no_text = None;
     if let (None, Some(at)) = (&mail.text, at) {
         match mail::fetch_text(&app, &at, &mail.row.received_at).await {
-            Ok(text) => {
-                mail.text = Some(text.text);
-                mail.links = text.links;
+            Ok(got) => {
+                mail.text = Some(got.text.text);
+                mail.links = got.text.links;
+                if let Some(files) = got.files {
+                    mail.row.files = files.len();
+                    mail.files = files;
+                }
             }
             Err(e) => no_text = Some(e.words().to_string()),
         }

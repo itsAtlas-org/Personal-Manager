@@ -62,7 +62,7 @@ describe("GoogleCredentialBlock", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear credentials" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("Your people stay in PM.");
-    expect(dialog.textContent).toContain("(Calendar, Drive, Contacts)");
+    expect(dialog.textContent).toContain("(Calendar, Drive, Contacts, Gmail)");
     // Nothing is cleared until the user says so.
     expect(clearGoogleClient).not.toHaveBeenCalled();
   });

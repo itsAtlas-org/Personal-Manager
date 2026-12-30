@@ -1569,10 +1569,14 @@ export default function App() {
                 ) : view === "mail" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <MailView
-                      onLinkAccount={() => {
-                        // Unfold Apple's group first, or the link lands on a group folded to nothing.
-                        writeFold(connectorFoldKey("Apple"), true);
-                        openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
+                      onLinkAccount={(provider) => {
+                        // Unfold its group first, or the link lands on a group folded to nothing.
+                        const gmail = provider === "gmail";
+                        writeFold(connectorFoldKey(gmail ? "Google" : "Apple"), true);
+                        openSettings(
+                          "connectors",
+                          gmail ? CONNECTOR_ANCHORS.googleMail : CONNECTOR_ANCHORS.appleContacts,
+                        );
                       }}
                     />
                   </main>
@@ -1898,6 +1902,11 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onOpenPlace={(place) => {
+                if (place.kind === "settings") return openSettings(place.tab, place.section);
+                setShowSettings(false);
+                setView(place.view);
+              }}
             />
 
             <HelpOverlay />

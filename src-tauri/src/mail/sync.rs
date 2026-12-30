@@ -25,9 +25,9 @@ use crate::error::Result;
 const HEADS_AT_ONCE: usize = 100;
 const TEXTS_AT_ONCE: usize = 20;
 /// How long a pass goes on before it lets the next one look at the inbox again.
-const PASS_TIME: Duration = Duration::from_secs(4 * 60);
+pub(super) const PASS_TIME: Duration = Duration::from_secs(4 * 60);
 
-type Step<T> = std::result::Result<T, MailError>;
+pub(super) type Step<T> = std::result::Result<T, MailError>;
 
 /// The open store, as long as it is the one the pass began in.
 pub trait Store {
@@ -244,6 +244,7 @@ fn new_message(f: &Fetched) -> Option<NewMessage> {
         .unwrap_or(DateTime::UNIX_EPOCH);
     Some(NewMessage {
         uid: f.uid()?,
+        remote_id: None,
         received_at: stamp(received),
         seen: flag("\\Seen"),
         flagged: flag("\\Flagged"),
@@ -254,7 +255,7 @@ fn new_message(f: &Fetched) -> Option<NewMessage> {
 }
 
 /// A moment as the store keeps it.
-fn stamp(at: DateTime<Utc>) -> String {
+pub(super) fn stamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 

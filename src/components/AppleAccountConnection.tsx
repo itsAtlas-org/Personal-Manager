@@ -149,7 +149,7 @@ export function AppleAccountConnection() {
   const [removingCalendars, setRemovingCalendars] = useState<string | null>(null);
   // The Apple ID whose Remove mail is.
   const [removingMail, setRemovingMail] = useState<string | null>(null);
-  // The linked mailboxes; a read that failed keeps what was there.
+  // The linked iCloud mailboxes; a read that failed keeps what was there.
   const [mailboxes, setMailboxes] = useState<MailAccount[]>([]);
   // The calendar accounts and their calendars, and why the last read of them failed.
   const [overview, setOverview] = useState<CalendarOverview | null>(null);
@@ -210,7 +210,7 @@ export function AppleAccountConnection() {
   const refreshMail = useCallback(async () => {
     try {
       const list = await mailOverview();
-      if (Array.isArray(list)) setMailboxes(list);
+      if (Array.isArray(list)) setMailboxes(list.filter((m) => m.provider === "icloud"));
     } catch {
       // Its row says Mail is on either way; when it was last read is only said when it is known.
     }
@@ -650,7 +650,7 @@ export function AppleAccountConnection() {
                       signedOut={
                         apple !== undefined && (!apple.has_password || apple.needs_reconnect)
                       }
-                      mailbox={mailboxes.find((m) => m.apple_id === id)}
+                      mailbox={mailboxes.find((m) => m.owner === id)}
                       busy={anyBusy}
                       offersReconnect={
                         !(hasContacts && needsReconnect(a, status)) && apple?.calendar !== true

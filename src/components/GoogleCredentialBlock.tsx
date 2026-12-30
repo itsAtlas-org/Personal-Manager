@@ -9,8 +9,8 @@ import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
 /**
  * The shared **BYO Google OAuth client** credential block — one Google Cloud "Desktop app"
- * client (id + secret) the user pastes once and that every Google service reuses (Calendar
- * now, Drive in PR2, Gmail later). It is **provider-level**: `google::has_client()` is a single
+ * client (id + secret) the user pastes once and that every Google service reuses (Calendar,
+ * Contacts, Drive and Gmail). It is **provider-level**: `google::has_client()` is a single
  * global flag, so configuring it from any Google service block enables them all, and clearing it
  * signs every Google service out.
  *
@@ -55,7 +55,7 @@ export function GoogleCredentialBlock({
           <Explain title="What is the Google sign-in?">
             <p>
               A “Desktop app” client that you make in your own Google Cloud project. You paste it
-              once and Calendar, Drive and Contacts all use it.
+              once and Calendar, Drive, Contacts and Gmail all use it.
             </p>
             <p>
               PM ships no Google secret: you supply your own, and it stays in your keychain. Setting
@@ -138,10 +138,10 @@ export function GoogleCredentialBlock({
         onClose={() => setConfirmClear(false)}
       >
         This forgets your Google client ID + secret and signs out every connected Google service
-        (Calendar, Drive, Contacts), clearing its mirrored data. Google Drive backups are turned off
-        and their sign-in is removed; the backups already in your Drive are kept. Your people stay
-        in PM. They keep their links to their Google contacts, shown as Not syncing. Calendar
-        subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.
+        (Calendar, Drive, Contacts, Gmail), clearing its mirrored data. Google Drive backups are
+        turned off and their sign-in is removed; the backups already in your Drive are kept. Your
+        people stay in PM. They keep their links to their Google contacts, shown as Not syncing.
+        Calendar subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.
       </ConfirmDialog>
     </div>
   );
@@ -152,6 +152,15 @@ function ClientSetupGuide() {
   const link = "text-accent-text underline hover:brightness-110";
   return (
     <div className="mt-2 space-y-2 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
+      <p>
+        Only ever one Google account? Google has a{" "}
+        <a href={GOOGLE_PAGES.personal} target="_blank" rel="noreferrer" className={link}>
+          shorter way
+        </a>
+        : make a <span className="text-ink2">Personal</span> project with that account, turn on the
+        APIs in step 2, and paste its Client ID + secret below. No other account can sign in with
+        it, and it can’t be changed later. For several, or a work or school account:
+      </p>
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
           Open the{" "}
@@ -164,6 +173,10 @@ function ClientSetupGuide() {
           <span className="text-ink2">Enable the API</span> for each service you’ll use:{" "}
           <a href={GOOGLE_PAGES.driveApi} target="_blank" rel="noreferrer" className={link}>
             Google Drive API
+          </a>{" "}
+          ,{" "}
+          <a href={GOOGLE_PAGES.gmailApi} target="_blank" rel="noreferrer" className={link}>
+            Gmail API
           </a>{" "}
           ,{" "}
           <a href={GOOGLE_PAGES.calendarApi} target="_blank" rel="noreferrer" className={link}>
@@ -229,8 +242,8 @@ function ClientSetupGuide() {
         can actually use it. <span className="text-ink2">Advanced Protection</span> accounts can’t
         use a shared project at all. Connect each one with{" "}
         <span className="text-ink2">“Advanced Protection account? Use its own project”</span> under
-        the Drive/Calendar connect button, pasting a Client ID + secret from a project that account
-        owns (one project per such account; it can’t be shared).
+        the Drive, Calendar or Gmail connect button, pasting a Client ID + secret from a project
+        that account owns (one project per such account; it can’t be shared).
       </p>
     </div>
   );

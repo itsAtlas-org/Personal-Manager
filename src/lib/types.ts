@@ -1602,7 +1602,7 @@ export type ProjectProposalEvent =
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup" | "contacts";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail";
 
 /** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
  *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
@@ -1729,18 +1729,20 @@ export interface MailParty {
   address: string;
 }
 
-/** A folder of a linked mailbox. */
+/** A folder of a linked mailbox, or a label of a Gmail one, whose `all` holds every mail there is. */
 export interface MailFolder {
   id: number;
   name: string;
-  role: "inbox" | "sent" | "archive" | "other";
+  role: "inbox" | "sent" | "archive" | "all" | "other";
   unread: number;
 }
 
 /** A linked mailbox, in the Mail tab's list. */
 export interface MailAccount {
   source_id: string;
-  apple_id: string;
+  provider: "icloud" | "gmail";
+  /** The Apple ID or the Google address whose sign-in opens it. */
+  owner: string;
   /** The address its mail comes to. */
   address: string;
   /** The inbox first; none until PM has read the mailbox once. */
@@ -1774,13 +1776,15 @@ export interface MailRow {
   id: number;
   source_id: string;
   folder: string;
+  /** The user's own Gmail labels on it. */
+  labels: string[];
   from: MailParty;
   subject: string;
   snippet: string;
   received_at: string;
-  /** Unread at Apple and not opened in PM. */
+  /** Unread at the server and not opened in PM. */
   unread: boolean;
-  /** Read at Apple, which PM can't change. */
+  /** Read at the server, which PM can't change. */
   read_there: boolean;
   flagged: boolean;
   answered: boolean;
@@ -3833,6 +3837,8 @@ export type FocusRoute =
   /** `world`: it is about something outside PM. Otherwise PM couldn't place it. */
   | { kind: "choose"; text: string; world: boolean }
   | { kind: "edit"; project: string | null }
+  /** About PM itself. `idea`: something the person wants of it. */
+  | { kind: "about_pm"; text: string; idea: boolean }
   /** Something is to be added, moved or deleted, which the box can't do yet. */
   | { kind: "change"; text: string }
   | { kind: "unclear" };
@@ -3850,6 +3856,18 @@ export interface FocusExchange {
   local: boolean;
   /** The next line may go on from it. */
   open: boolean;
+  /** What an answer about PM itself offers besides its words; null for any other answer. */
+  about_pm: PmOffer | null;
+}
+
+/** Mirrors `Offer` in src-tauri/src/assistant/about_pm.rs. */
+export interface PmOffer {
+  /** A prompt to copy, for somebody who makes PM. */
+  prompt: string | null;
+  /** It is something PM doesn't have, which somebody could make. */
+  wish: boolean;
+  a_mod: boolean;
+  looked_online: boolean;
 }
 
 /** Mirrors `Talk` in src-tauri/src/commands/assistant_focus.rs. */
@@ -5806,6 +5824,27 @@ export interface AssistantPart {
   room: number;
 }
 
+// ---- What other AI apps are doing, a trial in the Developer tab: `assistant/work_log.rs` ----
+
+export type WorkLogPart = "waiting" | "working" | "other" | "quiet" | "finished" | "notes";
+
+export interface WorkLog {
+  /** Null when the document has left PM. */
+  document: { id: number; title: string } | null;
+  /** The app that did the work, as the document says. */
+  app: string | null;
+  updated: string | null;
+  read_at: string | null;
+  /** `since` is a day, there when the line is older than the text. */
+  lines: { part: WorkLogPart; text: string; since?: string }[];
+  remembered: number;
+  remembered_since: string | null;
+  /** That the text is old, or doesn't say how old it is. */
+  age: string | null;
+  /** Why the last try failed. */
+  error: string | null;
+}
+
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----
 
 /** What can be emptied on a task. */
@@ -5898,4 +5937,24 @@ export interface AssistantLog {
   entries: AssistantEntry[];
   /** How many changes in the whole log can be undone. */
   standing: number;
+}
+
+/** One part of PM as its own help and settings list describe it. Mirrors `Part` in
+ *  src-tauri/src/assistant/about_pm.rs. */
+export interface PmGuidePart {
+  name: string;
+  text: string;
+  /** More words somebody might use for it. */
+  words: string;
+  /** What a link to it opens (`lib/pmGuide.ts`), and the way there in words. */
+  place: string | null;
+  way: string | null;
+}
+
+/** What PM says about itself, sent along with a question about it. Mirrors `Guide`, there too. */
+export interface PmGuide {
+  parts: PmGuidePart[];
+  tabs: string[];
+  hidden_tabs: string[];
+  settings: string[];
 }

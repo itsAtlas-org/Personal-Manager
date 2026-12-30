@@ -39,7 +39,8 @@ const TRIPS = 2;
 const BILLS = 3;
 const account = (address: string, first: number): MailAccount => ({
   source_id: `mail:${address}`,
-  apple_id: address,
+  provider: "icloud",
+  owner: address,
   address,
   folders: [
     { id: first, name: "Inbox", role: "inbox", unread: 0 },
@@ -59,6 +60,7 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   from: { name: "Tom Reyes", address: "tom@pier4.example" },
   subject: `Subject ${id}`,
   snippet: "",
+  labels: [],
   received_at: "2026-12-29T08:00:00Z",
   unread: false,
   read_there: false,

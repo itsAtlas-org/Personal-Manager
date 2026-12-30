@@ -31,7 +31,34 @@ export const CHANGELOG: ChangelogEntry[] = [
       "PM learns the folder from where mail from that sender with a similar subject went before: what you file in PM, and what is already in your folders. It only counts, on this computer, and asks no AI model. One press for another folder is enough to change its mind.",
       "Sort what you've read files the whole lot at once. It shows each mail under the folder PM expects, you untick or change what is wrong, and one press moves the rest.",
       "Other folder finds a folder by a few letters, or makes a new one. Every move has an Undo.",
-      "PM changes your mailbox only when you press a folder, and never deletes or sends anything.",
+      "PM changes your mailbox only when you press a folder, and never deletes or sends anything. Gmail is only read for now: filing there comes next.",
+    ],
+  },
+  {
+    version: "3.292.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Gmail. Link as many accounts as you have in Settings › Connectors › Google, and they join your iCloud Mail in All inboxes. Labels show as folders, and each mail says which labels it has.",
+      "It uses the Google sign-in you already made: turn on the Gmail API in your project, then sign in once per account. PM only reads: a mail you open here stays unread in Gmail.",
+      "Setup can link mail too, Gmail and iCloud. It first asks how many Google accounts you have. For one, Google now has a much shorter way; for more, one project of yours covers all of them.",
+    ],
+  },
+  {
+    version: "3.291.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Ask PM about PM. Type in the Focus box where something is, how it works, or what is on or installed here, and the answer comes with a link that opens the right tab or settings page. It works with the assistant off too.",
+      "Tell the Focus box what you wish PM could do. It says whether PM has it, looks at PM's public list on GitHub to see if it is planned, being built or in a newer version, and shows how to make a mod or how to contribute. Nothing you type goes to GitHub.",
+      "If you make PM yourself, it writes your idea out as a prompt to copy instead. It knows from what you told PM about yourself, and with the assistant on also from things like a project or folder about PM.",
+      "You can tell the Focus box something about yourself to remember for good, not only until a day.",
+    ],
+  },
+  {
+    version: "3.290.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "A trial for developer mode: the assistant can know what goes on in Claude, or another AI app. Have a scheduled task there write a few lines a day into a Google document in a Drive you connected, and paste the document's link in the Developer tab, under Work in other AI apps.",
+      "PM reads it about once an hour and before it plans your day. It remembers since when something waits on you and what was finished lately, until you press Stop and forget. Chats don't see it.",
     ],
   },
   {
@@ -74,6 +101,13 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Right-click the sidebar for a list of every tab with a tick box, and tick one to bring it back. The menu stays open while you choose.",
       "In Settings, every look shows its example page at any window size, right under the looks where there is no room beside them, and nothing in it is squashed.",
       "Click ripples show in Skylight's light mode, and in Daybook and Poster on their own bright cards.",
+    ],
+  },
+  {
+    version: "3.285.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Fixed: the steps for making a Microsoft sign-in were out of date. With a personal account, Microsoft now asks for a free Azure account before you can register an app, and PM's steps say so. They also say how to add an Outlook calendar or your OneDrive files without one. If your Microsoft sign-in works already, nothing changes.",
     ],
   },
   {

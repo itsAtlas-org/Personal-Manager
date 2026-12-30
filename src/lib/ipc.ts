@@ -245,6 +245,7 @@ import type {
   PersonOrder,
   PersonLabel,
   PersonRow,
+  PmGuide,
   PersonSaved,
   Task,
   TaskInput,
@@ -292,6 +293,7 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WorkLog,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -1984,6 +1986,20 @@ export const turnOnIcloudMail = (appleId: string, address: string | null) =>
 export const removeIcloudMail = (appleId: string) =>
   invoke<AppleRelease>("remove_icloud_mail", { appleId });
 
+/** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
+ *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
+ *  project is saved), sign in through that account's own project. Answers with the address. */
+export const linkGoogleMail = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+}) => invoke<string>("link_google_mail", o);
+
+/** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkGoogleMail = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
 // Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
@@ -2981,6 +2997,11 @@ export function askInFocus(
   return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
 }
 
+/** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`
+ *  whether the line asks for something new. Null when it was stopped. */
+export const askAboutPm = (text: string, guide: PmGuide, idea: boolean) =>
+  invoke<FocusExchange | null>("ask_about_pm", { text, guide, idea });
+
 /** Stop the answer that is being written, whichever window asked for it. */
 export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
 
@@ -3654,6 +3675,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
+ *  while none is chosen. */
+export const workLogState = () => invoke<WorkLog | null>("work_log_state");
+/** Read the Google document at `link` from now on. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
+export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
+/** Stop reading it, and forget what was read. The document stays where it is. */
+export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

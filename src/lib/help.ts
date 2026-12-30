@@ -62,11 +62,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your iPhone until you file it. PM moves mail only when you press a folder, and never deletes or sends any. Turn it on for an Apple account in Settings, Connectors. Right-click the tab to pin or hide it.",
+    body: "Your Gmail and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. In iCloud, PM moves a mail when you press a folder, and marks it read then; Gmail it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google or Apple. Right-click the tab to pin or hide it.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
   },
   "mail-list": {
     title: "The mail list",
@@ -82,7 +82,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Apple Mail for now.",
+    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail or iCloud Mail for now.",
   },
   "nav-people": {
     title: "People",
@@ -163,6 +163,10 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-contacts": {
     title: "Google Contacts",
     body: "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos and a few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
+  },
+  "settings-gmail": {
+    title: "Gmail",
+    body: "Reads a Google account's mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
@@ -993,7 +997,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
-    body: "Your saved Google credentials work for every account. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add another account under Calendar or Drive and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
+    body: "Your saved Google credentials work for every account, unless you made the project as Personal: that one only lets in the account that made it, so give another account its own project. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add another account under Calendar or Drive, or Link another Gmail account, and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
   },
   "connectors-google-client": {
     title: "Google sign-in (one-time setup)",
@@ -1160,6 +1164,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Raw table browser",
     body: "Browse the database, newest first, without changing it. Only some columns show, and personal or long content is cut short or hidden.",
   },
+  "dev-work-log": {
+    title: "Work in other AI apps",
+    body: "A trial. Choose a Google document that Claude or another AI app writes its status into, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
+  },
   "dev-flights": {
     title: "Travel check: flights in your calendar",
     body: "Counts what your Google events say about flights, a year back and ahead, and lists flights found from 30 days ago to 30 days ahead. No titles, places or guests are shown. Older events only gain time zones when Google changes them, so trust recent counts.",
@@ -1208,7 +1216,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",

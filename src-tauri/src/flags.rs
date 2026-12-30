@@ -67,6 +67,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 
+use crate::assistant::about_pm;
 use crate::assistant::question::{fold, Question};
 use crate::calendar::{self, CalendarEvent};
 use crate::context_budget::est_tokens_upper;
@@ -432,6 +433,9 @@ pub enum FocusRoute {
     Choose { text: String, world: bool },
     /// An edit to a project/milestone → the frontend opens that project (when the router named one).
     Edit { project: Option<String> },
+    /// About PM itself (#1478), answered under the box whether the assistant is on or not: a question about how
+    /// it works or, with `idea`, something the user wants of it. `commands/assistant_about_pm.rs`.
+    AboutPm { text: String, idea: bool },
     /// Something is to be added, moved or deleted. The box can't do that yet, and says so: asked for it, a
     /// small model answers as if it had.
     Change { text: String },
@@ -451,6 +455,22 @@ impl FocusRoute {
             FocusRoute::Unclear if on => FocusRoute::Choose {
                 text: typed.trim().to_string(),
                 world: false,
+            },
+            other => other,
+        }
+    }
+
+    /// The route for a line that says little alone ("and only on Mondays?") behind one about PM, which was a
+    /// wish or wasn't (`idea`): it goes on from that, whatever a small model made of it.
+    pub fn after_one_about_pm(self, typed: &str, idea: bool) -> Self {
+        match self {
+            FocusRoute::Ask { .. }
+            | FocusRoute::Choose { .. }
+            | FocusRoute::Edit { .. }
+            | FocusRoute::Change { .. }
+            | FocusRoute::Unclear => FocusRoute::AboutPm {
+                text: typed.trim().to_string(),
+                idea,
             },
             other => other,
         }
@@ -495,8 +515,8 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
        finished. Set flag_id to the EXACT id of that flag from the list. Choose this ONLY for a clear \
        completion statement — NEVER for a question about a flag (that is \"ask\").\n\
      - \"prefer\": the user states a durable preference about how PM should behave or remind them \
-       (\"stop reminding me so early\", \"always flag invoices\"), or something about themselves \
-       that holds until a day they name (\"I'm in Paris until Friday\"). Put the preference in value \
+       (\"stop reminding me so early\", \"always flag invoices\"), or tells something about themselves \
+       to keep in mind, for good or until a day they name (\"I'm a nurse\", \"I'm in Paris until Friday\"). Put the preference in value \
        (plain language); set scope to \"project\" (and project to an EXACT match from the Projects \
        list in the next message), \"context\" (with a short condition naming when it applies), or \
        \"global\". Set ends_on to the last day it holds, as YYYY-MM-DD, ONLY when the line names an \
@@ -507,10 +527,15 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
        goes on from the line before it (\"and on Thursday?\"), and any question you doubt about.\n\
      - \"lookup\": a question about the world alone, which nothing the user keeps could answer: the \
        weather, the news, a fact, a price, how something works.\n\
+     - \"app\": a question about PM itself, this app: how to do something in it, where something is, \
+       what is on, installed or connected (\"where are backups?\", \"is web search on?\").\n\
+     - \"idea\": the user wants PM itself to have or do something new, or asks what is coming to PM \
+       (\"I wish PM had a timer\", \"what's coming to PM?\"). Also a line that adds to such a wish in the line before it.\n\
      - \"edit\": the user wants to open a project (\"open Harbour\"), or to change a project or \
        milestone (a date, a status, a blocker). Set project to the named project if any.\n\
      - \"change\": the user wants a task, an event, a reminder or a note added, moved, changed or \
-       deleted (\"add a task to buy bread\").\n\
+       deleted (\"add a task to buy bread\"). This is about what the user keeps in PM. A wish for \
+        how PM itself works is \"idea\".\n\
      - \"unclear\": none of the above fits confidently.\n\
      The next message lists the flags you may resolve (ONLY these ids), one per line as \
      `id=<number>: [type] label` — resolve ONLY an id that literally appears in that list.\n\n\
@@ -623,7 +648,7 @@ pub fn render_route_request(
         background_user_message(
             &user,
             "Route the line after \"The user typed:\". Reply with only the JSON object {\"kind\": \
-             \"resolve\"|\"prefer\"|\"ask\"|\"lookup\"|\"edit\"|\"change\"|\"unclear\", \"flag_id\": number|null, \
+             \"resolve\"|\"prefer\"|\"ask\"|\"lookup\"|\"app\"|\"idea\"|\"edit\"|\"change\"|\"unclear\", \"flag_id\": number|null, \
              \"scope\": \"global\"|\"project\"|\"context\"|null, \"project\": string|null, \
              \"condition\": string|null, \"value\": string|null, \
              \"ends_on\": string|null}.",
@@ -640,7 +665,7 @@ pub fn route_shape() -> ReplyShape {
         schema: object(&[
             (
                 "kind",
-                json!({ "enum": ["resolve", "prefer", "ask", "lookup", "edit", "change", "unclear"] }),
+                json!({ "enum": ["resolve", "prefer", "ask", "lookup", "app", "idea", "edit", "change", "unclear"] }),
             ),
             ("flag_id", json!({ "type": ["integer", "null"] })),
             (
@@ -707,9 +732,18 @@ pub fn parse_route(
         Some("ask") => FocusRoute::Ask {
             text: original.trim().to_string(),
         },
+        // Small models take "what's coming to PM?" for a question about the world.
+        Some("lookup") if about_pm::is_about_pm(original) => FocusRoute::AboutPm {
+            text: original.trim().to_string(),
+            idea: false,
+        },
         Some("lookup") => FocusRoute::Choose {
             text: original.trim().to_string(),
             world: true,
+        },
+        Some(kind @ ("app" | "idea")) => FocusRoute::AboutPm {
+            text: original.trim().to_string(),
+            idea: kind == "idea",
         },
         // A small model picks any project for "add a task to buy bread". Nothing of its name is in the line.
         Some("edit") if r.project.as_deref().is_some_and(|p| !hints_at(p, original)) => {
@@ -3154,6 +3188,23 @@ mod tests {
         );
         let edit = FocusRoute::Edit { project: None };
         assert_eq!(edit.clone().with_assistant(true, "q"), edit);
+        // PM itself can always be asked about.
+        let about_pm = |idea| FocusRoute::AboutPm {
+            text: "q".into(),
+            idea,
+        };
+        assert_eq!(about_pm(true).with_assistant(false, "q"), about_pm(true));
+        // A line that leans on one about PM goes on from it, but nothing the user said is done or theirs to
+        // keep does.
+        assert_eq!(ask().after_one_about_pm(" q ", true), about_pm(true));
+        assert_eq!(edit.after_one_about_pm("q", false), about_pm(false));
+        let done = FocusRoute::Resolve {
+            flag_id: 1,
+            label: "x".into(),
+        };
+        assert_eq!(done.clone().after_one_about_pm("q", true), done);
+        let change = || FocusRoute::Change { text: "q".into() };
+        assert_eq!(change().after_one_about_pm("q", true), about_pm(true));
         let change = FocusRoute::Change { text: "q".into() };
         assert_eq!(change.clone().with_assistant(true, "q"), change);
         assert_eq!(change.with_assistant(false, "q"), ask());
@@ -3306,6 +3357,22 @@ mod tests {
                 world: true
             }
         );
+
+        // app and idea → PM itself, in the user's own words.
+        for (kind, idea) in [("app", false), ("idea", true)] {
+            assert_eq!(
+                parse_route(&format!("{{\"kind\":\"{kind}\"}}"), &cands, " a timer "),
+                FocusRoute::AboutPm {
+                    text: "a timer".into(),
+                    idea
+                }
+            );
+        }
+
+        assert!(matches!(
+            parse_route("{\"kind\":\"lookup\"}", &cands, "what's coming to PM?"),
+            FocusRoute::AboutPm { idea: false, .. }
+        ));
 
         // edit → the named project (trimmed away when blank).
         assert_eq!(

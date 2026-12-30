@@ -736,6 +736,13 @@ mod or behind the MCP server names `people::` or `commands::people`, but for fou
 map of Atlas's own has, a yes or no that stops a web search, the assistant's read, and the read of a chat
 that was allowed to see contacts (I-40).
 
+**PM's own public list is a stranger's text too.** When somebody asks PM for something it doesn't have,
+`pm_public.rs` fetches the project's issues and pull requests from two constant addresses, with nothing of the
+person's in the request, and looks in them here. The titles go between the fences of the one request about PM itself
+(`assistant/about_pm.rs`), which holds none of the person's files, days or people, only what says that they make PM.
+An issue by somebody who doesn't work on PM is told of as a wish and never as a plan, and without its text. The
+request that writes a prompt to copy doesn't get what says that they make PM either.
+
 **The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
 information"; until then this entry promised names, last met and birthdays only, and never a phone number,
 an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on,
@@ -745,6 +752,12 @@ gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, eac
 own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
+
+**What another AI app wrote is outside text too.** The document about the user's work in Claude or another app
+(`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
+bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
+never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
+be chosen.
 
 **A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
 `assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
@@ -1971,23 +1984,28 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 ### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
 
-A mailbox a person links (iCloud Mail for now, #1450) is read into PM's own encrypted copy, and:
+A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own encrypted copy, and:
 
-- **Reading changes nothing.** Everything PM can say to a mail server is a `Command` in `mail/imap/mod.rs`. A
+- **Reading changes nothing.** Everything PM can say to Apple's mail server is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
   `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
   sync's tests talk to panics on anything that isn't reading.
+- **To Gmail it only puts questions.** `mail/gmail/mod.rs` talks to one host, `gmail.googleapis.com`, and its one
+  way out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
+  (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
+  writes. A test reads the folder and fails on any other verb or permission.
 - **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
-  or connected app can. PM names the folder it expects and moves nothing by itself.
+  or connected app can. PM names the folder it expects and moves nothing by itself. Only iCloud's mail can be
+  filed so far: `filed::can_file` says so in one place, and for a Gmail account it says no.
 - **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
   went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
-- **Only `mail/store.rs` and `mail/filed.rs` touch its three tables**, but for the line that takes them out of a
+- **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch its four tables**, but for the line that takes them out of a
   backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
   address, a subject or a word a server said. A test reads the whole tree and fails when a file outside a short
   list names the mail.
@@ -2001,10 +2019,10 @@ A mailbox a person links (iCloud Mail for now, #1450) is read into PM's own encr
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/icloud.rs`,
-`backup/strip.rs`. Anything that comes to change a mailbox in another way (rules, sending) or lets a model read
-mail (the assistant, once per account and only when the person said yes) changes this entry on purpose, in the
-same pull request.
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
+`commands/icloud.rs`, `backup/strip.rs`. Anything that comes to change a mailbox in another way (filing in
+Gmail, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+yes) changes this entry on purpose, in the same pull request.
 
 ---
 

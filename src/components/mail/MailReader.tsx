@@ -7,9 +7,16 @@
 
 import type { ReactNode } from "react";
 import { formatBytes, formatWhen } from "../../lib/format";
-import { partyName, partyWords, subjectWords, textPieces } from "../../lib/mail";
+import {
+  labelsToShow,
+  MAIL_PROVIDER,
+  partyName,
+  partyWords,
+  subjectWords,
+  textPieces,
+} from "../../lib/mail";
 import { personCircleBackground, personInitials } from "../../lib/people";
-import type { MailParty, OpenedMail } from "../../lib/types";
+import type { MailAccount, MailParty, OpenedMail } from "../../lib/types";
 import { Button, Callout } from "../ui";
 import { AccountDot } from "./MailBoxes";
 
@@ -31,8 +38,8 @@ const People = ({ label, list }: { label: string; list: readonly MailParty[] }) 
 
 interface Props {
   opened: OpenedMail;
-  /** The address of the account it came to, and that account's colour. */
-  address: string;
+  /** The account it came to, and that account's colour. */
+  account: MailAccount | undefined;
   color: string;
   /** The buttons that file it. */
   actions?: ReactNode;
@@ -41,9 +48,10 @@ interface Props {
   onRetry: () => void;
 }
 
-export function MailReader({ opened, address, color, actions, onUnread, onRetry }: Props) {
+export function MailReader({ opened, account, color, actions, onUnread, onRetry }: Props) {
   const { mail, no_text } = opened;
   const { row } = mail;
+  const there = account ? MAIL_PROVIDER[account.provider] : "your mailbox";
   return (
     <article className="flex flex-col gap-5 p-6" data-help="mail-open">
       <header className="flex flex-col gap-3">
@@ -53,12 +61,15 @@ export function MailReader({ opened, address, color, actions, onUnread, onRetry 
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip>
             <AccountDot color={color} />
-            <span className="min-w-0 truncate">{address}</span>
+            <span className="min-w-0 truncate">{account?.address}</span>
           </Chip>
           <Chip>{row.folder}</Chip>
+          {labelsToShow(row, true, null).map((label) => (
+            <Chip key={label}>{label}</Chip>
+          ))}
           {row.flagged && <Chip>Flagged</Chip>}
           {row.answered && <Chip>Replied</Chip>}
-          {/* Not for a mail that was read in iCloud: PM can't make that unread. */}
+          {/* Not for a mail that was read at the server: PM can't make that unread. */}
           {!row.read_there && (
             <Button size="xs" variant="tertiary" onClick={onUnread}>
               Mark unread
@@ -114,7 +125,7 @@ export function MailReader({ opened, address, color, actions, onUnread, onRetry 
       )}
       {mail.cut && (
         <p className="text-xs text-ink3">
-          This mail is very long, so PM shows only its start. The rest is in iCloud Mail.
+          This mail is very long, so PM shows only its start. The rest is in {there}.
         </p>
       )}
       {mail.files.length > 0 && (
@@ -127,7 +138,7 @@ export function MailReader({ opened, address, color, actions, onUnread, onRetry 
               </li>
             ))}
           </ul>
-          <p className="text-xs text-ink3">Open them in Apple Mail for now.</p>
+          <p className="text-xs text-ink3">Open them in {there} for now.</p>
         </section>
       )}
       {mail.links.length > 0 && (

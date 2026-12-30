@@ -368,6 +368,7 @@ fn pages_follow_on_without_a_gap_when_many_mails_share_a_moment() {
     let many = (1..=total as u32)
         .map(|uid| NewMessage {
             uid,
+            remote_id: None,
             // Seven to a second, so a page ends inside one.
             received_at: format!("2026-12-29T09:{:02}:00Z", uid / 7),
             seen: true,

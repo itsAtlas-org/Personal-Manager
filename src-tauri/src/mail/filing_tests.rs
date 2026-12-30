@@ -280,6 +280,7 @@ async fn a_pass_that_began_before_a_press_neither_drops_the_mail_nor_brings_it_b
         answered: false,
         head: Default::default(),
         shape: Default::default(),
+        remote_id: None,
     };
     store::put_messages(&store.conn, from, vec![brought]).unwrap();
     assert_alike(&store, &mailbox);
@@ -455,6 +456,9 @@ async fn an_account_pm_cannot_file_in_offers_nothing() {
     assert!(filed::ready(conn).unwrap().is_empty());
     assert!(filed::groups(conn, &wanted).is_err());
     assert!(filed::must_file("other:sam").is_err());
+    // Gmail is one: PM may only read it (I-47).
+    assert!(!filed::can_file(&store::gmail_source_id("sam@example.org")));
+    assert!(filed::can_file(&store::icloud_source_id("sam@example.org")));
 }
 
 /// What was filed goes with the account, and says nothing in a folder's next life.
