@@ -202,6 +202,7 @@ pub async fn save_voice_key(key: String) -> Result<()> {
     crate::blocking::spawn_blocking_result("voice", move || {
         let held = |k: &str| {
             llm_gateway::is_a_stored_key_of_another_provider(CloudProvider::ElevenLabs, k)
+                || secrets::is_the_web_search_key(k)
         };
         // Before anything is sent: another company's key must not go to this one.
         if !elevenlabs_speech::well_formed(tried.expose()) || held(tried.expose()) {
