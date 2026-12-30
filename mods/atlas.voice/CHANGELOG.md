@@ -2,6 +2,10 @@
 
 Voice's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.1.1
+
+- Help says that the Pinboard has the microphone too.
+
 ## 1.1.0
 
 - Help says what changes when you choose OpenRouter or OpenAI to write down what you say.

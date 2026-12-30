@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Spoken words into one of PM's text boxes (#1268). The words go in as typing does, so the box's own code
+// Spoken words into a text box (#1268), PM's own or one in the page of a mod that may have words. The words go in as typing does, so the box's own code
 // (what is saved, how it grows, its undo) sees nothing new, and nothing here presses Enter.
 //
 // The engine may still change the passage being said. Only the end that differs is put in again; the user

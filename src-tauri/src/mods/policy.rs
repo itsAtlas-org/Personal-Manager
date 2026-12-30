@@ -23,8 +23,9 @@ use super::store;
 /// Focus (`focus.panel.set`), 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and
 /// `calendar.picked`) and a list kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
 /// `calendar.syncChanged`), 1.7 the switch for PM's voice input (`voice.input`), 1.8 the one for
-/// its meeting recorder (`voice.meetings`), 1.10 an answer that waits for its mod (`keep` on `ai.complete`,
-/// and `ai.kept`).
+/// its meeting recorder (`voice.meetings`), 1.9 spoken words for a mod's own text boxes (`voice.status`,
+/// `voice.start`, `voice.stop`, `voice.heard` and `voice.changed`), 1.10 an answer that waits for its mod (`keep`
+/// on `ai.complete`, and `ai.kept`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 10);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.

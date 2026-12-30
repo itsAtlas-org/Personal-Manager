@@ -2,7 +2,7 @@
   "id": "atlas.voice",
   "name": "Voice",
   "description": "Speak instead of typing: a microphone on PM's text boxes. The words are worked out on your computer unless you choose otherwise.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "apiVersion": { "min": "1.7", "target": "1.7" },
   "publisher": {
     "tier": "first",
@@ -19,7 +19,7 @@
       {
         "id": "voice-speak",
         "title": "Speak instead of typing",
-        "body": "Click into a text box and a small microphone appears at its end. Press it, or Ctrl+Shift+D (Cmd+Shift+D on a Mac), and speak. The words go in where the cursor is. Press again to stop, or hold the shortcut and let go when you are done.\nPM shows \"Listening\" beside the box for as long as the microphone is open. Escape and Enter stop it too, and typing or clicking somewhere else ends it at once. After a minute without a word it stops by itself.\nNothing is sent for you: read the words, then press Enter or the button as you always do."
+        "body": "Click into a text box and a small microphone appears at its end. Press it, or Ctrl+Shift+D (Cmd+Shift+D on a Mac), and speak. The words go in where the cursor is. Press again to stop, or hold the shortcut and let go when you are done.\nPM shows \"Listening\" beside the box for as long as the microphone is open. Escape and Enter stop it too, and typing or clicking somewhere else ends it at once. After a minute without a word it stops by itself.\nThe Pinboard's notes, lists and titles have the microphone too, once you say yes to its update.\nNothing is sent for you: read the words, then press Enter or the button as you always do."
       },
       {
         "id": "voice-model",
