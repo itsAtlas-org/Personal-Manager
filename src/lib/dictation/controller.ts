@@ -99,7 +99,7 @@ class Session {
         break;
       case "words":
         this.heard = true;
-        if (!this.writer.write(event.done, event.text)) this.end("drop");
+        if (!this.writer.take(event.done, event.text)) this.end("drop");
         break;
       case "over":
         this.writer.end();

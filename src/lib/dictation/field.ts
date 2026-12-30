@@ -67,7 +67,7 @@ export class Writer {
   }
 
   /** `done` won't change any more, `text` may. False when the words couldn't go in. */
-  write(done: string[], text: string): boolean {
+  take(done: string[], text: string): boolean {
     const passages = done.map(oneLine).filter(Boolean);
     const saying = oneLine(text);
     let settled = "";
@@ -110,7 +110,8 @@ export class Writer {
 
   private insert(text: string): void {
     const doc = this.field.ownerDocument;
-    if (doc.execCommand?.(text ? "insertText" : "delete", false, text)) return;
+    const typed = text ? doc.execCommand?.("insertText", false, text) : doc.execCommand?.("delete");
+    if (typed) return;
     if (!isTyped(this.field)) return;
     const { selectionStart: from, selectionEnd: to } = this.field;
     this.field.setRangeText(text, from ?? 0, to ?? 0, "end");

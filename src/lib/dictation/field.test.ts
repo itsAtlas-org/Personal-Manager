@@ -69,8 +69,8 @@ describe("Writer: words into a box", () => {
     let heard = 0;
     el.addEventListener("input", () => heard++);
     const w = new Writer(el);
-    for (const text of ["Buy", "Buy milk", "Buy milk and"]) expect(w.write([], text)).toBe(true);
-    expect(w.write(["Buy milk and bread."], "")).toBe(true);
+    for (const text of ["Buy", "Buy milk", "Buy milk and"]) expect(w.take([], text)).toBe(true);
+    expect(w.take(["Buy milk and bread."], "")).toBe(true);
     expect(el.value).toBe("Buy milk and bread.");
     expect(heard).toBe(4);
     expect(el.selectionStart).toBe(el.value.length);
@@ -81,8 +81,8 @@ describe("Writer: words into a box", () => {
     const put: string[] = [];
     el.addEventListener("input", (e) => put.push((e as InputEvent).data ?? ""));
     const w = new Writer(el);
-    w.write([], "I like to walk");
-    w.write([], "I like two walks");
+    w.take([], "I like to walk");
+    w.take([], "I like two walks");
     expect(el.value).toBe("I like two walks");
     expect(put).toEqual(["I like to walk", "wo walks"]);
   });
@@ -90,8 +90,8 @@ describe("Writer: words into a box", () => {
   it("puts a space between passages, and between them and what stands there", () => {
     const el = area("Hello world", 6);
     const w = new Writer(el);
-    w.write(["Big."], "And");
-    w.write(["And blue."], "");
+    w.take(["Big."], "And");
+    w.take(["And blue."], "");
     w.end();
     expect(el.value).toBe("Hello Big. And blue. world");
   });
@@ -105,15 +105,15 @@ describe("Writer: words into a box", () => {
     ["", "x"],
   ])("after %j", (before, adds) => {
     const el = area(before);
-    new Writer(el).write([], "x");
+    new Writer(el).take([], "x");
     expect(el.value).toBe(before + adds);
   });
 
   it("takes the place of what is selected", () => {
     const el = area("Hello old world", 6, 9);
     const w = new Writer(el);
-    w.write([], "new");
-    w.write(["new and better"], "");
+    w.take([], "new");
+    w.take(["new and better"], "");
     w.end();
     expect(el.value).toBe("Hello new and better world");
   });
@@ -121,26 +121,26 @@ describe("Writer: words into a box", () => {
   it("leaves out the full stop at the end of a line of its own, until more follows", () => {
     const el = line();
     const w = new Writer(el);
-    w.write(["Meeting with Ann."], "");
+    w.take(["Meeting with Ann."], "");
     expect(el.value).toBe("Meeting with Ann");
-    w.write([], "At noon.");
+    w.take([], "At noon.");
     expect(el.value).toBe("Meeting with Ann. At noon");
-    w.write(["At noon?"], "");
+    w.take(["At noon?"], "");
     expect(el.value).toBe("Meeting with Ann. At noon?");
   });
 
   it("keeps a line a line", () => {
     const el = line();
-    new Writer(el).write(["one\ntwo  three"], "");
+    new Writer(el).take(["one\ntwo  three"], "");
     expect(el.value).toBe("one two three");
   });
 
   it("stops when the box has another idea of what it holds", () => {
     const el = area();
     const w = new Writer(el);
-    expect(w.write([], "one")).toBe(true);
+    expect(w.take([], "one")).toBe(true);
     el.value = "something else";
-    expect(w.write([], "one two")).toBe(false);
+    expect(w.take([], "one two")).toBe(false);
     expect(el.value).toBe("something else");
   });
 
@@ -151,24 +151,24 @@ describe("Writer: words into a box", () => {
       if (el.value.length > 5) el.value = el.value.slice(0, 5);
     });
     const w = new Writer(el);
-    expect(w.write([], "abcd")).toBe(true);
-    expect(w.write([], "abcd efgh")).toBe(false);
+    expect(w.take([], "abcd")).toBe(true);
+    expect(w.take([], "abcd efgh")).toBe(false);
     expect(el.value).toBe("abcd ");
   });
 
   it("never cuts a character that takes two", () => {
     const el = area();
     const w = new Writer(el);
-    w.write([], "\u{1F600}");
-    w.write([], "\u{1F603}");
+    w.take([], "\u{1F600}");
+    w.take([], "\u{1F603}");
     expect(el.value).toBe("\u{1F603}");
   });
 
   it("writes nothing for silence", () => {
     const el = area("a");
     const w = new Writer(el);
-    expect(w.write([], "")).toBe(true);
-    expect(w.write(["  "], "")).toBe(true);
+    expect(w.take([], "")).toBe(true);
+    expect(w.take(["  "], "")).toBe(true);
     w.end();
     expect(el.value).toBe("a");
   });
@@ -210,9 +210,9 @@ describe("Writer: words into an editor", () => {
   it("goes into the run of letters the cursor is in", () => {
     const el = editor("<p>Before after</p>", (e) => e.firstChild!.firstChild!, 7);
     const w = new Writer(el);
-    w.write([], "in");
-    w.write(["In between."], "Then");
-    w.write(["Then more."], "");
+    w.take([], "in");
+    w.take(["In between."], "Then");
+    w.take(["Then more."], "");
     w.end();
     expect(el.innerHTML.replace(/&nbsp;/g, " ")).toBe("<p>Before In between. Then more. after</p>");
   });
@@ -220,17 +220,17 @@ describe("Writer: words into an editor", () => {
   it("begins in an empty one", () => {
     const el = editor("", (e) => e, 0);
     const w = new Writer(el);
-    expect(w.write([], "one")).toBe(true);
-    expect(w.write([], "one two")).toBe(true);
+    expect(w.take([], "one")).toBe(true);
+    expect(w.take([], "one two")).toBe(true);
     expect(el.textContent).toBe("one two");
   });
 
   it("stops when the cursor is no longer behind the words", () => {
     const el = editor("<p>a</p><p>b</p>", (e) => e.firstChild!.firstChild!, 1);
     const w = new Writer(el);
-    w.write([], "one");
+    w.take([], "one");
     document.getSelection()!.collapse(el.lastChild!.firstChild, 1);
-    expect(w.write([], "one two")).toBe(false);
+    expect(w.take([], "one two")).toBe(false);
     expect(el.innerHTML).toBe("<p>a one</p><p>b</p>");
   });
 });
