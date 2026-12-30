@@ -39,7 +39,8 @@ const WORK = "studio@me.com";
 const live = { reading: false, more: false, offline: false, error: null };
 const account = (address: string, first: number): MailAccount => ({
   source_id: `mail:${address}`,
-  apple_id: address,
+  provider: "icloud",
+  owner: address,
   address,
   folders: [
     { id: first, name: "Inbox", role: "inbox", unread: first === 1 ? 2 : 1 },
@@ -53,6 +54,7 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   id,
   source_id: `mail:${SAM}`,
   folder: "Inbox",
+  labels: [],
   from: { name: "Tom Reyes", address: "tom@pier4.example" },
   subject: `Subject ${id}`,
   snippet: "The room is yours.",
@@ -174,8 +176,15 @@ describe("the inboxes", () => {
       menu.getByText(name).closest("[aria-checked]")?.getAttribute("aria-checked");
     expect(ticked(SAM)).toBe("true");
     expect(ticked(WORK)).toBe("false");
+    // The menu stays open, so that several can be ticked, and shows what each tick did.
     fireEvent.click(menu.getByText(WORK));
     await act(async () => {});
+    expect(ticked(WORK)).toBe("true");
+    expect(boxes().getByRole("button", { name: /studio@me/ })).toBeTruthy();
+    fireEvent.click(menu.getByText(SAM));
+    await act(async () => {});
+    expect(ticked(SAM)).toBe("false");
+    expect(boxes().queryByRole("button", { name: /sam@/ })).toBeNull();
     expect(boxes().getByRole("button", { name: /studio@me/ })).toBeTruthy();
   });
 
@@ -308,12 +317,75 @@ describe("finding and keeping up", () => {
   });
 });
 
+describe("a Gmail account", () => {
+  const GMAIL = "sam@gmail.example";
+  const gmail = (over: Partial<MailAccount> = {}): MailAccount => ({
+    ...account(GMAIL, 21),
+    source_id: `gmail:${GMAIL}`,
+    provider: "gmail",
+    folders: [
+      { id: 21, name: "Inbox", role: "inbox", unread: 1 },
+      { id: 22, name: "Boat", role: "other", unread: 0 },
+      { id: 23, name: "All mail", role: "all", unread: 7 },
+    ],
+    ...over,
+  });
+  const labelled = row(5, { source_id: `gmail:${GMAIL}`, labels: ["Boat", "Bills"] });
+
+  it("says each mail's labels, but not the one that is open", async () => {
+    ipc.mailOverview.mockResolvedValue([account(SAM, 1), gmail()]);
+    ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
+    await show();
+    const mail = () => list().getByRole("button", { name: /Subject 5/ }).textContent;
+    expect(mail()).toContain("Boat, Bills");
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: "Boat" })));
+    expect(mail()).not.toContain("Boat");
+    expect(mail()).toContain("Bills");
+    // All mail has the inbox's unread mail in it again, so it counts none.
+    expect(boxes().getByRole("button", { name: "All mail" }).textContent).toBe("All mail");
+  });
+
+  it("names Gmail as the place for what PM can't show", async () => {
+    ipc.mailOverview.mockResolvedValue([gmail()]);
+    ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
+    ipc.openMail.mockResolvedValue(
+      opened(labelled, { files: [{ name: "a.pdf", size: 10 }], cut: true }),
+    );
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 5/ })));
+    const pane = screen.getByRole("region", { name: "Message" });
+    expect(pane.textContent).toContain("Open them in Gmail for now.");
+    expect(pane.textContent).toContain("The rest is in Gmail.");
+    expect(pane.textContent).toContain("Bills");
+  });
+
+  it("leads to the Google account when it is signed out, and to the API when that is off", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      gmail({ needs_reconnect: true }),
+      gmail({
+        source_id: "gmail:work",
+        address: "work@gmail.example",
+        live: { ...live, error: "The Gmail API isn't turned on in your Google Cloud project." },
+      }),
+    ]);
+    await show();
+    expect(screen.getByText(/signed out of Gmail/).textContent).toContain(GMAIL);
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("gmail");
+    expect(screen.getByRole("link", { name: "Open the Gmail API" }).getAttribute("href")).toContain(
+      "gmail.googleapis.com",
+    );
+  });
+});
+
 describe("with nothing to show", () => {
-  it("leads to the Apple account where no mailbox is linked", async () => {
+  it("leads to each kind of account where no mailbox is linked", async () => {
     ipc.mailOverview.mockResolvedValue([]);
     await show();
     await press("Link iCloud Mail");
-    expect(onLinkAccount).toHaveBeenCalled();
+    expect(onLinkAccount).toHaveBeenLastCalledWith("icloud");
+    await press("Link Gmail");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("gmail");
   });
 
   it("says why it can't be opened", async () => {
@@ -331,6 +403,6 @@ describe("with nothing to show", () => {
     expect(screen.getByText(/Apple needs a new app-specific password/).textContent).toContain(SAM);
     expect(list().getByRole("button", { name: /Subject 1/ })).toBeTruthy();
     await press("Reconnect");
-    expect(onLinkAccount).toHaveBeenCalled();
+    expect(onLinkAccount).toHaveBeenCalledWith("icloud");
   });
 });

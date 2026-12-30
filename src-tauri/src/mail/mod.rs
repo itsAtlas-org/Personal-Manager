@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Mail: PM's own encrypted copy of the mailboxes a person links, for the Mail tab (#1450). iCloud Mail
-//! for now, with the app-specific password PM already holds for the Apple account.
+//! Mail: PM's own encrypted copy of the mailboxes a person links, for the Mail tab (#1450): iCloud Mail,
+//! with the app-specific password PM already holds for the Apple account, and Gmail, with a Google
+//! sign-in of its own.
 //!
-//! - [`imap`]: the client. It can only read, and only from Apple's mail server.
+//! - [`imap`]: iCloud's client. It can only read, and only from Apple's mail server.
+//! - [`gmail`]: Gmail's client and its pass. It can only read, and only through Gmail's API.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
-//! - [`store`]: the two tables, and the only code that touches them.
-//! - [`sync`]: one account's pass.
+//! - [`store`]: the tables, and the only code that touches them.
+//! - [`sync`]: one iCloud account's pass.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-47). It changes nothing in a mailbox: a mail opened in PM is
-//! still unread at Apple, and PM remembers for itself that it was opened. It loads no picture and no
+//! still unread at its provider, and PM remembers for itself that it was opened. It loads no picture and no
 //! page. It gives no model, mod, connected app, backup or export any of it. No address, subject or word
 //! of a mail reaches an error or a log.
 //!
@@ -19,6 +21,7 @@
 //! back (at most once a minute), and when the person asks. One pass at a time; no store guard is held
 //! while a server answers, and nothing is written once the vault has changed.
 
+pub mod gmail;
 pub mod imap;
 pub mod shape;
 pub mod store;
@@ -40,7 +43,7 @@ use crate::icloud_accounts;
 use crate::secret::Secret;
 use crate::AppState;
 use imap::MailError;
-use store::{Account, SignIn};
+use store::{Account, Provider, SignIn};
 
 /// How many days of mail PM keeps the text of. Who, what and when stays for all of it.
 pub const KEEP_TEXT_DAYS: i64 = 90;
@@ -322,14 +325,29 @@ pub fn announce(app: &AppHandle) {
     let _ = app.emit_to("main", CHANGED, ());
 }
 
-/// Sign in to an account's mailbox with the password the keychain has.
+/// Whether PM holds what opens the account's mailbox. The keychain, so no store guard may be held: it can
+/// wait on an unlock prompt.
+pub fn may_sign_in(account: &Account) -> bool {
+    match account.provider {
+        Provider::Icloud => icloud_accounts::may_have_password(&account.owner),
+        Provider::Gmail => gmail::may_read(&account.owner),
+    }
+}
+
+fn gmail_client(account: &Account) -> gmail::Client<gmail::Google> {
+    gmail::Client::new(gmail::Google {
+        token_key: gmail::token_key(&account.owner),
+    })
+}
+
+/// Sign in to an iCloud mailbox with the password the keychain has.
 async fn signed_in(
     account: &Account,
 ) -> std::result::Result<
     imap::Client<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
     MailError,
 > {
-    let password = icloud_accounts::read_password(&account.apple_id)
+    let password = icloud_accounts::read_password(&account.owner)
         .map_err(|_| MailError::Failed("PM couldn't read the app-specific password."))?
         .ok_or(MailError::SignedOut)?;
     let mut client = imap::connect().await?;
@@ -338,10 +356,18 @@ async fn signed_in(
 }
 
 async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report, MailError> {
-    let mut client = signed_in(store.account).await?;
-    let report = sync::pass(store, &mut client, &store.account.source_id, Utc::now()).await?;
-    client.logout().await;
-    Ok(report)
+    let (source, now) = (&store.account.source_id, Utc::now());
+    match store.account.provider {
+        Provider::Gmail => {
+            gmail::sync::pass(store, &mut gmail_client(store.account), source, now).await
+        }
+        Provider::Icloud => {
+            let mut client = signed_in(store.account).await?;
+            let report = sync::pass(store, &mut client, source, now).await?;
+            client.logout().await;
+            Ok(report)
+        }
+    }
 }
 
 /// Read the accounts that are due (or the one asked for), one after another. `None` when it couldn't
@@ -363,9 +389,9 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         }
         let now = Utc::now();
         let mut run = runtime.run_of(&account.source_id, epoch);
-        // With no password here (a restored vault, or one that somebody else shares) there is nothing to
-        // ask Apple: the page says to reconnect.
-        if !run.may_run(now, trigger) || !icloud_accounts::may_have_password(&account.apple_id) {
+        // With no sign-in here (a restored vault, or one that somebody else shares) there is nothing to
+        // ask: the page says to reconnect.
+        if !run.may_run(now, trigger) || !may_sign_in(&account) {
             continue;
         }
         let store = AppStore {
@@ -438,12 +464,19 @@ pub fn spawn_scheduler(app: AppHandle) {
     });
 }
 
+/// What the server gave of a mail that PM hadn't.
+pub struct Fetched {
+    pub text: text::Text,
+    /// The files with it, where PM didn't know them either.
+    pub files: Option<Vec<shape::MailFile>>,
+}
+
 /// The text of a mail PM hasn't got, from the server. Kept only when it is new enough to be kept.
 pub async fn fetch_text(
     app: &AppHandle,
     at: &store::AtServer,
     received_at: &str,
-) -> std::result::Result<text::Text, MailError> {
+) -> std::result::Result<Fetched, MailError> {
     use sync::Store as _;
     let state = app.state::<AppState>();
     let (epoch, account) = {
@@ -454,19 +487,34 @@ pub async fn fetch_text(
     if account.refused {
         return Err(MailError::SignedOut);
     }
-    let mut client = signed_in(&account).await?;
-    let text = sync::one_text(&mut client, at).await?;
-    client.logout().await;
     let kept_since = Utc::now() - chrono::Duration::days(KEEP_TEXT_DAYS);
-    if DateTime::parse_from_rfc3339(received_at).is_ok_and(|t| t >= kept_since) {
-        let store = AppStore {
-            app,
-            epoch,
-            account: &account,
-        };
-        store.with(|c| store::put_text(c, at.folder_id, at.uid, &text))?;
+    let keep = DateTime::parse_from_rfc3339(received_at).is_ok_and(|t| t >= kept_since);
+    let store = AppStore {
+        app,
+        epoch,
+        account: &account,
+    };
+    match (account.provider, &at.remote_id) {
+        (Provider::Gmail, Some(id)) => {
+            let mail = gmail_client(&account).mail(id, gmail::Much::Whole).await?;
+            let (shape, text) = (mail.shape(), mail.text());
+            store.with(|c| store::put_opened_gmail(c, at.id, &shape, keep.then_some(&text)))?;
+            Ok(Fetched {
+                text,
+                files: Some(shape.files),
+            })
+        }
+        (Provider::Gmail, None) => Err(MailError::Gone),
+        (Provider::Icloud, _) => {
+            let mut client = signed_in(&account).await?;
+            let text = sync::one_text(&mut client, at).await?;
+            client.logout().await;
+            if keep {
+                store.with(|c| store::put_text(c, at.folder_id, at.uid, &text))?;
+            }
+            Ok(Fetched { text, files: None })
+        }
     }
-    Ok(text)
 }
 
 /// The shipped source of every file here, for the tests that read it.
@@ -477,8 +525,12 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("mod.rs", shipped(include_str!("mod.rs"))),
         ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
+        ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
+        ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
+        ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
+        ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
         ("sync.rs", shipped(include_str!("sync.rs"))),
         ("text.rs", shipped(include_str!("text.rs"))),
     ]
@@ -561,9 +613,11 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 7] = [
+        const MAY: [&str; 9] = [
             "mail/",
+            "commands/calendars.rs",
             "commands/mail.rs",
+            "commands/mail_google.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",
@@ -585,7 +639,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_google\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -598,6 +652,7 @@ mod tests {
             let mut source = std::fs::read_to_string(&path).unwrap();
             if name == "db/mod.rs" {
                 // Its tests take a store back to before mail, which is all it may say of it.
+                source = source.replace("DROP TABLE mail_labels;", "");
                 source = source.replace("DROP TABLE mail_messages;", "");
                 source = source.replace("DROP TABLE mail_folders;", "");
             }

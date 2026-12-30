@@ -66,11 +66,13 @@ pub const DIDNT_UNDERSTAND: MailError =
 impl MailError {
     pub fn words(self) -> &'static str {
         match self {
-            MailError::SignedOut => "Apple refused the password.",
-            MailError::Offline => "PM couldn't reach iCloud Mail. Check your internet connection.",
-            MailError::Busy => "iCloud Mail is busy. PM tries again in a while.",
-            MailError::Gone => "This mail isn't in iCloud any more.",
-            MailError::StoreChanged => "The vault changed while iCloud was answering.",
+            MailError::SignedOut => "The sign-in was refused.",
+            MailError::Offline => {
+                "PM couldn't reach the mail server. Check your internet connection."
+            }
+            MailError::Busy => "The mail server is busy. PM tries again in a while.",
+            MailError::Gone => "This mail isn't in the mailbox any more.",
+            MailError::StoreChanged => "The vault changed while PM was reading.",
             MailError::Failed(words) => words,
         }
     }

@@ -7,7 +7,8 @@ import type { MailAccount } from "./types";
 
 const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   source_id: "mail:a",
-  apple_id: "a@icloud.com",
+  provider: "icloud",
+  owner: "a@icloud.com",
   address: "a@icloud.com",
   folders: [],
   last_synced_at: "2026-12-29T09:00:00Z",

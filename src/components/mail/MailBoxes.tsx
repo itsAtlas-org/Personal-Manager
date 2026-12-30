@@ -43,17 +43,18 @@ export function MailBoxes({ accounts, colors, scope, prefs, onPick, onFold, onSh
 
   // Every entry that can be hidden, as the list draws them. A hidden inbox's folders went with it, so
   // they aren't offered until it is back.
-  const all: Entry[] = accounts.flatMap((a) => [
-    { id: inboxEntry(a), label: a.address },
-    ...(shown(inboxEntry(a))
-      ? a.folders
-          .filter((f) => f.role !== "inbox")
-          .map((f) => ({
-            id: folderEntry(a, f),
-            label: accounts.length > 1 ? `${f.name} (${a.address})` : f.name,
-          }))
-      : []),
-  ]);
+  const entries = (hidden: ReadonlySet<string>): Entry[] =>
+    accounts.flatMap((a) => [
+      { id: inboxEntry(a), label: a.address },
+      ...(hidden.has(inboxEntry(a))
+        ? []
+        : a.folders
+            .filter((f) => f.role !== "inbox")
+            .map((f) => ({
+              id: folderEntry(a, f),
+              label: accounts.length > 1 ? `${f.name} (${a.address})` : f.name,
+            }))),
+    ]);
 
   function hide(entry: string) {
     onShow(entry, false);
@@ -65,16 +66,28 @@ export function MailBoxes({ accounts, colors, scope, prefs, onPick, onFold, onSh
     if (!wantsAppMenu(e)) return;
     const row =
       e.target instanceof Element ? e.target.closest<HTMLElement>("[data-mail-entry]") : null;
-    const entry = all.find((x) => x.id === row?.dataset.mailEntry);
-    const list: MenuItem[] = all.map((x) => ({
-      label: x.label,
-      checked: shown(x.id),
-      onSelect: () => (shown(x.id) ? hide(x.id) : onShow(x.id, true)),
-    }));
-    openContextMenu(
-      e,
-      entry ? entry.label : "Shown in this list",
-      entry ? [{ label: `Hide ${entry.label}`, onSelect: () => hide(entry.id) }] : list,
+    const entry = entries(prefs.hidden).find((x) => x.id === row?.dataset.mailEntry);
+    if (entry) {
+      openContextMenu(e, entry.label, [
+        { label: `Hide ${entry.label}`, onSelect: () => hide(entry.id) },
+      ]);
+      return;
+    }
+    // The menu stays open while entries are ticked, and asks for its items again before the list is
+    // drawn again: so it keeps its own count of what is hidden.
+    const hidden = new Set(prefs.hidden);
+    openContextMenu(e, "Shown in this list", () =>
+      entries(hidden).map((x): MenuItem => ({
+        label: x.label,
+        checked: !hidden.has(x.id),
+        toggle: true,
+        onSelect: () => {
+          const show = hidden.has(x.id);
+          if (show) hidden.delete(x.id);
+          else hidden.add(x.id);
+          onShow(x.id, show);
+        },
+      })),
     );
   }
 
@@ -181,7 +194,8 @@ export function MailBoxes({ accounts, colors, scope, prefs, onPick, onFold, onSh
                           {row({
                             key: String(f.id),
                             label: f.name,
-                            count: f.role === "sent" ? 0 : f.unread,
+                            // Nobody waits for the unread in Sent, and All mail would count the inbox again.
+                            count: f.role === "sent" || f.role === "all" ? 0 : f.unread,
                             on: isOn(f.id),
                             entry: folderEntry(a, f),
                             className: "pl-[1.625rem]",

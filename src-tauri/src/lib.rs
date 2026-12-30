@@ -2909,6 +2909,8 @@ pub fn run() {
             commands::turn_on_icloud_mail,
             commands::remove_icloud_mail,
             commands::mail_overview,
+            commands::link_google_mail,
+            commands::unlink_google_mail,
             commands::list_mail,
             commands::open_mail,
             commands::mark_mail_opened,

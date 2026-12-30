@@ -85,6 +85,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
 
   ["settings-contacts", connector(CONNECTOR_ANCHORS.google)],
   ["settings-apple-", connector(CONNECTOR_ANCHORS.apple)],
+  ["settings-gmail", connector(CONNECTOR_ANCHORS.google)],
   ["settings-calendar-google", connector(CONNECTOR_ANCHORS.google)],
   ["settings-calendar-editing", connector(CONNECTOR_ANCHORS.google)],
   ["settings-calendar-microsoft", connector(CONNECTOR_ANCHORS.microsoft)],

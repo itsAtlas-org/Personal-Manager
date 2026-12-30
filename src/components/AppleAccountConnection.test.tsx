@@ -1307,7 +1307,8 @@ describe("iCloud Mail on an Apple account", () => {
     ipc.mailOverview.mockResolvedValue([
       {
         source_id: "mail:x",
-        apple_id: ID,
+        provider: "icloud",
+        owner: ID,
         address: "mia@me.com",
         folders: [],
         last_synced_at: "2026-12-29T09:00:00Z",

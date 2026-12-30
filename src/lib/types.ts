@@ -1602,7 +1602,7 @@ export type ProjectProposalEvent =
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup" | "contacts";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail";
 
 /** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
  *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
@@ -1729,18 +1729,20 @@ export interface MailParty {
   address: string;
 }
 
-/** A folder of a linked mailbox. */
+/** A folder of a linked mailbox, or a label of a Gmail one, whose `all` holds every mail there is. */
 export interface MailFolder {
   id: number;
   name: string;
-  role: "inbox" | "sent" | "archive" | "other";
+  role: "inbox" | "sent" | "archive" | "all" | "other";
   unread: number;
 }
 
 /** A linked mailbox, in the Mail tab's list. */
 export interface MailAccount {
   source_id: string;
-  apple_id: string;
+  provider: "icloud" | "gmail";
+  /** The Apple ID or the Google address whose sign-in opens it. */
+  owner: string;
   /** The address its mail comes to. */
   address: string;
   /** The inbox first; none until PM has read the mailbox once. */
@@ -1772,13 +1774,15 @@ export interface MailRow {
   id: number;
   source_id: string;
   folder: string;
+  /** The user's own Gmail labels on it. */
+  labels: string[];
   from: MailParty;
   subject: string;
   snippet: string;
   received_at: string;
-  /** Unread at Apple and not opened in PM. */
+  /** Unread at the server and not opened in PM. */
   unread: boolean;
-  /** Read at Apple, which PM can't change. */
+  /** Read at the server, which PM can't change. */
   read_there: boolean;
   flagged: boolean;
   answered: boolean;

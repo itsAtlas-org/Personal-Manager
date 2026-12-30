@@ -266,6 +266,7 @@ fn connected(conn: &rusqlite::Connection) -> Result<Vec<String>> {
             ("google", "drive") => "Google Drive",
             ("google", "calendar") => "Google Calendar",
             ("google", "contacts") => "Google Contacts",
+            ("google", "mail") => "Gmail",
             ("microsoft", "onedrive") => "OneDrive",
             ("microsoft", "calendar") => "Outlook Calendar",
             ("icloud", "calendar") => "Apple Calendar",

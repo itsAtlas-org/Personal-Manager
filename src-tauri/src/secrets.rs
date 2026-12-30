@@ -96,6 +96,9 @@ pub const GOOGLE_TOKEN_CALENDAR_PREFIX: &str = "google_oauth_token_calendar::";
 /// states its own scopes, and disconnecting one never disturbs another. Keychain identity, so this
 /// string is a one-way door (a table test pins it).
 pub const GOOGLE_TOKEN_CONTACTS_PREFIX: &str = "google_oauth_token_contacts::";
+/// Per-account Gmail token key prefix (`<prefix><email>`), one blob per linked mailbox: apart from the
+/// other services' for the same reasons as Contacts', and as much of a one-way door.
+pub const GOOGLE_TOKEN_MAIL_PREFIX: &str = "google_oauth_token_mail::";
 /// Subscribed .ics feed URLs (the no-OAuth calendar path). These are secret bearer
 /// links, so the whole JSON list lives in the keychain, not the DB.
 const CALENDAR_ICS_FEEDS: &str = "calendar_ics_feeds";
@@ -997,6 +1000,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "drive") => GOOGLE_TOKEN_DRIVE_PREFIX,
         ("google", "calendar") => GOOGLE_TOKEN_CALENDAR_PREFIX,
         ("google", "contacts") => GOOGLE_TOKEN_CONTACTS_PREFIX,
+        ("google", "mail") => GOOGLE_TOKEN_MAIL_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
         ("icloud", "calendar" | "contacts" | "mail") => ICLOUD_APP_PASSWORD_PREFIX,
@@ -1405,6 +1409,10 @@ mod tests {
         assert_eq!(
             token_key_for("google", "contacts", "ramit@example.org").unwrap(),
             "google_oauth_token_contacts::ramit@example.org"
+        );
+        assert_eq!(
+            token_key_for("google", "mail", "mia@example.org").unwrap(),
+            "google_oauth_token_mail::mia@example.org"
         );
     }
 

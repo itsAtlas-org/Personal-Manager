@@ -2366,6 +2366,23 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_received ON mail_messages(folder_id, received_at DESC, id DESC);
     CREATE INDEX idx_mail_messages_message_id ON mail_messages(message_id) WHERE message_id IS NOT NULL;
     "#,
+    // v79: Gmail (`mail/store/gmail.rs`, I-47). Gmail keeps a mail once and puts labels on it, so its mail
+    // stands in one folder of its account (`mail_folders.role = 'all'`) and `mail_labels` says which others
+    // it is in. `remote_id` is Gmail's own id of a mail; iCloud's has none, and is found by its number.
+    // An empty table and an empty column: no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    ALTER TABLE mail_messages ADD COLUMN remote_id TEXT;
+    CREATE UNIQUE INDEX idx_mail_messages_remote ON mail_messages(folder_id, remote_id) WHERE remote_id IS NOT NULL;
+    CREATE TABLE mail_labels (
+        message_id INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+        folder_id  INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        PRIMARY KEY (message_id, folder_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_labels_folder ON mail_labels(folder_id);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2501,6 +2518,7 @@ mod tests {
              DROP TABLE task_stacks;
              DROP TABLE document_locations;
              DROP TABLE document_shapes;
+             DROP TABLE mail_labels;
              DROP TABLE mail_messages;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
@@ -2784,7 +2802,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 78,
+            version, 79,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2831,7 +2849,7 @@ mod tests {
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
-             what was asked in the Focus box is v77; mail is v78)"
+             what was asked in the Focus box is v77; mail is v78; Gmail is v79)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

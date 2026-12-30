@@ -20,6 +20,10 @@ const { world } = vi.hoisted(() => ({
     statuses: [] as Record<string, unknown>[],
     apples: [] as Record<string, unknown>[],
     drive: [] as Record<string, unknown>[],
+    mail: [] as Record<string, unknown>[],
+    /** The Google accounts signed in with, one after the other. */
+    people: ["sam@example.com"],
+    listeners: {} as Record<string, () => void>,
     /** What a command fails with, the next time it is called. */
     fail: {} as Record<string, string>,
     /** What the held Apple password is good for. */
@@ -44,6 +48,16 @@ vi.mock("@tauri-apps/api/core", () => ({
       needs_reconnect: false,
       sending: "off",
     });
+    const mailbox = (provider: string, address: string) => ({
+      source_id: `${provider}:${address}`,
+      provider,
+      owner: address,
+      address,
+      folders: [],
+      last_synced_at: null,
+      needs_reconnect: false,
+      live: { reading: true, more: true, offline: false, error: null },
+    });
     const apple = (part: Record<string, unknown>) => {
       const id = args.appleId as string;
       const row = world.apples.find((a) => a.apple_id === id) ?? {
@@ -57,6 +71,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       world.apples = [...world.apples.filter((a) => a.apple_id !== id), now];
       if (part.calendar) world.calendars.push({ id: `icloudcal:${id}`, email: id, state: "ok" });
       if (part.contacts) world.contacts.push(person("icloud", id, args.mode));
+      if (part.mail) world.mail.push(mailbox("icloud", id));
       return { apple: now, contacts: null };
     };
     const answers: Record<string, () => unknown> = {
@@ -99,8 +114,15 @@ vi.mock("@tauri-apps/api/core", () => ({
         world.drive.push(a);
         return a;
       },
+      mail_overview: () => world.mail,
+      link_google_mail: () => {
+        const email = world.people.shift() ?? "sam@example.com";
+        world.mail.push(mailbox("gmail", email));
+        return email;
+      },
       link_icloud_account: () =>
         apple({
+          ...(args.mail ? { mail: true } : {}),
           ...(args.calendar ? { calendar: true } : {}),
           ...(args.mode ? { contacts: true } : {}),
         }),
@@ -108,12 +130,18 @@ vi.mock("@tauri-apps/api/core", () => ({
         world.applePassword === "good"
           ? { outcome: "on", ...apple({ contacts: true }) }
           : { outcome: "needs_password", refused: true },
+      turn_on_icloud_mail: () => ({ outcome: "on", ...apple({ mail: true }) }),
       turn_on_icloud_calendar: () => ({ outcome: "on", ...apple({ calendar: true }) }),
     };
     return Promise.resolve(answers[cmd]?.() ?? null);
   },
 }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (name: string, then: () => void) => {
+    world.listeners[name] = then;
+    return Promise.resolve(() => {});
+  },
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: () => Promise.resolve(null) }));
 vi.mock("../settings/OnboardingModels", () => ({ OnboardingModels: () => null }));
 vi.mock("../DriveSharedDrives", () => ({ SharedDrivesManager: () => null }));
@@ -133,6 +161,8 @@ beforeEach(() => {
     statuses: [],
     apples: [],
     drive: [],
+    mail: [],
+    people: ["sam@example.com"],
     fail: {},
     applePassword: "good",
   });
@@ -184,6 +214,7 @@ describe("the list", () => {
         ],
       },
       { title: "Contacts", offers: ["Link Google Contacts", "Link iCloud Contacts"] },
+      { title: "Mail", offers: ["Link Gmail", "Link iCloud Mail"] },
       { title: "Files", offers: ["Choose a folder", "Link Google Drive", "Link OneDrive"] },
     ]);
   });
@@ -218,12 +249,14 @@ describe("Google", () => {
     await openList();
     await press("Link Google Calendar");
     expect(steps()).toEqual([
+      "How many Google accounts will you link?",
       "Make a Google project",
       "Turn on the Calendar API",
       "Say who can use it",
       "Make the sign-in and paste it here",
       "Sign in with Google",
     ]);
+    await press("More than one");
     await press("Done, next");
     await press("Done, next");
     await press("Done, next");
@@ -264,11 +297,88 @@ describe("Google", () => {
   it("keeps the steps ticked and the ID typed for another Google service", async () => {
     await openList();
     await press("Link Google Calendar");
+    await press("More than one");
     await press("Done, next");
     await press("Back to the list");
     await press("Link Google Drive");
-    expect(steps()[0]).toBe("✓Make a Google project");
-    expect(steps()[1]).toBe("2Turn on the Drive and Sheets APIs".slice(1));
+    expect(steps().slice(0, 3)).toEqual([
+      "✓How many Google accounts will you link?",
+      "✓Make a Google project",
+      "Turn on the Drive and Sheets APIs",
+    ]);
+  });
+
+  const signIn = async () => {
+    fireEvent.click(
+      screen
+        .getAllByRole("button", { name: /Sign in with Google/ })
+        .find((b) => !b.hasAttribute("aria-expanded"))!,
+    );
+    await settle();
+  };
+
+  it("is shorter for one account, which is then the only one", async () => {
+    await openList();
+    const row = () => screen.getByRole("button", { name: "Link Gmail" });
+    const said = () => document.getElementById(row().getAttribute("aria-describedby")!)!;
+    expect(said().textContent).toBe("4 to 6 steps");
+    await press("Link Gmail");
+    await press("One");
+    expect(steps()).toEqual([
+      "✓How many Google accounts will you link?",
+      "Make your own Google sign-in and paste it here",
+      "Turn on the Gmail API",
+      "Sign in with Google",
+    ]);
+    expect(screen.getByRole("link", { name: "Open Google Cloud" }).getAttribute("href")).toContain(
+      "/auth/overview/personal",
+    );
+    type("Client ID", "made-up.apps.googleusercontent.com");
+    type("Client secret", "made-up-secret");
+    await press("Save");
+    expect(called("set_google_client")).toHaveLength(1);
+    await press("Done, next");
+    expect(screen.getByText(/no other can sign in/)).toBeTruthy();
+    await signIn();
+    expect(heading()).toBe("Gmail is linked");
+    expect(screen.queryByRole("button", { name: /another account/ })).toBeNull();
+  });
+
+  it("links several accounts one after the other", async () => {
+    world.google = true;
+    world.people = ["sam@example.com", "work@example.com", "sam@example.com"];
+    await openList();
+    await press("Link Gmail");
+    await press("Done, next");
+    await signIn();
+    expect(screen.getByText("✓ sam@example.com is linked.")).toBeTruthy();
+    await press("Link another account's Gmail");
+    expect(screen.getByText("✓ sam@example.com, work@example.com are linked.")).toBeTruthy();
+    world.fail.link_google_mail = "Google didn't give PM permission to read your mail";
+    await press("Link another account's Gmail");
+    expect(screen.getByText(/didn't give PM permission/)).toBeTruthy();
+  });
+
+  it("says when the first read finds the Gmail API off", async () => {
+    world.google = true;
+    await openList();
+    await press("Link Gmail");
+    await press("Done, next");
+    await signIn();
+    expect(screen.queryByRole("link", { name: "Turn it on" })).toBeNull();
+    world.mail = world.mail.map((m) => ({
+      ...m,
+      live: {
+        reading: false,
+        more: true,
+        offline: false,
+        error: "The Gmail API isn't turned on in your Google Cloud project.",
+      },
+    }));
+    await act(async () => world.listeners["mail://changed"]?.());
+    expect(screen.getByRole("link", { name: "Turn it on" }).getAttribute("href")).toContain(
+      "gmail.googleapis.com",
+    );
   });
 
   it("links to the API when it was off, and nothing is linked", async () => {
@@ -340,6 +450,37 @@ describe("Apple", () => {
       mode: "once",
     });
     expect(heading()).toBe("iCloud Contacts is linked");
+  });
+
+  it("asks for the mailbox's own address where the Apple Account isn't one", async () => {
+    await openList();
+    await linkCalendar();
+    await press("Link iCloud Mail");
+    expect(steps()).toEqual(["Turn on your mail"]);
+    const turnOn = screen.getByRole("button", { name: "Turn on mail" }) as HTMLButtonElement;
+    expect(turnOn.disabled).toBe(true);
+    type("Your iCloud Mail address", " sam@icloud.com ");
+    await press("Turn on mail");
+    expect(called("turn_on_icloud_mail")[0].args).toEqual({
+      appleId: "sam@example.com",
+      address: "sam@icloud.com",
+    });
+    expect(heading()).toBe("iCloud Mail is linked");
+  });
+
+  it("links mail alone, with nothing more to type for an iCloud address", async () => {
+    await openList();
+    await press("Link iCloud Mail");
+    await press("Done, next");
+    type("Apple Account email", "sam@icloud.com");
+    type("App-specific password", "made-up");
+    expect(screen.queryByLabelText("Your iCloud Mail address")).toBeNull();
+    await press("Link");
+    expect(called("link_icloud_account")[0].args).toMatchObject({
+      mode: null,
+      calendar: false,
+      mail: { address: null },
+    });
   });
 
   it("asks for a new password when Apple refuses the one PM has", async () => {

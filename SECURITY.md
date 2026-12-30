@@ -29,6 +29,7 @@ calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iC
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, which is only ever read too),
+the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -157,6 +158,14 @@ included, in memory while the reply is being written and for about five minutes 
 failed, so that sending the message again doesn't search, and charge you, twice; it lets go of it
 sooner when the message is answered, its chat is deleted or the vault closes, and always within about
 half an hour. An error says what went wrong in PM's words and never quotes Brave's reply.
+
+**Gmail.** Linking a Google account's mail asks Google for `gmail.readonly`'s narrower part,
+`gmail.messages.readonly` (your messages, not your mail settings), and `gmail.labels.readonly` (the names of your
+labels), besides the two sign-in scopes below. PM only ever asks: it sends Gmail nothing but reads. A stolen
+sign-in could read all of that account's mail, password-reset links included. It is its own keychain entry,
+`google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
+database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
+back at Google when nothing else in PM uses that account.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks

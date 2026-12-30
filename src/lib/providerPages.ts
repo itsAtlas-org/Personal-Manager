@@ -6,10 +6,13 @@
 
 export const GOOGLE_PAGES = {
   project: "https://console.cloud.google.com/projectcreate",
+  /** Makes a Personal project with its desktop client: only the account that makes it can sign in. */
+  personal: "https://console.cloud.google.com/auth/overview/personal?clientType=desktop",
   audience: "https://console.cloud.google.com/auth/audience",
   clients: "https://console.cloud.google.com/auth/clients",
   calendarApi: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
   peopleApi: "https://console.cloud.google.com/apis/library/people.googleapis.com",
+  gmailApi: "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
   driveApi: "https://console.cloud.google.com/apis/library/drive.googleapis.com",
   sheetsApi: "https://console.cloud.google.com/apis/library/sheets.googleapis.com",
 } as const;
