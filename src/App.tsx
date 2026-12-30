@@ -1571,12 +1571,13 @@ export default function App() {
                     <MailView
                       onLinkAccount={(provider) => {
                         // Unfold its group first, or the link lands on a group folded to nothing.
-                        const gmail = provider === "gmail";
-                        writeFold(connectorFoldKey(gmail ? "Google" : "Apple"), true);
-                        openSettings(
-                          "connectors",
-                          gmail ? CONNECTOR_ANCHORS.googleMail : CONNECTOR_ANCHORS.appleContacts,
-                        );
+                        const [group, anchor] = {
+                          gmail: ["Google", CONNECTOR_ANCHORS.googleMail],
+                          icloud: ["Apple", CONNECTOR_ANCHORS.appleContacts],
+                          outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
+                        }[provider];
+                        writeFold(connectorFoldKey(group), true);
+                        openSettings("connectors", anchor);
                       }}
                     />
                   </main>
@@ -1596,7 +1597,12 @@ export default function App() {
                         // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.
                         const group =
-                          anchor === CONNECTOR_ANCHORS.appleContacts ? "Apple" : "Google";
+                          anchor === CONNECTOR_ANCHORS.appleContacts
+                            ? "Apple"
+                            : anchor === CONNECTOR_ANCHORS.outlookContacts ||
+                                anchor === CONNECTOR_ANCHORS.microsoft
+                              ? "Microsoft"
+                              : "Google";
                         writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);
                       }}

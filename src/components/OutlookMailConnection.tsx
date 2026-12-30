@@ -1,0 +1,223 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Outlook mail in Settings, under Microsoft: link a mailbox, see when PM last read it, sign in again,
+// remove it. The mail itself is in the Mail tab. PM only reads a mailbox, so there is nothing to choose.
+
+import { useCallback, useEffect, useState } from "react";
+import { linkOutlookMail, mailOverview, onMailChanged, unlinkOutlookMail } from "../lib/ipc";
+import { mailboxState } from "../lib/mail";
+import { MICROSOFT_APPS } from "../lib/providerPages";
+import { subscribeUntilCleanup } from "../lib/subscribe";
+import type { MailAccount } from "../lib/types";
+import { useBusyRun } from "../lib/useBusyRun";
+import { newest, useConnectorSummary } from "./connectorSummary";
+import { CONNECTOR_ANCHORS } from "./settings/registry";
+import { mailTile } from "./connectors/tiles";
+import { useOnBoard } from "./connectors/board";
+import {
+  AddByBrowser,
+  PartFoot,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Button, Callout, ConfirmDialog } from "./ui";
+
+const LINK = "text-accent-text underline hover:brightness-110";
+
+export function OutlookMailConnection({
+  configured,
+  refreshSignal = 0,
+}: {
+  /** The Microsoft sign-in above is set up. */
+  configured: boolean;
+  /** Bumped when that sign-in was saved or cleared, which takes the mailboxes along. */
+  refreshSignal?: number;
+}) {
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  // The address whose Remove is asked about, and the one that was removed last.
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const { busy, error, run } = useBusyRun();
+  const onBoard = useOnBoard();
+
+  const refresh = useCallback(async () => {
+    try {
+      setAccounts((await mailOverview()).filter((a) => a.provider === "outlook"));
+      setReadError(null);
+    } catch (e) {
+      setReadError(String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh, refreshSignal]);
+  useEffect(() => subscribeUntilCleanup(() => onMailChanged(() => void refresh())), [refresh]);
+
+  const link = (reconnect: string | null) =>
+    run(`link:${reconnect ?? ""}`, async () => {
+      setRemoved(null);
+      await linkOutlookMail(reconnect);
+      await refresh();
+    });
+
+  const remove = (email: string) =>
+    run("remove", async () => {
+      await unlinkOutlookMail(email);
+      setRemoved(email);
+      await refresh();
+    });
+
+  const linked = accounts ?? [];
+  const signedOut = linked.some((a) => a.needs_reconnect);
+  useConnectorSummary(
+    "microsoft-mail",
+    accounts === null && readError === null
+      ? null
+      : {
+          names: linked.map((a) => a.address),
+          attention: signedOut
+            ? "PM can’t sign in to an Outlook mailbox"
+            : readError !== null
+              ? "Outlook Mail has an error"
+              : null,
+          lastSync: newest(linked.map((a) => a.last_synced_at)),
+          syncing: linked.some((a) => a.live.reading),
+        },
+  );
+
+  const parts: AccountPart[] | null =
+    accounts === null
+      ? readError === null
+        ? null
+        : []
+      : accounts.map((a) => ({
+          account: a.address,
+          ...mailTile(a),
+          body: (
+            <PartFoot
+              status={
+                <span className={a.needs_reconnect ? "text-st-due" : undefined}>
+                  {a.needs_reconnect
+                    ? "PM is signed out. The mail already here is kept."
+                    : mailboxState(a)}
+                </span>
+              }
+            >
+              {a.needs_reconnect && (
+                <Button
+                  size="sm"
+                  disabled={busy !== null || !configured}
+                  aria-label={`Reconnect ${a.address}`}
+                  onClick={() => void link(a.owner)}
+                >
+                  {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
+                </Button>
+              )}
+              <Button
+                variant="tertiary"
+                size="sm"
+                disabled={busy !== null}
+                aria-label={`Remove the mail of ${a.address}`}
+                onClick={() => setRemoving(a.owner)}
+              >
+                Remove
+              </Button>
+            </PartFoot>
+          ),
+        }));
+
+  return (
+    <div
+      id={onBoard ? undefined : CONNECTOR_ANCHORS.microsoftMail}
+      data-settings-section={onBoard ? undefined : true}
+      data-help="settings-outlook-mail"
+    >
+      <ServiceParts
+        service="mail"
+        title="Outlook Mail"
+        about={{
+          title: "How Outlook Mail works",
+          body: (
+            <>
+              <p>
+                PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
+                it, and the text of the last 90 days, encrypted on this computer and in no backup.
+                It changes, moves, deletes and sends nothing.
+              </p>
+              <p>
+                It works for outlook.com, Hotmail and Live, and for work or school accounts
+                (Microsoft 365). Many organisations let only an admin allow an app that reads mail.
+                If Microsoft says “Need admin approval”, ask yours to allow your app{" "}
+                <span className="text-ink2">Mail.Read</span>.
+              </p>
+            </>
+          ),
+        }}
+        parts={parts}
+        add={(account) =>
+          configured ? (
+            <AddByBrowser
+              account={account}
+              company="Microsoft"
+              label={
+                linked.length > 0 && account === null
+                  ? "Link another Outlook account"
+                  : "Link Outlook Mail"
+              }
+              waiting={busy === `link:${account ?? ""}`}
+              disabled={busy !== null}
+              onAdd={() => void link(account)}
+            >
+              <p className="text-xs text-ink3">Read your mail in PM. PM only reads it.</p>
+            </AddByBrowser>
+          ) : (
+            <SignInFirst company="Microsoft" to="link Outlook Mail" />
+          )
+        }
+        notes={
+          <>
+            {removed !== null && (
+              <p role="status" className="mt-2 text-xs text-ink3">
+                Removed the mail of {removed}. Microsoft doesn&rsquo;t let an app give back its own
+                access. To take it away fully, use{" "}
+                <a href={MICROSOFT_APPS.personal} target="_blank" rel="noreferrer" className={LINK}>
+                  account.live.com
+                </a>{" "}
+                for a personal account, or{" "}
+                <a href={MICROSOFT_APPS.work} target="_blank" rel="noreferrer" className={LINK}>
+                  myapps.microsoft.com
+                </a>{" "}
+                for a work or school one. That signs out OneDrive and Outlook Calendar on it too.
+              </p>
+            )}
+            {(error ?? readError) && (
+              <Callout as="p" className="mt-2">
+                {error ?? readError}
+              </Callout>
+            )}
+          </>
+        }
+      />
+
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove this mail from PM?"
+        danger
+        confirmLabel="Remove"
+        onConfirm={() => {
+          const email = removing;
+          setRemoving(null);
+          if (email !== null) void remove(email);
+        }}
+        onClose={() => setRemoving(null)}
+      >
+        PM deletes its copy of the mail of {removing} and its Outlook Mail sign-in. Your mailbox
+        stays as it is, and you can link it again.
+      </ConfirmDialog>
+    </div>
+  );
+}
