@@ -956,6 +956,7 @@ pub async fn add_ics_feed(
     // events it gave are real), but stamping it clean would claim a picture we don't have.
     if complete {
         calendar::set_last_sync(&conn)?;
+        calendar::set_source_synced(&conn, &feed.id)?;
     } else {
         calendar::set_source_state(&conn, &feed.id, "error")?;
     }
