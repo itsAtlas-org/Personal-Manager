@@ -12,6 +12,7 @@ import { EditorState } from "prosemirror-state";
 import { HIGHLIGHT } from "../textColour";
 import { writeChecked } from "./check";
 import { canOpenLink } from "./links";
+import { withoutFile } from "./connectedPage";
 import { hasLongTables, parseMarkdown } from "./parse";
 import { oneLine, pastedBlocks } from "./pastedHtml";
 import { onlySayable } from "./sayable";
@@ -31,7 +32,8 @@ export function copiedText(slice: Slice): string {
   const words = slice.content.textBetween(0, slice.content.size, "\n\n", "\n");
   if (oneBlock(slice) && slice.openStart > 0) return words;
   try {
-    return serializeMarkdown(S.nodes.doc.createChecked(null, slice.content), null);
+    const content = withoutFile(slice.content);
+    return serializeMarkdown(S.nodes.doc.createChecked(null, content), null);
   } catch {
     // Part of a table or a list, which isn't a document on its own.
     return words;
@@ -59,11 +61,11 @@ export const copySerializer = new DOMSerializer(DOMSerializer.nodesFromSchema(S)
   },
 });
 
-let last: { text: string; slice: Slice } | null = null;
+let last: { text: string; slice: Slice; from: unknown } | null = null;
 
-/** Called as a copy or a cut happens. */
-export function rememberCopy(slice: Slice): void {
-  last = { text: copiedText(slice), slice };
+/** Called as a copy or a cut happens. `from` is the document it is from. */
+export function rememberCopy(slice: Slice, from: unknown = null): void {
+  last = { text: copiedText(slice), slice, from };
 }
 
 const paragraph = (words: string): PMNode =>
@@ -93,20 +95,29 @@ export interface PasteInto {
   cell: boolean;
   /** The cursor is among other words, where one pasted line stays part of the sentence. */
   among: boolean;
+  /** The document it goes into. What only the file it came from knows stays behind in another one. */
+  to?: unknown;
+  /** What the clipboard has beside the words. */
+  html?: string;
 }
 
-/** What a paste puts in the document: its words, and the clipboard's HTML beside them where there is any. */
-export function pastedSlice(raw: string, into: PasteInto, html = ""): Slice {
+/** What a paste puts in the document. */
+export function pastedSlice(raw: string, into: PasteInto): Slice {
   // Neither a byte-order mark nor a null can be seen, and Markdown drops the one and replaces the other.
   const text = raw.replace(/\r\n?/g, "\n").replace(/[\0\ufeff]/g, "");
   if (!into.plain && last && last.text === text) {
     // Words selected from the middle of one cell to the middle of another are not cells to put in:
     // prosemirror-tables can't make a rectangle of them, and throws.
-    const { content, openStart, openEnd } = last.slice;
+    const { openStart, openEnd } = last.slice;
+    const slice =
+      last.from === (into.to ?? null)
+        ? last.slice
+        : new Slice(withoutFile(last.slice.content), openStart, openEnd);
+    const { content } = slice;
     const cells = content.firstChild?.type === S.nodes.table && openStart < 2 && openEnd < 2;
-    return into.cell && !cells ? inOneLine(content) : last.slice;
+    return into.cell && !cells ? inOneLine(content) : slice;
   }
-  const formatted = into.plain ? null : pastedBlocks(html);
+  const formatted = into.plain ? null : pastedBlocks(into.html ?? "");
   if (formatted) return into.cell ? cellSlice(formatted) : asSlice(formatted, text);
   // A table longer than a page takes would freeze it, so its lines come in as they are.
   if (into.plain || hasLongTables(text)) {

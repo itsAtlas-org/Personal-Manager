@@ -136,7 +136,9 @@ release remain the open post-v1 work.
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
     the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
-    I-43), `splitter.rs` (structure-aware
+    I-43), `connected_edit/` + `commands/connected_edit.rs` (editing a Word file, a Google Doc or a text
+    file where it lives: a watched folder, Drive, OneDrive. The only code that changes a file of the
+    person's, gated by `just document-write-fence`), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
     Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
     passages of the best one or two connected files, read at their source and never kept),
@@ -449,6 +451,11 @@ release remain the open post-v1 work.
   numbers and pictures and never as HTML. `commands/document_view.rs` finds the file (on disk, or fetched
   from Drive or OneDrive; a Google Doc comes as Word, a Sheet as Excel, Slides as a PDF) and stores nothing.
   What PM indexes stays the text of `convert`: changing that would index every document again.
+  `sidecar/pm_edit.py` (the shape an edit has and what it may change), `pm_edit_word.py` (a Word file:
+  only the paragraphs that differ are written, every other part of the package stays byte for byte) and
+  `pm_edit_google.py` (a Google Doc: the `batchUpdate` requests for the difference) are the document
+  editor's way back into a file. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
+  into the editor's page and back, with a number on every block that says which one of the file's it is.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
   sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.

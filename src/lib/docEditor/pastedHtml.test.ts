@@ -184,15 +184,19 @@ describe("a paste from other places", () => {
 
   it("puts one formatted line among the words it is pasted in", () => {
     const into = { plain: false, cell: false, among: true };
-    const slice = pastedSlice(" bold ", into, "<b>bold</b>");
+    const slice = pastedSlice(" bold ", { ...into, html: "<b>bold</b>" });
     expect([slice.openStart, slice.openEnd]).toEqual([1, 1]);
     expect(slice.content.child(0).textContent).toBe(" bold ");
     expect(slice.content.child(0).child(1).marks[0].type).toBe(S.marks.strong);
     // Words only, and one line for a cell.
-    expect(pastedSlice("bold", { ...into, plain: true }, "<b>bold</b>").content.toString()).toBe(
-      '<paragraph("bold")>',
-    );
-    const cell = pastedSlice("a\nb", { ...into, cell: true }, "<h1>a</h1><ul><li><b>b</b></ul>");
+    expect(
+      pastedSlice("bold", { ...into, plain: true, html: "<b>bold</b>" }).content.toString(),
+    ).toBe('<paragraph("bold")>');
+    const cell = pastedSlice("a\nb", {
+      ...into,
+      cell: true,
+      html: "<h1>a</h1><ul><li><b>b</b></ul>",
+    });
     expect(cell.content.toString()).toBe('<"a ", strong("b")>');
   });
 

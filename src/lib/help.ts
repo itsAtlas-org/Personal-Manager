@@ -539,7 +539,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-edit": {
     title: "Edit",
-    body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. Files in Google Drive, OneDrive or watched folders are edited there.",
+    body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. A Word file, Google Doc or text file in Google Drive, OneDrive or a watched folder is changed in that place itself, when you press Save. The first time, Google or Microsoft asks if PM may change your files.",
   },
   "document-view": {
     title: "How the document is shown",

@@ -235,7 +235,7 @@ export function PlainDocEditor(props: Props) {
     const wordsOnly = shift.current;
     shift.current = false;
     const { html } = pasted(e.clipboardData);
-    const words = wordsOnly ? null : pastedMarkdown(html);
+    const words = wordsOnly || session.onlyText ? null : pastedMarkdown(html);
     if (words == null) return;
     e.preventDefault();
     run((_text, from, to) => {
@@ -256,8 +256,10 @@ export function PlainDocEditor(props: Props) {
       // Not the command palette's: the key is the link's while the cursor is in the text.
       e.preventDefault();
       e.stopPropagation();
-      onLink();
+      if (!session.onlyText) onLink();
     } else if (
+      // In a plain text file the keys type nothing: a star there is a star.
+      !session.onlyText &&
       // The same names as the page's keys (lib/docEditor/editing.ts), read the same way.
       keydownHandler({
         "Mod-b": key("bold"),
