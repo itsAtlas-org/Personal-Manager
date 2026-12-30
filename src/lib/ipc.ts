@@ -1879,6 +1879,11 @@ export const enableOutlookEditing = (email: string) =>
 export const setOutlookEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
 
+/** Turn editing on or off for an Apple account's calendars. Apple asks for nothing more: the
+ *  app-specific password PM has can change them already. Main window only. */
+export const setIcloudCalendarEditing = (appleId: string, on: boolean) =>
+  invoke<EditingStatus>("set_icloud_calendar_editing", { appleId, on });
+
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
 // waiting come through the wrappers further down.

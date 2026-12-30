@@ -19,15 +19,15 @@ signature; plus, for a mod you install from the catalogue, its package and its u
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
 model weights itself — PM does not); and, only if you configure them, a web search for each chat
 message you switch it on for, or, if you let PM decide, one it decides needs it (see below), a calendar fetch
-(read-only unless you turn on editing for a Google account, after which PM also sends the
-event changes you make to Google), a read of the contacts of a Google account you link for People
+(read-only unless you turn on editing for a Google, Outlook or iCloud account, after which PM also sends
+the event changes you make to that service), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
 for that account, also writes the changes you make in PM; when you link it, PM also asks Google's
 sign-in service, openidconnect.googleapis.com, which account signed in), a read of the contacts and
 calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud hosts,
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
-contacts, also writes the contact changes you make in PM there; its calendars are only ever read),
+contacts, or editing for its calendars, also writes the changes you make in PM there),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and

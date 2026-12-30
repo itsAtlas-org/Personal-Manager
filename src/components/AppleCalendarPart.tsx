@@ -2,13 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Calendar part of one Apple account's block: turn it on, pick its calendars (the same list
-// Google's and Outlook's use), sync, remove. PM only reads iCloud calendars, so there is no editing
-// switch here. What the account's state means: `unreachable` is Apple refusing the password (or PM
+// Google's and Outlook's use), its editing switch, sync, remove. The switch is PM's alone: the
+// app-specific password can change calendars already, so nothing is asked of Apple. What the account's state means: `unreachable` is Apple refusing the password (or PM
 // having none), which a new app-specific password fixes; `error` is anything else, which never asks
 // for one.
 
 import type { Ref } from "react";
-import type { AppleAccount, Calendar, CalendarAccount, EventKind } from "../lib/types";
+import type {
+  AppleAccount,
+  Calendar,
+  CalendarAccount,
+  EditingStatus,
+  EventKind,
+} from "../lib/types";
 import { formatWhen } from "../lib/format";
 import { CalendarPicks } from "./CalendarPicks";
 import { Button, Skeleton } from "./ui";
@@ -16,6 +22,7 @@ import { Button, Skeleton } from "./ui";
 export function AppleCalendarPart({
   apple,
   source,
+  editing,
   unread,
   calendars,
   busy,
@@ -26,6 +33,7 @@ export function AppleCalendarPart({
   onReconnect,
   onSync,
   onRemove,
+  onEditing,
   onToggle,
   onToggleQuiet,
   onSetKind,
@@ -34,6 +42,8 @@ export function AppleCalendarPart({
   apple: AppleAccount | undefined;
   /** Its calendar account in the overview; undefined until that is read. */
   source: CalendarAccount | undefined;
+  /** Whether PM may change its events. */
+  editing: EditingStatus;
   /** Reading the calendars failed (the block around this one says why). */
   unread: boolean;
   calendars: Calendar[];
@@ -47,6 +57,7 @@ export function AppleCalendarPart({
   onReconnect: () => void;
   onSync: () => void;
   onRemove: () => void;
+  onEditing: (on: boolean) => void;
   onToggle: (cal: Calendar, on: boolean) => void;
   onToggleQuiet: (cal: Calendar, on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
@@ -66,7 +77,7 @@ export function AppleCalendarPart({
       {!apple?.calendar ? (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 text-xs text-ink3">
-            PM can show this account&rsquo;s iCloud calendars, to read only.
+            PM can show this account&rsquo;s iCloud calendars.
           </p>
           <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onTurnOn}>
             Turn on Calendar
@@ -104,9 +115,25 @@ export function AppleCalendarPart({
           ) : (
             !unread && <Skeleton className="mt-1.5 h-7 w-full" />
           )}
-          <p className="mt-1 text-xs text-ink4">
-            Read-only: PM never changes your iCloud calendars.
-          </p>
+          <div
+            className="mt-1.5 flex items-start justify-between gap-2"
+            data-help="settings-calendar-editing-apple"
+          >
+            <p className={`min-w-0 text-xs ${editing === "on" ? "text-ink3" : "text-ink4"}`}>
+              {editing === "on"
+                ? "Editing on: PM can create, change and delete events on this account’s calendars. Events with guests stay read-only."
+                : "Read-only. Turn on editing to create, change and delete this account’s events from PM."}
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={anyBusy}
+              className="shrink-0"
+              onClick={() => onEditing(editing !== "on")}
+            >
+              {editing === "on" ? "Turn off editing" : "Turn on editing"}
+            </Button>
+          </div>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-ink4">
               {source &&

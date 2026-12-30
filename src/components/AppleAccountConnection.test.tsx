@@ -15,6 +15,7 @@ import type {
   ContactsAccount,
   ContactsSyncStatus,
   ContactsWaitingChanges,
+  EditingStatus,
 } from "../lib/types";
 
 const ipc = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ const ipc = vi.hoisted(() => ({
   addIcloudContacts: vi.fn(),
   onCalendarSynced: vi.fn(),
   removeIcloudCalendars: vi.fn(),
+  setIcloudCalendarEditing: vi.fn(),
   syncCalendar: vi.fn(),
   setCalendarSelected: vi.fn(),
   setCalendarQuiet: vi.fn(),
@@ -175,7 +177,7 @@ beforeEach(() => {
   ipc.chooseContactsLists.mockResolvedValue(account());
   ipc.contactsWaitingChanges.mockResolvedValue(waiting());
   ipc.switchIcloudContactsSending.mockResolvedValue(account({ sending: "on" }));
-  ipc.calendarOverview.mockResolvedValue({ accounts: [], calendars: [] });
+  ipc.calendarOverview.mockResolvedValue({ accounts: [], calendars: [], editing: {} });
   ipc.turnOnIcloudCalendar.mockResolvedValue({ outcome: "on", apple: apple({ calendar: true }) });
   ipc.addIcloudContacts.mockResolvedValue({
     outcome: "on",
@@ -698,13 +700,18 @@ const source = (over: Partial<CalendarAccount> = {}): CalendarAccount => ({
   ...over,
 });
 
-function calendars(sources: CalendarAccount[], list: Calendar[] = [calendar()]) {
+function calendars(
+  sources: CalendarAccount[],
+  list: Calendar[] = [calendar()],
+  editing: Record<string, EditingStatus> = {},
+) {
   ipc.calendarOverview.mockResolvedValue({
     accounts: [source({ id: `gcal:${ID}`, provider: "google" }), ...sources],
     calendars: [
       calendar({ id: `gcal:${ID}:work`, source_id: `gcal:${ID}`, name: "Google work" }),
       ...list,
     ],
+    editing,
   });
 }
 
@@ -805,6 +812,32 @@ describe("an Apple account's calendars", () => {
     await press("Sync calendars");
     expect(screen.getByText("PM couldn't read the app-specific password.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  });
+
+  it("turns editing on and off for this Apple Account alone, asking Apple for nothing", async () => {
+    // The Google account at the same address has editing on: that says nothing about this one.
+    const google = { [`gcal:${ID}`]: "on" as const };
+    calendars([source()], undefined, google);
+    await show([calendarOnly()], []);
+    expect(screen.getByText(/^Read-only\. Turn on editing/)).toBeTruthy();
+    calendars([source()], undefined, { ...google, [`icloudcal:${ID}`]: "on" });
+    await press("Turn on editing");
+    expect(ipc.setIcloudCalendarEditing).toHaveBeenLastCalledWith(ID, true);
+    expect(screen.queryByLabelText("App-specific password")).toBeNull();
+    expect(screen.getByText(/^Editing on: .*Events with guests stay read-only/)).toBeTruthy();
+    calendars([source()], undefined, google);
+    await press("Turn off editing");
+    expect(ipc.setIcloudCalendarEditing).toHaveBeenLastCalledWith(ID, false);
+    expect(screen.getByRole("button", { name: "Turn on editing" })).toBeTruthy();
+  });
+
+  it("says why editing couldn't be turned on, and leaves it off", async () => {
+    calendars([source()]);
+    ipc.setIcloudCalendarEditing.mockRejectedValueOnce("The database is busy.");
+    await show([calendarOnly()], []);
+    await press("Turn on editing");
+    expect(screen.getByText("The database is busy.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Turn on editing" })).toBeTruthy();
   });
 
   it("removes calendars after a question, saying whether the password stays", async () => {
@@ -1060,7 +1093,7 @@ describe("contacts beside calendars that keep the password", () => {
     const step = screen.getByRole("form", { name: `Add contacts for ${ID}` });
     expect(document.activeElement).toBe(step);
     expect(step.textContent).toContain(
-      "PM only reads your calendars, and changes your contacts only after you turn on sending.",
+      "PM changes your calendars and contacts only after you turn on editing and sending.",
     );
     ipc.icloudAccountsStatus.mockResolvedValue([apple({ calendar: true })]);
     ipc.contactsGoogleStatus.mockResolvedValue([account({ mode: "once" })]);

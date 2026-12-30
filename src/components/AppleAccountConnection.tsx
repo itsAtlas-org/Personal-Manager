@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings > Connectors > Apple (iCloud): one block per Apple ID, with its Calendar part
-// (AppleCalendarPart: the calendars, ticked, quiet and kind, read-only) and its Contacts part (the
+// (AppleCalendarPart: the calendars, ticked, quiet and kind, and their editing switch) and its Contacts part (the
 // same account block Google's contacts use, its sending switch included), and "Link an Apple account"
-// with the app-specific password step. The calendars have no editing switch: PM only reads them.
+// with the app-specific password step.
 //
 // The password is typed into an uncontrolled-feeling field that is cleared the moment it is sent, and
 // nothing here keeps it: the backend saves it in the keychain and never gives it back.
@@ -19,6 +19,7 @@ import {
   onCalendarSynced,
   relinkIcloudAccount,
   removeIcloudCalendars,
+  setIcloudCalendarEditing,
   stopIcloudContacts,
   switchIcloudContactsToCopyOnce,
   syncCalendar,
@@ -96,11 +97,12 @@ const stepKey = (s: Step) =>
 const servicesWords = ({ mode, calendar }: Wanted) =>
   calendar ? (mode === null ? "calendars" : "calendars and contacts") : "contacts";
 
-/** What PM will do with them: calendars it only reads; contacts it changes only once sending is on. */
+/** What PM will do with them: it changes neither until its switch is on. */
 const usesWords = ({ mode, calendar }: Wanted) => {
-  const contacts = "changes your contacts only after you turn on sending.";
-  if (mode === null) return "PM only reads your calendars.";
-  return calendar ? `PM only reads your calendars, and ${contacts}` : `PM ${contacts}`;
+  if (mode === null) return "PM changes your calendars only after you turn on editing.";
+  return calendar
+    ? "PM changes your calendars and contacts only after you turn on editing and sending."
+    : "PM changes your contacts only after you turn on sending.";
 };
 
 export function AppleAccountConnection() {
@@ -354,6 +356,12 @@ export function AppleAccountConnection() {
       await refreshCalendars();
     });
 
+  const setEditing = (appleId: string, on: boolean) =>
+    run(`editing:${appleId}`, async () => {
+      await setIcloudCalendarEditing(appleId, on);
+      await refreshCalendars();
+    });
+
   const stop = (appleId: string) =>
     run(`stop:${appleId}`, async () => {
       const out = await stopIcloudContacts(appleId);
@@ -526,6 +534,7 @@ export function AppleAccountConnection() {
                     <AppleCalendarPart
                       apple={apple}
                       source={calendarSource}
+                      editing={overview?.editing[sourceId] ?? "off"}
                       unread={overviewError !== null}
                       calendars={calendarsOf(overview, sourceId)}
                       busy={busy}
@@ -541,6 +550,7 @@ export function AppleAccountConnection() {
                       onReconnect={() => openStep({ kind: "reconnect", appleId: id }, "calendar")}
                       onSync={() => void syncCalendars(id)}
                       onRemove={() => setRemovingCalendars(id)}
+                      onEditing={(on) => void setEditing(id, on)}
                       onToggle={picks.toggle}
                       onToggleQuiet={picks.toggleQuiet}
                       onSetKind={picks.setKind}

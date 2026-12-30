@@ -86,7 +86,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   agenda — Month, Week, Day, Year and Agenda views, extra timezones down the side, and your
   own working hours — with schedule-aware chat answers and an automatic "Due soon" when a
   one-off event is linked to a project or names it. Your milestones and pinboard timelines show
-  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google or Outlook account;
+  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google, Outlook or iCloud account;
   then you can create events on its calendars (+ New event, or press c; Shift+C or a click on the
   calendar opens a quick box, and the new event shows as you type), change, drag and delete the
   events you can edit (repeating ones and ones with guests included, asking before anyone is

@@ -72,6 +72,9 @@ describe("where a calendar sentence sends you", () => {
     expect(placedForThisWindow(said)).toBe(
       "Turn it on in PM's main window (Settings › Connectors › Google Calendar).",
     );
+    expect(placedForThisWindow("Turn it on in Settings › Connectors › Apple (iCloud).")).toBe(
+      "Turn it on in PM's main window (Settings › Connectors › Apple (iCloud)).",
+    );
     expect(placedForThisWindow("Nothing to change here.")).toBe("Nothing to change here.");
   });
 

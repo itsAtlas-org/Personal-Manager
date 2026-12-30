@@ -156,9 +156,9 @@ describe("what availability is read from", () => {
       calendarWritable: false,
       noEventsBecause: expect.stringMatching(/^Turn on editing for a Google account/),
     });
-    // Apple's calendars are read-only in PM.
-    const apple = { accounts: [{ id: "a", provider: "icloud" }], editing: {}, calendars: [] };
-    ipc.calendarOverview.mockResolvedValue(apple);
+    // A calendar link is read-only in PM.
+    const feed = { accounts: [{ id: "a", provider: "ical" }], editing: {}, calendars: [] };
+    ipc.calendarOverview.mockResolvedValue(feed);
     expect((await loadActionState()).noEventsBecause).toMatch(/only add events to a Google/);
     ipc.calendarOverview.mockRejectedValue(new Error("locked"));
     expect(await loadActionState()).toEqual(NOTHING_KNOWN);
