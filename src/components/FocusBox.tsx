@@ -40,7 +40,7 @@ type Which = {
 /** Changes that wait for a yes, or were made and can be undone here. */
 type Changes = { kind: "changes"; proposed: AssistantProposed };
 /** What a line asks of the calendar, shown before the Calendar tab does it. */
-type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar };
+type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar; said: string };
 
 /** Loaded when a line is about the calendar: the small briefing window does without it. */
 const FocusEvent = lazy(() => import("./FocusEvent").then((m) => ({ default: m.FocusEvent })));
@@ -236,7 +236,7 @@ export function FocusBox({
         break;
       case "new_event":
       case "move_event":
-        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered } });
+        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered, said: line } });
         else
           set({
             note: "PM's own window can change your calendar, this small one can't. Ask it there.",
@@ -397,6 +397,7 @@ export function FocusBox({
         <Suspense fallback={null}>
           <FocusEvent
             asked={pending.asked}
+            said={pending.said}
             onGo={(ask) => {
               set(EMPTY);
               onCalendar?.(ask);

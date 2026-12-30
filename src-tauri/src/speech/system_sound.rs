@@ -71,9 +71,10 @@ pub struct SystemSound {
 }
 
 impl SystemSound {
-    /// Begin to listen. It returns at once, because the system may ask the user first.
-    pub fn open() -> Self {
-        let (this, kept) = Self::new();
+    /// Begin to listen. It returns at once, because the system may ask the user first. With `headphones`
+    /// nothing it plays reaches the microphone, as the user says: PM can't tell.
+    pub fn open(headphones: bool) -> Self {
+        let (this, kept) = Self::new(headphones);
         let both = this.both.clone();
         let thread = std::thread::Builder::new().name("pm-system-sound".into());
         if let Err(e) = thread.spawn(move || follow(&both, &kept)) {
@@ -82,9 +83,12 @@ impl SystemSound {
         this
     }
 
-    fn new() -> (Self, Receiver<()>) {
+    fn new(headphones: bool) -> (Self, Receiver<()>) {
         let (keep, kept) = mpsc::channel();
-        let both = Arc::new(Mutex::new(Both::default()));
+        let both = Arc::new(Mutex::new(Both {
+            headphones,
+            ..Both::default()
+        }));
         (Self { both, _keep: keep }, kept)
     }
 
@@ -110,7 +114,7 @@ impl SystemSound {
     /// One that plays what a test puts in, and what it puts in the way.
     #[cfg(test)]
     pub fn scripted() -> (impl Fn(Result<&[i16], &str>), Self) {
-        let (this, _) = Self::new();
+        let (this, _) = Self::new(false);
         let both = this.both.clone();
         let play = move |sound: Result<&[i16], &str>| match sound {
             Ok(sound) => both.lock().unwrap().add(sound),
@@ -146,6 +150,8 @@ fn follow(both: &Arc<Mutex<Both>>, kept: &Receiver<()>) {
 
 /// What was played and isn't used yet, and how it becomes one sound with the microphone's.
 struct Both {
+    /// The microphone is never turned down: it doesn't hear what is played.
+    headphones: bool,
     held: VecDeque<i16>,
     /// The cushion was full, and since then it was never empty.
     flows: bool,
@@ -161,6 +167,7 @@ struct Both {
 impl Default for Both {
     fn default() -> Self {
         Self {
+            headphones: false,
             held: VecDeque::new(),
             flows: false,
             alone: 0,
@@ -198,7 +205,7 @@ impl Both {
             self.held.drain(..GLANCE);
         }
         // What is still to come counts: out of the loudspeaker it came already.
-        if self.held.make_contiguous().chunks(GLANCE).any(is_loud) {
+        if !self.headphones && self.held.make_contiguous().chunks(GLANCE).any(is_loud) {
             self.low = HOLD.max(mic.len());
         }
         mic.iter()
@@ -363,6 +370,18 @@ mod tests {
     }
 
     #[test]
+    fn with_headphones_the_microphone_is_as_loud_as_ever() {
+        let (system, _) = SystemSound::new(true);
+        let mic = vec![10_000; CUSHION];
+        let played = tone(5000, CUSHION);
+        system.both.lock().unwrap().add(&played[1..]);
+        assert_eq!(system.with(&mic), mic, "it is on its way");
+        system.both.lock().unwrap().add(&played[..1]);
+        let out = system.with(&mic);
+        assert!(out.iter().all(|s| [5000, 15_000].contains(s)), "both whole");
+    }
+
+    #[test]
     fn two_loud_ones_dont_wrap_around() {
         let mut both = Both::default();
         both.add(&vec![i16::MAX; CUSHION]);
@@ -391,7 +410,7 @@ mod tests {
     #[test]
     #[ignore = "needs a computer that plays something"]
     fn by_hand_the_computers_own_sound() {
-        let system = SystemSound::open();
+        let system = SystemSound::open(false);
         let mut out = Vec::new();
         for _ in 0..80 {
             std::thread::sleep(Duration::from_millis(100));

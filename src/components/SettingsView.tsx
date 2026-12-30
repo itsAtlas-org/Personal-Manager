@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CalendarAsk } from "../lib/calendarAsk";
 import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
 import { useMeetingsOn, useVoiceInputOn } from "../lib/dictation/on";
@@ -67,6 +68,8 @@ interface Props {
   onOpenDev?: () => void;
   /** Jump to the Teach tab — closes Settings and navigates (after an AI-memory import). */
   onOpenTeach?: () => void;
+  /** Hand the undo of a change to an event to the Calendar tab (#1447) — closes Settings and navigates. */
+  onCalendar?: (ask: CalendarAsk) => void;
   /** A better-fitting local model is available (#437) — marks the Local AI tab row. */
   betterFit?: boolean;
   /** A connected Google account predates the Sheets permission — marks the Connectors tab row. */
@@ -85,6 +88,7 @@ export function SettingsView({
   initialSection,
   onOpenDev,
   onOpenTeach,
+  onCalendar,
   betterFit,
   sheetsNudge,
   contactsNudge,
@@ -441,6 +445,7 @@ export function SettingsView({
 
                   {tab === "assistant" && (
                     <AssistantSettings
+                      onCalendar={onCalendar}
                       onOpenModels={() => {
                         selectTab("ai");
                         setTarget({ id: "sec-ai-route-assistant", focus: "heading" });

@@ -69,7 +69,8 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
             <p>
               What your microphone hears and, if you leave that on, what this computer plays: the
               others in an online call, but also music or a video. Wear headphones in a call if you
-              can. Your microphone then hears only you, and PM gets both sides best.
+              can, and turn on “I wear headphones”. Your microphone then hears only you, and PM gets
+              both sides best, also when you speak at the same time.
             </p>
             <p>
               It goes on when you use the rest of PM, and stops when nobody has spoken for 15
@@ -121,6 +122,8 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
   const [summary, setSummary] = useState(false);
   const [keep, setKeep] = useState(false);
   const [computer, setComputer] = useState(true);
+  // PM can't tell, and with loudspeakers a wrong yes writes the others down twice.
+  const [headphones, setHeadphones] = useState(false);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   useEffect(() => {
     let left = false;
@@ -146,7 +149,8 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
       data-help="meetings-record"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => startMeeting(name, keep, summary && backgroundModel !== null, computer));
+        const both = computer && headphones;
+        run(() => startMeeting(name, keep, summary && backgroundModel !== null, computer, both));
       }}
     >
       {missing && (
@@ -180,6 +184,14 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
         >
           {(a11y) => <Toggle {...a11y} checked={computer} onChange={setComputer} />}
         </SettingRow>
+        {computer && (
+          <SettingRow
+            label="I wear headphones"
+            description="Your microphone then stays at full volume. Without headphones it hears the others too, so PM turns it down while they speak."
+          >
+            {(a11y) => <Toggle {...a11y} checked={headphones} onChange={setHeadphones} />}
+          </SettingRow>
+        )}
         <SettingRow
           label="Write a summary too"
           description={

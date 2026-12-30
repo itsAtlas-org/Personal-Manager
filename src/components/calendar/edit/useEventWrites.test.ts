@@ -15,6 +15,7 @@ import type {
   ChoiceRequest,
   DeleteSettled,
   DeleteStart,
+  EventChange,
   EventPatchDraft,
   GuestNotice,
   HeldDeleteInfo,
@@ -76,6 +77,9 @@ const rescheduleCalendarEvent =
     (request: MoveRequest, scope: Scope, choice: Scope, ...told: Told) => Promise<WriteOutcome>
   >();
 const undoCalendarChange = vi.fn<(token: string) => Promise<WriteOutcome>>();
+const noteEventChange =
+  vi.fn<(said: string, title: string, change: EventChange) => Promise<number>>();
+const setEventUndone = vi.fn<(id: number, undone: boolean) => Promise<void>>();
 let settledHandler: ((s: DeleteSettled) => void) | null = null;
 
 vi.mock("../../../lib/calendarPrefs", async (importOriginal) => ({
@@ -109,6 +113,9 @@ vi.mock("../../../lib/ipc", () => ({
   rescheduleCalendarEvent: (request: MoveRequest, scope: Scope, choice: Scope, ...told: Told) =>
     rescheduleCalendarEvent(request, scope, choice, ...told),
   undoCalendarChange: (token: string) => undoCalendarChange(token),
+  noteEventChange: (said: string, title: string, change: EventChange) =>
+    noteEventChange(said, title, change),
+  setEventUndone: (id: number, undone: boolean) => setEventUndone(id, undone),
   onCalendarDeleteSettled: (h: (s: DeleteSettled) => void) => {
     settledHandler = h;
     return Promise.resolve(() => {});
@@ -220,6 +227,18 @@ describe("a held delete", () => {
     expect(hook.result.current.hiddenIds.has(event.id)).toBe(true);
     act(() => mod.pruneRemoved([])); // the read after it
     expect(hook.result.current.hiddenIds.size).toBe(0);
+  });
+
+  it("marks a new event undone in the assistant's list once its delete landed (#1447)", async () => {
+    deleteCalendarEvent.mockResolvedValue(held);
+    setEventUndone.mockReset().mockResolvedValue(undefined);
+    const { mod, act } = await load();
+    mod.deleteUndoes(event.id, 7);
+    await act(() => mod.startDelete(event));
+    expect(setEventUndone).not.toHaveBeenCalled();
+    const result = { outcome: "saved", warnings: [] } as WriteOutcome;
+    await act(async () => settledHandler!({ undo_token: "t1", event_id: event.id, result }));
+    expect(setEventUndone.mock.calls).toEqual([[7, true]]);
   });
 
   it("keeps the event when undone in time, and a second click sends nothing", async () => {
@@ -1661,6 +1680,20 @@ describe("creating an event", () => {
     expect(hook.result.current.notices.map((n) => n.tone)).toEqual(["warn", "error"]);
   });
 
+  it("lists a new event that began in the Focus box, and only once it's made (#1447)", async () => {
+    noteEventChange.mockReset().mockResolvedValue(5);
+    const { mod, act } = await load();
+    const made = { ...savedOutcome(), made: "abc@google.com" };
+    const failed = { outcome: "failed", message: "No." } as const;
+    await act(async () => mod.noteCreateResult({ ...sent, said: "lunch" }, null, failed, shown));
+    await act(async () => mod.noteCreateResult(sent, null, made, shown));
+    expect(noteEventChange).not.toHaveBeenCalled();
+    await act(async () => mod.noteCreateResult({ ...sent, said: "lunch" }, null, made, shown));
+    expect(noteEventChange.mock.calls).toMatchObject([
+      ["lunch", "Dentist", { kind: "add_event", uid: "abc@google.com", calendar: CAL }],
+    ]);
+  });
+
   it("keeps who is coming beside a new event once it has an id, and says when it couldn't", async () => {
     const { mod, hook, act } = await load();
     const kept = { people: [{ id: 4, name: "Sam Okafor" }], days: 7 };
@@ -2388,6 +2421,83 @@ describe("moving an event", () => {
       text: "Moved “Dentist” in Google. PM's calendar will show it after the next refresh.",
     });
     expect(hook.result.current.writes.notices[0].undoToken).toBeUndefined();
+  });
+
+  // The assistant's list (#1447).
+  describe("one a line in the Focus box asked for", () => {
+    const line = "move the dentist to ten";
+    beforeEach(() => {
+      noteEventChange.mockReset().mockResolvedValue(5);
+      setEventUndone.mockReset().mockResolvedValue(undefined);
+    });
+
+    it("is listed once it landed, and marked when it is undone", async () => {
+      rescheduleCalendarEvent.mockResolvedValue(saved("u1"));
+      undoCalendarChange.mockResolvedValue(saved(null));
+      const { mod, act, drop } = await loadMove();
+      await act(() => mod.moveEvent({ ...drop, list: { said: line } }, null, null, null));
+      expect(noteEventChange.mock.calls).toEqual([
+        [
+          line,
+          "Dentist",
+          {
+            kind: "move_event",
+            event: withUid.id,
+            from: { start: withUid.start, end: withUid.end, all_day: false },
+            to: {
+              start: new Date("2026-10-12T10:00").toISOString().replace(".000", ""),
+              end: new Date("2026-10-12T11:00").toISOString().replace(".000", ""),
+              all_day: false,
+            },
+            scope: null,
+          },
+        ],
+      ]);
+      expect(setEventUndone).not.toHaveBeenCalled();
+      await act(() => mod.undoChange("u1"));
+      expect(setEventUndone.mock.calls).toEqual([[5, true]]);
+    });
+
+    it("is marked when the list has it put back, and stands again when that is undone", async () => {
+      rescheduleCalendarEvent.mockResolvedValue(saved("u2"));
+      undoCalendarChange.mockResolvedValue(saved(null));
+      const { mod, act, drop } = await loadMove();
+      await act(() => mod.moveEvent({ ...drop, list: { undoes: 9 } }, null, null, null));
+      expect(setEventUndone.mock.calls).toEqual([[9, true]]);
+      await act(() => mod.undoChange("u2"));
+      expect(setEventUndone.mock.calls[1]).toEqual([9, false]);
+      expect(noteEventChange).not.toHaveBeenCalled();
+    });
+
+    it("says for which of a repeating event it was", async () => {
+      rescheduleCalendarEvent.mockResolvedValue(saved(null));
+      const { mod, act, drop } = await loadMove();
+      const asked = { ...drop, list: { said: line } };
+      await act(() => mod.moveEvent(asked, { scope: "following", token: "f" }, null, null));
+      expect(noteEventChange.mock.calls[0][2]).toMatchObject({ scope: "following" });
+    });
+
+    it("isn't listed when it didn't land, nor is a drag of the person's own", async () => {
+      const { mod, act, drop } = await loadMove();
+      rescheduleCalendarEvent.mockResolvedValueOnce({ outcome: "conflict", fields: ["start"] });
+      await act(() => mod.moveEvent({ ...drop, list: { said: line } }, null, null, null));
+      rescheduleCalendarEvent.mockResolvedValueOnce(saved("u3"));
+      await act(() => mod.moveEvent(drop, null, null, null));
+      undoCalendarChange.mockResolvedValue(saved(null));
+      await act(() => mod.undoChange("u3"));
+      expect(noteEventChange).not.toHaveBeenCalled();
+      expect(setEventUndone).not.toHaveBeenCalled();
+    });
+
+    it("stands, with a word about the list, when it couldn't be written down", async () => {
+      rescheduleCalendarEvent.mockResolvedValue(saved("u4"));
+      noteEventChange.mockRejectedValue("locked");
+      const { mod, hook, act, drop } = await loadMove();
+      await act(() => mod.moveEvent({ ...drop, list: { said: line } }, null, null, null));
+      const said = hook.result.current.writes.notices.map((n) => n.text);
+      expect(said[0]).toMatch(/^“Dentist” is now/);
+      expect(said[1]).toMatch(/couldn't update the assistant's list/);
+    });
   });
 
   it("a refused move goes back at once, its other copies shown again, with its words", async () => {

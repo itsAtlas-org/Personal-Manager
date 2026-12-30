@@ -152,6 +152,12 @@ fn target_of(entry: &Entry) -> Option<Target> {
 
 /// One change of before, in a few words.
 fn told(entry: &Entry) -> String {
+    // Without its title, which may be somebody else's words.
+    match entry.change {
+        Change::MoveEvent { .. } => return "moved an event in their calendar".into(),
+        Change::AddEvent { .. } => return "added an event to their calendar".into(),
+        _ => {}
+    }
     let fields: Vec<String> = entry
         .fields
         .iter()

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What a line in the Focus box asks of the calendar (#1447), on its way to the Calendar tab, which does it as if
-// the event had been dragged there or typed in its own editor. Pure: the box shows the same time that the
-// Calendar then uses.
+// the event had been dragged there or typed in its own editor. Taking it back later, from the list of what the
+// assistant changed, goes the same way. Pure: the box shows the same time that the Calendar then uses.
 
 import {
   addWall,
@@ -17,13 +17,20 @@ import {
   type Timing,
   type WallPoint,
 } from "./calendarDrag";
-import type { CalendarEvent, EventAt } from "./types";
+import type { CalendarEvent, EventAt, SeenTimes } from "./types";
 
-/** What the box asks the Calendar tab for, after the person's yes. */
-export type CalendarAsk =
-  | { kind: "add"; title: string; at: EventAt }
-  /** `event` as the box showed it: the yes was for a move from that time. */
-  | { kind: "move"; event: CalendarEvent; at: EventAt };
+/** What the box asks the Calendar tab for, after the person's yes. `said` is the line, for the list. */
+export type CalendarAsk = { kind: "add"; title: string; at: EventAt; said: string } | EventAsk;
+
+/** What is asked for an event that is there, `event` as it was shown: the yes was for that time. */
+export type EventAsk =
+  | { kind: "move"; event: CalendarEvent; at: EventAt; said: string }
+  /** Undo of a move, and of a new event, by its row `log` in the list. */
+  | { kind: "back"; event: CalendarEvent; to: SeenTimes; log: number }
+  | { kind: "remove"; event: CalendarEvent; log: number };
+
+/** Why the Calendar makes a change that the person didn't start there: what the list is told. */
+export type ForTheList = { said: string } | { undoes: number };
 
 const DAY_MIN = 24 * 60;
 
@@ -55,6 +62,13 @@ export function movedTo(ev: CalendarEvent, at: EventAt): Timing | null {
     to = timed({ day: at.day ?? from.start.day, min }, at.end, length);
   }
   return isNoop(from, to) ? null : to;
+}
+
+/** Where an undo puts `ev`. Null as for `movedTo`. */
+export function backTo(ev: CalendarEvent, to: SeenTimes): Timing | null {
+  const from = timingOf(ev);
+  const was = timingOf({ ...ev, ...to });
+  return !from || !was || isNoop(from, was) ? null : was;
 }
 
 /** Where a new event goes: the whole day where the line has no time. */

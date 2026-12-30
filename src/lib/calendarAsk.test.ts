@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { CalendarEvent, EventAt } from "./types";
-import { movedTo, newAt } from "./calendarAsk";
+import { backTo, movedTo, newAt } from "./calendarAsk";
 
 const at = (
   day: string | null,
@@ -72,5 +72,18 @@ describe("where a new event goes", () => {
     expect(newAt(at(null, "12:30"), "2026-12-30", 30)).toEqual(
       timed("2026-12-30", 750, "2026-12-30", 780),
     );
+  });
+});
+
+describe("where an undo puts an event back", () => {
+  it("is the time it had, whole, and nothing where it has that already", () => {
+    const was = { start: "2026-12-30", end: "2026-12-31", all_day: true };
+    expect(backTo(dentist, was)).toEqual({
+      kind: "all_day",
+      first: "2026-12-30",
+      last: "2026-12-30",
+    });
+    const { start, end, all_day } = dentist;
+    expect(backTo(dentist, { start, end, all_day })).toBeNull();
   });
 });
