@@ -2,6 +2,11 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.5.1
+
+- PM's colours and Street map are two buttons on the map now. They were one small list that only showed the
+  one in use, so the street map was easy to miss.
+
 ## 1.5.0
 
 - A fuller street map, if you like: choose Street map beside Map data. Woods, parks, schools, hospitals and
