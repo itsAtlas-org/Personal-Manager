@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { assistantTry } from "../../lib/ipc";
 import type { AssistantProposed } from "../../lib/types";
-import { Button, Callout, Card, Input } from "../ui";
+import { Button, Callout, Input, SectionLabel } from "../ui";
 import { AssistantAsk } from "./AssistantAsk";
 
 export function AssistantTry() {
@@ -34,8 +34,13 @@ export function AssistantTry() {
   }
 
   return (
-    <Card className="p-4" data-help="assistant-try">
-      <h2 className="pm-h2">Try the changes</h2>
+    <section
+      id="sec-assistant-try"
+      data-settings-section
+      aria-label="Try the changes"
+      data-help="assistant-try"
+    >
+      <SectionLabel>Try the changes</SectionLabel>
       <p className="mt-1 text-xs text-ink3">
         Developer mode. No AI model is used, and these change your real tasks once you say yes.
       </p>
@@ -64,6 +69,6 @@ export function AssistantTry() {
       {asked && asked.entries.length > 0 && (
         <AssistantAsk key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
       )}
-    </Card>
+    </section>
   );
 }

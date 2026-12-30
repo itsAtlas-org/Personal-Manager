@@ -52,7 +52,7 @@ export function writeFocusLayout(layout: FocusLayout): void {
 }
 
 // --- how the assistant's answers show at the Focus box (#1446) -------------------------------------
-// Chosen in the Assistant tab, and it holds for the small briefing window too, which is a window of its
+// Chosen in the Assistant page in Settings, and it holds for the small briefing window too, which is a window of its
 // own: that one hears of a change through the browser's `storage` event.
 
 /** "one": the last answer, under the box. "texting": all of them above it, like messages. */

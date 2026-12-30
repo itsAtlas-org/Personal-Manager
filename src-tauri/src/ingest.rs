@@ -2352,7 +2352,12 @@ fn rebuild_one(
         title,
         content_hash,
         ext: stated("ext"),
-        byte_size: None,
+        // A document written in PM is as long as its text. Any other came from a file whose size the
+        // header doesn't have, and keeps the one in its row.
+        byte_size: fields
+            .get("source_id")
+            .filter(|id| id.starts_with(edit::WRITTEN_PREFIX))
+            .map(|_| body.trim_end_matches('\n').len() as i64),
         created_at: fields.get("created_at").cloned(),
         linked_projects: linked_projects_from_fields(&fields, &project),
         project,

@@ -26,7 +26,7 @@ import { useCallback, useEffect, useState } from "react";
 import { suspendModFrames } from "../../lib/ipc";
 import { isModView } from "../../lib/nav";
 import type { View } from "../../lib/nav";
-import type { HeldPlace } from "../../lib/showPlace";
+import type { HeldPress } from "../../lib/heldPress";
 import type { SettingsTab } from "../settings/registry";
 import { ErrorBoundary } from "../ui";
 import { ModTab } from "./ModTab";
@@ -38,14 +38,14 @@ export function ModTabHost({
   onOpenMods,
   onOpenSettings,
   held = null,
-  onPlaceTaken,
+  onHeldTaken,
 }: {
   view: View;
   onOpenMods: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
-  /** A press of "Show on map" that waits for the frame of the tab on screen (showPlace.ts). */
-  held?: HeldPlace | null;
-  onPlaceTaken?: (press: HeldPlace) => void;
+  /** A press that waits for the frame of the tab on screen: "Show on map", "Add to" (heldPress.ts). */
+  held?: HeldPress | null;
+  onHeldTaken?: (press: HeldPress) => void;
 }) {
   const active = isModView(view) ? view.slice(MOD_PREFIX.length) : null;
   // Every mod tab with a mount, the one on screen and the ones waiting to retire. Adjusted while
@@ -65,7 +65,7 @@ export function ModTabHost({
           onOpenMods={onOpenMods}
           onOpenSettings={onOpenSettings}
           held={id === active && held?.modId === id ? held : null}
-          onPlaceTaken={onPlaceTaken}
+          onHeldTaken={onHeldTaken}
         />
       ))}
     </>
@@ -79,15 +79,15 @@ function ModSlot({
   onOpenMods,
   onOpenSettings,
   held,
-  onPlaceTaken,
+  onHeldTaken,
 }: {
   modId: string;
   active: boolean;
   onRetired: (id: string) => void;
   onOpenMods: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
-  held: HeldPlace | null;
-  onPlaceTaken?: (press: HeldPlace) => void;
+  held: HeldPress | null;
+  onHeldTaken?: (press: HeldPress) => void;
 }) {
   // Not on screen any more: tell the frame, wait for its answer or the deadline, then let it go. A
   // return to the tab before that cancels the retirement (the cleanup), and the wait's end does nothing.
@@ -115,7 +115,7 @@ function ModSlot({
           onOpenMods={onOpenMods}
           onOpenSettings={onOpenSettings}
           held={held}
-          onPlaceTaken={onPlaceTaken}
+          onHeldTaken={onHeldTaken}
         />
       </ErrorBoundary>
     </main>

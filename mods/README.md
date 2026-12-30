@@ -403,6 +403,9 @@ What they ticked comes to the page that asked as `calendar.picked`, in one or mo
 { events: [{ uid, title, next, repeat }] }
 ```
 
+The same event comes when the person presses "Add to <your mod>" on a repeating event in PM's Calendar: PM
+opens your tab and hands it that one. So listen for it from the start, not only after asking.
+
 - `next` is the day of the next one (`YYYY-MM-DD`, today included). `repeat` is `{ every, unit }`, with
   `unit` one of `week`, `month` and `year`, or `null` when PM can't tell how often from the days it knows:
   ask the person then, and don't guess.

@@ -227,9 +227,9 @@ function Section() {
             </p>
             <p>
               It can also add and change tasks or milestones itself. PM makes such a change right
-              away, lists it in the Assistant tab with the app&apos;s name, and can undo it there.
-              An app can&apos;t delete anything or change your calendar, and it can make 200 changes
-              a day at most.
+              away, lists it in Settings, under Assistant, with the app&apos;s name, and can undo it
+              there. An app can&apos;t delete anything or change your calendar, and it can make 200
+              changes a day at most.
             </p>
             <p>
               The switch and the pairing belong to this computer. A restored backup or a shared

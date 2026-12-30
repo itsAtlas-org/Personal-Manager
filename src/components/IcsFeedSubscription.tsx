@@ -10,12 +10,14 @@ import {
   onCalendarSynced,
   removeIcsFeed,
   setCalendarKind,
-  syncCalendar,
 } from "../lib/ipc";
 import type { CalendarOverview, EventKind, FeedDuplicate, IcsFeedInfo } from "../lib/types";
 import { formatWhen } from "../lib/format";
 import { subscribeUntilCleanup } from "../lib/subscribe";
+import { syncItem, useSyncEnd, useSyncFailure } from "../lib/syncQueue";
 import { useBusyRun } from "../lib/useBusyRun";
+import { SyncButton } from "./connectors/SyncButton";
+import { PartBar } from "./connectors/ServiceParts";
 import { PageLink, SetupStep, SetupSteps } from "./connectors/SignInSetup";
 import {
   Button,
@@ -39,7 +41,14 @@ import { newest, useConnectorSummary } from "./connectorSummary";
  * Apple) and tags new ones `other`. The feed URLs are secret bearer links and never leave Rust (the
  * keychain holds them); only `{id,label,provider}` reach the UI.
  */
-export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
+export function IcsFeedSubscription({
+  provider,
+  every = false,
+}: {
+  provider?: "apple";
+  /** Every link, Apple's too: for a page that isn't sorted by company. */
+  every?: boolean;
+} = {}) {
   const scoped = provider != null;
   const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
   const [overview, setOverview] = useState<CalendarOverview | null>(null);
@@ -47,7 +56,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
   const [feedUrl, setFeedUrl] = useState("");
   const [showGuide, setShowGuide] = useState(false);
   const [adding, setAdding] = useState(false);
-  const { busy, error, setError, run: runBusy } = useBusyRun();
+  const { busy, error: ownError, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; label: string } | null>(null);
 
@@ -103,12 +112,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       await refresh();
     });
 
-  const sync = () =>
-    run("sync", async () => {
-      const n = await syncCalendar();
-      setNote(`Synced ${n} event${n === 1 ? "" : "s"}.`);
-      await refresh();
-    });
+  useSyncEnd("calendar", () => void refresh());
 
   // Type a subscribed calendar work/personal. A feed registers exactly ONE calendar whose id IS the
   // feed id (`calendar::register_feed_source`), so the feed row can carry the calendar's setting
@@ -134,7 +138,12 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
   // a dedicated provider group (Apple has its own), so each feed lives in exactly one place.
   const shown = scoped
     ? feeds.filter((f) => f.provider === provider)
-    : feeds.filter((f) => f.provider !== "apple");
+    : feeds.filter((f) => every || f.provider !== "apple");
+  const failure = useSyncFailure(
+    "calendar",
+    shown.map((f) => f.id),
+  );
+  const error = ownError ?? failure;
 
   const read = overview !== null;
   // On its own page the first link's form is open; under an account's cards it waits to be asked for.
@@ -159,7 +168,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
               .filter(Boolean)
               .join(". ") || null,
           lastSync,
-          syncing: busy === "sync",
+          syncs: shown.map((f) => syncItem("calendar", f.id, f.label)),
         },
   );
 
@@ -179,7 +188,8 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
             <p>
               Paste any calendar’s private iCal/ICS link, from Google, Outlook or anywhere else.
               There is no sign-in, and it works even with Advanced Protection. It is read-only.
-              Google and Outlook can also sign in above, and Apple has its own row.
+              Google and Outlook can also sign in above
+              {every ? "." : ", and Apple has its own row."}
             </p>
           )}
           <p>
@@ -195,7 +205,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
         </span>
       </div>
       {shown.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
+        <ul className="conn-list">
           {shown.map((f) => {
             // The feed's calendar row, present once a sync has registered it. Until then there is
             // nothing to type, so the control is simply absent rather than disabled-and-mysterious.
@@ -207,49 +217,57 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
             const src = overview?.accounts.find((a) => a.id === f.id);
             const same = duplicates.find((d) => d.feed_id === f.id);
             return (
-              <li
-                key={f.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm text-ink"
-              >
-                <span className="min-w-0 flex-1 truncate">{f.label}</span>
-                {src && src.state !== "ok" && (
-                  <span
-                    className="shrink-0 text-xs text-st-due"
-                    title={
-                      src.state === "error"
-                        ? "The last sync didn’t reach the end of this feed. The events already mirrored are kept (nothing was removed) and the next sync picks up the rest."
-                        : "PM couldn’t reach this feed on the last sync. Its events are kept until it syncs again."
-                    }
-                  >
-                    {src.state === "error" ? "sync didn’t finish" : "unreachable"}
-                  </span>
-                )}
-                {cal && (
-                  <Select
-                    compact
-                    value={cal.kind ?? ""}
-                    disabled={busy != null}
-                    aria-label={`Is ${f.label} a work or personal calendar?`}
-                    title="Whether this calendar's events count as work or personal."
-                    onChange={(e) => setKind(f.id, (e.target.value || null) as EventKind | null)}
-                    className="shrink-0 text-xs"
-                  >
-                    <option value="">Untyped</option>
-                    <option value="work">Work</option>
-                    <option value="personal">Personal</option>
-                  </Select>
-                )}
-                <Button
-                  variant="tertiary"
-                  size="sm"
-                  onClick={() => setConfirm({ id: f.id, label: f.label })}
-                  disabled={busy != null}
-                  className="shrink-0 hover:text-st-due"
+              <li key={f.id} className="conn-card">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="conn-card-name min-w-0 flex-1 basis-32">{f.label}</span>
+                  {src && src.state !== "ok" && (
+                    <span
+                      className="shrink-0 text-xs text-st-due"
+                      title={
+                        src.state === "error"
+                          ? "The last sync didn’t reach the end of this feed. The events already mirrored are kept (nothing was removed) and the next sync picks up the rest."
+                          : "PM couldn’t reach this feed on the last sync. Its events are kept until it syncs again."
+                      }
+                    >
+                      {src.state === "error" ? "sync didn’t finish" : "unreachable"}
+                    </span>
+                  )}
+                  {cal && (
+                    <Select
+                      compact
+                      value={cal.kind ?? ""}
+                      disabled={busy != null}
+                      aria-label={`Is ${f.label} a work or personal calendar?`}
+                      title="Whether this calendar's events count as work or personal."
+                      onChange={(e) => setKind(f.id, (e.target.value || null) as EventKind | null)}
+                      className="shrink-0 text-xs"
+                    >
+                      <option value="">Untyped</option>
+                      <option value="work">Work</option>
+                      <option value="personal">Personal</option>
+                    </Select>
+                  )}
+                </div>
+                <PartBar
+                  status={
+                    src?.last_synced_at
+                      ? `Last synced ${formatWhen(src.last_synced_at)}`
+                      : "Not synced yet"
+                  }
                 >
-                  Remove
-                </Button>
+                  <SyncButton item={syncItem("calendar", f.id, f.label)} disabled={busy != null} />
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    onClick={() => setConfirm({ id: f.id, label: f.label })}
+                    disabled={busy != null}
+                    className="shrink-0 hover:text-st-due"
+                  >
+                    Remove
+                  </Button>
+                </PartBar>
                 {same && (
-                  <p className="basis-full text-xs text-ink3">
+                  <p className="mt-2 text-xs text-ink3">
                     This shows the same events as &ldquo;{same.calendar_name}&rdquo; in your iCloud
                     account {same.apple_id}, so you don&rsquo;t need both. PM checks the iCloud one
                     more often.{" "}
@@ -267,17 +285,6 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
             );
           })}
         </ul>
-      )}
-
-      {shown.length > 0 && (
-        <div className="mt-3 flex items-center justify-between">
-          <p className="text-xs text-ink4">
-            {lastSync ? `Last synced ${formatWhen(lastSync)}` : "Not synced yet"}
-          </p>
-          <Button size="sm" onClick={sync} disabled={busy != null}>
-            {busy === "sync" ? "Syncing…" : "Sync now"}
-          </Button>
-        </div>
       )}
 
       {(read || error) && !showForm && (

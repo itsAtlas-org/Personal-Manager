@@ -5,21 +5,11 @@
 // knows it. The blocks (`ServiceParts`) read and act as they always did; the board only gathers what they
 // say by account and gives the open one a place to draw.
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Skeleton } from "../ui";
 import { AccountCard, type ServiceTile } from "./AccountCard";
 import { BoardContext, sameAccount, type Board, type PartState } from "./board";
-
-/** How long the page waits for every block before it offers a new account. */
-const PATIENCE_MS = 600;
+import { useLocated, useWaited } from "./located";
 
 export interface BoardService {
   key: string;
@@ -69,12 +59,7 @@ export function AccountBoard({
   for (const s of services)
     for (const p of said[s.key] ?? [])
       if (!accounts.some((a) => sameAccount(a, p.account))) accounts.push(p.account);
-  // A block that can't read its accounts never says any. Its silence mustn't keep the page empty.
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), PATIENCE_MS);
-    return () => clearTimeout(timer);
-  }, []);
+  const waited = useWaited();
   const unread = !waited && services.some((s) => (said[s.key] ?? null) === null);
 
   /** Whose tile a link to `service` is about: the account that needs something, else the first that has
@@ -95,23 +80,12 @@ export function AccountBoard({
 
   // Settings marks the element a link lands on (`pm-locate`): open what it is about.
   const root = useRef<HTMLDivElement>(null);
-  const byAnchor = useRef(services);
-  useEffect(() => {
-    byAnchor.current = services;
+  useLocated(root, (id) => {
+    const service = services.find((s) => s.anchor === id);
+    if (!service) return;
+    setChosen(null);
+    setLanded(service.key);
   });
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const seen = new MutationObserver(() => {
-      const hit = el.querySelector(".pm-locate");
-      const service = hit && byAnchor.current.find((s) => s.anchor === hit.id);
-      if (!service) return;
-      setChosen(null);
-      setLanded(service.key);
-    });
-    seen.observe(el, { attributes: true, attributeFilter: ["class"], subtree: true });
-    return () => seen.disconnect();
-  }, []);
   // The card a link is about can change while the services are still being read.
   const landedOn = landed && open ? open.account : undefined;
   useLayoutEffect(() => {
@@ -140,6 +114,7 @@ export function AccountBoard({
         id: anchorAt(s, account),
         status: part?.status ?? (read ? "Add" : "…"),
         tone: part?.tone ?? (read ? "none" : "quiet"),
+        sync: part?.sync,
       };
     });
 

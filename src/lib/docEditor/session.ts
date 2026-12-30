@@ -17,10 +17,18 @@ import {
   createDocument,
   documentEditText,
   ensureSidecar,
+  getDocument,
   saveDocumentText,
+  setDocumentMetadata,
   sidecarStatus,
 } from "../ipc";
-import type { DocumentEdit, DocumentEditPolicy, DocumentRefusal, DocumentWrite } from "../types";
+import type {
+  Document,
+  DocumentEdit,
+  DocumentEditPolicy,
+  DocumentRefusal,
+  DocumentWrite,
+} from "../types";
 import { type Written, writeChecked } from "./check";
 import { editorState } from "./editing";
 import { byteLength, hasHeavyBlock, MAX_TEXT_BYTES, openRich, tooLongFor } from "./open";
@@ -62,6 +70,21 @@ const FAILED = "Something went wrong, and PM can't say what. Your text is still 
 const errorWords = (e: unknown): string =>
   typeof e === "string" ? e : e instanceof Error ? e.message : FAILED;
 
+/** What a document without a title is called. */
+export const NEW_TITLE = "New document";
+
+/** `ingest::edit::MAX_TITLE_CHARS` and `MAX_PROJECT_CHARS`. */
+export const MAX_NAME = 200;
+export const TITLE_TOO_LONG = `That title is too long (the most is ${MAX_NAME} characters).`;
+export const PROJECT_TOO_LONG = `That project name is too long (the most is ${MAX_NAME} characters).`;
+export const nameTooLong = (name: string): boolean => [...name.trim()].length > MAX_NAME;
+
+/** A project's name as its box shows it: empty for Unsorted, which is no project. */
+export const projectShown = (project: string): string => (project === "Unsorted" ? "" : project);
+
+/** Whether that is what is in the box. */
+export const isUnsorted = (typed: string): boolean => /^(?:unsorted)?$/i.test(typed.trim());
+
 const NEW_POLICY: DocumentEditPolicy = { mode: "in_place", reason: "" };
 
 const PLAIN_ONLY = {
@@ -88,7 +111,10 @@ export class DocumentSession {
   id: number | null = null;
   title = "";
   policy: DocumentEditPolicy = NEW_POLICY;
-  /** Where Save as and a new document are filed unless it is changed. */
+  /** The document's row as it was last read or written: its dates, its author and its filing. */
+  row: Document | null = null;
+  /** The title and the project ("" for Unsorted) as their boxes have them. A save takes both. */
+  typedTitle = "";
   project = "";
   /** The rich editor's text, or null while the Markdown is shown. */
   rich: RichText | null = null;
@@ -104,6 +130,8 @@ export class DocumentSession {
 
   /** The page as it was when the Markdown switch was turned on, and the text it said. */
   private aside: { rich: RichText; text: string } | null = null;
+  /** The project the document is filed in, as its box would show it. */
+  private filed = "";
   private base: string | null = null;
   private savedText = "";
   /** The document `savedText` reads as, for comparing without writing the whole text out. */
@@ -120,14 +148,15 @@ export class DocumentSession {
 
   static blank(project: string): DocumentSession {
     const s = new DocumentSession();
-    s.project = project;
+    s.project = s.filed = project;
     s.load("");
     return s;
   }
 
-  static of(edit: DocumentEdit, project: string): DocumentSession {
+  static of(edit: DocumentEdit, project: string, row: Document | null = null): DocumentSession {
     const s = new DocumentSession();
-    s.project = project;
+    s.project = s.filed = project;
+    s.row = row;
     s.take(edit);
     return s;
   }
@@ -148,7 +177,7 @@ export class DocumentSession {
 
   private take(edit: DocumentEdit): void {
     this.id = edit.id;
-    this.title = edit.title;
+    this.title = this.typedTitle = edit.title;
     this.policy = edit.policy;
     this.base = edit.base_hash;
     this.load(edit.body ?? "");
@@ -235,8 +264,44 @@ export class DocumentSession {
     this.saving = null;
   }
 
+  /** What the document is called while it is open: the title as it is typed. */
+  get shownTitle(): string {
+    return this.typedTitle.trim() || this.title || NEW_TITLE;
+  }
+
+  /** The title typed over the one the document has. An empty box is no title, and changes nothing. */
+  get renamed(): boolean {
+    const typed = this.typedTitle.trim();
+    return typed !== "" && typed !== this.title;
+  }
+
+  /** Another project than the one the document is filed in. */
+  get refiled(): boolean {
+    if (this.id == null) return false;
+    return isUnsorted(this.project) ? this.filed !== "" : this.project.trim() !== this.filed;
+  }
+
+  setTitle(title: string): void {
+    this.typedTitle = title;
+    this.touched();
+  }
+
+  setProject(project: string): void {
+    this.project = project;
+    this.touched();
+  }
+
+  private touched(): void {
+    if (this.notice?.kind === "saved") this.notice = null;
+    this.changed();
+  }
+
   /** Whether there is something a close would lose. */
   dirty(): boolean {
+    return this.renamed || this.refiled || this.textDirty();
+  }
+
+  private textDirty(): boolean {
     if (!this.rich) return this.plain !== this.savedText;
     if (!this.savedDoc || !this.rich.state.doc.eq(this.savedDoc)) return true;
     return this.rich.source !== this.savedFrom && this.text() !== this.savedText;
@@ -310,33 +375,65 @@ export class DocumentSession {
     return !this.rich && tooLongFor(this.plain) != null;
   }
 
+  /** Whether Save writes this document itself: a new one, or one PM may write over. */
   get canSave(): boolean {
-    return this.id != null && this.policy.mode === "in_place";
+    return this.id == null || this.policy.mode === "in_place";
   }
 
-  /** Save over the document. What is typed while it is on its way stays unsaved. `anyway` is the answer
-   *  to a `misread` notice. */
+  /** The title or the project in the boxes is longer than a name can be. */
+  get nameTooLong(): boolean {
+    return nameTooLong(this.typedTitle) || nameTooLong(this.project);
+  }
+
+  /** Save the document, with the title and the project in the boxes: over itself, or as the new document
+   *  it is. What is typed while it is on its way stays unsaved. `anyway` is the answer to a `misread`
+   *  notice. */
   async save(anyway = false): Promise<void> {
-    if (!this.canSave || this.saving || this.reloading || this.tooLong) return;
+    if (!this.canSave || this.saving || this.reloading) return;
+    if (this.tooLong || this.nameTooLong) return;
     if (this.takesLong()) await this.sayFirst("save");
-    const id = this.id!;
+    const { id, project } = this;
     // What is saved already was said then.
-    const text = this.toSave(anyway || !this.dirty());
+    const text = this.toSave(anyway || !this.textDirty());
     if (typeof text !== "string") {
       this.notice = text;
       this.changed();
       return;
     }
+    if (id == null) {
+      const title = this.typedTitle.trim();
+      this.notice = null;
+      const refused = await this.make(title, isUnsorted(project) ? "" : project.trim(), text);
+      if (refused) this.notice = refused;
+      this.changed();
+      return;
+    }
     const page = this.page();
+    const { renamed, refiled } = this;
     this.saving = "save";
     this.notice = null;
     this.changed();
     try {
-      const done = await saveDocumentText(id, this.base ?? "", text);
-      if (done.status === "saved") {
+      // The filing alone needs neither the document engine nor the text it was opened with.
+      if (!refiled || renamed || this.textDirty()) {
+        const title = this.typedTitle;
+        const done = await (renamed
+          ? saveDocumentText(id, this.base ?? "", text, title.trim())
+          : saveDocumentText(id, this.base ?? "", text));
+        if (done.status === "refused") {
+          this.notice = this.refusal(done);
+          this.saving = null;
+          this.changed();
+          return;
+        }
         this.keep(done, text, page);
-        this.notice = { kind: "saved", text: "Saved" };
-      } else this.notice = this.refusal(done);
+        if (this.typedTitle === title) this.typedTitle = this.title;
+        // Not `keep`'s to do: a save says where the document is filed, not that it was filed there.
+        this.filed = projectShown(done.document.project);
+        if (!refiled) this.project = this.project === project ? this.filed : this.project;
+      } else this.row = await getDocument(id);
+      const failed = refiled ? await this.file(project) : null;
+      this.notice = failed ?? { kind: "saved", text: "Saved" };
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
@@ -344,12 +441,29 @@ export class DocumentSession {
     this.changed();
   }
 
+  /** File the document in `project`, keeping its tags, its importance and its other projects. */
+  private async file(project: string): Promise<EditorNotice | null> {
+    const row = this.row!;
+    const name = isUnsorted(project) ? "Unsorted" : project.trim();
+    try {
+      const others = row.linked_projects.filter((p) => p !== name);
+      const filed = await setDocumentMetadata(row.id, name, others, row.tags, row.importance);
+      this.row = filed;
+      this.filed = projectShown(filed.project);
+      if (this.project === project) this.project = this.filed;
+      announceWritten(filed);
+      return null;
+    } catch (e) {
+      const text = `The text is saved, but PM couldn’t move the document to “${name}” (${errorWords(e)}).`;
+      return { kind: "failed", text };
+    }
+  }
+
   /** Make a new document from the text, and go on with it. Null when it was made, else why not, for
    *  the box that asked for the title and project. */
   async create(title: string, project: string): Promise<EditorNotice | null> {
     if (this.saving || this.reloading) return null;
     if (this.takesLong()) await this.sayFirst("create");
-    const from = this.id == null ? null : { id: this.id, title: this.title };
     // Asked for a second time with the same page, it is saved as it is.
     const page = this.page();
     const text = this.toSave(page != null && page.doc === this.warned);
@@ -357,6 +471,13 @@ export class DocumentSession {
       this.warned = page!.doc;
       return { ...text, text: `${text.text} Press Save again to save it anyway.` };
     }
+    return this.make(title, project, text);
+  }
+
+  private async make(title: string, project: string, text: string): Promise<EditorNotice | null> {
+    const from = this.id == null ? null : { id: this.id, title: this.title };
+    const page = this.page();
+    const typed = { title: this.typedTitle, project: this.project };
     this.saving = "create";
     this.changed();
     let refused: EditorNotice | null = null;
@@ -365,8 +486,10 @@ export class DocumentSession {
       if (done.status === "saved") {
         this.id = done.document.id;
         this.policy = NEW_POLICY;
-        this.project = done.document.project === "Unsorted" ? "" : done.document.project;
         this.keep(done, text, page, from?.id);
+        this.filed = projectShown(done.document.project);
+        if (from || this.typedTitle === typed.title) this.typedTitle = this.title;
+        if (from || this.project === typed.project) this.project = this.filed;
         this.notice =
           from && !done.original_gone
             ? {
@@ -443,6 +566,7 @@ export class DocumentSession {
   ): void {
     this.base = done.base_hash;
     this.title = done.document.title;
+    this.row = done.document;
     this.savedText = text;
     // The Markdown switch may have been pressed while the save was on its way.
     this.savedDoc = this.rich ? (page?.doc ?? openRich(text)?.doc ?? null) : null;
@@ -468,6 +592,7 @@ export class DocumentSession {
       } else if (edit.body == null) this.notice = { kind: "failed", text: edit.policy.reason };
       else {
         this.take(edit);
+        this.project = this.filed;
         this.notice = null;
       }
     } catch (e) {

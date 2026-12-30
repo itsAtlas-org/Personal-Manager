@@ -47,7 +47,7 @@ describe("the PM data button", () => {
     render(<ChatAccessButton conversationId={7} refreshKey="0" />);
     fireEvent.click(await screen.findByRole("button", { name: "PM data: none" }));
     expect(screen.getByRole("switch", { name: "Contacts" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText("Off for every chat, in the Assistant tab.")).toBeTruthy();
+    expect(screen.getByText("Off for every chat, in Settings, under Assistant.")).toBeTruthy();
   });
 
   it("shows what holds before there is a chat, with nothing to change yet", async () => {

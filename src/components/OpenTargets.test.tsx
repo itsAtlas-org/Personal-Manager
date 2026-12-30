@@ -24,6 +24,7 @@ const to = {
   onOpenChat: vi.fn(),
   onOpenPerson: vi.fn(),
   onOpenPlace: vi.fn(),
+  onLeaveSettings: vi.fn(),
 };
 const Failure = () => <p data-testid="failure">{useLinkFailure()}</p>;
 
@@ -77,6 +78,14 @@ describe("OpenTargets", () => {
     cleanup();
     show("#pm-open/event/e1");
     await waitFor(() => expect(to.onOpenEvent).toHaveBeenCalledWith({ id: "e1" }));
+  });
+
+  it("leaves Settings first, but not for a page of Settings or a web page", () => {
+    show("#pm-open/place/settings%2Fassistant");
+    expect(to.onLeaveSettings).not.toHaveBeenCalled();
+    cleanup();
+    show("#pm-open/project/Garden");
+    expect(to.onLeaveSettings).toHaveBeenCalledTimes(1);
   });
 
   it("says so when the task or the event is gone", async () => {

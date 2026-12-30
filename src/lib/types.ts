@@ -1470,6 +1470,22 @@ export interface CalendarOverlay {
   tab: string | null;
   /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
   entries: { id: string; date: string; label: string; twin?: string }[];
+  /** The repeating events of the person's own that stand for one of its items: by uid, with the mod's name
+   *  for the item (its entry on a day is `<key>:<day>`) and the item's title. Left out when there are none. */
+  events?: { uid: string; key: string; title: string }[];
+}
+
+/** Whose an event of the person's own is, when a mod has it in its list (ownEvents.ts). */
+export interface EventModMark {
+  /** The mod's calendar source. */
+  source: string;
+  /** The mod's name on the Calendar, and its tab's when one can be opened. */
+  label: string;
+  tab: string | null;
+  /** The mod's title for it. */
+  title: string;
+  /** What the mod says of the event's day ("Film box: £9.99"), null when it says nothing of it. */
+  today: string | null;
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
@@ -1903,6 +1919,8 @@ export interface MailFolder {
   name: string;
   role: "inbox" | "sent" | "archive" | "other" | "all" | "drafts" | "junk" | "trash";
   unread: number;
+  /** PM hasn't had all of it yet. */
+  coming?: boolean;
 }
 
 /** A linked mailbox, in the Mail tab's list. */
@@ -1924,6 +1942,8 @@ export interface MailAccount {
     reading: boolean;
     /** PM hasn't all of it yet. */
     more: boolean;
+    /** How far PM is, while it copies what is there. The minutes are null until it can tell. */
+    copying?: { have: number; of: number; minutes_left: number | null };
     offline: boolean;
     error: string | null;
     /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
@@ -1936,8 +1956,10 @@ export type MailScope =
   | { kind: "inboxes" }
   | { kind: "everything" }
   | { kind: "folder"; id: number }
-  /** An account's mail with a star. */
-  | { kind: "flagged"; source_id: string };
+  /** Mail with a star: an account's, or without one everybody's. */
+  | { kind: "flagged"; source_id?: string }
+  /** The folders every account has for the same thing, together. */
+  | { kind: "role"; role: MailFolder["role"] };
 
 /** Where a page of the list ended. */
 export interface MailAfter {
@@ -3169,6 +3191,8 @@ export interface Attendee {
  *  plain date for all-day events. The fields below `uid` are the richer detail the popup shows; they
  *  are populated per provider and default to empty on the assistant/focus read paths. */
 export interface CalendarEvent {
+  /** Only on the copy the Calendar draws: the mod the event belongs to (ownEvents.ts). */
+  mod_mark?: EventModMark;
   id: string;
   calendar_id: string;
   summary: string;
@@ -6074,7 +6098,7 @@ export interface DayPlan extends DayPlanLists {
   cost_usd: number | null;
 }
 
-/** The "Daily plan" part of the Assistant tab. */
+/** The "Daily plan" part of the Assistant page in Settings. */
 export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;

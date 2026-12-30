@@ -2,7 +2,7 @@
   "id": "atlas.world-map",
   "name": "World Map",
   "description": "A map of the world in PM's own colours, with the people you know on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "apiVersion": { "min": "1.3", "target": "1.4" },
   "publisher": {
     "tier": "first",
@@ -45,7 +45,7 @@
       {
         "id": "world-map-look",
         "title": "How the map looks",
-        "body": "PM's colours is the quiet map: it wears PM's look, with little on it but land, water, roads and names.\nStreet map is the fuller one. Woods, parks, schools, hospitals and shopping streets have colours of their own, each road has the colour of its kind and its number, and shops, stations, sights, parks and mountain tops have their names. More of them appear the closer you go. It is light or dark as PM is.\nBoth are drawn from the same map data, so changing between them downloads nothing, and the areas you downloaded work in both."
+        "body": "Two buttons on the map, beside Map data, change how it looks. They are there once you have chosen what the map is drawn from.\nPM's colours is the quiet map: it wears PM's look, with little on it but land, water, roads and names.\nStreet map is the fuller one. Woods, parks, schools, hospitals and shopping streets have colours of their own, each road has the colour of its kind and its number, and shops, stations, sights, parks and mountain tops have their names. More of them appear the closer you go. It is light or dark as PM is.\nBoth are drawn from the same map data, so changing between them downloads nothing, and the areas you downloaded work in both."
       },
       {
         "id": "world-map-people",

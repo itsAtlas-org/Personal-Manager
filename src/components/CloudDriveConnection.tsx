@@ -32,7 +32,8 @@ import type {
   OneDriveSyncState,
   SyncEvent,
 } from "../lib/types";
-import { useDetachedSync } from "../lib/useDetachedSync";
+import { syncItem } from "../lib/syncQueue";
+import { useQueuedSync } from "../lib/useQueuedSync";
 import { formatWhen } from "../lib/format";
 import type { TileTone } from "./connectors/AccountCard";
 import {
@@ -225,15 +226,25 @@ export function CloudDriveConnection({
   // The list refetch is called from the sync hook's "finished" event; a ref breaks the definition
   // cycle (the hook needs onSettled, `refresh` needs the hook's setError).
   const refreshRef = useRef<() => void>(() => {});
-  const ds = useDetachedSync<DriveSyncState | OneDriveSyncState>({
-    subscribe: meta.subscribe,
-    fetchStatus: meta.syncStatus,
-    targetOf: (s) => s.account,
-    start: meta.sync,
-    stop: meta.stop,
-    onSettled: () => refreshRef.current(),
-  });
-  const { busy, error, setError, syncing, target: syncTarget, queued, report, progress } = ds;
+  const accounts: (DriveAccount | OneDriveAccount)[] = status?.accounts ?? [];
+  const service = provider === "google" ? "drive" : "onedrive";
+  const nameOf = (email: string) => `${meta.title} (${email})`;
+  const ds = useQueuedSync<DriveSyncState | OneDriveSyncState>(
+    service,
+    nameOf,
+    accounts.map((a) => a.email),
+    {
+      subscribe: meta.subscribe,
+      fetchStatus: meta.syncStatus,
+      targetOf: (s) => s.account,
+      start: meta.sync,
+      stop: meta.stop,
+      onSettled: () => refreshRef.current(),
+    },
+  );
+  const { busy, error, setError, target: syncTarget, queued, report, progress } = ds;
+  // PM looks at every Drive when it starts, also when there is none: nothing to show then.
+  const syncing = ds.syncing && status?.accounts.length !== 0;
   // Every action starts by clearing the group's grant note: a reconnect, a sync or a Sheets re-grant
   // makes "Disconnected …" stale.
   const runAction = (label: string, fn: () => Promise<void>) => {
@@ -296,7 +307,9 @@ export function CloudDriveConnection({
   };
 
   const configured = status?.oauth_client_configured ?? false;
-  const accounts: (DriveAccount | OneDriveAccount)[] = status?.accounts ?? [];
+  // One that was never synced waits until the person has chosen what to index.
+  const syncOf = (a: DriveAccount | OneDriveAccount) =>
+    configured && a.last_synced_at ? syncItem(service, a.email, nameOf(a.email)) : undefined;
   const anyBusy = busy != null || syncing;
   // The "first sync is slow" banner only makes sense while a *first* sync runs — the account being
   // indexed has never synced (a freshly-added account; an all-accounts follow-up counts if any is still
@@ -326,6 +339,7 @@ export function CloudDriveConnection({
           attention: needs.join(". ") || null,
           lastSync: newest(accounts.map((a) => a.last_synced_at)),
           syncing,
+          syncs: accounts.flatMap((a) => syncOf(a) ?? []),
         },
   );
 
@@ -352,6 +366,7 @@ export function CloudDriveConnection({
       : accounts.map((a) => ({
           account: a.email,
           ...tile(a),
+          sync: syncOf(a),
           body: (
             <>
               {a.state === "ok" && !a.last_synced_at && !syncing && (
@@ -383,10 +398,10 @@ export function CloudDriveConnection({
                   </>
                 }
                 syncingThis={syncTarget === a.email}
-                queued={syncing && queued.has(a.email)}
+                queued={queued.has(a.email)}
                 // Sync stays clickable for accounts *not* currently syncing, so you can queue one
                 // mid-index; only the syncing row and in-flight connect/disconnect block it.
-                syncDisabled={syncTarget === a.email || busy != null}
+                syncDisabled={syncTarget === a.email || queued.has(a.email) || busy != null}
                 onSync={() => syncAction(a.email)}
                 onReindex={() => setConfirmReindex(a.email)}
                 // Any sync in flight, not just this row's: the backend refuses a re-index while

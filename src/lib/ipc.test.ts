@@ -154,7 +154,13 @@ describe("argument marshalling", () => {
       docId: 7,
       baseHash: "h",
       text: "Text",
+      title: null,
     });
+    await ipc.saveDocumentText(7, "h", "Text", "New name");
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      "save_document_text",
+      expect.objectContaining({ title: "New name" }),
+    );
     await expect(ipc.createDocument("New", "", "Text")).resolves.toEqual(refusal);
     expect(invokeMock).toHaveBeenCalledWith("create_document", {
       title: "New",
