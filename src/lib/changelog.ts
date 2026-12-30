@@ -52,6 +52,23 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
+    ],
+  },
+  {
+    version: "3.293.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Gmail accounts without a single draft can be read. PM took Gmail's empty answer for a refusal and stopped with \"Gmail answered in a way PM didn't understand\" before copying any mail.",
+      "One mail PM can't make sense of no longer holds back the others. PM goes on, says how many it left out with a short code you can pass on, and tries them again after an update. A Google account without a Gmail mailbox says so, and PM stops asking.",
+      "In the Mail tab, the arrow beside All inboxes folds only the inboxes. Folders and labels have their own part below: pick one inbox to see just its folders, or All inboxes for everyone's, each with its own arrow.",
+    ],
+  },
+  {
     version: "3.293.0-alpha",
     date: "2026-12-29",
     highlights: [

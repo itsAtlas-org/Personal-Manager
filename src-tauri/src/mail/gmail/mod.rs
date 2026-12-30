@@ -6,12 +6,14 @@
 //!
 //! - Here: the sign-in, the questions PM asks, and what a refusal means.
 //! - [`parse`]: Gmail's answers as mails. Pure.
+//! - [`odd`]: an answer PM can't use, and the code that says so.
 //! - [`sync`]: one account's pass.
 //!
 //! **How fast.** Google counts every question against a budget per account and minute, and a whole mail
 //! costs three times as much as its headers. [`Pace`] keeps PM under it, so a large mailbox takes its
 //! time and nothing else that reads the account is turned away.
 
+pub mod odd;
 pub mod parse;
 pub mod sync;
 
@@ -25,6 +27,7 @@ use super::imap::MailError;
 use crate::error::Error;
 use crate::google_refusal::{names_a_usage_limit, says_api_disabled};
 use crate::{google, secrets};
+pub use odd::{Asked, How, Odd};
 use parse::RawMail;
 
 /// The one address PM asks. Every question is a path under it.
@@ -38,8 +41,16 @@ const MOST_PAGES: usize = 20_000;
 
 pub(super) type Answer<T> = std::result::Result<T, MailError>;
 
-pub const DIDNT_UNDERSTAND: MailError =
-    MailError::Failed("Gmail answered in a way PM didn't understand.");
+impl From<Odd> for MailError {
+    fn from(odd: Odd) -> Self {
+        MailError::Odd(odd)
+    }
+}
+
+fn odd(asked: Asked, how: How) -> MailError {
+    Odd { asked, how }.into()
+}
+
 /// The page looks for "isn't turned on" to put the link to Google's page beside it (`gmailApiOff`).
 pub const API_OFF: MailError = MailError::Failed(
     "The Gmail API isn't turned on in your Google Cloud project. Turn it on, wait a minute, then check again.",
@@ -81,8 +92,9 @@ impl Ask for Google {
 }
 
 /// What a refusal means for the account. Google's own words go no further than this.
-fn refusal(status: u16, body: &str) -> MailError {
+fn refusal(asked: Asked, status: u16, body: &str) -> MailError {
     match status {
+        400 if body.contains("Mail service not enabled") => MailError::NoMailbox,
         401 => MailError::SignedOut,
         403 if says_api_disabled(body) => API_OFF,
         403 if names_a_usage_limit(body) => MailError::Busy,
@@ -90,7 +102,7 @@ fn refusal(status: u16, body: &str) -> MailError {
         403 => MailError::SignedOut,
         404 | 410 => MailError::Gone,
         429 | 500..=599 => MailError::Busy,
-        _ => DIDNT_UNDERSTAND,
+        _ => odd(asked, How::status(status, body)),
     }
 }
 
@@ -191,6 +203,7 @@ impl<A: Ask> Client<A> {
 
     async fn get<T: DeserializeOwned + Default>(
         &mut self,
+        asked: Asked,
         units: f64,
         path: &str,
         query: &[(&str, &str)],
@@ -200,14 +213,30 @@ impl<A: Ask> Client<A> {
             tokio::time::sleep(wait).await;
         }
         let (status, body) = self.ask.get(path, query).await?;
-        if status != 200 {
-            return Err(refusal(status, &body));
+        if !(200..300).contains(&status) {
+            eprintln!("{}", odd::log_line(asked, query, status, &body));
+            return Err(refusal(asked, status, &body));
         }
-        // Gmail sends an empty page as nothing at all.
+        // An empty page (a label without mail, a history where nothing happened) comes as status 204 and
+        // nothing at all.
         if body.trim().is_empty() {
             return Ok(T::default());
         }
-        serde_json::from_str(&body).map_err(|_| DIDNT_UNDERSTAND)
+        let read = match serde_json::from_str(&body) {
+            Err(e) => match odd::with_whole_letters(&body) {
+                Some(mended) => serde_json::from_str(&mended),
+                None => Err(e),
+            },
+            read => read,
+        };
+        read.map_err(|e| {
+            let odd = Odd {
+                asked,
+                how: How::json(&e),
+            };
+            eprintln!("mail: Gmail's answer can't be read: {}", odd.code());
+            odd.into()
+        })
     }
 
     pub async fn labels(&mut self) -> Answer<Vec<Label>> {
@@ -216,7 +245,7 @@ impl<A: Ask> Client<A> {
         struct Labels {
             labels: Vec<Label>,
         }
-        let found: Labels = self.get(cost::LABELS, "labels", &[]).await?;
+        let found: Labels = self.get(Asked::Labels, cost::LABELS, "labels", &[]).await?;
         Ok(found.labels)
     }
 
@@ -242,41 +271,48 @@ impl<A: Ask> Client<A> {
             if let Some(token) = &token {
                 query.push(("pageToken", token));
             }
-            let page: Ids = self.get(cost::LIST, "messages", &query).await?;
+            let page: Ids = self
+                .get(Asked::List, cost::LIST, "messages", &query)
+                .await?;
             out.extend(page.messages.into_iter().map(|m| m.id));
             token = page.next_page_token;
             if token.is_none() {
                 return Ok(out);
             }
         }
-        Err(DIDNT_UNDERSTAND)
+        Err(odd(Asked::List, How::Endless))
     }
 
-    /// Where the mailbox's history stands now, by its newest mail. `None` for an empty mailbox.
+    /// Where the mailbox's history stands now, by its newest mail. `None` for an empty mailbox. Where
+    /// Gmail says it of the newest one in a way PM can't use, by one of the next.
     pub async fn standing(&mut self) -> Answer<Option<String>> {
+        let query = [("maxResults", "5"), ("fields", "messages/id")];
         let newest: Ids = self
-            .get(
-                cost::LIST,
-                "messages",
-                &[("maxResults", "1"), ("fields", "messages/id")],
-            )
+            .get(Asked::Newest, cost::LIST, "messages", &query)
             .await?;
-        let Some(newest) = newest.messages.into_iter().next() else {
-            return Ok(None);
-        };
+        let mut end = Ok(None);
+        for mail in newest.messages {
+            end = self.history_at(&mail.id).await.map(Some);
+            if !matches!(end, Err(MailError::Odd(_) | MailError::Gone)) {
+                break;
+            }
+        }
+        end
+    }
+
+    async fn history_at(&mut self, id: &str) -> Answer<String> {
         #[derive(Default, Deserialize)]
         #[serde(default, rename_all = "camelCase")]
         struct Standing {
             history_id: Option<String>,
         }
+        let path = message_path(Asked::Newest, id)?;
+        let query = [("format", "minimal"), ("fields", "historyId")];
         let at: Standing = self
-            .get(
-                cost::HEADERS,
-                &message_path(&newest.id)?,
-                &[("format", "minimal"), ("fields", "historyId")],
-            )
+            .get(Asked::Newest, cost::HEADERS, &path, &query)
             .await?;
-        at.history_id.map(Some).ok_or(DIDNT_UNDERSTAND)
+        at.history_id
+            .ok_or_else(|| odd(Asked::Newest, How::Missing))
     }
 
     /// What happened since `from`, oldest first, and where the history stands now. [`MailError::Gone`]
@@ -290,7 +326,9 @@ impl<A: Ask> Client<A> {
             if let Some(token) = &token {
                 query.push(("pageToken", token));
             }
-            let page: History = self.get(cost::HISTORY, "history", &query).await?;
+            let page: History = self
+                .get(Asked::History, cost::HISTORY, "history", &query)
+                .await?;
             for h in page.history {
                 out.extend(
                     h.messages_added
@@ -325,21 +363,29 @@ impl<A: Ask> Client<A> {
                 return Ok((out, now));
             }
         }
-        Err(DIDNT_UNDERSTAND)
+        Err(odd(Asked::History, How::Endless))
     }
 
     pub async fn mail(&mut self, id: &str, much: Much) -> Answer<RawMail> {
-        let path = message_path(id)?;
+        let asked = match much {
+            Much::Whole => Asked::Mail,
+            Much::Headers => Asked::Headers,
+        };
+        let path = message_path(asked, id)?;
         let mut mail: RawMail = match much {
-            Much::Whole => self.get(cost::WHOLE, &path, &[("format", "full")]).await?,
+            Much::Whole => {
+                self.get(Asked::Mail, cost::WHOLE, &path, &[("format", "full")])
+                    .await?
+            }
             Much::Headers => {
                 let mut query = vec![("format", "metadata")];
                 query.extend(parse::HEADERS.iter().map(|h| ("metadataHeaders", *h)));
-                self.get(cost::HEADERS, &path, &query).await?
+                self.get(Asked::Headers, cost::HEADERS, &path, &query)
+                    .await?
             }
         };
         if mail.id != id {
-            return Err(DIDNT_UNDERSTAND);
+            return Err(odd(asked, How::Missing));
         }
         // Gmail keeps a very long text apart from its mail.
         if let Some(attached) = mail.text_apart() {
@@ -348,24 +394,34 @@ impl<A: Ask> Client<A> {
             struct Body {
                 data: String,
             }
-            let path = format!("{path}/attachments/{}", segment(&attached)?);
-            let body: Body = self.get(cost::ATTACHED, &path, &[]).await?;
+            let path = format!(
+                "{path}/attachments/{}",
+                segment(Asked::LongText, &attached)?
+            );
+            let body: Body = self
+                .get(Asked::LongText, cost::ATTACHED, &path, &[])
+                .await
+                .map_err(|e| match e {
+                    // The mail itself is there.
+                    MailError::Gone => odd(Asked::LongText, How::Status(404, None)),
+                    e => e,
+                })?;
             mail.put_text(body.data);
         }
         Ok(mail)
     }
 }
 
-fn message_path(id: &str) -> Answer<String> {
-    Ok(format!("messages/{}", segment(id)?))
+fn message_path(asked: Asked, id: &str) -> Answer<String> {
+    Ok(format!("messages/{}", segment(asked, id)?))
 }
 
 /// An id that Gmail gave, as one step of a path. One made of anything else would ask another question.
-fn segment(id: &str) -> Answer<&str> {
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+fn segment(asked: Asked, id: &str) -> Answer<&str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '=');
     (!id.is_empty() && id.chars().all(plain))
         .then_some(id)
-        .ok_or(DIDNT_UNDERSTAND)
+        .ok_or_else(|| odd(asked, How::Id))
 }
 
 #[derive(Default, Deserialize)]
@@ -416,6 +472,7 @@ mod tests {
 
     #[test]
     fn a_refusal_says_what_to_do_about_it() {
+        let refusal = |status, body| super::refusal(Asked::List, status, body);
         assert_eq!(refusal(401, ""), MailError::SignedOut);
         assert_eq!(
             refusal(
@@ -438,7 +495,17 @@ mod tests {
         assert_eq!(refusal(404, ""), MailError::Gone);
         assert_eq!(refusal(429, ""), MailError::Busy);
         assert_eq!(refusal(503, ""), MailError::Busy);
-        assert_eq!(refusal(400, "mia@example.org"), DIDNT_UNDERSTAND);
+        assert_eq!(
+            refusal(400, "mia@example.org"),
+            odd(Asked::List, How::Status(400, None))
+        );
+        assert_eq!(
+            refusal(
+                400,
+                r#"{"error":{"message":"Mail service not enabled","errors":[{"reason":"failedPrecondition"}]}}"#
+            ),
+            MailError::NoMailbox
+        );
         // The page finds the link to Google's page by these words.
         assert!(API_OFF.words().contains("Gmail API isn't turned on"));
     }
@@ -463,9 +530,12 @@ mod tests {
 
     #[test]
     fn an_id_can_only_be_an_id() {
-        assert!(segment("19b2f0c4d1e5a6b7").is_ok() && segment("ANGjdJ_x-9").is_ok());
+        let segment = |id| super::segment(Asked::Mail, id).map(str::to_string);
+        for good in ["19b2f0c4d1e5a6b7", "ANGjdJ_x-9", "ANGjdJ_x-9=="] {
+            assert_eq!(segment(good), Ok(good.to_string()));
+        }
         for bad in ["", "..", "a/b", "a?b=c", "a%2Fb", "a b"] {
-            assert_eq!(segment(bad), Err(DIDNT_UNDERSTAND), "{bad}");
+            assert_eq!(segment(bad), Err(odd(Asked::Mail, How::Id)), "{bad}");
         }
     }
 
