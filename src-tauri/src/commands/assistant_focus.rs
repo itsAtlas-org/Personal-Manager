@@ -6,13 +6,14 @@
 //! with the same exchanges in both, so one question is answered at a time and either window can stop it.
 //!
 //! The answer comes from the assistant's own model ([`Role::Assistant`]) and never another one's, and not
-//! from the web: nothing here can search. The person waits for it, so on a local model it goes before
-//! background work, as a chat does.
+//! from the web: nothing here can search. What a chat looks up for the box is `assistant_lookup.rs`. The person
+//! waits for it, so on a local model it goes before background work, as a chat does.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rusqlite::params;
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -21,20 +22,25 @@ use tokio::sync::Notify;
 
 use crate::assistant::bundle::Room;
 use crate::assistant::focus::{self, Exchange, Turn};
-use crate::assistant::{cite, daily, for_chat, Switches};
+use crate::assistant::lookup::FromWeb;
+use crate::assistant::{cite, daily, for_chat, lookup, Switches};
 use crate::blocking::spawn_blocking_result;
+use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
-use crate::llm_gateway::{self, ChatDelta, LlmOutcome, Provider, Role};
+use crate::llm_gateway::{self, ChatDelta, LlmOutcome, Plan, Provider, Role};
 use crate::preferences::{self, PrefContext};
+use crate::retrieval::{Citation, RetrievedChunk};
 use crate::{chat, db, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
-use super::conversations::{retrieve_grounding, Connected};
+use super::assistant_lookup::LookingUp;
+use super::conversations::{retrieve_grounding, web_sources, Connected};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
+use super::web_search::plain_words;
 
 /// Told to every window when a question is asked, answered, stopped or cleared.
-const CHANGED: &str = "assistant://talk";
+pub(super) const CHANGED: &str = "assistant://talk";
 
 /// The one question being answered.
 struct Running {
@@ -99,20 +105,52 @@ impl Drop for InTurn {
     }
 }
 
+/// One exchange as the box shows it.
+#[derive(Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    pub exchange: Exchange,
+    /// The web pages the answer cites, while PM still has their addresses: Brave's terms don't allow keeping
+    /// them.
+    pub pages: Vec<Citation>,
+    /// The line about what PM searched for, as long.
+    pub searched: Option<String>,
+}
+
+impl Shown {
+    fn of(state: &AppState, conn: &rusqlite::Connection, exchange: Exchange) -> Result<Self> {
+        let (pages, searched) = match &exchange.web {
+            Some(web) => web_sources(state, conn, web.message)?,
+            None => (Vec::new(), None),
+        };
+        Ok(Self {
+            exchange,
+            pages,
+            searched,
+        })
+    }
+}
+
 /// What the box shows.
 #[derive(Serialize)]
 pub struct Talk {
     /// The newest first.
-    pub exchanges: Vec<Exchange>,
+    pub exchanges: Vec<Shown>,
     /// The question that is being answered now, asked in any window.
     pub running: Option<String>,
+    /// The lines a chat is looking up, and those that failed, the oldest first.
+    pub lookups: Vec<LookingUp>,
 }
 
-fn talk(state: &AppState) -> Result<Talk> {
+pub(super) fn talk(state: &AppState) -> Result<Talk> {
     let conn = state.conn()?;
+    let exchanges = focus::all(&conn, Utc::now())?.into_iter();
     Ok(Talk {
-        exchanges: focus::all(&conn, Utc::now())?,
+        exchanges: exchanges
+            .map(|e| Shown::of(state, &conn, e))
+            .collect::<Result<_>>()?,
         running: state.focus_talk.question(state.store_epoch()),
+        lookups: state.lookups.shown(state.store_epoch()),
     })
 }
 
@@ -135,7 +173,10 @@ pub async fn ask_in_focus(
     require_changes_window(&window)?;
     let app = window.app_handle().clone();
     let typed = focus::typed(&text)?;
-    in_turn(&app, &typed, answer(&app, &typed, &on_words)).await
+    let say = |words: &str| {
+        let _ = on_words.send(words.to_owned());
+    };
+    in_turn(&app, &typed, answer(&app, &typed, None, Utc::now(), &say)).await
 }
 
 /// Take the turn for one line and let `work` answer it. `None` when the person stopped it.
@@ -164,11 +205,21 @@ struct Read {
     earlier: Vec<Exchange>,
     profile: Option<String>,
     threshold: Option<f32>,
+    /// The chats that looked something up for this box.
+    web_chats: BTreeSet<i64>,
 }
 
-async fn answer(app: &AppHandle, typed: &str, on_words: &Channel<String>) -> Result<Exchange> {
+/// What PM looked up for one line, and the model that is to read it.
+struct Looked {
+    plan: Plan,
+    read: Read,
+    chunks: Vec<RetrievedChunk>,
+}
+
+/// Look in all the person lets the assistant read, for one line.
+async fn look(app: &AppHandle, typed: &str) -> Result<Looked> {
     let state = app.state::<AppState>();
-    let asked_at = Utc::now();
+    let now = Utc::now();
     let device = crate::location::commands::this_device(app)?;
     let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
@@ -199,17 +250,74 @@ async fn answer(app: &AppHandle, typed: &str, on_words: &Channel<String>) -> Res
             .map(|t| t.name.clone())
             .collect();
         spawn_blocking_result("the Focus box", move || {
-            read(&app, &device, &typed, &pinned, asked_at)
+            read(&app, &device, &typed, &pinned, now)
         })
     };
     let (files, read) = tokio::join!(files, look);
     let read = read?;
-    let chunks = files.worth_showing(read.threshold, read.found.asks_for_files());
+    let mut chunks = files.worth_showing(read.threshold, read.found.asks_for_files());
+    // What the web said to an earlier line doesn't come back as one of the person's own chats.
+    chunks.retain(|c| {
+        !c.conversation_id
+            .is_some_and(|id| read.web_chats.contains(&id))
+    });
+    Ok(Looked { plan, read, chunks })
+}
 
+/// The words for a search that needs something PM knows ([`lookup::words_request`]), for the person to read.
+/// `None` when there is nothing to search for.
+pub(super) async fn words_for(app: &AppHandle, typed: &str) -> Result<Option<String>> {
+    let state = app.state::<AppState>();
+    let Looked { plan, read, chunks } = look(app, typed).await?;
+    let room = match llm_gateway::prompt_ceiling_for(app, &plan) {
+        Some(ceiling) => {
+            let empty = lookup::words_request(typed, "");
+            let words = empty.iter().map(|m| m.content.as_str());
+            ceiling - est_messages_tokens_upper(words)
+        }
+        None => i64::MAX,
+    };
+    let (beside, tokens) = focus::beside(None, focus::passages(&chunks));
+    let part = read.found.cited(beside, tokens, Room::of(room));
+    let messages = lookup::words_request(typed, &part.text);
+    let shape = lookup::words_shape();
+    let LlmOutcome { completion, meta } =
+        llm_gateway::complete(app, &plan, &messages, false, Some(&shape)).await?;
+    let model = completion
+        .model
+        .as_deref()
+        .or(Some(plan.primary_model_id()));
+    log_usage(
+        &*state.conn()?,
+        "background",
+        model,
+        &completion.usage,
+        &meta,
+    );
+    let words = completion.usable_text().map(lookup::read_words);
+    match words {
+        Some(Ok(words)) => Ok(words.map(|w| plain_words(&w)).filter(|w| !w.is_empty())),
+        _ => Err(Error::Other(
+            "The assistant's reply can't be used. Try again, or type what to search for.".into(),
+        )),
+    }
+}
+
+/// Answer one line from what PM knows, and from what a chat found on the web for it, where it did.
+pub(super) async fn answer(
+    app: &AppHandle,
+    typed: &str,
+    web: Option<(&str, &FromWeb)>,
+    asked_at: DateTime<Utc>,
+    say: &(impl Fn(&str) + Send + Sync),
+) -> Result<Exchange> {
+    let state = app.state::<AppState>();
+    let Looked { plan, read, chunks } = look(app, typed).await?;
     let mut turn = Turn {
         typed,
         earlier: read.earlier,
         profile: read.profile.as_deref(),
+        web: web.map(|(text, _)| text),
     };
     let room: Room = turn.room(llm_gateway::prompt_ceiling_for(app, &plan));
     let (beside, tokens) = focus::beside(read.plan, focus::passages(&chunks));
@@ -219,7 +327,7 @@ async fn answer(app: &AppHandle, typed: &str, on_words: &Channel<String>) -> Res
     let LlmOutcome { completion, meta } =
         llm_gateway::stream_chat(app, &plan, &messages, None, false, |delta| {
             if let ChatDelta::Answer(words) = delta {
-                let _ = on_words.send(words.to_owned());
+                say(words);
             }
         })
         .await?;
@@ -253,6 +361,7 @@ async fn answer(app: &AppHandle, typed: &str, on_words: &Channel<String>) -> Res
             local: meta.provider == Provider::Local,
             asked_at,
             about_pm: None,
+            web: web.map(|(_, from)| from),
         },
         Utc::now(),
     )
@@ -277,6 +386,7 @@ fn read(
         earlier,
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
         threshold: db::retrieval_confidence_threshold(&conn),
+        web_chats: lookup::all(&conn)?,
     })
 }
 
@@ -334,6 +444,10 @@ fn into_a_chat(state: &AppState, exchange: i64, now: chrono::DateTime<Utc>) -> R
         let mut conn = state.conn()?;
         let zone = resolve_zone(&conn);
         let exchanges = focus::with_what_it_leans_on(&conn, exchange, zone, now)?;
+        // What was looked up has its chat.
+        if let Some(web) = exchanges.last().and_then(|e| e.web.as_ref()) {
+            return chat_of(&conn, web);
+        }
         let title: String = exchanges[0].question.chars().take(48).collect();
         let tx = conn.transaction()?;
         tx.execute("INSERT INTO conversations(title) VALUES (?1)", [title])?;
@@ -363,6 +477,14 @@ fn into_a_chat(state: &AppState, exchange: i64, now: chrono::DateTime<Utc>) -> R
         }
     }
     Ok(chat_id)
+}
+
+fn chat_of(conn: &rusqlite::Connection, web: &FromWeb) -> Result<i64> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = ?1)";
+    if conn.query_row(sql, [web.chat], |r| r.get(0))? {
+        return Ok(web.chat);
+    }
+    Err(Error::Other("That chat isn't there any more.".into()))
 }
 
 /// The exchange a new line may go on from, for the router.
@@ -427,6 +549,7 @@ mod tests {
                     local: true,
                     asked_at: now,
                     about_pm: None,
+                    web: None,
                 };
                 last = focus::keep(&conn, &new, now).unwrap().id;
             }

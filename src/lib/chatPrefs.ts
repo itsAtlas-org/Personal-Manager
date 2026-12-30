@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Per-device view prefs for chat: which of the Chats tab sidebar's two sections ("Projects" and
-// "Global chats") the user has folded away, and the composer's Thinking toggle. The folds are
+// Per-device view prefs for chat: which of the Chats tab sidebar's sections ("Projects",
+// "Global chats", "From Focus") the user has folded away, and the composer's Thinking toggle. The folds are
 // display-only with no backend consumer, so localStorage, never a backend Setting (mirrors
 // focusPrefs).
 //
@@ -20,7 +20,7 @@
 // does: Settings renders as an overlay over a still-mounted Sidebar, so a read taken at mount would
 // go stale rather than follow the other side's writes.
 
-export type ChatSectionId = "projects" | "global";
+export type ChatSectionId = "projects" | "global" | "focus";
 
 const SECTIONS_KEY = "pm.chats.sections";
 const CHANGED_EVENT = "pm:settings-changed";
@@ -43,7 +43,7 @@ function readAll(): Partial<Record<ChatSectionId, boolean>> {
       // must degrade to "never chosen" rather than throwing on the read.
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const out: Partial<Record<ChatSectionId, boolean>> = {};
-        for (const id of ["projects", "global"] as const) {
+        for (const id of ["projects", "global", "focus"] as const) {
           const v = (parsed as Record<string, unknown>)[id];
           if (typeof v === "boolean") out[id] = v;
         }
