@@ -465,7 +465,23 @@ describe("finding and keeping up", () => {
     expect(ipc.syncMailIfDue).toHaveBeenCalledTimes(1);
     fireEvent.focus(window);
     expect(ipc.syncMailIfDue).toHaveBeenCalledTimes(2);
-    await press("Check now");
+    await press("Refresh");
+    expect(ipc.syncMailNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the Calendar's Refresh, which waits while PM looks and not while it copies old mail", async () => {
+    const [a, b] = [account(SAM, 1), account(WORK, 11)];
+    ipc.mailOverview.mockResolvedValue([{ ...a, live: { ...live, reading: true } }, b]);
+    await show();
+    const refresh = () => screen.getByRole("button", { name: "Refresh" });
+    expect(refresh().getAttribute("aria-busy")).toBe("true");
+    await press("Refresh");
+    expect(ipc.syncMailNow).not.toHaveBeenCalled();
+    ipc.mailOverview.mockResolvedValue([{ ...a, live: { ...live, reading: true, more: true } }, b]);
+    cleanup();
+    await show();
+    expect(refresh().getAttribute("aria-busy")).toBeNull();
+    await press("Refresh");
     expect(ipc.syncMailNow).toHaveBeenCalledTimes(1);
   });
 });

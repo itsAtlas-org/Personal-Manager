@@ -112,10 +112,16 @@ export function statusLine(accounts: readonly MailAccount[]): string {
       : "Checking for new mail…";
   if (live.some((a) => a.live.offline)) return "Offline";
   if (live.some((a) => a.live.error)) return "The last check didn’t finish";
+  const last = lastChecked(live);
+  return last === null ? "Not read yet" : `Checked ${formatWhen(last)}`;
+}
+
+/** When PM last looked for new mail: of the account that waits longest, which says how old what is on
+ *  screen can be. Null while one was never read. */
+export function lastChecked(accounts: readonly MailAccount[]): string | null {
+  const live = accounts.filter((a) => !a.needs_reconnect);
   const times = live.map((a) => a.last_synced_at).filter((t): t is string => t !== null);
-  if (times.length < live.length) return "Not read yet";
-  // The one that waits longest says how old what is on screen can be.
-  return `Checked ${formatWhen(times.sort()[0])}`;
+  return times.length < live.length ? null : (times.sort()[0] ?? null);
 }
 
 /** What to say of mails PM went past. Null when there are none. */

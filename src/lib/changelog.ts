@@ -29,6 +29,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     highlights: [
       "Mail shows how far it is with copying your mail: a bar, how many mails, and about how long it still takes.",
       "All your mail accounts are copied at the same time, and Spam, Bin and Drafts come before the old mail. An empty Bin now says so instead of saying that PM is copying.",
+      "Refresh in Mail's top corner, the round arrow the Calendar has, looks for new mail in every account at once.",
       "“All emails” above your folders holds Starred, Drafts, Sent, Archive, Spam, Bin and All mail of every account together. Fold it with the arrow, or right-click to hide it.",
     ],
   },
