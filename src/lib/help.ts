@@ -837,11 +837,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-web-search": {
     title: "Web search",
-    body: "Save a Brave Search API key and a Web button appears by the chat box. What you type in that message then goes to Brave with your key, and nothing else does; if you let PM decide when to search, words from what you typed in the chat can go instead. This happens even when chat runs on a model on this computer. Brave says it keeps searches for at most 90 days, unless the law says otherwise. Brave charges per search, and PM doesn't count this in its spending. The key stays in your keychain and is never shown again; the switch hides the button without removing it.",
+    body: "Save a Brave Search API key and a Web button appears by the chat box. What you type in that message then goes to Brave with your key, and nothing else does; if you let PM decide when to search, words from what you typed in the chat can go instead. The Focus box can search too, after you press Search the web. This happens even when chat runs on a model on this computer. Brave says it keeps searches for at most 90 days, unless the law says otherwise. Brave charges per search, and PM doesn't count this in its spending. The key stays in your keychain and is never shown again; the switch hides the button without removing it.",
   },
   "settings-web-search-auto": {
     title: "Let PM decide when to search",
-    body: "Off until you turn it on, on each computer. Before each answer, PM asks your chat model whether the web would help, showing it your message, up to three before it and what it last searched for in the chat. If so, the model's search words go to Brave without you pressing Web, even when chat runs on this computer. It never searches by itself for words that include a first name from your contacts. Each message takes one extra step, noticeably slower on a local model.",
+    body: "Off until you turn it on, on each computer. Before each answer, PM asks your chat model whether the web would help, showing it your message, up to three before it and what it last searched for in the chat. If so, the model's search words go to Brave without you pressing Web, even when chat runs on this computer. It never searches by itself for words that include a first name from your contacts. With the assistant on, a line in the Focus box that is about the world is looked up without asking too. Each message takes one extra step, noticeably slower on a local model.",
   },
   "settings-direct-keys": {
     title: "Your own keys",
@@ -1264,11 +1264,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",
-    body: "Type and press Enter. PM works out whether you're marking something done, setting a preference or asking. Suggestions wait for you to confirm, even if you switch tabs.",
+    body: "Type and press Enter. PM works out whether you're marking something done, asking for a change, setting a preference or asking a question. Suggestions wait for you to confirm, even if you switch tabs.",
   },
   "focus-agenda": {
     title: "Upcoming",
