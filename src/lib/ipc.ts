@@ -33,12 +33,18 @@ import type {
   DayPlanState,
   MailAccount,
   MailAfter,
+  MailDraft,
+  MailDraftEdit,
+  MailDraftKind,
   MailExpected,
   MailFiled,
   MailLook,
+  MailLookOver,
   MailPage,
+  MailParty,
   MailReady,
   MailScope,
+  MailSendOutcome,
   MailToFile,
   Meeting,
   OpenedMail,
@@ -2049,13 +2055,14 @@ export const removeIcloudMail = (appleId: string) =>
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
- *  mail of `reconnect` too. Answers with the address. */
+ *  mail of `reconnect` too, and `sending` to let it send. Answers with the address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
   clientSecret?: string;
   projectOf?: string;
   filing?: boolean;
+  sending?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2063,14 +2070,16 @@ export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null) =>
-  invoke<string>("link_outlook_mail", { reconnect });
+ *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too.
+ *  Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null, sending = false) =>
+  invoke<string>("link_outlook_mail", { reconnect, sending });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
-// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox, and only
+// `sendMailDraft` sends a mail.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
 export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
@@ -2120,6 +2129,42 @@ export const expectedMailFolders = (ids: number[]) =>
 
 /** The mail in the inboxes that was read and has a folder PM expects, newest first. */
 export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
+
+// Writing and sending. A draft is in PM only. Sending takes two presses: `lookAtMailDraft` says exactly
+// what would go out, and `sendMailDraft` sends that and nothing else.
+
+/** Every mail being written, or that PM isn't sure went out. */
+export const mailDrafts = () => invoke<MailDraft[]>("mail_drafts");
+
+/** Start a mail: a new one from `sourceId`, or one about the mail `about`, from the account it came to. */
+export const startMailDraft = (o: { kind: MailDraftKind; sourceId?: string; about?: number }) =>
+  invoke<MailDraft>("start_mail_draft", o);
+
+/** Keep what was changed in a draft. */
+export const saveMailDraft = (id: number, edit: MailDraftEdit) =>
+  invoke<MailDraft>("save_mail_draft", { id, edit });
+
+/** Throw a draft away. */
+export const discardMailDraft = (id: number) => invoke<void>("discard_mail_draft", { id });
+
+/** What would go out now: from whom, to everybody by name, and every word. Sends nothing. */
+export const lookAtMailDraft = (id: number) => invoke<MailLookOver>("look_at_mail_draft", { id });
+
+/** Send a draft as the person was shown it. One that changed since isn't sent. */
+export const sendMailDraft = (id: number, seal: string) =>
+  invoke<MailSendOutcome>("send_mail_draft", { id, seal });
+
+/** Say whether a mail PM isn't sure of went out. */
+export const decideMailDraft = (id: number, went: boolean) =>
+  invoke<void>("decide_mail_draft", { id, went });
+
+/** Let PM send from an account, or not any more. Gmail and Outlook are turned on by their own sign-in
+ *  (`linkGoogleMail`, `linkOutlookMail`). */
+export const letMailSend = (sourceId: string, on: boolean) =>
+  invoke<void>("let_mail_send", { sourceId, on });
+
+/** People the person wrote to before whose name or address has these words, the most written to first. */
+export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");

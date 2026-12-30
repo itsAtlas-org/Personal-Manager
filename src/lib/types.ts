@@ -1921,6 +1921,8 @@ export interface MailAccount {
   needs_reconnect: boolean;
   /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
   can_file: boolean;
+  /** The person lets PM send from it. */
+  can_send: boolean;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -2048,6 +2050,56 @@ export interface OpenedMail {
   mail: MailMessage;
   no_text: string | null;
 }
+
+/** A mail being written (`mail::outbox::Draft`). It is in PM only until it is sent. */
+export interface MailDraft {
+  id: number;
+  source_id: string;
+  kind: MailDraftKind;
+  /** The mail it answers or hands on, while PM has it. */
+  about: number | null;
+  from_name: string;
+  to: MailParty[];
+  cc: MailParty[];
+  bcc: MailParty[];
+  subject: string;
+  text: string;
+  quote: { head: string; text: string; forwarded: boolean } | null;
+  /** "unsure": it may have gone out, and only the person can find out. */
+  state: "draft" | "sending" | "unsure";
+  /** Why it didn't go out. */
+  said: string | null;
+  /** The address the answered mail came from, when the answer doesn't go there. */
+  came_from: string | null;
+  /** How many files of a mail that is handed on don't go along. */
+  files_left: number;
+  changed_at: string;
+}
+export type MailDraftKind = "new" | "reply" | "reply_all" | "forward";
+
+/** What the person changed in a draft. */
+export interface MailDraftEdit extends Pick<
+  MailDraft,
+  "source_id" | "from_name" | "to" | "cc" | "bcc" | "subject" | "text"
+> {
+  /** Whether what is quoted stays. */
+  quoted: boolean;
+}
+
+/** A mail as it would go out (`mail::outbox::Look`). */
+export interface MailLookOver {
+  from: MailParty;
+  to: MailParty[];
+  cc: MailParty[];
+  bcc: MailParty[];
+  /** Of an answer: who gets it that wasn't on the mail it answers. */
+  added: string[];
+  subject: string;
+  words: string;
+  /** Sending asks for it: one changed letter makes another. */
+  seal: string;
+}
+export type MailSendOutcome = "sent" | "sent_without_copy" | "not_sent" | "unsure";
 
 /** One element of a mail as its sender made it (`mail::page::Element`): only what is on Rust's lists. */
 export interface MailElement {

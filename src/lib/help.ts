@@ -82,7 +82,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
   "mail-refresh": {
     title: "Refresh your mail",
@@ -102,7 +102,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-file-gmail": {
     title: "Turn on filing for Gmail",
-    body: "PM only reads a Gmail account until you turn this on. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail.",
+    body: "PM only reads a Gmail account until you turn this on. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail with this.",
   },
   "mail-sort": {
     title: "Sort what you've read",
@@ -111,6 +111,22 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-open": {
     title: "Reading a mail",
     body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+  },
+  "mail-write": {
+    title: "Writing and answering",
+    body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words. PM can't attach files yet, and a mail you hand on goes without its files.",
+  },
+  "mail-send-check": {
+    title: "Before it goes",
+    body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, and every word. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
+  },
+  "mail-send-on": {
+    title: "Turn on sending",
+    body: "PM can't send from an account until you turn this on for it. Google and Microsoft then ask, in your browser, to let PM send; for iCloud your app-specific password is enough. Each mail still asks before it goes, and the assistant can't send any. Turn it off again in Settings, Connectors.",
+  },
+  "mail-not-sent": {
+    title: "Not sent",
+    body: "The mails you began, and any that couldn't go. They are in PM only, so not in your mailbox's Drafts. If PM lost the connection just as one went out, it says so and asks you to look in Sent, because sending it again could send it twice.",
   },
   "mail-pictures": {
     title: "Pictures in a mail",

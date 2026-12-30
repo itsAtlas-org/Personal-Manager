@@ -23,6 +23,7 @@ const ipc = vi.hoisted(() => ({
   undoMailFiling: vi.fn(),
   makeMailFolder: vi.fn(),
   expectedMailFolders: vi.fn(),
+  mailDrafts: vi.fn(async () => []),
   mailReadyToFile: vi.fn(),
   linkGoogleMail: vi.fn(),
 }));
@@ -55,6 +56,7 @@ const account = (address: string, first: number): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_send: false,
   live: { reading: false, more: false, offline: false, error: null },
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({

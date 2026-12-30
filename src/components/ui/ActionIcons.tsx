@@ -166,3 +166,61 @@ export function ArchiveIcon() {
     </svg>
   );
 }
+
+/** An arrow back: answer a mail. */
+export function ReplyIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m9 7-6 5 6 5" />
+      <path d="M3 12h11a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+/** Two arrows back: answer everybody. */
+export function ReplyAllIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m7 7-5 5 5 5" />
+      <path d="m13 7-5 5 5 5" />
+      <path d="M8 12h7a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+/** An arrow on: hand a mail on. */
+export function ForwardIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m15 7 6 5-6 5" />
+      <path d="M21 12H10a6 6 0 0 0-6 6v1" />
+    </svg>
+  );
+}

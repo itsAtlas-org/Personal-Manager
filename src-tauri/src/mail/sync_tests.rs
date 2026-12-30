@@ -39,6 +39,8 @@ fn sign_in(address: &str) -> SignIn {
         address: address.into(),
         login: "sam".into(),
         files: false,
+        sends: false,
+        name: String::new(),
     }
 }
 

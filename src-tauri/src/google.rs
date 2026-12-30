@@ -81,6 +81,9 @@ pub const GMAIL_LABELS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labe
 pub const GMAIL_MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.messages.modify";
 /// Making a new label. Changing or deleting one takes another permission, which PM doesn't ask for.
 pub const GMAIL_NEW_LABEL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labels.create";
+/// Sending a mail the person wrote. It reads nothing and changes nothing. Asked for only when the person
+/// turns sending on.
+pub const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -111,13 +114,17 @@ pub fn mail_scopes() -> String {
     format!("{GMAIL_READ_SCOPE} {GMAIL_LABELS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
 }
 
-/// The scope set of "Turn on filing": what [`mail_scopes`] asks, and to put labels on mail and make new
-/// ones, stated in full as every mail consent is.
-pub fn mail_filing_scopes() -> String {
-    format!(
-        "{} {GMAIL_MODIFY_SCOPE} {GMAIL_NEW_LABEL_SCOPE}",
-        mail_scopes()
-    )
+/// The scope set of "Turn on filing" and "Turn on sending": what [`mail_scopes`] asks, and to put labels on
+/// mail and make new ones (`files`), or to send (`sends`), stated in full as every mail consent is.
+pub fn mail_scopes_for(files: bool, sends: bool) -> String {
+    let mut scopes = mail_scopes();
+    if files {
+        scopes.push_str(&format!(" {GMAIL_MODIFY_SCOPE} {GMAIL_NEW_LABEL_SCOPE}"));
+    }
+    if sends {
+        scopes.push_str(&format!(" {GMAIL_SEND_SCOPE}"));
+    }
+    scopes
 }
 
 /// Whether the space-separated scope set `scopes` (a token's granted `scope`, or a consent request)
@@ -446,7 +453,8 @@ pub async fn authorized_get_text(
     Ok((status, String::from_utf8_lossy(&body).into_owned()))
 }
 
-/// [`authorized_get_text`] for a `POST` of `body`, for the one part of PM that changes a Gmail mailbox.
+/// [`authorized_get_text`] for a `POST` of `body`, for the parts of PM that change a Gmail mailbox or send
+/// from it.
 /// Sent again only after a 401, when Google did nothing with it.
 pub async fn authorized_post_text(
     token_key: &str,

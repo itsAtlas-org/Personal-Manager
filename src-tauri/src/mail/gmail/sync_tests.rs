@@ -41,7 +41,7 @@ impl Store for TestStore {
 pub(in crate::mail) fn a_store() -> TestStore {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
-    store::link_gmail(&conn, "mia@example.org", false).unwrap();
+    store::link_gmail(&conn, "mia@example.org", false, false).unwrap();
     TestStore {
         conn,
         told: Cell::new(0),
@@ -659,6 +659,8 @@ async fn an_account_goes_with_all_that_was_its_own() {
         address: "mia@icloud.com".into(),
         login: "mia".into(),
         files: false,
+        sends: false,
+        name: String::new(),
     };
     store::link(&store.conn, "mia@icloud.com", &sign_in).unwrap();
     let accounts = store::accounts(&store.conn).unwrap();
@@ -666,7 +668,7 @@ async fn an_account_goes_with_all_that_was_its_own() {
     assert_eq!(providers, [store::Provider::Gmail, store::Provider::Icloud]);
 
     // Linked again, everything is still there.
-    store::link_gmail(&store.conn, "Mia@Example.org", false).unwrap();
+    store::link_gmail(&store.conn, "Mia@Example.org", false, false).unwrap();
     assert_eq!(rows(&store, Scope::Everything).len(), 4);
     let count = |table: &str| -> i64 {
         let sql = format!("SELECT COUNT(*) FROM {table}");

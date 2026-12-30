@@ -7,6 +7,7 @@
 import type { Ref } from "react";
 import { mailboxState } from "../lib/mail";
 import type { MailAccount } from "../lib/types";
+import { StopSending } from "./mail/StopSending";
 import { Button } from "./ui";
 
 export function AppleMailPart({
@@ -73,12 +74,15 @@ export function AppleMailPart({
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 text-xs text-ink4">
               {mailbox && `${mailbox.address}. `}
-              {!signedOut && state && `${state}. `}PM moves mail only when you file it, and never
-              deletes any.
+              {!signedOut && state && `${state}. `}PM moves mail only when you file it, sends only
+              what you press Send on, and never deletes any.
             </p>
-            <Button variant="tertiary" size="xs" disabled={busy} onClick={onRemove}>
-              Remove mail
-            </Button>
+            <div className="flex flex-wrap gap-1">
+              {mailbox && <StopSending account={mailbox} />}
+              <Button variant="tertiary" size="sm" disabled={busy} onClick={onRemove}>
+                Remove mail
+              </Button>
+            </div>
           </div>
         </>
       )}

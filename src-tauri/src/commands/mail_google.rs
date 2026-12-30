@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Google accounts for the Mail tab: link one, let PM file its mail, and take it out again. The reading
-//! is [`crate::mail::gmail`]'s and the filing [`crate::mail::filing`]'s.
+//! Google accounts for the Mail tab: link one, let PM file its mail or send from it, and take it out again.
+//! The reading is [`crate::mail::gmail`]'s, the filing [`crate::mail::filing`]'s and the sending
+//! [`crate::mail::send`]'s.
 //!
 //! **Its own sign-in.** Mail asks Google for two things only, to read mail and to read the names of the
-//! labels. Turning filing on asks for two more, to change which labels a mail wears and to make a label.
+//! labels. Turning filing on asks for two more, to change which labels a mail wears and to make a label, and
+//! turning sending on for one, to send.
 //! PM keeps that sign-in under a key of its own, apart from Calendar's, Contacts' and Drive's.
 //! At Google they are all one grant of the person's own project, so taking Mail out revokes it only when
 //! Mail was the last to use it ([`release_plan`]), as for every other Google service.
@@ -38,33 +40,55 @@ fn require_main_window(window: &tauri::Window) -> Result<()> {
     ))
 }
 
-/// Google's screen has a box for each permission, and one of them was left empty.
-fn unticked(filing: bool) -> Error {
-    Error::Other(
-        if filing {
-            "Google didn't give PM permission to read your mail and to change its labels, so nothing \
-             changed. Try again and leave all boxes ticked."
-        } else {
-            "Google didn't give PM permission to read your mail and its labels, so nothing changed. Try \
-             again and leave both boxes ticked."
-        }
-        .into(),
-    )
+/// What the person lets PM do with an account, beside reading it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Lets {
+    file: bool,
+    send: bool,
 }
 
-/// Whether Google gave what the Mail tab needs (`filing`: and what filing does), and to the account that
-/// was meant.
+/// Google's screen has a box for each permission, and one of them was left empty.
+fn unticked(lets: Lets) -> Error {
+    let (what, boxes) = match lets {
+        Lets {
+            file: false,
+            send: false,
+        } => ("read your mail and its labels", "both boxes"),
+        Lets {
+            file: true,
+            send: false,
+        } => ("read your mail and to change its labels", "all boxes"),
+        Lets {
+            file: false,
+            send: true,
+        } => ("read your mail and to send", "all boxes"),
+        Lets {
+            file: true,
+            send: true,
+        } => ("read your mail, change its labels and send", "all boxes"),
+    };
+    Error::Other(format!(
+        "Google didn't give PM permission to {what}, so nothing changed. Try again and leave {boxes} ticked."
+    ))
+}
+
+/// Whether Google gave what the Mail tab needs, and what filing and sending do (`lets`), and to the account
+/// that was meant.
 fn check(
     granted: &str,
-    filing: bool,
+    lets: Lets,
     expected: Option<&str>,
     signed_in_as: Option<&str>,
 ) -> Result<()> {
     let has = |scope: &&str| google::scope_set_has(granted, scope);
     let reads = [google::GMAIL_READ_SCOPE, google::GMAIL_LABELS_SCOPE];
     let files = [google::GMAIL_MODIFY_SCOPE, google::GMAIL_NEW_LABEL_SCOPE];
-    if !reads.iter().all(has) || (filing && !files.iter().all(has)) {
-        return Err(unticked(filing));
+    let sends = [google::GMAIL_SEND_SCOPE];
+    if !reads.iter().all(has)
+        || (lets.file && !files.iter().all(has))
+        || (lets.send && !sends.iter().all(has))
+    {
+        return Err(unticked(lets));
     }
     match (expected, signed_in_as) {
         (Some(meant), Some(is)) if meant != is => Err(wrong_account(meant, is)),
@@ -76,9 +100,10 @@ fn check(
 /// this account (`client_id`, `client_secret`), the one already saved for `project_of`, the one that
 /// `reconnect` signed in through before, or else the shared one. Answers with the address.
 ///
-/// `filing` turns filing on for `reconnect`: Google is asked whether PM may change labels too. An account
-/// where it is on is asked the same when it is reconnected.
+/// `filing` turns filing on for `reconnect`, and `sending` sending: Google is asked whether PM may change
+/// labels too, or send. An account where one is on is asked the same when it is reconnected.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn link_google_mail(
     window: tauri::Window,
     app: AppHandle,
@@ -87,6 +112,7 @@ pub async fn link_google_mail(
     client_secret: Option<String>,
     project_of: Option<String>,
     filing: Option<bool>,
+    sending: Option<bool>,
 ) -> Result<String> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -96,12 +122,10 @@ pub async fn link_google_mail(
     let state = app.state::<AppState>();
     // The store the person linked from: Google's page can stay open for minutes.
     let epoch = state.store_epoch();
-    let filing = filing == Some(true) || files_already(&*state.conn()?, saved.as_deref(), &known)?;
-    let scopes = if filing {
-        google::mail_filing_scopes()
-    } else {
-        google::mail_scopes()
-    };
+    let mut lets = lets_already(&*state.conn()?, saved.as_deref(), &known)?;
+    lets.file |= filing == Some(true);
+    lets.send |= sending == Some(true);
+    let scopes = google::mail_scopes_for(lets.file, lets.send);
     let token = match (&own, &saved, &known) {
         (Some((id, secret)), ..) => {
             google::run_consent_with_client(&app, &scopes, LABEL, id.clone(), secret.clone())
@@ -117,10 +141,10 @@ pub async fn link_google_mail(
         (None, None, None) => google::run_consent(&app, &scopes, LABEL).await?,
     };
     let granted = token.scope.clone().unwrap_or_default();
-    check(&granted, filing, None, None)?;
+    check(&granted, lets, None, None)?;
     let email = fetch_signed_in_address(&token).await?;
     let expected = saved.as_deref().map(key_of).or(known);
-    check(&granted, filing, expected.as_deref(), Some(&email))?;
+    check(&granted, lets, expected.as_deref(), Some(&email))?;
 
     // Before any keychain write: nothing is kept for a store that is gone.
     store_unchanged(&state, epoch, "Google")?;
@@ -144,7 +168,7 @@ pub async fn link_google_mail(
         let conn = state.conn()?;
         store_unchanged(&state, epoch, "Google")?;
         google::require_sign_in(&token_key)?;
-        store::link_gmail(&conn, &email, filing)
+        store::link_gmail(&conn, &email, lets.file, lets.send)
     }
     .await;
     sign_in.settle_locked(&state, written).await?;
@@ -155,16 +179,20 @@ pub async fn link_google_mail(
     Ok(email)
 }
 
-/// Whether filing is on for the account that is meant.
-fn files_already(
+/// What is on for the account that is meant.
+fn lets_already(
     conn: &rusqlite::Connection,
     saved: Option<&str>,
     known: &Option<String>,
-) -> Result<bool> {
+) -> Result<Lets> {
     let Some(email) = known.as_deref().or(saved) else {
-        return Ok(false);
+        return Ok(Lets::default());
     };
-    Ok(store::account(conn, &store::gmail_source_id(email))?.is_some_and(|a| a.sign_in.files))
+    let account = store::account(conn, &store::gmail_source_id(email))?;
+    Ok(account.map_or(Lets::default(), |a| Lets {
+        file: a.sign_in.files,
+        send: a.sign_in.sends,
+    }))
 }
 
 /// Take an account's mail out of PM: its sign-in, and every mail PM has of it. The mailbox stays as it is.
@@ -230,83 +258,99 @@ pub(super) fn forget_all(conn: &rusqlite::Connection) -> Result<()> {
 mod tests {
     use super::*;
 
+    const READS: Lets = Lets {
+        file: false,
+        send: false,
+    };
+    const EVERY: [Lets; 4] = [
+        READS,
+        Lets {
+            file: true,
+            send: false,
+        },
+        Lets {
+            file: false,
+            send: true,
+        },
+        Lets {
+            file: true,
+            send: true,
+        },
+    ];
+
     #[test]
-    fn nothing_is_kept_without_both_permissions_or_of_another_account() {
+    fn nothing_is_kept_without_every_permission_or_of_another_account() {
         let both = google::mail_scopes();
-        assert!(check(&both, false, None, Some("mia@example.org")).is_ok());
-        assert!(check(
-            &both,
-            false,
-            Some("mia@example.org"),
-            Some("mia@example.org")
-        )
-        .is_ok());
+        let (mia, ann) = (Some("mia@example.org"), Some("ann@example.org"));
+        assert!(check(&both, READS, None, mia).is_ok());
+        assert!(check(&both, READS, mia, mia).is_ok());
         for less in [google::GMAIL_READ_SCOPE, google::GMAIL_LABELS_SCOPE, ""] {
-            let said = check(less, false, None, None).unwrap_err().to_string();
+            let said = check(less, READS, None, None).unwrap_err().to_string();
             assert!(said.contains("both boxes"));
         }
-        // Filing takes all of its own.
-        let all = google::mail_filing_scopes();
-        assert!(check(&all, true, None, None).is_ok() && check(&all, false, None, None).is_ok());
-        for one in all.split(' ').filter(|s| s.contains("/gmail.")) {
-            let less = all.replace(one, "");
-            let said = check(&less, true, None, None).unwrap_err().to_string();
-            assert!(said.contains("all boxes"));
+        // Filing and sending take all of their own.
+        for lets in EVERY {
+            let all = google::mail_scopes_for(lets.file, lets.send);
+            assert!(check(&all, lets, None, None).is_ok());
+            assert!(check(&all, READS, None, None).is_ok());
+            for one in all.split(' ').filter(|s| s.contains("/gmail.")) {
+                let less: Vec<&str> = all.split(' ').filter(|s| *s != one).collect();
+                let said = check(&less.join(" "), lets, None, None).unwrap_err();
+                assert!(said.to_string().contains("nothing changed"));
+            }
         }
-        let said = check(
-            &both,
-            false,
-            Some("mia@example.org"),
-            Some("ann@example.org"),
-        )
-        .unwrap_err()
-        .to_string();
+        let said = check(&both, READS, mia, ann).unwrap_err().to_string();
         assert!(said.contains("You chose mia@example.org"));
     }
 
-    /// The sign-in may read, and nothing else, until filing is turned on: then it may change labels and
-    /// make them. No scope ever sends or deletes.
+    /// The sign-in may read, and nothing else, until filing or sending is turned on: then it may change
+    /// labels and make them, or send. No scope ever deletes.
     #[test]
-    fn mail_asks_google_for_reading_only_until_filing_is_on() {
-        let mail = |asked: String| -> Vec<String> {
-            asked
-                .split(' ')
-                .filter_map(|s| s.strip_prefix("https://www.googleapis.com/auth/"))
-                .map(str::to_string)
-                .collect()
-        };
+    fn mail_asks_google_for_reading_only_until_more_is_turned_on() {
         let reading = [
             "gmail.messages.readonly",
             "gmail.labels.readonly",
             "userinfo.email",
         ];
-        assert_eq!(mail(google::mail_scopes()), reading);
-        assert_eq!(
-            mail(google::mail_filing_scopes()),
-            [
-                &reading[..],
-                &["gmail.messages.modify", "gmail.labels.create"]
-            ]
-            .concat()
-        );
+        for lets in EVERY {
+            let asked = google::mail_scopes_for(lets.file, lets.send);
+            let asked: Vec<&str> = asked
+                .split(' ')
+                .filter_map(|s| s.strip_prefix("https://www.googleapis.com/auth/"))
+                .collect();
+            let mut meant = reading.to_vec();
+            if lets.file {
+                meant.extend(["gmail.messages.modify", "gmail.labels.create"]);
+            }
+            if lets.send {
+                meant.push("gmail.send");
+            }
+            assert_eq!(asked, meant);
+        }
     }
 
     /// Reconnecting an account asks for what it had, and a new one is only read.
     #[test]
-    fn an_account_that_files_is_reconnected_to_file() {
+    fn an_account_is_reconnected_for_what_it_did() {
         let dir = tempfile::tempdir().unwrap();
         let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), key).unwrap();
-        store::link_gmail(&conn, "mia@example.org", true).unwrap();
-        store::link_gmail(&conn, "ann@example.org", false).unwrap();
-        let files = |saved, known: Option<&str>| {
-            files_already(&conn, saved, &known.map(str::to_string)).unwrap()
+        store::link_gmail(&conn, "mia@example.org", true, true).unwrap();
+        store::link_gmail(&conn, "ann@example.org", false, false).unwrap();
+        let lets = |saved, known: Option<&str>| {
+            lets_already(&conn, saved, &known.map(str::to_string)).unwrap()
         };
-        assert!(files(None, Some("mia@example.org")) && files(Some("mia@example.org"), None));
-        assert!(!files(None, Some("ann@example.org")));
-        assert!(!files(None, Some("new@example.org")) && !files(None, None));
+        assert_eq!(lets(None, Some("mia@example.org")), EVERY[3]);
+        assert_eq!(lets(Some("mia@example.org"), None), EVERY[3]);
+        assert_eq!(lets(None, Some("ann@example.org")), READS);
+        assert_eq!(
+            (lets(None, Some("new@example.org")), lets(None, None)),
+            (READS, READS)
+        );
         store::stop_filing(&conn, "gmail:mia@example.org").unwrap();
-        assert!(!files(None, Some("mia@example.org")));
+        assert_eq!(lets(None, Some("mia@example.org")), EVERY[2]);
+        store::let_send(&conn, "gmail:mia@example.org", false).unwrap();
+        assert_eq!(lets(None, Some("mia@example.org")), READS);
         // It is the same account still.
         let there = store::account(&conn, "gmail:mia@example.org")
             .unwrap()
