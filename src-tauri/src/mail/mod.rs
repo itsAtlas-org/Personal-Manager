@@ -462,17 +462,26 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
 /// turn while another pass runs.
 pub fn start(app: &AppHandle, source_id: Option<String>) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        for _ in 0..150 {
-            if run_accounts(&app, source_id.as_deref(), Trigger::Manual)
-                .await
-                .is_some()
-            {
-                return;
-            }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+    tauri::async_runtime::spawn(async move { read_now(&app, source_id.as_deref()).await });
+}
+
+/// [`start`], and wait for the end of it. Gives up after five minutes of waiting for its turn, and as
+/// soon as the vault it was asked in is no longer the one that is open.
+pub async fn read_now(app: &AppHandle, source_id: Option<&str>) {
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    for _ in 0..150 {
+        if run_accounts(app, source_id, Trigger::Manual)
+            .await
+            .is_some()
+        {
+            return;
         }
-    });
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if state.store_epoch() != epoch {
+            return;
+        }
+    }
 }
 
 /// The Mail tab opened or the window came back: read what may be read, at most once a minute.

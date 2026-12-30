@@ -2969,6 +2969,7 @@ pub fn run() {
             commands::show_pictures_from,
             commands::mark_mail_opened,
             commands::sync_mail_now,
+            commands::sync_mailbox,
             commands::sync_mail_if_due,
             commands::stop_icloud_contacts,
             commands::unlink_icloud_account,

@@ -19,6 +19,7 @@
 // Anything on a page that is outside its sections (an error, a status) shows above whichever is open.
 // A tab with `sections: []` is one self-contained surface and has no list.
 
+import type { ConnectorGrouping } from "../../lib/connectorGrouping";
 import type { ComponentType, SVGProps } from "react";
 
 import { LOCALAI_SECTIONS, type SectionId } from "../localai/sections";
@@ -56,6 +57,14 @@ export const CONNECTOR_ANCHORS = {
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
   links: "sec-connectors-links",
+  // Sorted by kind, the page has these sections, and the ones above are places inside them.
+  calendars: "sec-connectors-calendars",
+  people: "sec-connectors-people",
+  files: "sec-connectors-files",
+  mail: "sec-connectors-mail",
+  signIns: "sec-connectors-sign-ins",
+  /** The iCloud mailboxes, only there when the page is sorted by kind. */
+  appleMail: "sec-connectors-apple-mail",
   speed: "sec-connectors-speed",
 } as const;
 
@@ -118,6 +127,8 @@ export interface SettingsSectionDef {
   hint: string;
   /** Words a person might type to find it, the old names of things that have moved among them. */
   keywords: string;
+  /** On the Connectors page: the grouping this section belongs to; both, where it isn't said. */
+  by?: ConnectorGrouping;
 }
 
 export interface SettingsTabDef {
@@ -407,6 +418,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: "Calendar, Contacts, Drive and Gmail",
             keywords:
               "google gmail mail email inbox calendar drive sheets docs contacts account sign in link sync",
+            by: "company",
           },
           {
             id: CONNECTOR_ANCHORS.microsoft,
@@ -414,6 +426,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: "Calendar, Contacts, OneDrive and Mail",
             keywords:
               "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
+            by: "company",
           },
           {
             id: CONNECTOR_ANCHORS.apple,
@@ -421,18 +434,61 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: "Calendar, Contacts and Mail",
             keywords:
               "apple icloud calendar contacts mail email inbox app password account link sync",
+            by: "company",
           },
           {
             id: CONNECTOR_ANCHORS.device,
             label: "Folders on this computer",
             hint: "Files in the folders you choose",
             keywords: "folder folders local files device import",
+            by: "company",
           },
           {
             id: CONNECTOR_ANCHORS.links,
             label: "Calendar subscriptions",
             hint: "Any calendar by its private link",
             keywords: "ics ical subscription feed calendar link",
+            by: "company",
+          },
+          {
+            id: CONNECTOR_ANCHORS.calendars,
+            label: "Calendar",
+            hint: "Google, Outlook, iCloud and calendar links",
+            keywords:
+              "calendar events google microsoft outlook apple icloud ics ical subscription subscriptions feed link account sign in sync",
+            by: "kind",
+          },
+          {
+            id: CONNECTOR_ANCHORS.people,
+            label: "Contacts",
+            hint: "Google, Outlook and iCloud",
+            keywords:
+              "contacts people google microsoft outlook apple icloud account sign in link sync",
+            by: "kind",
+          },
+          {
+            id: CONNECTOR_ANCHORS.files,
+            label: "Files and cloud storage",
+            hint: "Drive, OneDrive and folders on this computer",
+            keywords:
+              "files cloud storage google drive sheets docs microsoft onedrive folder folders local device import account sign in sync",
+            by: "kind",
+          },
+          {
+            id: CONNECTOR_ANCHORS.mail,
+            label: "Email",
+            hint: "Gmail, Outlook and iCloud Mail",
+            keywords:
+              "mail email inbox google gmail microsoft outlook hotmail live apple icloud account sign in link sync",
+            by: "kind",
+          },
+          {
+            id: CONNECTOR_ANCHORS.signIns,
+            label: "Google and Microsoft sign-in",
+            hint: "The app each one lets PM in through",
+            keywords:
+              "google microsoft sign in client id secret credentials project setup set up apple",
+            by: "kind",
           },
           {
             id: CONNECTOR_ANCHORS.speed,
@@ -640,6 +696,8 @@ export interface SettingsFeatures {
   apps: boolean;
   /** Voice input is on: the Voice mod runs. */
   voice: boolean;
+  /** How the Connectors page is sorted now: search offers only the sections it has then. */
+  connectorsBy?: ConnectorGrouping;
 }
 
 /** Whether a tab is on the rail with these features. */
@@ -733,6 +791,7 @@ export function searchSettings(query: string, features: SettingsFeatures): Setti
   for (const group of visibleGroups(SETTINGS_GROUPS, features)) {
     for (const tab of group.tabs) {
       const sections = tab.sections.flatMap((s) => {
+        if (s.by && s.by !== (features.connectorsBy ?? "company")) return [];
         const score = rank(typed, s.label, s.keywords, `${s.hint} ${tab.label}`);
         const hit = { tab: tab.id, section: s.id, name: s.label, page: tab.label, hint: s.hint };
         return score === null ? [] : [{ score, hit }];

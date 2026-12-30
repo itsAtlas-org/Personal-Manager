@@ -16,7 +16,8 @@ import {
   syncLocalFolder,
 } from "../lib/ipc";
 import type { LocalFolder } from "../lib/types";
-import { useDetachedSync } from "../lib/useDetachedSync";
+import { enqueueSync, syncItem } from "../lib/syncQueue";
+import { useQueuedSync } from "../lib/useQueuedSync";
 import { formatWhen } from "../lib/format";
 import { Button, Callout, ConfirmDialog, Explain } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
@@ -92,15 +93,21 @@ export function LocalFolderConnection() {
   const [pickerKey, setPickerKey] = useState<string | null>(null);
 
   const refreshRef = useRef<() => void>(() => {});
-  const ds = useDetachedSync<Awaited<ReturnType<typeof localFolderSyncStatus>>>({
-    subscribe: onLocalSync,
-    fetchStatus: localFolderSyncStatus,
-    targetOf: (s) => s.folder,
-    start: syncLocalFolder,
-    stop: stopLocalFolderSync,
-    onSettled: () => refreshRef.current(),
-    watch: onLocalChanged,
-  });
+  const nameOf = (key: string) => folders.find((f) => f.key === key)?.label ?? "Folder";
+  const ds = useQueuedSync<Awaited<ReturnType<typeof localFolderSyncStatus>>>(
+    "folder",
+    nameOf,
+    folders.map((f) => f.key),
+    {
+      subscribe: onLocalSync,
+      fetchStatus: localFolderSyncStatus,
+      targetOf: (s) => s.folder,
+      start: syncLocalFolder,
+      stop: stopLocalFolderSync,
+      onSettled: () => refreshRef.current(),
+      watch: onLocalChanged,
+    },
+  );
   const { busy, error, setError, syncing, target: syncKey, queued, report, progress } = ds;
 
   // Answers can come back out of order (one waiting on a share, a later one not), and only the newest
@@ -131,7 +138,9 @@ export function LocalFolderConnection() {
       if (!selected) return;
       const key = await addLocalFolder(selected as string);
       await refresh();
-      ds.sync(key);
+      ds.dismissReport();
+      const name = (selected as string).split(/[\\/]/).filter(Boolean).pop() ?? "Folder";
+      enqueueSync([syncItem("folder", key, name)]);
     });
 
   const remove = (key: string) =>
@@ -156,6 +165,9 @@ export function LocalFolderConnection() {
           attention: needs.join(". ") || null,
           lastSync: newest(folders.map((f) => f.last_synced_at)),
           syncing,
+          syncs: folders
+            .filter((f) => f.present)
+            .map((f) => syncItem("folder", f.key, nameIn(folders, f))),
         },
   );
 
@@ -175,9 +187,9 @@ export function LocalFolderConnection() {
       <p className="text-xs text-ink3">Your files stay on your disk.</p>
 
       {folders.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
+        <ul className="conn-list">
           {folders.map((f) => (
-            <li key={f.key} className="py-2">
+            <li key={f.key} className="conn-card">
               <ConnectorItemRow
                 title={f.label}
                 // "unreachable" is the registry state (a failed sync / removed root); `present:false` is
@@ -198,10 +210,10 @@ export function LocalFolderConnection() {
                   </>
                 }
                 syncingThis={syncKey === f.key}
-                queued={syncing && queued.has(f.key)}
+                queued={queued.has(f.key)}
                 // Sync stays clickable for folders *not* currently syncing, so one can be queued
                 // mid-index; only the syncing row and in-flight add/remove block it.
-                syncDisabled={syncKey === f.key || busy != null}
+                syncDisabled={syncKey === f.key || queued.has(f.key) || busy != null}
                 onSync={() => ds.sync(f.key)}
                 actionLabel="Remove"
                 actionDisabled={anyBusy}
