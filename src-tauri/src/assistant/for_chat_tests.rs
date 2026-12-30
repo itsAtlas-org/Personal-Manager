@@ -250,6 +250,92 @@ fn what_is_due_this_week() {
     assert!(at("Book the hotel") < at("ukulele"));
 }
 
+/// The line with what the days asked for hold.
+fn counted(text: &str) -> Option<&str> {
+    text.lines().find(|l| l.contains(" there are: "))
+}
+
+/// "And on Thursday?" of an empty Thursday got "I didn't find that in PM": nothing said that it is empty.
+#[test]
+fn an_empty_day_is_said_to_be_empty() {
+    let (_d, conn) = vault();
+    let mut chat = Chat::with_all(&conn);
+    chat.before = Some("whats on this week");
+    run(&conn, "DELETE FROM calendar_events", []);
+    assert_eq!(
+        counted(&chat.says("and on thursday?")),
+        Some(
+            "On Thursday 2026-12-31 there are: no events in the calendar, no tasks due, no tasks planned, \
+             no milestones due."
+        )
+    );
+    // What is due is counted apart from events.
+    let saturday = chat.says("and on saturday?");
+    let saturday = counted(&saturday).unwrap();
+    has(saturday, &["no events", "1 task due"], &[]);
+    // A milestone is on its day too, though nobody asked after milestones by name.
+    let sunday = chat.says("and on sunday?");
+    has(counted(&sunday).unwrap(), &["1 milestone due"], &[]);
+    has(&sunday, &["Tickets paid"], &[]);
+}
+
+#[test]
+fn several_days_are_counted_one_by_one() {
+    let (_d, conn) = vault();
+    run(&conn, "DELETE FROM calendar_events", []);
+    let add = "INSERT INTO calendar_events(id, calendar_id, summary, start, end, all_day) \
+               VALUES (?1, 'c', ?1, ?2, ?3, ?4)";
+    // Two days as calendars store them, and one until midnight.
+    run(
+        &conn,
+        add,
+        params!["Fair", "2026-12-30", "2027-01-01", true],
+    );
+    run(
+        &conn,
+        add,
+        params![
+            "Concert",
+            "2027-01-01T20:00:00Z",
+            "2027-01-02T00:00:00Z",
+            false
+        ],
+    );
+    let text = Chat::with_all(&conn).says("whats on this week");
+    has(
+        counted(&text).unwrap(),
+        &[
+            "From Monday 2026-12-28 to Sunday 2027-01-03 there are: 2 events in the calendar, 2 tasks due",
+            "Wednesday 2026-12-30: 1 event in the calendar, 1 task due;",
+            "Thursday 2026-12-31: 1 event in the calendar;",
+            "Friday 2027-01-01: 1 event in the calendar;",
+            "Saturday 2027-01-02: 1 task due;",
+            "Sunday 2027-01-03: 1 milestone due.",
+        ],
+        &["Monday 2026-12-28:", "Tuesday"],
+    );
+}
+
+/// A number would tell of what the chat may not see, or of something else than what was asked.
+#[test]
+fn a_day_is_counted_only_from_what_the_chat_may_see() {
+    let (_d, conn) = vault();
+    let says = |areas: &[Area], typed: &str| {
+        let chat = Chat::that_sees(&conn, Access::of(areas.iter().copied()));
+        counted(&chat.says(typed)).map(str::to_owned)
+    };
+    let calendar = says(&[Area::Calendar], "what's on tomorrow?").unwrap();
+    has(&calendar, &["1 event"], &["task", "milestone"]);
+    let work = says(&[Area::Work], "what's on tomorrow?").unwrap();
+    has(&work, &["1 task due"], &["event", "calendar"]);
+    assert_eq!(says(&[Area::People], "what's on tomorrow?"), None);
+    let all = Chat::with_all(&conn);
+    assert_eq!(counted(&all.says("whose birthday is this month?")), None);
+    assert_eq!(counted(&all.says("what's left on Rio?")), None);
+    let finished = all.says("what did I finish last week?");
+    has(counted(&finished).unwrap(), &["calendar"], &["due"]);
+}
+
 #[test]
 fn what_is_left_on_a_project() {
     let (_d, conn) = vault();

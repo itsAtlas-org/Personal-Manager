@@ -66,7 +66,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
   },
   "mail-list": {
     title: "The mail list",
@@ -1013,7 +1013,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
-    body: "Your saved Google credentials work for every account, unless you made the project as Personal: that one only lets in the account that made it, so give another account its own project. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add another account under Calendar or Drive, or Link another Gmail account, and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
+    body: "Your saved Google credentials work for every account, unless you made the project as Personal: that one only lets in the account that made it, so give another account its own project. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add a Google account and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
   },
   "connectors-google-client": {
     title: "Google sign-in (one-time setup)",

@@ -409,7 +409,8 @@ async fn the_first_pass_reads_every_folder_but_junk_drafts_and_deleted_mail() {
         report,
         Report {
             changed: true,
-            more: false
+            more: false,
+            ..Report::default()
         }
     );
     let names: Vec<(String, Role)> = store::folder_rows(&store.conn).unwrap()[SOURCE]
@@ -592,6 +593,22 @@ async fn one_odd_mail_holds_nothing_up() {
     let (store, o) = (a_store(), a_mailbox());
     *o.refuse.borrow_mut() = Some(("/me/messages/".into(), 99, 400, None));
     assert!(matches!(read(&store, &o).await, Err(MailError::Failed(_))));
+}
+
+/// Google says "nothing here" with status 204 and no words, and an account stopped over it.
+#[tokio::test]
+async fn an_empty_list_may_come_as_nothing_at_all() {
+    for list in ["/attachments", "/childFolders"] {
+        let (store, o) = (a_store(), a_mailbox());
+        o.change("m7", |l| l.file = true);
+        *o.refuse.borrow_mut() = Some((list.into(), 99, 204, None));
+        read(&store, &o).await.unwrap();
+        let left = o.refuse.borrow().as_ref().unwrap().1;
+        assert!(left < 99, "{list} was never asked for");
+        let inbox = rows(&store, Scope::Inboxes);
+        assert_eq!(inbox.len(), 8);
+        assert_eq!(inbox[0].snippet, "The words of Letter 7.");
+    }
 }
 
 #[tokio::test]

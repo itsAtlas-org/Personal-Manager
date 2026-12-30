@@ -2036,7 +2036,8 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
 - **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch its four tables**, but for the line that takes them out of a
   backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
-  address, a subject or a word a server said. A test reads the whole tree and fails when a file outside a short
+  address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
+  the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).

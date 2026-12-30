@@ -76,7 +76,7 @@ describe("Outlook Mail in Settings", () => {
   it("asks for Microsoft sign-in first", async () => {
     await show([], false);
     expect(screen.queryByRole("button", { name: "Link Outlook Mail" })).toBeNull();
-    expect(screen.getByText(/above to link Outlook Mail/)).toBeTruthy();
+    expect(screen.getByText(/first to link Outlook Mail/)).toBeTruthy();
   });
 
   it("reconnects the account that is signed out, and says its mail is kept", async () => {

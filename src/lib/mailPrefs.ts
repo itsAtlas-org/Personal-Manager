@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the Mail tab's list of inboxes shows: whether the separate inboxes are folded away under "All
-// inboxes", and which of its entries the user hid. The entries are named by mail address and folder
+// What the Mail tab's first column shows: whether the separate inboxes are folded away under "All
+// inboxes", whose folders are folded away, and which entries the user hid. The entries are named by mail address and folder
 // name, so this lives in the encrypted store under `mail_ui` (see storedPrefs.ts), never in the
 // webview's localStorage. An entry is hidden by name and not by row, so it stays hidden when an account
 // is removed and turned on again.
@@ -13,9 +13,17 @@ import type { MailAccount, MailFolder } from "./types";
 
 const PREF_KEY = "mail_ui";
 
-/** The name an inbox is hidden by. Its folders go with it. */
+/** The name an inbox is hidden by. */
 export const inboxEntry = (account: Pick<MailAccount, "address">) =>
   `inbox:${account.address.toLowerCase()}`;
+
+/** The name all folders of an account are hidden by, and folded by. */
+export const foldersEntry = (account: Pick<MailAccount, "address">) =>
+  `folders:${account.address.toLowerCase()}`;
+
+/** The name PM's line about mails it couldn't read is put away by. With more of them it is back. */
+export const leftOutEntry = ({ address, live }: Pick<MailAccount, "address" | "live">) =>
+  `left:${address.toLowerCase()}/${live.left_out?.mails}/${live.left_out?.code}`;
 
 /** The name a folder is hidden by. */
 export const folderEntry = (
@@ -26,15 +34,20 @@ export const folderEntry = (
 export interface MailPrefs {
   /** The separate inboxes are folded away: only All inboxes is there. */
   accountsClosed: boolean;
+  /** The accounts whose folders are folded away, by `foldersEntry`. */
+  foldersClosed: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
 }
 
+const names = (stored: unknown): Set<string> =>
+  new Set((Array.isArray(stored) ? stored : []).filter((x): x is string => typeof x === "string"));
+
 export function readMailPrefs(): MailPrefs {
   const blob = readStored(PREF_KEY);
-  const hidden = Array.isArray(blob.hidden) ? blob.hidden : [];
   return {
     accountsClosed: blob.accountsClosed === true,
-    hidden: new Set(hidden.filter((x): x is string => typeof x === "string")),
+    foldersClosed: names(blob.foldersClosed),
+    hidden: names(blob.hidden),
   };
 }
 
@@ -50,13 +63,21 @@ export function useMailPrefs() {
     writeStored(PREF_KEY, { accountsClosed });
     setPrefs((p) => ({ ...p, accountsClosed }));
   }, []);
-  const setShown = useCallback((entry: string, shown: boolean) => {
+  const put = useCallback((list: "hidden" | "foldersClosed", entry: string, on: boolean) => {
     // From the store and not from what was drawn, so two quick choices both stay.
-    const hidden = new Set(readMailPrefs().hidden);
-    if (shown) hidden.delete(entry);
-    else hidden.add(entry);
-    writeStored(PREF_KEY, { hidden: [...hidden].sort() });
-    setPrefs((p) => ({ ...p, hidden }));
+    const now = new Set(readMailPrefs()[list]);
+    if (on) now.add(entry);
+    else now.delete(entry);
+    writeStored(PREF_KEY, { [list]: [...now].sort() });
+    setPrefs((p) => ({ ...p, [list]: now }));
   }, []);
-  return { ...prefs, setAccountsClosed, setShown };
+  const setShown = useCallback(
+    (entry: string, shown: boolean) => put("hidden", entry, !shown),
+    [put],
+  );
+  const setFoldersClosed = useCallback(
+    (entry: string, closed: boolean) => put("foldersClosed", entry, closed),
+    [put],
+  );
+  return { ...prefs, setAccountsClosed, setFoldersClosed, setShown };
 }

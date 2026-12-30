@@ -24,12 +24,30 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.321.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing. Turn on the Voice mod, click into a text box, and press the small microphone at its end or Ctrl+Shift+D (⌘⇧D on a Mac). The words go in where the cursor is, while you speak. Hold the shortcut instead and it stops when you let go.",
+      "PM shows “Listening” beside the box for as long as the microphone is open. Typing, or going to another box, ends it. Nothing is ever sent for you.",
+      "There is no microphone on boxes for passwords, keys and addresses, and mods can't use it. The sound stays on this computer and isn't saved.",
+    ],
+  },
+  {
     version: "3.320.0-alpha",
     date: "2026-12-30",
     highlights: [
       "The first part of voice input: a speech model that runs on this computer. Settings › Voice downloads it (651 MB) and says who made it and under which licence. Nothing is downloaded before you ask.",
       "Try it on this computer lets the model listen to its own recording and says plainly whether this computer keeps up, with the figures.",
       "The speech engine runs in a locked-down process of its own that can't reach the internet. It uses about 1 GB of memory while it listens and gives it back a few minutes later.",
+    ],
+  },
+  {
+    version: "3.300.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can have a panel on Focus, with a few lines it keeps up to date. PM draws it, so it is there before you open the mod, and it says when the lines came. Move it or hide it like any other panel; a paused mod's panel is gone until you turn the mod on again.",
+      "Press a line to open its web page, or the mod's tab if it has none. For a mod Atlas didn't make, PM shows you the address first.",
+      "The News mod is the first to use it, in its next version.",
     ],
   },
   {
@@ -61,12 +79,36 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "3.300.0-alpha",
+    version: "3.293.4-alpha",
     date: "2026-12-30",
     highlights: [
-      "A mod can have a panel on Focus, with a few lines it keeps up to date. PM draws it, so it is there before you open the mod, and it says when the lines came. Move it or hide it like any other panel; a paused mod's panel is gone until you turn the mod on again.",
-      "Press a line to open its web page, or the mod's tab if it has none. For a mod Atlas didn't make, PM shows you the address first.",
-      "The News mod is the first to use it, in its next version.",
+      "Under-the-hood tidying: some example names in PM's own tests and in older What's New entries are now invented ones. Nothing changes in how PM works.",
+    ],
+  },
+  {
+    version: "3.293.3-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Settings › Connectors is easier to read. Google, Microsoft and Apple show one card for each account, with a tile for each service: Calendar, Contacts, Drive or Mail. The tile says how it stands, and a press opens just its settings.",
+      "A service an account doesn't have yet is a dashed Add tile on its card, so you connect it for that account. To connect a new account, press Add a Google account or Add a Microsoft account.",
+      "Shorter words throughout. The full explanations are still there, behind the ? beside each heading, and the steps for setting up a sign-in are numbered and named.",
+    ],
+  },
+  {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
+    ],
+  },
+  {
+    version: "3.293.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Gmail accounts without a single draft can be read. PM took Gmail's empty answer for a refusal and stopped with \"Gmail answered in a way PM didn't understand\" before copying any mail.",
+      "One mail PM can't make sense of no longer holds back the others. PM goes on, says how many it left out with a short code you can pass on, and tries them again after an update. A Google account without a Gmail mailbox says so, and PM stops asking.",
+      "In the Mail tab, the arrow beside All inboxes folds only the inboxes. Folders and labels have their own part below: pick one inbox to see just its folders, or All inboxes for everyone's, each with its own arrow.",
     ],
   },
   {
@@ -3222,7 +3264,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     highlights: [
       "PM 3.114.9 rolls up everything since the last release into one update. Here's the tour at a glance — every line below has its full story in the entries that follow. Unlike the last few releases, this one does a little work when you first open it: PM spends about a minute reinstalling its document engine so every component in it is checked against a known fingerprint before it runs, and your conversations move into their own chats folder inside the vault — a plain rename, nothing re-encrypted, nothing re-indexed. If older versions left deleted photos or spreadsheets behind, PM offers once to clear them out and deletes nothing until you say so. Your files, vault and settings are untouched by all of it. If you use photo text recognition or the memory map's detailed layout, one may show as not installed afterwards — re-adding it from Settings → Storage is quick.",
       "A document can belong to more than one project. The Project field is a list you build like the To: line of an email. The first is the primary project — the one that owns the document, counts it as activity and places it on the Map — and the rest are links. You can see which is which wherever a document appears, and change it on the spot. A project's chat can now answer from documents linked into it, not just the ones filed there. Existing vaults carry over untouched.",
-      "Your tags are yours to edit, and PM stops inventing them. Teach → Tags lists every label with how many documents carry it: rename one everywhere, fold near-duplicates together (tax and taxes, chair and chairs), or take one off every document. You can also re-tag your whole library from a single vocabulary chosen with everything in view. That last part fixes something quietly broken — tags proposed a few documents at a time produced labels like 'ammun' and 'placement', fair descriptions of one file and useless as tags, because a tag that lands on one document groups nothing. Nothing is written until you approve both the vocabulary and the per-document before-and-after. You can also point a chat at a tag: type @ in the message box, pick one, and that single message searches it.",
+      "Your tags are yours to edit, and PM stops inventing them. Teach → Tags lists every label with how many documents carry it: rename one everywhere, fold near-duplicates together (tax and taxes, chair and chairs), or take one off every document. You can also re-tag your whole library from a single vocabulary chosen with everything in view. That last part fixes something quietly broken — tags proposed a few documents at a time produced labels like 'lantern' and 'raffle', fair descriptions of one file and useless as tags, because a tag that lands on one document groups nothing. Nothing is written until you approve both the vocabulary and the per-document before-and-after. You can also point a chat at a tag: type @ in the message box, pick one, and that single message searches it.",
       "Projects you can merge, delete, and re-file into. Merge one project into another and everything it holds moves across before the old one is deleted. Delete a project and choose separately what becomes of its files, its chats and its name. Delete a single document from wherever you found it. Each one counts up exactly what it holds and asks you to type the name first, because none of it can be undone from inside PM. \"Part of\" has been removed — it hid a project's own status behind a parent's name, and merging does honestly what it was really being used for.",
       "Sorting a new import happens as the files land. Each file appears in Documents and in Review the moment it's stored, already carrying a proposed project, importance and tags — so you can approve the first handful while the rest are still arriving, instead of waiting for the whole sync. Every file gets a suggestion however it reached PM, and PM never asks twice about one it has already suggested for. PM can also look through your library for documents you have twice, comparing both the opening text and what each document is about, so the same report saved as a Word file and a PDF still matches.",
       "Every repeating calendar event now shows every time it happens. PM was treating a whole repeating series as a single event, so a weekly meeting appeared exactly once — your Month, Week and Year views and Upcoming on Focus will suddenly look a lot fuller, which is the honest picture. Editing a single occurrence no longer makes it vanish, and a calendar sync that doesn't finish now adds what it found and removes nothing.",
@@ -3768,7 +3810,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-07-27",
     highlights: [
       "You can re-tag your whole library in one go. Teach \u2192 Tags reads everything you have, picks one set of tags that actually suits it, and re-labels every document from that set.",
-      "This fixes something that was quietly broken. Tags were proposed a few documents at a time, so PM kept coining labels for whatever was in front of it \u2014 'ammun', 'chair-application', 'placement'. Each is a fair description of one file and useless as a tag, because a tag that lands on one document groups nothing.",
+      "This fixes something that was quietly broken. Tags were proposed a few documents at a time, so PM kept coining labels for whatever was in front of it \u2014 'lantern', 'boiler-quote', 'raffle'. Each is a fair description of one file and useless as a tag, because a tag that lands on one document groups nothing.",
       "The difference is that the vocabulary is chosen FIRST, with your whole library in view, and then everything is labelled from that one set. Choosing tags a few documents at a time cannot do better than the few documents it saw \u2014 which is how you ended up here.",
       "Nothing is written until you say so. You get a before-and-after per document, you can untick any you disagree with, and PM only touches tags \u2014 your projects and importance levels are left exactly as they are.",
       "It tells you what it will cost before it starts, because it does cost: it re-reads your library through the model, roughly one call per twelve documents.",
