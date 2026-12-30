@@ -13,15 +13,14 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window};
 
 use crate::error::{Error, Result};
-use crate::llm_gateway::CloudProvider;
+use crate::llm_gateway;
 use crate::mods::voice;
 use crate::openrouter::{self, SpeechModel};
-use crate::secret::Secret;
 use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
 use crate::speech::{Speech, Status, Trouble};
-use crate::{direct_providers, secrets, AppState};
+use crate::AppState;
 
 /// Do `what` off the async runtime, and say how things stand after it.
 async fn then_status(
@@ -107,8 +106,9 @@ pub async fn voice_input_on(app: AppHandle) -> Result<bool> {
 pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     let asked = app.clone();
     crate::blocking::spawn_blocking_result("voice", move || {
-        by.company()
-            .map_or(Ok(()), |company| key_for(&asked, company).map(drop))
+        by.company().map_or(Ok(()), |company| {
+            llm_gateway::speech_key(&asked, company).map(drop)
+        })
     })
     .await?;
     if by == By::OpenRouter && app.state::<Speech>().cloud_model().is_none() {
@@ -153,27 +153,6 @@ pub async fn set_voice_cloud_model(app: AppHandle, model: String) -> Result<Stat
     then_status(app, move |speech| speech.choose_cloud_model(&model)).await
 }
 
-/// The user's key for `company`, if they have one there and turned it on.
-fn key_for(app: &AppHandle, company: CloudProvider) -> Result<Secret> {
-    let name = company.display_name();
-    let key = match direct_providers::provider(company) {
-        Some(direct) => {
-            if !direct_providers::opted_in(&*app.state::<AppState>().conn()?, company)? {
-                return Err(Error::Other(format!(
-                    "{name} is off. Turn it on in Settings, under AI & Models."
-                )));
-            }
-            (direct.get_key)()?
-        }
-        None => secrets::get_openrouter_key()?,
-    };
-    key.ok_or_else(|| {
-        Error::Other(format!(
-            "PM has no key for {name}. Add it in Settings, under AI & Models."
-        ))
-    })
-}
-
 /// Puts what speech cost in the log of the vault that is open now, and in no other.
 fn book(app: &AppHandle) -> Book {
     let app = app.clone();
@@ -201,7 +180,7 @@ fn ears(app: &AppHandle) -> Result<Listen> {
             .map_err(|trouble| Error::Other(trouble.to_string()))?;
         return Ok(Box::new(move || Ok(Box::new(speech.listen()?) as Ears)));
     };
-    let key = key_for(app, company)?;
+    let key = llm_gateway::speech_key(app, company)?;
     let book = book(app);
     let language = speech.cloud_language();
     if by == By::OpenAi {
