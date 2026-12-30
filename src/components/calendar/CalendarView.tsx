@@ -80,6 +80,7 @@ import {
   replyingAs,
 } from "../../lib/calendarEdit/rsvp";
 import { isRepeating } from "../../lib/calendarEdit/saveChoices";
+import { isEditableProvider } from "../../lib/calendarEdit/serviceWords";
 import { settingsPlace } from "../../lib/calendarEdit/settingsPlace";
 import {
   accountLength,
@@ -1020,10 +1021,10 @@ export function CalendarView({
     quickDraftRef.current = { draft, calendarId, state };
     setQuickDraft(quickDraftRef.current);
   }, []);
-  // Where a new event can go. With no Google account nothing offers one (the add button makes a task);
+  // Where a new event can go. With no account PM can edit nothing offers one (the add button makes a task);
   // with one but no calendar to take an event, what offers it says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
-  const hasGoogle = overview?.accounts.some((a) => a.provider === "google") ?? false;
+  const canTakeEvents = overview?.accounts.some((a) => isEditableProvider(a.provider)) ?? false;
   // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
   // "home" from the first Google account's primary calendar. The tab draws only a skeleton until
   // the first read of the calendar list lands, so the offer never names the zone left and then the
@@ -2234,7 +2235,7 @@ export function CalendarView({
           onEventKindsChange,
         }}
         add={{
-          google: hasGoogle,
+          google: canTakeEvents,
           createReason,
           onCreate: () => startCreate("full"),
           onQuickCreate: () => startCreate("quick"),

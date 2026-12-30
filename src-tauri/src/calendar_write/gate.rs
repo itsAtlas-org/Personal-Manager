@@ -36,6 +36,7 @@ use serde_json::Value;
 use crate::calendar_editing::EditingStatus;
 
 use super::dto::{CallKind, FieldPermissions, ListRights, Notify, ReadOnlyReason, TimeDraft};
+use super::Provider;
 
 /// Which of Google's event types PM edits, and by which rule. Read from `eventType`, where absent
 /// means `default` (Google: "This cannot be modified after the event is created"). Named for what
@@ -131,8 +132,9 @@ pub fn date_source_of(event: &Value) -> DateSource {
 /// Everything the gate needs to know about one event.
 #[derive(Debug, Clone, Copy)]
 pub struct EditFacts<'a> {
-    /// The event comes from a Google account PM signs in to (`gcal:`), not a feed or Outlook.
-    pub google: bool,
+    /// The service of the account the event comes from, one PM signs in to and can change events at;
+    /// `None` for a feed or an iCloud calendar.
+    pub provider: Option<Provider>,
     pub editing: EditingStatus,
     /// The calendar's `accessRole`.
     pub access_role: Option<&'a str>,
@@ -187,9 +189,29 @@ pub fn edit_rights(facts: &EditFacts) -> FieldPermissions {
         // `Other` never gets here (`access_reason` gave `SpecialType`); the arm keeps it total.
         Kind::Default | Kind::Other => default_rights(facts),
     };
-    FieldPermissions {
-        respond,
-        ..closing_rules(start, facts, kind)
+    let mut perms = closing_rules(start, facts, kind);
+    if facts.provider == Some(Provider::Outlook) {
+        outlook_rules(&mut perms, facts);
+    }
+    FieldPermissions { respond, ..perms }
+}
+
+/// What an Outlook event has that PM leaves alone: a colour (Outlook's are categories the user names),
+/// a video call, and another calendar, which Outlook has no request for. An online meeting's
+/// description holds its joining details, which a rewrite could lose, so it stays closed with no
+/// offer to make it plain.
+fn outlook_rules(perms: &mut FieldPermissions, facts: &EditFacts) {
+    perms.colour = false;
+    perms.meet = false;
+    perms.calendar = false;
+    perms.reasons.push(ReadOnlyReason::NotOnOutlook);
+    if facts.call.is_some() {
+        let formatted = ReadOnlyReason::UnsupportedFormatting;
+        if perms.description || perms.reasons.contains(&formatted) {
+            perms.description = false;
+            perms.reasons.retain(|r| *r != formatted);
+            perms.reasons.push(ReadOnlyReason::MeetingText);
+        }
     }
 }
 
@@ -392,12 +414,14 @@ pub enum Field {
 /// Reasons that close one field only: each is given for its own field alone, never for another
 /// field it says nothing about (C14 critique C1-L1; C13's C1-L1 for the colour and notifications;
 /// C18 critique C1-L6 for another service's call).
-const ONE_FIELD: [ReadOnlyReason; 5] = [
+const ONE_FIELD: [ReadOnlyReason; 7] = [
     ReadOnlyReason::OrganizerOnlyGuests,
     ReadOnlyReason::UnsupportedFormatting,
     ReadOnlyReason::LabelReadOnly,
     ReadOnlyReason::RemindersUnreadable,
     ReadOnlyReason::OtherCall,
+    ReadOnlyReason::MeetingText,
+    ReadOnlyReason::NotOnOutlook,
 ];
 
 /// The reason to give when a write touches `field` and `perms` (from [`edit_rights`]) closed it: the
@@ -412,13 +436,18 @@ pub fn reason_for(perms: &FieldPermissions, field: Field) -> ReadOnlyReason {
     // name the call, C18).
     let own: &[ReadOnlyReason] = match field {
         Field::Guests => &[ReadOnlyReason::OrganizerOnlyGuests],
-        Field::Description => &[ReadOnlyReason::UnsupportedFormatting],
-        Field::Colour => &[ReadOnlyReason::LabelReadOnly],
+        Field::Description => &[
+            ReadOnlyReason::UnsupportedFormatting,
+            ReadOnlyReason::MeetingText,
+        ],
+        Field::Colour => &[ReadOnlyReason::LabelReadOnly, ReadOnlyReason::NotOnOutlook],
         Field::Reminders => &[ReadOnlyReason::RemindersUnreadable],
         Field::Meet => &[
             ReadOnlyReason::OtherCall,
             ReadOnlyReason::OrganizerOnlyGuests,
+            ReadOnlyReason::NotOnOutlook,
         ],
+        Field::Calendar => &[ReadOnlyReason::NotOnOutlook],
         _ => &[],
     };
     if let Some(own) = own.iter().copied().find(|r| perms.reasons.contains(r)) {
@@ -486,20 +515,25 @@ pub fn reply_block(facts: &EditFacts) -> Option<ReadOnlyReason> {
     access_reason(facts)
         .or((kind_of(facts.event_type) == Kind::SpecialDate)
             .then_some(ReadOnlyReason::SpecialDateFields))
+        // Outlook has no reply of the organiser's own to give.
+        .or(
+            (facts.provider == Some(Provider::Outlook) && facts.organizer_self)
+                .then_some(ReadOnlyReason::NotInvited),
+        )
         .or((!facts.invited).then_some(ReadOnlyReason::NotInvited))
 }
 
 /// Why PM may not create an event with `visibility` on a calendar, or `None` when it may: the account
 /// and calendar rules of [`edit_rights`], for a new event you organise, with guests or none (C12d).
-/// Q1: a `writerWithoutPrivateAccess` calendar takes every event but a private one. `google` holds
-/// already: the caller resolved the calendar, and a feed or an Outlook calendar never gets here.
+/// Q1: a `writerWithoutPrivateAccess` calendar takes every event but a private one. The caller resolved
+/// the calendar, so a feed never gets here, and no rule here differs by service.
 pub fn create_block(
     editing: EditingStatus,
     access_role: Option<&str>,
     visibility: Option<&str>,
 ) -> Option<ReadOnlyReason> {
     blanket_reason(&EditFacts {
-        google: true,
+        provider: Some(Provider::Google),
         editing,
         access_role,
         event_type: None,
@@ -536,7 +570,7 @@ fn blanket_reason(facts: &EditFacts) -> Option<ReadOnlyReason> {
 /// Account, calendar and kind: the reasons nothing at all may be written from this copy, a reply
 /// included. Checked in this order; the first found is the one shown.
 fn access_reason(facts: &EditFacts) -> Option<ReadOnlyReason> {
-    if !facts.google {
+    if facts.provider.is_none() {
         return Some(ReadOnlyReason::NotGoogle);
     }
     if facts.editing != EditingStatus::On {
@@ -570,7 +604,7 @@ mod tests {
     /// offers Meet and with no call yet.
     fn editable() -> EditFacts<'static> {
         EditFacts {
-            google: true,
+            provider: Some(Provider::Google),
             editing: EditingStatus::On,
             access_role: Some("owner"),
             event_type: Some("default"),
@@ -631,7 +665,7 @@ mod tests {
         let cases: Vec<(EditFacts, ReadOnlyReason)> = vec![
             (
                 EditFacts {
-                    google: false,
+                    provider: None,
                     ..e()
                 },
                 NotGoogle,
@@ -1122,7 +1156,7 @@ mod tests {
             (
                 "R9",
                 EditFacts {
-                    google: false,
+                    provider: None,
                     ..i()
                 },
                 false,

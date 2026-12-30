@@ -169,6 +169,7 @@ import {
   withReply,
   type ReplyStanding,
 } from "../../../lib/calendarEdit/rsvp";
+import { sayFor } from "../../../lib/calendarEdit/serviceWords";
 import { deviceTimeZoneOrNull, useDepth } from "../../../theme";
 import { Button, Callout, ConfirmDialog, Dialog, Skeleton } from "../../ui";
 import { CustomRecurrenceDialog } from "./CustomRecurrenceDialog";
@@ -191,6 +192,7 @@ import {
   type Timed,
 } from "./EventFields";
 import { useMailLink } from "../parts/useMailLink";
+import { ServiceContext, serviceOf } from "./service";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
 import { useRepeatView, type RepeatState } from "./useRepeat";
 import {
@@ -319,6 +321,8 @@ export function EventEditor({
   onClose,
 }: Props) {
   const { showPower } = useDepth();
+  const service = serviceOf(opened.id);
+  const { outlook, say } = service;
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
   // Where a calendar change that landed earlier put it (`moved_earlier`): the editor goes on there,
   // on the row it has now, with the user's changes.
@@ -346,7 +350,9 @@ export function EventEditor({
   const whenId = useId();
   // The event's length, kept while its start moves (and across a start that can't be read).
   const lengthRef = useRef<number | null>(null);
-  const [banner, setBanner] = useState<{ tone: Tone; text: string } | null>(null);
+  const [banner, setBannerState] = useState<{ tone: Tone; text: string } | null>(null);
+  const setBanner = (next: { tone: Tone; text: string } | null) =>
+    setBannerState(next && { ...next, text: say(next.text) });
   const [saving, setSaving] = useState(false);
   // An earlier save's answer never came: it may be in Google already.
   const [uncertain, setUncertain] = useState(false);
@@ -465,7 +471,7 @@ export function EventEditor({
       .then((load) => {
         if (!alive) return;
         if (load.outcome !== "ready") {
-          setLoadError(loadText(load));
+          setLoadError(sayFor(opened.id)(loadText(load)));
           return;
         }
         const base = seedDraft(load.event, repeatSeed(load.series, rowRepeats || !!load.series));
@@ -666,6 +672,7 @@ export function EventEditor({
         next,
         canEdit(fresh.permissions, "reminders"),
         kindResetRef.current,
+        outlook,
       );
       next = k.draft;
       kindResetRef.current = k.reset;
@@ -739,6 +746,7 @@ export function EventEditor({
       switched,
       may("reminders"),
       kindResetRef.current,
+      outlook,
     );
     kindResetRef.current = r.reset;
     changeTime(r.draft);
@@ -1146,6 +1154,7 @@ export function EventEditor({
     !formattingBlocked && (!!perms?.description || (replaced && formattingHeld));
   // Only the webview refused it: the backend left the description open, so its words come from here.
   const formattingSaid = formattingBlocked && !formattingHeld && !!perms?.description;
+  const formattingReason = say(FORMATTING_REASON);
   const descriptionId = useId();
   const descriptionBoxId = useId();
   const formattingReasonId = useId();
@@ -1154,11 +1163,12 @@ export function EventEditor({
   // critique C2-L1). The formatting reason goes once the user replaced the description.
   const reasons = [
     ...(perms?.reasons
-      .filter((r) => !(replaced && r === "unsupported_formatting"))
+      // What Outlook has no such thing as isn't shown, so there is nothing to explain.
+      .filter((r) => r !== "not_on_outlook" && !(replaced && r === "unsupported_formatting"))
       .map((r) =>
-        r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r),
+        say(r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r)),
       ) ?? []),
-    ...(formattingSaid ? [FORMATTING_REASON] : []),
+    ...(formattingSaid ? [formattingReason] : []),
     ...(timeOff && perms?.time ? [NO_ZONE] : []),
   ];
   // Someone else's event: its reply on top, and how it repeats always theirs (C14c). Not a Gmail
@@ -1237,7 +1247,7 @@ export function EventEditor({
   }
 
   return (
-    <>
+    <ServiceContext.Provider value={service}>
       <Dialog
         open
         onClose={requestClose}
@@ -1295,7 +1305,7 @@ export function EventEditor({
           </Callout>
         ) : !loaded || !draft ? (
           <div className="space-y-3" aria-busy="true">
-            <p className="text-sm text-ink3">Opening “{title}” from Google…</p>
+            <p className="text-sm text-ink3">{say(`Opening “${title}” from Google…`)}</p>
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-20 w-full" />
           </div>
@@ -1494,16 +1504,20 @@ export function EventEditor({
               }}
             />
 
-            <div className="flex flex-col items-start gap-1">
-              <span className="text-sm text-ink2">Colour</span>
-              <EventColorPicker
-                value={draft.colour}
-                calendarColour={colorOf(row.calendar_id)}
-                labelled={!!loaded.event.label_id}
-                disabled={!may("colour")}
-                onChange={(colour) => draftRef.current && setDraft({ ...draftRef.current, colour })}
-              />
-            </div>
+            {!outlook && (
+              <div className="flex flex-col items-start gap-1">
+                <span className="text-sm text-ink2">Colour</span>
+                <EventColorPicker
+                  value={draft.colour}
+                  calendarColour={colorOf(row.calendar_id)}
+                  labelled={!!loaded.event.label_id}
+                  disabled={!may("colour")}
+                  onChange={(colour) =>
+                    draftRef.current && setDraft({ ...draftRef.current, colour })
+                  }
+                />
+              </div>
+            )}
 
             <div className="flex flex-col gap-1">
               {/* Text, not a label element: the box is a div, which a label can't name. Clicking
@@ -1532,7 +1546,7 @@ export function EventEditor({
                 <DescriptionView
                   doc={shownDescription}
                   labelledBy={descriptionId}
-                  describedBy={reasons.includes(FORMATTING_REASON) ? formattingReasonId : undefined}
+                  describedBy={reasons.includes(formattingReason) ? formattingReasonId : undefined}
                   // Not on a description locked or kept by the organiser: its reason says why.
                   onReplace={
                     formattingBlocked && !saving && (formattingHeld || perms?.description)
@@ -1557,6 +1571,7 @@ export function EventEditor({
                 value={draft.visibility}
                 disabled={!may("visibility")}
                 onChange={(visibility) => setDraft({ ...draft, visibility })}
+                publicOff={outlook}
                 confidential={
                   loaded.base.visibility === "confidential" || draft.visibility === "confidential"
                 }
@@ -1583,7 +1598,7 @@ export function EventEditor({
             {reasons.map((r) => (
               <p
                 key={r}
-                id={r === FORMATTING_REASON ? formattingReasonId : undefined}
+                id={r === formattingReason ? formattingReasonId : undefined}
                 className="text-xs leading-relaxed text-ink3"
               >
                 {r}
@@ -1687,18 +1702,20 @@ export function EventEditor({
           else onClose();
         }}
       >
-        {uncertain
-          ? "PM couldn't confirm whether your last save reached Google. Refresh the calendar to check."
-          : replied === "unconfirmed"
-            ? "PM couldn't confirm whether your reply reached Google. Refresh the calendar to check."
-            : movedTo
-              ? `The event is on ${calendar?.name ?? "the calendar you chose"} already. Only what you’ve changed since is discarded.`
-              : partlySaved
-                ? "Your other changes are already saved to Google. Only the calendar change, and anything you’ve changed since, is discarded."
-                : replied === "sent"
-                  ? "Your reply is already with Google. Only your other changes are discarded."
-                  : "Nothing has been saved to Google yet."}
+        {say(
+          uncertain
+            ? "PM couldn't confirm whether your last save reached Google. Refresh the calendar to check."
+            : replied === "unconfirmed"
+              ? "PM couldn't confirm whether your reply reached Google. Refresh the calendar to check."
+              : movedTo
+                ? `The event is on ${calendar?.name ?? "the calendar you chose"} already. Only what you’ve changed since is discarded.`
+                : partlySaved
+                  ? "Your other changes are already saved to Google. Only the calendar change, and anything you’ve changed since, is discarded."
+                  : replied === "sent"
+                    ? "Your reply is already with Google. Only your other changes are discarded."
+                    : "Nothing has been saved to Google yet.",
+        )}
       </ConfirmDialog>
-    </>
+    </ServiceContext.Provider>
   );
 }

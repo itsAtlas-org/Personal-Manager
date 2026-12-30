@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.296.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change Outlook calendars too, not only Google's. It stays off until you turn it on for each account, in Settings › Connectors, and Microsoft asks for your permission. Then create, change, drag, repeat and delete events, and answer invitations, with the same Undo as before.",
+      "Outlook emails a meeting's guests by itself when you change it, and PM can't turn that off. So before you save, PM says who will be emailed.",
+      "What Outlook has no place for isn't offered on its events: colours, Google Meet calls and what guests may do. Changing this and the following events, and moving an event to another calendar, aren't there for Outlook yet. Calendars somebody shared with you stay read-only.",
+      "Fixed: an all-day event in an Outlook calendar could show on the day before or after, depending on your time zone. And the events of one repeating Outlook meeting now count as one series. If you had linked a single one of them to a project, link it again.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

@@ -1870,6 +1870,15 @@ export const enableCalendarEditing = (email: string) =>
 export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
 
+/** {@link enableCalendarEditing} for a connected Outlook calendar account: Microsoft's sign-in.
+ *  Resolves to `"off"` when Microsoft held the permission to change events back. Main window only. */
+export const enableOutlookEditing = (email: string) =>
+  invoke<EditingStatus>("enable_outlook_editing", { email });
+
+/** {@link setCalendarEditingPaused} for an Outlook calendar account. Main window only. */
+export const setOutlookEditingPaused = (email: string, paused: boolean) =>
+  invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
+
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
 // waiting come through the wrappers further down.

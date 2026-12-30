@@ -3,7 +3,7 @@
 
 //! The calendar mirror: Google, Outlook and iCal accounts, their calendars, and the shared sync
 //! pass over every provider. Read-only, except that a Google account can have editing turned on
-//! ([`enable_calendar_editing`], #884).
+//! ([`enable_calendar_editing`], #884), and an Outlook one ([`enable_outlook_editing`], #1490).
 //!
 //! `set_google_client` / `clear_google_client` live here because that is where they sit in
 //! the Google Calendar flow and `clear_google_client` reads calendar rows — but the BYO
@@ -29,7 +29,9 @@ use crate::dav::DavError;
 use crate::error::{Error, Result};
 use crate::event_projects::{self, EventProject, ProjectMeetings, Reach};
 use crate::google;
-use crate::{briefing, drive, flags, microsoft, outlook_calendar, secrets, AppState};
+use crate::{
+    briefing, drive, flags, microsoft, outlook_calendar, outlook_editing, secrets, AppState,
+};
 
 use super::shared::own_client;
 use super::shared::resolve_zone;
@@ -155,14 +157,25 @@ fn history_ready_of(
 pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
     let _ = migrate_legacy_google_calendar(&app).await;
     let state = app.state::<AppState>();
-    let (accounts, calendars, last_sync, (mirror_start, mirror_end), choices, lengths, meets) = {
+    let (
+        accounts,
+        calendars,
+        last_sync,
+        (mirror_start, mirror_end),
+        (googles, outlooks),
+        lengths,
+        meets,
+    ) = {
         let conn = state.conn()?;
         (
             calendar::list_sources(&conn, None)?,
             calendar::list_calendars(&conn)?,
             calendar::last_sync(&conn)?,
             calendar::time_window(&conn)?,
-            calendar_editing::choices(&conn)?,
+            (
+                calendar_editing::choices(&conn)?,
+                outlook_editing::choices(&conn)?,
+            ),
             calendar::default_lengths(&conn)?,
             calendar::auto_meets(&conn)?,
         )
@@ -184,17 +197,23 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
     // stored choice needs one: without it, editing is off whatever the token holds.
     let editing = accounts
         .iter()
-        .filter(|a| a.provider == "google")
         .filter_map(|a| {
             let email = a.email.as_deref()?;
-            let choice = calendar_editing::lookup(&choices, email);
-            let scope = choice
-                .and_then(|_| google::token_scope(&google_calendar_token_key(email)).ok())
-                .flatten();
-            Some((
-                a.id.clone(),
-                calendar_editing::status(choice, scope.as_deref()),
-            ))
+            let status = match a.provider.as_str() {
+                "google" => {
+                    let choice = calendar_editing::lookup(&googles, email);
+                    let scope = choice
+                        .and_then(|_| google::token_scope(&google_calendar_token_key(email)).ok())
+                        .flatten();
+                    calendar_editing::status(choice, scope.as_deref())
+                }
+                "microsoft" => outlook_editing::status_of(
+                    calendar_editing::lookup(&outlooks, email),
+                    &outlook_calendar::account_token_key(email),
+                ),
+                _ => return None,
+            };
+            Some((a.id.clone(), status))
         })
         .collect();
     Ok(CalendarOverview {
@@ -727,6 +746,8 @@ pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::Calend
         store_unchanged(&state, epoch, "Microsoft")?;
         microsoft::require_sign_in(&token_key)?;
         calendar::upsert_source(&conn, &account, "microsoft", Some(&email), &name)?;
+        // This sign-in asked for reading only, so editing goes off with it, as for Google.
+        outlook_editing::set_choice(&conn, &email, None)?;
         // Upsert-only on connect (never prune); the first `sync_calendar` reconcile prunes off a complete list.
         calendar::register_calendars(&conn, &account, "microsoft", &raw, false, |_| true)?;
         calendar::list_sources(&conn, Some("microsoft"))?
@@ -738,19 +759,114 @@ pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::Calend
     sign_in.settle_locked(&state, written).await
 }
 
-/// Disconnect one Outlook calendar account.
+/// Turn on editing for one connected Outlook calendar account: Microsoft's own sign-in, asking for
+/// reading and changing calendars together ([`microsoft::CALENDAR_EDIT_SCOPE`]). Nothing is saved
+/// unless the account the user signed in with is this one. A sign-in that came back without the
+/// permission to change events (a work account's administrator can hold it back) leaves the one PM had.
 #[tauri::command]
-pub fn disconnect_outlook_calendar(
+pub async fn enable_outlook_editing(
+    app: AppHandle,
+    window: tauri::Window,
+    email: String,
+) -> Result<EditingStatus> {
+    require_calendar_window(&window)?;
+    require_vault_owner(&app)?;
+    let email = email.trim().to_string();
+    let account = outlook_calendar::account_id(&email);
+    let connected = |conn: &rusqlite::Connection| -> Result<bool> {
+        Ok(calendar::list_sources(conn, Some("microsoft"))?
+            .iter()
+            .any(|a| a.id == account))
+    };
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    if !connected(&*state.conn()?)? {
+        return Err(Error::Other(
+            "Connect this Outlook calendar account first.".into(),
+        ));
+    }
+    let token = microsoft::run_consent(
+        &app,
+        microsoft::CALENDAR_EDIT_SCOPE,
+        "Outlook Calendar editing",
+    )
+    .await?;
+    let (signed_in_as, _) = outlook_calendar::me_account(&token).await?;
+    if !outlook_editing::same_account(&email, &signed_in_as) {
+        let signed_in_as = signed_in_as.trim();
+        return Err(Error::Other(format!(
+            "You chose {email} but signed in as {signed_in_as}, so nothing changed. Pick the same \
+             account on Microsoft's page."
+        )));
+    }
+    if !outlook_editing::can_write(token.scope.as_deref().unwrap_or_default()) {
+        return Ok(EditingStatus::Off);
+    }
+    // One step, as `enable_calendar_editing`: the key's refresh lock, then the DB guard.
+    let token_key = outlook_calendar::account_token_key(&email);
+    let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
+    let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Microsoft")?;
+    if !connected(&conn)? {
+        return Err(Error::Other(
+            "This account was disconnected while Microsoft was asking, so PM didn't keep the \
+             sign-in."
+                .into(),
+        ));
+    }
+    microsoft::save_token(&token_key, &token)?;
+    outlook_editing::set_choice(&conn, &email, Some(Choice::On))?;
+    Ok(EditingStatus::On)
+}
+
+/// Switch editing off (`paused`) or back on for an Outlook account that has it turned on, without
+/// asking Microsoft, as [`set_calendar_editing_paused`].
+#[tauri::command]
+pub fn set_outlook_editing_paused(
+    app: AppHandle,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    email: String,
+    paused: bool,
+) -> Result<EditingStatus> {
+    require_calendar_window(&window)?;
+    require_vault_owner(&app)?;
+    let choice = if paused { Choice::Paused } else { Choice::On };
+    {
+        let conn = state.conn()?;
+        if outlook_editing::choice(&conn, &email)?.is_none() {
+            return Err(Error::Other(
+                "Editing isn't turned on for this account.".into(),
+            ));
+        }
+        outlook_editing::set_choice(&conn, &email, Some(choice))?;
+    }
+    Ok(outlook_editing::status_of(
+        Some(choice),
+        &outlook_calendar::account_token_key(&email),
+    ))
+}
+
+/// Disconnect one Outlook calendar account, its editing with it.
+#[tauri::command]
+pub async fn disconnect_outlook_calendar(
     app: AppHandle,
     state: State<'_, AppState>,
     email: String,
 ) -> Result<()> {
     require_vault_owner(&app)?;
+    let epoch = state.store_epoch();
+    let token_key = outlook_calendar::account_token_key(&email);
+    // As the Google sibling: a refresh in flight must not save a sign-in (one that may change
+    // calendars) back after the delete.
+    let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
     let conn = state.conn()?;
-    // Clear the token first and propagate a real failure, then drop the source (see the Google
-    // sibling): removing the DB row before an un-clearable token would orphan the token.
-    secrets::clear_microsoft_token_for(&outlook_calendar::account_token_key(&email))?;
+    state.check_same_vault(epoch)?;
+    // Clear the token first and propagate a real failure, then drop the source: removing the DB row
+    // before an un-clearable token would orphan the token.
+    secrets::clear_microsoft_token_for(&token_key)?;
     calendar::remove_source(&conn, &outlook_calendar::account_id(&email))?;
+    outlook_editing::set_choice(&conn, &email, None)?;
     Ok(())
 }
 

@@ -952,6 +952,7 @@ pub fn clear_microsoft_client(app: AppHandle, state: State<'_, AppState>) -> Res
         let conn = state.conn()?;
         onedrive::forget_all_accounts(&conn)?;
         crate::outlook_calendar::remove_all_accounts(&conn, secrets::clear_microsoft_token_for)?;
+        crate::outlook_editing::clear_all(&conn)?;
     }
     secrets::clear_microsoft_client()?;
     state.sync_index_only();

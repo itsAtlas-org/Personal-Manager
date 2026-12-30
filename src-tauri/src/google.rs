@@ -572,7 +572,7 @@ impl SendPolicy {
 
     /// How long to wait before the one retry when Google asks for `asked` seconds, or `None` to
     /// hand the 429 straight back.
-    fn wait_for(self, asked: u64) -> Option<u64> {
+    pub(crate) fn wait_for(self, asked: u64) -> Option<u64> {
         if asked > self.max_wait_secs && self.give_up_beyond_max {
             None
         } else {
