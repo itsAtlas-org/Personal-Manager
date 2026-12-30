@@ -2029,6 +2029,66 @@ export interface MailRuleThere {
   on: boolean;
 }
 
+/** Mail of an inbox that belongs together, with where PM would put it (`mail/store/tidy.rs`). */
+export interface MailPile {
+  /** What it is known by. */
+  who: string;
+  kind: "sender" | "company" | "list" | "newsletters" | "old";
+  /** Empty for the last two kinds. */
+  name: string;
+  /** The newest first. */
+  mails: number[];
+  unread: number;
+  senders: number;
+  newest: string;
+  oldest: string;
+  /** A folder there is, when PM knows one for it. */
+  folder: number | null;
+  /** Else the name for a new one. */
+  new_folder: string;
+  /** The person said to leave it. */
+  left: boolean;
+}
+
+export interface MailPiles {
+  /** The largest first. */
+  piles: MailPile[];
+  /** How many mails are in no pile. */
+  rest: number;
+}
+
+/** A mail of an open pile. */
+export interface MailGlimpse {
+  id: number;
+  from: MailParty;
+  subject: string;
+  received_at: string;
+}
+
+/** A pile the person said yes to, and how far it is. */
+export interface MailMove {
+  id: number;
+  source_id: string;
+  who: string;
+  name: string;
+  folder: number;
+  state: "moving" | "stopped" | "done" | "back" | "back_stopped";
+  /** How many mails it was for, how many of them are there now, and how many are still to go. */
+  mails: number;
+  moved: number;
+  to_go: number;
+  /** Why it stands still, in PM's words. */
+  trouble: string | null;
+}
+
+export interface MailPileYes {
+  source_id: string;
+  who: string;
+  name: string;
+  folder: number;
+  mails: number[];
+}
+
 /** The person's words as the lines of a rule, read by a model that sees nothing else. */
 export interface MailRuleWords {
   from: string[];

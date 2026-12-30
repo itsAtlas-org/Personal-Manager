@@ -46,6 +46,8 @@ import {
   tagEntry,
   useMailPrefs,
 } from "../../lib/mailPrefs";
+import type { RuleForm } from "../../lib/mailRules";
+import { movePart, moveWords } from "../../lib/mailTidy";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import { IS_MAC } from "../../lib/setupGuide";
 import type {
@@ -53,6 +55,7 @@ import type {
   MailDraft,
   MailDraftKind,
   MailFolder,
+  MailMove,
   MailRow,
   MailScope,
   MailTag,
@@ -81,12 +84,14 @@ import { MailList } from "./MailList";
 import { MailReader } from "./MailReader";
 import { NotSent } from "./NotSent";
 import { MailRules } from "./MailRules";
+import { MailTidy } from "./MailTidy";
 import { SortRead } from "./SortRead";
 import { TagPick } from "./TagPick";
 import { TurnOnFiling } from "./TurnOnFiling";
 import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
+import { useTidying } from "./useTidying";
 
 const INBOXES: MailScope = { kind: "inboxes" };
 /** Whether a list is one account's, so that its rows needn't say whose they are. */
@@ -134,7 +139,9 @@ export function MailView({
   /** The mail that was just taken off a waiting list, for its Undo. */
   const [settled, setSettled] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<MailTag | null>(null);
-  const [ruling, setRuling] = useState(false);
+  /** The rules are open: the list, or a new one to begin with. */
+  const [ruling, setRuling] = useState<boolean | RuleForm>(false);
+  const [tidying, setTidying] = useState(false);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
@@ -150,6 +157,7 @@ export function MailView({
   const { accounts } = data;
   const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
   const writing = useDrafts();
+  const tidy = useTidying(accounts);
   useUndoShortcut(() => {
     if (settled !== null) void unsettle(settled);
     else void filing.undo();
@@ -274,6 +282,8 @@ export function MailView({
     }
   }
 
+  const folderCalled = (id: number) =>
+    accounts?.flatMap((a) => a.folders).find((f) => f.id === id)?.name ?? "its folder";
   const accountOf = (sourceId: string) => accounts?.find((a) => a.source_id === sourceId);
   const placeOf = (row: MailRow): MailFolder | undefined =>
     accountOf(row.source_id)?.folders.find((f) => f.name === row.folder);
@@ -396,6 +406,9 @@ export function MailView({
   const rows = useDeferredValue(shown);
   const listed = (id: number) => shown?.some((r) => r.id === id) === true;
   const ready = filing.ready.filter((m) => !leaving.has(m.id));
+  const tidiable = accounts?.filter((a) => a.can_file && !a.needs_reconnect) ?? [];
+  const tidyWords = (move: MailMove) =>
+    `${move.name}: ${moveWords(move, folderEnd(folderCalled(move.folder)))}`;
   const openFolder =
     scope.kind === "folder"
       ? accounts?.flatMap((a) => a.folders).find((f) => f.id === scope.id)
@@ -470,8 +483,9 @@ export function MailView({
             <p>
               PM copies your mail to this computer, encrypted, and never deletes any. A mail you
               open here stays unread there. A press on a folder moves the mail there, in your
-              mailbox too, and marks it read if you read it here. So does a rule you made. For Gmail
-              you turn that on first; Outlook mail can&rsquo;t be moved from here yet.
+              mailbox too, and marks it read if you read it here. So does a rule you made, or a
+              group you say yes to in Tidy up. For Gmail you turn that on first; Outlook mail
+              can&rsquo;t be moved from here yet.
             </p>
             <p>
               PM sends only what you write, once you have seen all of it and everybody who gets it,
@@ -498,6 +512,16 @@ export function MailView({
               </Button>
             )}
             <NotSent drafts={writing.drafts} onOpen={goOn} />
+            {tidiable.length > 0 && (
+              <Button
+                size="sm"
+                variant="tertiary"
+                data-help="mail-tidy"
+                onClick={() => setTidying(true)}
+              >
+                Tidy up
+              </Button>
+            )}
             <Button
               size="sm"
               variant="tertiary"
@@ -664,6 +688,23 @@ export function MailView({
             className="max-w-xs"
           />
           <span className="text-xs text-ink3">{copying.words}</span>
+        </div>
+      )}
+      {tidy.now && (
+        <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
+          <Progress
+            value={movePart(tidy.now)}
+            label="Tidying up"
+            valueText={tidyWords(tidy.now)}
+            className="max-w-xs"
+          />
+          <button
+            type="button"
+            className="text-xs text-ink3 underline hover:text-ink2"
+            onClick={() => setTidying(true)}
+          >
+            {tidyWords(tidy.now)}
+          </button>
         </div>
       )}
       <div className="flex min-h-0 flex-1">
@@ -876,8 +917,26 @@ export function MailView({
           )}
         </section>
       </div>
+      {tidying && (
+        <MailTidy
+          accounts={tidiable}
+          moves={tidy.moves}
+          onMake={async (sourceId, name) => {
+            const id = await filing.make(sourceId, name);
+            await data.reloadAccounts();
+            return id;
+          }}
+          onChanged={tidy.reload}
+          onRule={(rule) => {
+            setTidying(false);
+            setRuling(rule);
+          }}
+          onClose={() => setTidying(false)}
+        />
+      )}
       {ruling && (
         <MailRules
+          first={ruling === true ? null : ruling}
           accounts={accounts}
           tags={data.lists?.tags ?? []}
           onClose={() => setRuling(false)}

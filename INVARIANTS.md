@@ -2155,8 +2155,8 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   other verb or permission outside `send.rs` and `rules.rs`.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
-  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press and `mail/rules.rs` for a rule,
-  and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
+  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and
+  `mail/tidy.rs` for a pile the person said yes to, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
   place which accounts can be filed in: a Gmail account only once the person turned that on, and an
   Outlook account not yet.
 - **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
@@ -2175,6 +2175,13 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   the old one goes only once the new one is there and kept. The rules a person made at their provider are shown
   in words and can't be changed from PM. Microsoft has no permission for rules alone, so
   `microsoft::authorized_rules` has their address and no other, and a test keeps it so.
+- **Tidying up moves a pile only after a yes to that pile** (`mail/piles.rs`, `mail/store/tidy.rs`,
+  `mail/tidy.rs`, `commands/mail_tidy.rs`). PM groups the inbox by who sent it, on this computer and with no
+  model, and leaves out what is new, starred, waits on the person or is on its way already. The yes names the
+  mails, one by one, and the folder: mail that comes later joins no pile. PM then only moves them, in parts and
+  slowly. A mail is noted as moved before the next part goes, so a restart carries on and moves none twice; a
+  mail that has left the inbox meanwhile stays where it is. The person can stop it, and for a week put the whole
+  pile back. None of this is in a backup or export, so an old copy of PM can't go on with a move.
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take
@@ -2246,7 +2253,7 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
-`commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
 (`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
 Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending later) or lets a

@@ -259,7 +259,7 @@ fn came_in() -> String {
     )
 }
 
-fn in_inbox() -> &'static str {
+pub(super) fn in_inbox() -> &'static str {
     "(f.role = 'inbox' OR EXISTS (SELECT 1 FROM mail_labels l JOIN mail_folders i ON i.id = l.folder_id \
         WHERE l.message_id = m.id AND i.role = 'inbox'))"
 }

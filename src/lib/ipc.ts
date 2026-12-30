@@ -46,6 +46,10 @@ import type {
   MailParty,
   MailReady,
   MailScope,
+  MailGlimpse,
+  MailMove,
+  MailPiles,
+  MailPileYes,
   MailRule,
   MailRuleCaught,
   MailRuleDraft,
@@ -2154,6 +2158,26 @@ export const renameMailTag = (tag: number, name: string) =>
 export const deleteMailTag = (tag: number) => invoke<void>("delete_mail_tag", { tag });
 
 export const mailRules = () => invoke<MailRule[]>("mail_rules");
+
+/** The mail of an inbox that came more than `days` days ago, in piles. Nothing moves. */
+export const mailTidyPiles = (sourceId: string, days: number) =>
+  invoke<MailPiles>("mail_tidy_piles", { sourceId, days });
+
+/** The mails of an open pile, at most a hundred at a time. */
+export const mailTidyMails = (ids: number[]) => invoke<MailGlimpse[]>("mail_tidy_mails", { ids });
+
+/** The piles that are moving, and those that were moved lately. */
+export const mailTidyMoves = () => invoke<MailMove[]>("mail_tidy_moves");
+
+/** Leave a pile alone, or show it again. */
+export const leaveMailPile = (sourceId: string, who: string, left: boolean) =>
+  invoke<void>("leave_mail_pile", { sourceId, who, left });
+
+/** The person says yes to a pile: PM moves it from now on, in parts, also after it was closed. */
+export const moveMailPile = (yes: MailPileYes) => invoke<void>("move_mail_pile", { yes });
+
+export const sayToMailMove = (id: number, say: "stop" | "go_on" | "take_back" | "close") =>
+  invoke<void>("say_to_mail_move", { id, say });
 
 /** Read a rule out of the person's words. A model sees the words, and no mail. */
 export const mailRuleFromWords = (words: string) =>

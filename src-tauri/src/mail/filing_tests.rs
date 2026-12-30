@@ -519,3 +519,27 @@ async fn a_rule_marks_mail_read_where_it_is() {
     assert_eq!(flags, ["\\Seen", "\\Seen", ""]);
     assert_alike(&store, &mailbox);
 }
+
+#[tokio::test]
+async fn a_pile_moves_and_goes_back_in_parts_of_one_press() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    for subject in ["[atlas/pm] Run failed", "[atlas/pm] Run passed", "The room"] {
+        let (done, end) = file(&store, &mailbox, 7, &[(subject, "Empty")]).await;
+        end.unwrap();
+        assert_eq!(done.press, Some(7));
+    }
+    assert_eq!(mailbox.holds("Empty").len(), 3);
+    let mut back = filed::groups_back(&store.conn, 7).unwrap();
+    assert!(back.only(2), "there is more");
+    run(&store, &mailbox, &back.groups, 8).await.1.unwrap();
+    filed::over(&store.conn, &back).unwrap();
+    assert_eq!(mailbox.holds("Empty").len(), 1);
+    assert_alike(&store, &mailbox);
+    // One that can't be put back isn't asked for for ever.
+    let mut back = filed::groups_back(&store.conn, 7).unwrap();
+    assert!(!back.only(2));
+    filed::over(&store.conn, &back).unwrap();
+    let back = filed::groups_back(&store.conn, 7).unwrap();
+    assert_eq!((back.groups.len(), back.stuck, back.gone), (0, 0, 0));
+}

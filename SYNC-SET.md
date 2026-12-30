@@ -94,6 +94,9 @@ Two rules that fall out of the classes:
 | `mail_tagged` | device | Which mail has which tag (v92): the account, the mail's own id and the tag. As `mail_tags`, and gone with the account's `connector_sources` row or the tag. |
 | `mail_rules` | device | The rules the person made for their mail (v93): the account, what they typed, which mail it is for and what happens to it, whether it runs in PM or at the provider and its id there (v94), and how it went. In no backup, export or copy on another device: two computers with one rule would both carry it out (INVARIANTS.md I-47). |
 | `mail_ruled` | device | Which rule did its work on which mail (v93), so that a mail the person puts back stays there. By the mail's own id, for sixty days, and gone with its rule. |
+| `mail_tidying` | device | The piles of a large inbox the person said yes to (v95): the account, whose mail, the folder, how far it is and why it stands still. A finished one is kept for seven days, to be taken back. In no backup, export or copy on another device: two computers would both move the mail (INVARIANTS.md I-47). |
+| `mail_tidying_mails` | device | The mails of those piles that are still to go (v95), by their rows in `mail_messages`, and gone with them. |
+| `mail_tidy_left` | device | The piles the person left alone (v95), by the account and whose mail it is. As `mail_tidying`. |
 | `connector_sources` | device | Accounts are bound to this machine's keychain tokens and to locally-chosen folder ids. The portable counterpart is "the user has a Drive account connected", which is a re-connect prompt on a new device, not a synced row. |
 | `shared_drive_access` | derived | Per-account shared-drive ownership bookkeeping; re-enumerated on sync. |
 | `shared_with_me_access` | derived | Same, for the account-independent "Shared with me" corpus. |
