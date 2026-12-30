@@ -2426,6 +2426,23 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE mail_filings ADD COLUMN remote_id TEXT;
     ALTER TABLE mail_filings ADD COLUMN had_it INTEGER NOT NULL DEFAULT 0;
     "#,
+    // v82: the lines a mod puts on Focus (#1309), which PM draws without running the mod
+    // (`mods::focus`). The mod sends them all at once (`focus.panel.set`), so `updated_at` is the same on
+    // every row of one mod. One new table only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE mod_focus_lines (
+        mod_id     TEXT NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+        id         TEXT NOT NULL,                -- the mod's own, one use each
+        text       TEXT NOT NULL,
+        detail     TEXT,                         -- the small words beside it
+        url        TEXT,                         -- opened by PM, never handed to the page
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (mod_id, id)
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2546,6 +2563,7 @@ mod tests {
              DROP TABLE mod_doc_data;
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
+             DROP TABLE mod_focus_lines;
              DROP TABLE ai_reservations;
              DROP TABLE mods;
              DROP TABLE mcp_clients;
@@ -2846,7 +2864,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 81,
+            version, 82,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2894,7 +2912,7 @@ mod tests {
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
-             which mail was filed where is v80)"
+             which mail was filed where is v80, the lines a mod puts on Focus are v82)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -4684,6 +4702,8 @@ mod tests {
              INSERT INTO mod_secrets(mod_id, name, host, header, value)
                  VALUES ('atlas.pinboard', 'token', 'api.example.com', 'Authorization', 's');
              INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.pinboard', 'w1:i1', '2026-12-01', 'ship');
+             INSERT INTO mod_focus_lines(mod_id, id, text, updated_at)
+                 VALUES ('atlas.pinboard', 'l1', 'ship it', '2026-12-01T09:00:00Z');
              INSERT INTO ai_reservations(mod_id, reserved_usd) VALUES ('atlas.pinboard', 0.02);
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id) VALUES ('atlas.pinboard', 'Pinboard', 'first', 'Atlas', 'r', 1, '0123456789abcdef', (SELECT id FROM tasks));
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, milestone_id)
@@ -4700,6 +4720,7 @@ mod tests {
             "mod_doc_data",
             "mod_secrets",
             "mod_overlay",
+            "mod_focus_lines",
             "ai_reservations",
         ] {
             assert_eq!(
@@ -6164,6 +6185,28 @@ mod tests {
             .unwrap();
         for table in ["mail_folders", "mail_messages"] {
             assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), 0);
+        }
+    }
+
+    /// The mods' lines for Focus: one new table, and nothing else is touched.
+    #[test]
+    fn the_focus_lines_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mod_focus_lines"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
     }
 

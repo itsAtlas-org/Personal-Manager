@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.300.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can have a panel on Focus, with a few lines it keeps up to date. PM draws it, so it is there before you open the mod, and it says when the lines came. Move it or hide it like any other panel; a paused mod's panel is gone until you turn the mod on again.",
+      "Press a line to open its web page, or the mod's tab if it has none. For a mod Atlas didn't make, PM shows you the address first.",
+      "The News mod is the first to use it, in its next version.",
+    ],
+  },
+  {
     version: "3.299.0-alpha",
     date: "2026-12-30",
     highlights: [

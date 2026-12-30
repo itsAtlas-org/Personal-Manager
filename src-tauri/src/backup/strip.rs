@@ -27,7 +27,8 @@
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.
 //! - **Out unless the user keeps it** (`BACKUP_MOD_DATA_KEY`, default on): content-class `mod_kv`,
-//!   the mods' own saved data. Off, a restore brings those mods back empty. One exception, made by
+//!   the mods' own saved data, and `mod_focus_lines`, which can be that data's own words (a list the
+//!   person typed). Off, a restore brings those mods back empty. One exception, made by
 //!   the restore and not here: a Pinboard that moved into its mod still has its legacy snapshot in
 //!   `settings` (never stripped), and the restore copies that back into the mod, so a backup then
 //!   holds the board as it was when the Pinboard moved, and not the edits made since
@@ -104,12 +105,13 @@ pub const BACKUP_MOD_DATA_KEY: &str = "backup_mod_data";
 /// mod's rows in each go before the mod's own row, so the strip never depends on the cascade
 /// firing on a fresh connection; the guard test checks this list against the schema, so a future
 /// table that references `mods` can't be missed.
-pub(crate) const MOD_CHILD_TABLES: [&str; 6] = [
+pub(crate) const MOD_CHILD_TABLES: [&str; 7] = [
     "mod_grants",
     "mod_kv",
     "mod_doc_data",
     "mod_secrets",
     "mod_overlay",
+    "mod_focus_lines",
     "ai_reservations",
 ];
 
@@ -601,7 +603,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
         store::KV_CACHE
     );
     if !keep_content {
-        sql.push_str(" + (SELECT count(*) FROM mod_kv)");
+        sql.push_str(" + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines)");
     }
     let mut left: i64 = conn.query_row(&sql, [], |r| r.get(0))?;
     // An unsigned, uninstalled mod's rows are all its ledger rows with no signature to keep; a
@@ -756,6 +758,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     )?;
     if !keep_content {
         tx.execute("DELETE FROM mod_kv", [])?;
+        tx.execute("DELETE FROM mod_focus_lines", [])?;
     }
     tx.commit()?;
 
@@ -1424,6 +1427,16 @@ mod tests {
         let key = fresh_key();
         let dir = tempfile::tempdir().unwrap();
         let (state, p) = live_state(dir.path(), &key);
+        const FOCUS_LINE: &str = "a line of the person's own on Focus";
+        state
+            .conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO mod_focus_lines(mod_id, id, text, updated_at) \
+                 VALUES ('atlas.board', 'l1', ?1, '2026-12-01T09:00:00Z')",
+                [FOCUS_LINE],
+            )
+            .unwrap();
         for keep in [true, false] {
             let (_d, dest) = snapshot_dir();
             leave(&state, &dest, keep).unwrap();
@@ -1439,6 +1452,7 @@ mod tests {
                 .query_row("SELECT count(*) FROM mod_kv", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(kv, if keep { 1 } else { 0 });
+            assert_eq!(contains(&bytes, FOCUS_LINE), keep);
         }
     }
 

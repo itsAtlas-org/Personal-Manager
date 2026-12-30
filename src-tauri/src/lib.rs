@@ -3161,6 +3161,8 @@ pub fn run() {
             // The Mods tab (spec §1.13): what is installed, installing from a file or the catalogue
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
+            mods::focus::focus_panels,
+            mods::focus::open_focus_line,
             mods::tab::commands::list_mods,
             mods::tab::commands::mod_icon,
             mods::tab::commands::list_catalogue,

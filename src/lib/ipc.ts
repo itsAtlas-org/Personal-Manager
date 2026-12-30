@@ -90,6 +90,8 @@ import type {
   Attendee,
   CalendarEvent,
   CalendarOverlay,
+  FocusLineOpened,
+  FocusModPanel,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -1452,6 +1454,19 @@ export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overla
  *  entries, or was installed, removed, paused or resumed. */
 export const onCalendarOverlaysChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://overlays-changed", () => handler());
+
+/** The panels mods put on Focus. Read-only, and no mod runs for it. */
+export const focusPanels = () => invoke<FocusModPanel[]>("focus_panels");
+
+/** Fires in the main window when {@link focusPanels} may answer differently: a mod sent its lines, or was
+ *  installed, removed, paused or resumed. */
+export const onFocusPanelsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("focus://panels-changed", () => handler());
+
+/** Open what a line of a mod's panel stands for. `agreed` is the address of the `ask` the person said yes
+ *  to. */
+export const openFocusLine = (modId: string, lineId: string, agreed: string | null) =>
+  invoke<FocusLineOpened>("open_focus_line", { modId, lineId, agreed });
 
 /** Add a milestone to a project. A non-null `eventUid` makes it calendar-linked. */
 export const addMilestone = (

@@ -15,7 +15,8 @@
 //! adds three (`documents.search`, `calendar.agenda`, and the event `calendar.synced`), and API 1.2 the
 //! map's four (`map.status`, `map.tile`, `ui.openMapData`, and the event `map.changed`), and API 1.3 the
 //! four of the people on it (`people.places`, `people.done`, `ui.openPerson`, and the event
-//! `people.changed`), and API 1.4 the event that says which of their places to show (`map.showPlace`).
+//! `people.changed`), and API 1.4 the event that says which of their places to show (`map.showPlace`), and API 1.5 the lines a mod
+//! has on Focus (`focus.panel.set`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -130,7 +131,7 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
-/// 1.4 one event more, experimental too.
+/// 1.4 one event more, and 1.5 `focus.panel.set`, experimental too.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -304,6 +305,12 @@ pub const ROWS: &[Row] = &[
         (1, 4),
         experimental_event("map.showPlace", Some("people.places"), Class::Read),
     ),
+    // The caller's own panel on Focus, drawn by PM without running its code: `storage`, as the overlay's is,
+    // and the handler requires the manifest to declare `contributions['focus.panel']`.
+    since(
+        (1, 5),
+        experimental_call("focus.panel.set", "storage", Class::Local, Family::General),
+    ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
 ];
@@ -412,7 +419,7 @@ mod tests {
     /// what it is given. Before a call is added here, ask where that is. `storage.*` keeps it in the
     /// mod's own rows on this computer; `calendar.overlay.set` would put it in PM's Calendar, and is
     /// answered only to a mod with a `calendar.overlay`, which such a mod may not have
-    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`). `map.tile` takes three whole numbers inside the
+    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`), and so it is with `focus.panel.set` and Focus. `map.tile` takes three whole numbers inside the
     /// world and asks one website for that square, so what it can carry is where on Earth, and no words;
     /// `ui.openMapData` opens PM's own window, and the name it is given of an area is dropped for a mod that
     /// shows people. `people.done` takes nothing. `ui.openPerson` hands PM a uid PM gave it, for PM's own tab.
@@ -432,6 +439,7 @@ mod tests {
             reachable,
             [
                 "calendar.overlay.set",
+                "focus.panel.set",
                 "map.status",
                 "map.tile",
                 "people.done",
@@ -564,12 +572,14 @@ mod tests {
                         (Family::General, Kind::Call)
                     }
                     "people.changed" | "map.showPlace" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the sixteen"),
+                    "focus.panel.set" => (Family::General, Kind::Call),
+                    other => panic!("{other} is experimental but isn't one of the seventeen"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4; the others were there from the first.
+                // 1.4, the panel on Focus with 1.5; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("map.showPlace", _) => (1, 4),
+                    ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
                     (_, Some("people.places")) => (1, 3),
                     _ => (1, 0),
@@ -586,7 +596,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these sixteen, in table order (the Developer tab lists them so).
+        // Exactly these seventeen, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -605,7 +615,8 @@ mod tests {
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
-                "map.showPlace"
+                "map.showPlace",
+                "focus.panel.set"
             ]
         );
     }

@@ -13,8 +13,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{
-    ai, calendar_calls, doc_storage, documents, embeddings, limits, link_calls, map_calls,
-    milestone_calls, net_fetch, note_calls, overlay_calls, place_calls, project_calls,
+    ai, calendar_calls, doc_storage, documents, embeddings, focus_calls, limits, link_calls,
+    map_calls, milestone_calls, net_fetch, note_calls, overlay_calls, place_calls, project_calls,
     search_calls, storage, surface, task_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
@@ -62,6 +62,8 @@ pub enum Method {
     PeoplePlaces,
     PeopleDone,
     UiOpenPerson,
+    // The panel on Focus, API 1.5.
+    FocusPanelSet,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -69,7 +71,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 39] = [
+    pub const ALL: [Method; 40] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -109,6 +111,7 @@ impl Method {
         Self::PeoplePlaces,
         Self::PeopleDone,
         Self::UiOpenPerson,
+        Self::FocusPanelSet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -144,6 +147,7 @@ impl Method {
             Self::UiOpenTaskEditor => "ui.openTaskEditor",
             Self::ShellOpenLink => "shell.openLink",
             Self::CalendarOverlaySet => "calendar.overlay.set",
+            Self::FocusPanelSet => "focus.panel.set",
             Self::DocumentsSearch => "documents.search",
             Self::CalendarAgenda => "calendar.agenda",
             Self::MapStatus => "map.status",
@@ -219,6 +223,7 @@ pub(super) async fn run<H: Host>(
         Method::PeoplePlaces => place_calls::places(host, auth, args).await,
         Method::PeopleDone => place_calls::done(host, auth, args).await,
         Method::UiOpenPerson => place_calls::open_person(args),
+        Method::FocusPanelSet => focus_calls::set(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

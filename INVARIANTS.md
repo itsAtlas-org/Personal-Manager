@@ -1196,7 +1196,7 @@ the pure `safety::plan_row`): the registry is cut first, then the row is written
 so a failed write never leaves a restricted mod running, and a "removed" row stays `paused` with
 `state_reason = blacklist-removed` until the user answers the uninstall dialog. It deletes the
 mod's folder, its grants and its rebuildable rows (cache-class `mod_kv`, `mod_doc_data`,
-`mod_overlay`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
+`mod_overlay`, `mod_focus_lines`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
 user's confirmation; nothing installs onto, loads or copies back a removed row. An expired index
 restricts but never resumes, installs or updates. The backup manifest carries the cached index
 *pair* (`mods_index`), never a bare seq, so what a restore feeds the acceptance rules is
@@ -1537,6 +1537,12 @@ dispatcher's checks under the DB guard and reads the target again, refusing if i
 holds one open question; three noes within two minutes, counted for that window's session, quiet
 the mod for two minutes (a yes clears the count, and noes spread over a longer time never add up),
 so a mod cannot lock the person out of the Mods tab.
+
+A line of a mod's panel on Focus is not a mod's act: the person presses it on PM's own page, and no frame
+can. It still goes by the same rule (`mods/focus.rs`). The page names the mod and the line, Rust reads the
+address from its row and checks it and the `links` permission there and then, and for a mod that isn't
+first party it asks first. The yes comes back with the address the question named, which is only compared:
+if the row holds another one by then, the person is asked about that.
 
 **Why.** A confirmation the requester can influence is no confirmation. The summary is the only
 thing the person sees before saying yes, so it must come from the side that will act.
