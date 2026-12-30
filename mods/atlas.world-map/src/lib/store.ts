@@ -50,8 +50,12 @@ export interface WindowProblem {
   error: PmError;
 }
 
+/** How the map is drawn: in PM's own colours, or as a fuller street map. */
+export type Look = "plain" | "streets";
+
 /** What the person chose to show. This is what is stored under "settings", and nothing about anyone. */
 export interface Shown {
+  look: Look;
   showAreas: boolean;
   showPeople: boolean;
   /** The kinds of place that are left out while people are shown. */
@@ -59,11 +63,15 @@ export interface Shown {
 }
 
 /** People are off the first time, and stay so until the person turns them on. */
-export const FIRST_SHOWN: Shown = { showAreas: true, showPeople: false, hidden: [] };
+export const FIRST_SHOWN: Shown = {
+  look: "plain",
+  ...{ showAreas: true, showPeople: false, hidden: [] },
+};
 
 function readShown(raw: unknown): Shown {
-  const { showAreas, showPeople, hidden } = (raw ?? {}) as Record<string, unknown>;
+  const { look, showAreas, showPeople, hidden } = (raw ?? {}) as Record<string, unknown>;
   return {
+    look: look === "streets" ? "streets" : "plain",
     showAreas: showAreas !== false,
     showPeople: showPeople === true,
     hidden: Array.isArray(hidden) ? KINDS.filter((kind) => hidden.includes(kind)) : [],
@@ -420,8 +428,12 @@ export class MapStore {
 
   private choose(change: Partial<Shown>): void {
     this.set(change);
-    const { showAreas, showPeople, hidden } = this.state;
-    this.settingsKeeper.put({ showAreas, showPeople, hidden: [...hidden] } satisfies Shown);
+    const { look, showAreas, showPeople, hidden } = this.state;
+    this.settingsKeeper.put({ look, showAreas, showPeople, hidden: [...hidden] } satisfies Shown);
+  }
+
+  setLook(look: Look): void {
+    this.choose({ look });
   }
 
   setShowAreas(showAreas: boolean): void {

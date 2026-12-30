@@ -2,6 +2,15 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.5.0
+
+- A fuller street map, if you like: choose Street map beside Map data. Woods, parks, schools, hospitals and
+  shopping streets have colours of their own, roads are coloured by their kind and numbered, and shops,
+  stations, sights, parks and mountain tops have their names. PM's colours stays as it was, and is what you
+  start with.
+- Both are drawn from the same map data: changing between them downloads nothing, and your downloaded areas
+  work in both.
+
 ## 1.4.0
 
 - In Skylight, the cards and the list are clear glass, as in PM.

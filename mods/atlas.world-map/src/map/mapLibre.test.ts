@@ -114,6 +114,7 @@ interface FakeMap {
 
 const scene = (over: Partial<Scene> = {}): Scene => ({
   colors: palette({}),
+  streets: null,
   textScale: 1,
   hasData: true,
   areas: [],

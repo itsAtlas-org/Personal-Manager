@@ -9,6 +9,9 @@
 // of land and the data on it, then the edges of the downloaded areas, then the names, then the people's
 // pins.
 //
+// It has two looks: PM's own colours with few things on it, and the fuller street map (fuller.ts). Both are
+// drawn from the same squares, so changing the look asks for nothing, and a downloaded area works in both.
+//
 // Names come from the data and from PM. They reach the drawing only as the text of a label: nothing here
 // builds a layer, a filter or an expression from one. Of the people nothing reaches it at all but where a
 // pin stands, its shape, and a number (pins.ts).
@@ -17,26 +20,43 @@ import type {
   ExpressionSpecification,
   FilterSpecification,
   LayerSpecification,
-  LineLayerSpecification,
   SourceSpecification,
   StyleSpecification,
-  SymbolLayerSpecification,
 } from "maplibre-gl";
 import { DEEPEST_ZOOM, type Area } from "../lib/pm";
 import type { Palette } from "./colors";
 import { decodeLand, shores } from "./decodeLand";
+import { fullerNames, fullerSurfaces, fullerWays, wayColors, type StreetPalette } from "./fuller";
 import { GROUND_LAYER } from "./ground";
 import { LAND } from "./land";
+import {
+  BOLD,
+  DATA,
+  ON_LAND,
+  SLANTED,
+  STREET_NAME,
+  along,
+  byZoom,
+  classIs,
+  fill,
+  get,
+  lettersOf,
+  line,
+  names,
+  type Color,
+  type Layout,
+} from "./parts";
 import { pinImage } from "./pinImage";
 import type { Pin } from "./pins";
 
-/** The name PM's data goes by in the drawing library, and the scheme its squares are asked for under. */
-export const DATA = "map";
+/** The scheme PM's squares of data are asked for under. */
 export const SCHEME = "pmtile";
 
 /** Everything the drawing depends on. */
 export interface Scene {
   colors: Palette;
+  /** The colours the fuller street map has beyond those. Null draws the plain one. */
+  streets: StreetPalette | null;
   /** PM's text size: 1 is 100%. */
   textScale: number;
   /** There is map data to draw. Without it the map is the outline alone, and asks for nothing. */
@@ -137,79 +157,67 @@ function areaShapes(areas: readonly Area[]): Shapes {
   };
 }
 
-// --- expressions ----------------------------------------------------------------------------------
-
-const get = (name: string): ExpressionSpecification => ["get", name];
-const isOneOf = (name: string, values: readonly string[]): ExpressionSpecification => [
-  "in",
-  get(name),
-  ["literal", [...values]],
-];
-const classIs = (...values: string[]): ExpressionSpecification => isOneOf("class", values);
-
-/** A size that grows with the zoom: pairs of zoom and pixels. */
-const byZoom = (...stops: [zoom: number, size: number][]): ExpressionSpecification => [
-  "interpolate",
-  ["exponential", 1.5],
-  ["zoom"],
-  ...stops.flat(),
-];
-
-/** A name in English, else in Latin letters, else as the people there write it. */
-const NAME: ExpressionSpecification = [
-  "coalesce",
-  get("name:en"),
-  get("name_en"),
-  get("name:latin"),
-  get("name"),
-];
-/** A street's name as its sign has it, in Latin letters where there are any. */
-const STREET_NAME: ExpressionSpecification = ["coalesce", get("name:latin"), get("name")];
-
-// The first name of a list says how heavy the letters are; the font is the computer's own.
-const PLAIN = ["Map Regular", "system-ui", "sans-serif"];
-const BOLD = ["Map Bold", "system-ui", "sans-serif"];
-const SLANTED = ["Map Italic", "system-ui", "sans-serif"];
-
 // --- layers ---------------------------------------------------------------------------------------
-
-const ON_LAND = ["!=", get("brunnel"), "tunnel"] satisfies FilterSpecification;
 
 const STREETS = ["minor", "service"];
 const ROADS = ["tertiary", "secondary"];
 const MAIN_ROADS = ["primary", "trunk", "motorway"];
 const PATHS = ["path", "track"];
 
-/** Everything drawn from the data but the names. */
-function groundLayers(c: Palette): LayerSpecification[] {
-  const fill = (
-    id: string,
-    layer: string,
-    color: string,
-    rest: { filter?: FilterSpecification; minzoom?: number } = {},
-  ): LayerSpecification => ({
-    id,
-    type: "fill",
-    source: DATA,
-    "source-layer": layer,
-    paint: { "fill-color": color },
-    ...rest,
-  });
-  const line = (
-    id: string,
-    layer: string,
-    paint: LineLayerSpecification["paint"],
-    rest: { filter?: FilterSpecification; minzoom?: number } = {},
-  ): LayerSpecification => ({
-    id,
-    type: "line",
-    source: DATA,
-    "source-layer": layer,
-    layout: { "line-cap": "round", "line-join": "round" },
-    paint,
-    ...rest,
-  });
+/** The land everything stands on, square by square. */
+const ground = (c: Palette): LayerSpecification =>
+  ({
+    ...fill("ground", GROUND_LAYER, c.land),
+    paint: { "fill-color": c.land, "fill-antialias": false },
+  }) as LayerSpecification;
 
+/** What the land is covered with. */
+const surfaces = (c: Palette): LayerSpecification[] => [
+  fill("green", "landcover", c.green, { filter: classIs("wood", "grass", "wetland") }),
+  fill("sand", "landcover", c.sand, { filter: classIs("sand", "rock") }),
+  fill("ice", "landcover", c.ice, { filter: classIs("ice") }),
+  fill("town", "landuse", c.town, {
+    filter: classIs("residential", "suburb", "neighbourhood", "commercial", "retail", "industrial"),
+  }),
+  fill("park", "park", c.green, { minzoom: 8 }),
+];
+
+/** Rivers and lakes, and what is built. */
+const watersAndBuildings = (c: Palette, buildingsFrom: number): LayerSpecification[] => [
+  line(
+    "river",
+    "waterway",
+    { "line-color": c.sea, "line-width": byZoom([8, 0.5], [12, 1.5], [18, 10]) },
+    { filter: ON_LAND, minzoom: 8 },
+  ),
+  fill("water", "water", c.sea, { filter: ON_LAND }),
+  line(
+    "runway",
+    "aeroway",
+    { "line-color": c.street, "line-width": byZoom([10, 0.6], [14, 8], [18, 60]) },
+    { filter: classIs("runway", "taxiway"), minzoom: 10 },
+  ),
+  fill("building", "building", c.building, { minzoom: buildingsFrom }),
+];
+
+/** What the ways are drawn in: a colour each, or one that depends on the kind of road. */
+export interface WayColors {
+  path: Color;
+  street: Color;
+  road: Color;
+  mainRoad: Color;
+  streetEdge: Color;
+  roadEdge: Color;
+  mainRoadEdge: Color;
+  rail: Color;
+}
+
+const plainWays = ({ path, street, road, mainRoad, roadEdge, rail }: Palette): WayColors => ({
+  ...{ path, street, road, mainRoad, rail },
+  ...{ streetEdge: roadEdge, roadEdge, mainRoadEdge: roadEdge },
+});
+
+function ways(c: WayColors): LayerSpecification[] {
   const service: ExpressionSpecification = ["match", get("class"), "service", 0.5, 1];
   const streetWidth = (edge: number): ExpressionSpecification =>
     [
@@ -227,38 +235,6 @@ function groundLayers(c: Palette): LayerSpecification[] {
   const inTunnel: ExpressionSpecification = ["match", get("brunnel"), "tunnel", 0.45, 1];
 
   return [
-    {
-      ...fill("ground", GROUND_LAYER, c.land),
-      paint: { "fill-color": c.land, "fill-antialias": false },
-    } as LayerSpecification,
-    fill("green", "landcover", c.green, { filter: classIs("wood", "grass", "wetland") }),
-    fill("sand", "landcover", c.sand, { filter: classIs("sand", "rock") }),
-    fill("ice", "landcover", c.ice, { filter: classIs("ice") }),
-    fill("town", "landuse", c.town, {
-      filter: classIs(
-        "residential",
-        "suburb",
-        "neighbourhood",
-        "commercial",
-        "retail",
-        "industrial",
-      ),
-    }),
-    fill("park", "park", c.green, { minzoom: 8 }),
-    line(
-      "river",
-      "waterway",
-      { "line-color": c.sea, "line-width": byZoom([8, 0.5], [12, 1.5], [18, 10]) },
-      { filter: ON_LAND, minzoom: 8 },
-    ),
-    fill("water", "water", c.sea, { filter: ON_LAND }),
-    line(
-      "runway",
-      "aeroway",
-      { "line-color": c.street, "line-width": byZoom([10, 0.6], [14, 8], [18, 60]) },
-      { filter: classIs("runway", "taxiway"), minzoom: 10 },
-    ),
-    fill("building", "building", c.building, { minzoom: 14 }),
     line(
       "path",
       "transportation",
@@ -268,7 +244,7 @@ function groundLayers(c: Palette): LayerSpecification[] {
     line(
       "street-edge",
       "transportation",
-      { "line-color": c.roadEdge, "line-width": streetWidth(1.4), "line-opacity": inTunnel },
+      { "line-color": c.streetEdge, "line-width": streetWidth(1.4), "line-opacity": inTunnel },
       { filter: classIs(...STREETS), minzoom: 14 },
     ),
     line(
@@ -280,7 +256,7 @@ function groundLayers(c: Palette): LayerSpecification[] {
     line(
       "main-road-edge",
       "transportation",
-      { "line-color": c.roadEdge, "line-width": mainWidth(1.8), "line-opacity": inTunnel },
+      { "line-color": c.mainRoadEdge, "line-width": mainWidth(1.8), "line-opacity": inTunnel },
       { filter: classIs(...MAIN_ROADS), minzoom: 9 },
     ),
     line(
@@ -307,74 +283,65 @@ function groundLayers(c: Palette): LayerSpecification[] {
       { "line-color": c.mainRoad, "line-width": mainWidth(0), "line-opacity": inTunnel },
       { filter: classIs(...MAIN_ROADS), minzoom: 5 },
     ),
-    line(
-      "state-border",
-      "boundary",
-      {
-        "line-color": c.border,
-        "line-width": byZoom([4, 0.4], [10, 1.2]),
-        "line-dasharray": [3, 2],
-        "line-opacity": 0.7,
-      },
-      {
-        filter: ["all", [">", get("admin_level"), 2], ["<=", get("admin_level"), 4], NOT_AT_SEA],
-        minzoom: 4,
-      },
-    ),
-    line(
-      "border",
-      "boundary",
-      { "line-color": c.border, "line-width": byZoom([1, 0.6], [6, 1.4], [12, 2.4]) },
-      { filter: ["all", ["<=", get("admin_level"), 2], NOT_AT_SEA, ["!=", get("disputed"), 1]] },
-    ),
-    line(
-      "disputed-border",
-      "boundary",
-      {
-        "line-color": c.border,
-        "line-width": byZoom([1, 0.6], [6, 1.4], [12, 2.4]),
-        "line-dasharray": [2, 2],
-      },
-      { filter: ["all", ["<=", get("admin_level"), 2], NOT_AT_SEA, ["==", get("disputed"), 1]] },
-    ),
   ];
 }
 
+const borders = (c: Palette): LayerSpecification[] => [
+  line(
+    "state-border",
+    "boundary",
+    {
+      "line-color": c.border,
+      "line-width": byZoom([4, 0.4], [10, 1.2]),
+      "line-dasharray": [3, 2],
+      "line-opacity": 0.7,
+    },
+    {
+      filter: ["all", [">", get("admin_level"), 2], ["<=", get("admin_level"), 4], NOT_AT_SEA],
+      minzoom: 4,
+    },
+  ),
+  line(
+    "border",
+    "boundary",
+    { "line-color": c.border, "line-width": byZoom([1, 0.6], [6, 1.4], [12, 2.4]) },
+    { filter: ["all", ["<=", get("admin_level"), 2], NOT_AT_SEA, ["!=", get("disputed"), 1]] },
+  ),
+  line(
+    "disputed-border",
+    "boundary",
+    {
+      "line-color": c.border,
+      "line-width": byZoom([1, 0.6], [6, 1.4], [12, 2.4]),
+      "line-dasharray": [2, 2],
+    },
+    { filter: ["all", ["<=", get("admin_level"), 2], NOT_AT_SEA, ["==", get("disputed"), 1]] },
+  ),
+];
+
+/** Everything drawn from the data but the names. */
+const groundLayers = (c: Palette, streets: StreetPalette | null): LayerSpecification[] => [
+  ground(c),
+  ...(streets ? fullerSurfaces(c, streets) : surfaces(c)),
+  ...watersAndBuildings(c, streets ? 13 : 14),
+  ...(streets ? fullerWays(c, streets) : []),
+  ...ways(streets ? wayColors(c, streets) : plainWays(c)),
+  ...borders(c),
+];
+
 const NOT_AT_SEA = ["!=", get("maritime"), 1] satisfies FilterSpecification;
 
-type Layout = NonNullable<SymbolLayerSpecification["layout"]>;
-
 /** The names in the data. A later one goes first where two would overlap. */
-function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
-  const size = (...stops: [zoom: number, size: number][]): ExpressionSpecification => [
-    "interpolate",
-    ["linear"],
-    ["zoom"],
-    ...stops.flatMap(([zoom, px]) => [zoom, px * textScale]),
-  ];
-  const names = (
-    id: string,
-    layer: string,
-    look: { color: string; halo?: string; text?: ExpressionSpecification; layout: Layout },
-    rest: { filter?: FilterSpecification; minzoom?: number; maxzoom?: number } = {},
-  ): LayerSpecification => ({
-    id,
-    type: "symbol",
-    source: DATA,
-    "source-layer": layer,
-    layout: {
-      "text-field": look.text ?? NAME,
-      "text-font": PLAIN,
-      "text-max-width": 9,
-      ...look.layout,
-    },
-    paint: {
-      "text-color": look.color,
-      "text-halo-color": look.halo ?? c.land,
-      "text-halo-width": 1.5,
-    },
-    ...rest,
-  });
+function nameLayers(
+  c: Palette,
+  streets: StreetPalette | null,
+  textScale: number,
+): LayerSpecification[] {
+  const size = lettersOf(textScale);
+  const halo = c.land;
+  const more = streets && fullerNames(c, streets, textScale);
+  /** How many steps sooner the fuller map says a name. */
+  const sooner = more ? 1 : 0;
   const place = (
     id: string,
     classes: string[],
@@ -385,10 +352,9 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
     names(
       id,
       "place",
-      { color, layout: { "symbol-sort-key": ["coalesce", get("rank"), 99], ...layout } },
+      { color, halo, layout: { "symbol-sort-key": ["coalesce", get("rank"), 99], ...layout } },
       { filter: classIs(...classes), ...rest },
     );
-  const along: Layout = { "symbol-placement": "line", "text-rotation-alignment": "map" };
   /** Names of ways that are drawn, and of no others: the data has ferries here too. */
   const street = (id: string, classes: string[], minzoom: number) =>
     names(
@@ -396,6 +362,7 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
       "transportation_name",
       {
         color: c.quietLabel,
+        halo,
         text: STREET_NAME,
         layout: { ...along, "text-size": size([13, 10], [18, 14]) },
       },
@@ -406,17 +373,24 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
     names(
       "house-number",
       "housenumber",
-      { color: c.quietLabel, text: get("housenumber"), layout: { "text-size": size([17, 10]) } },
+      {
+        color: c.quietLabel,
+        halo,
+        text: get("housenumber"),
+        layout: { "text-size": size([17, 10]) },
+      },
       { minzoom: 17 },
     ),
+    ...(more?.spots ?? []),
     street("path-name", PATHS, 14),
     street("street-name", [...STREETS, ...ROADS, ...MAIN_ROADS], 13),
+    ...(more?.roads ?? []),
     names(
       "river-name",
       "waterway",
       {
         color: c.seaLabel,
-        halo: c.land,
+        halo,
         layout: { ...along, "text-font": SLANTED, "text-size": size([12, 10], [18, 13]) },
       },
       { minzoom: 12 },
@@ -444,27 +418,28 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
     names(
       "airport-name",
       "aerodrome_label",
-      { color: c.quietLabel, layout: { "text-size": size([10, 10], [16, 13]) } },
+      { color: c.quietLabel, halo, layout: { "text-size": size([10, 10], [16, 13]) } },
       { minzoom: 10 },
     ),
+    ...(more?.sights ?? []),
     place(
       "small-place-name",
       ["suburb", "quarter", "neighbourhood", "hamlet", "isolated_dwelling", "island", "islet"],
       { "text-size": size([11, 10], [16, 14]) },
-      { minzoom: 11, maxzoom: 17 },
+      { minzoom: 11 - sooner, maxzoom: 17 },
       c.quietLabel,
     ),
     place(
       "village-name",
       ["village"],
       { "text-size": size([10, 10], [15, 15]) },
-      { minzoom: 10, maxzoom: 17 },
+      { minzoom: 10 - sooner, maxzoom: 17 },
     ),
     place(
       "town-name",
       ["town", "borough"],
       { "text-size": size([7, 10], [14, 17]) },
-      { minzoom: 7, maxzoom: 16 },
+      { minzoom: 7 - sooner, maxzoom: 16 },
     ),
     place(
       "state-name",
@@ -611,7 +586,7 @@ function pinLayers(c: Palette, textScale: number): LayerSpecification[] {
 
 /** The whole map for a scene. */
 export function buildStyle(
-  { colors, textScale, hasData, areas, pins, chosen }: Scene,
+  { colors, streets, textScale, hasData, areas, pins, chosen }: Scene,
   round = 0,
 ): StyleSpecification {
   return {
@@ -640,9 +615,9 @@ export function buildStyle(
         layout: { "line-join": "round" },
         paint: { "line-color": colors.shore, "line-width": 1 },
       },
-      ...(hasData ? groundLayers(colors) : []),
+      ...(hasData ? groundLayers(colors, streets) : []),
       ...areaLayers(colors, textScale).slice(0, 1),
-      ...(hasData ? nameLayers(colors, textScale) : []),
+      ...(hasData ? nameLayers(colors, streets, textScale) : []),
       ...areaLayers(colors, textScale).slice(1),
       ...pinLayers(colors, textScale),
     ],
