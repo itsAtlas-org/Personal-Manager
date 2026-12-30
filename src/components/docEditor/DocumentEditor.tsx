@@ -370,7 +370,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           <DocumentFacts session={session} cursor={cursor} />
         </div>
         <div className="flex shrink-0 items-center gap-2" data-help="document-editor-markdown">
-          {!session.elsewhere && (
+          {!session.elsewhere && !session.onlyText && (
             <>
               <span id={`${titleId}-md`} className="text-sm text-ink3">
                 Markdown
@@ -401,9 +401,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       {/* The text takes what is left and scrolls. In a window too small for that this scrolls instead,
           with room kept for the text, so the title and Save are always in view. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {session.plainOnly && (
+        {(session.plainOnly ?? session.note) && (
           <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink3">
-            {session.plainOnly}
+            {session.plainOnly ?? session.note}
           </p>
         )}
 
@@ -424,7 +424,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             <PlainDocEditor
               ref={plain}
               session={session}
-              label={`${title}, as Markdown`}
+              label={session.onlyText ? title : `${title}, as Markdown`}
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={toggleLink}
@@ -469,6 +469,20 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                       onClick={() => (session.dirty() ? setReloading(true) : void session.reload())}
                     >
                       Reload…
+                    </Button>
+                  )}
+                  {warning.kind === "refused" && warning.because === "looks_different" && (
+                    <Button variant="secondary" size="xs" onClick={() => void session.save(true)}>
+                      Save anyway
+                    </Button>
+                  )}
+                  {warning.kind === "refused" && warning.because === "needs_permission" && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => void session.allowAndSave()}
+                    >
+                      Ask, then save
                     </Button>
                   )}
                   {warning.kind === "misread" && (
@@ -563,6 +577,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         <div className="min-w-0 flex-1 basis-80">
           <EditorToolbar
             ref={toolbar}
+            onlyText={session.onlyText}
             now={now}
             linking={linking}
             finding={search != null}

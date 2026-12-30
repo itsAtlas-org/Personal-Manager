@@ -286,3 +286,103 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A Word file or a Google Doc in the document editor. Its own sizes are in `em` on the blocks; these are
+   the styles Markdown has no block for, and what PM keeps but can't edit. */
+.pm-doc-page .pm-doc-is-title {
+  font-family: var(--head);
+  font-size: 1.75em;
+  line-height: 1.2;
+}
+.pm-doc-page .pm-doc-is-subtitle {
+  font-size: 1.2em;
+  color: var(--ink2);
+}
+.pm-doc-page .pm-doc-is-caption {
+  font-size: 0.85em;
+  color: var(--ink2);
+}
+.pm-doc-page .pm-doc-is-quote {
+  font-style: italic;
+}
+.pm-doc-page .pm-doc-is-code {
+  margin: 0;
+  padding: 0 0.5rem;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+.pm-doc-page .pm-text-colour:is(h1, h2, h3, h4, h5, h6, p) {
+  color: color-mix(in oklab, var(--pm-words) 60%, var(--ink));
+}
+:root[data-contrast="high"] .pm-doc-page .pm-text-colour:is(h1, h2, h3, h4, h5, h6, p) {
+  color: color-mix(in oklab, var(--pm-words) 35%, var(--ink));
+}
+.pm-doc-page :is(td, th).pm-highlight {
+  border-radius: 0;
+}
+/* The number of a heading, or of a paragraph in a cell: the file's own, not text. */
+.pm-doc-page [data-marker]:not(.pm-doc-new-item)::before,
+.pm-doc-page .pm-doc-new-item::after {
+  content: attr(data-marker);
+  margin-right: 0.5em;
+  color: var(--ink2);
+}
+/* An item that only holds deeper ones. */
+.pm-doc-page li:has(> .pm-doc-item > :is(ul, ol):first-child) {
+  list-style: none;
+}
+.pm-doc-kept {
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--ink2);
+  white-space: pre-line;
+}
+img.pm-doc-kept {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  background: transparent;
+}
+.pm-doc-kept-note {
+  vertical-align: super;
+  font-size: 0.75em;
+}
+:is(.pm-doc-kept-picture, .pm-doc-kept-box, .pm-doc-kept-table):not(img) {
+  padding: 0.125rem 0.5rem;
+  border: 1px dashed var(--ink4);
+}
+.pm-doc-kept-page {
+  display: block;
+  border-top: 1px dashed var(--ink4);
+  background: transparent;
+  font-size: 0.75rem;
+  text-align: center;
+}
+.pm-doc-kept-rule {
+  display: block;
+  height: 0;
+  margin: 0.75rem 0;
+  border-top: 1px solid var(--ink4);
+}
+.pm-doc-kept-block {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--ink4);
+  border-radius: var(--radius-sm);
+  color: var(--ink2);
+  font-size: 0.875rem;
+}
+.pm-doc-kept-block > p {
+  margin: 0;
+}
+.pm-doc-kept-block.pm-doc-kept-tab {
+  border: 0;
+  border-bottom: 1px solid var(--ink4);
+  border-radius: 0;
+  font-family: var(--head);
+  font-weight: 600;
+}
+.pm-doc-page :is(.pm-doc-kept, .pm-doc-kept-block).ProseMirror-selectednode {
+  outline: 2px solid var(--accent-text);
+}

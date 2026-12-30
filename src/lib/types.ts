@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { EditBlock } from "./docEditor/connectedTypes";
+import type { Picture } from "./docView";
+
 export interface Conversation {
   id: number;
   title: string;
@@ -1221,6 +1224,15 @@ export interface Document {
 export interface DocumentEditPolicy {
   mode: "in_place" | "copy_only" | "none";
   reason: string;
+  /** A connected document, edited where it lives: `openConnectedDocument` opens it. */
+  elsewhere?: DocumentElsewhere;
+}
+
+export interface DocumentElsewhere {
+  kind: "word" | "google_doc" | "markdown" | "text";
+  home: "computer" | "google_drive" | "one_drive";
+  /** PM may change files there. If not, `allowConnectedEditing` asks Google or Microsoft first. */
+  allowed: boolean;
 }
 
 /** What the document editor opens with. */
@@ -1255,7 +1267,13 @@ export type DocumentRefusal =
   /** The policy says no; `message` is its reason. */
   | "not_editable"
   /** The document has been deleted. Save as keeps the text. */
-  | "gone";
+  | "gone"
+  /** A connected document: Google or Microsoft hasn't let PM change files yet. */
+  | "needs_permission"
+  /** Another app on this computer has the file open. */
+  | "open_elsewhere"
+  /** Some of it can't look in the file as it does in the editor. Saving with `anyway` does it. */
+  | "looks_different";
 
 /** What `saveDocumentText` and `createDocument` came to. `message` is ready to show. A failure
  *  part-way is a rejection instead, and its words say what state it left. */
@@ -1269,6 +1287,37 @@ export type DocumentWrite =
       changed: boolean;
       /** A copy whose original had been deleted by the time it was made. */
       original_gone: boolean;
+    }
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** A connected document for the editor, as it is where it lives. */
+export interface ConnectedOpened {
+  kind: DocumentElsewhere["kind"];
+  /** Names exactly what was opened. A save sends it back, and is refused when the file is another now. */
+  mark: string;
+  /** The text of a Markdown or text file. */
+  body: string | null;
+  /** The blocks of a Word file or a Google Doc (`sidecar/pm_edit.py`). */
+  page: { blocks: EditBlock[]; pictures: Picture[]; tracked?: boolean } | null;
+}
+
+export type ConnectedOpen =
+  | ({ status: "open"; title: string; policy: DocumentEditPolicy } & ConnectedOpened)
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
+export type ConnectedChange =
+  { kind: "text"; text: string } | { kind: "page"; was: EditBlock[]; now: EditBlock[] };
+
+export type ConnectedWrite =
+  | {
+      status: "saved";
+      document: Document;
+      /** The file as it is now: what the next save is made on. */
+      opened: ConnectedOpened;
+      changed: boolean;
+      came_back_different: boolean;
+      /** Search has the new text. Otherwise the next sync brings it. */
+      indexed: boolean;
     }
   | { status: "refused"; because: DocumentRefusal; message: string };
 

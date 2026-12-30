@@ -51,8 +51,9 @@ describe("GoogleCredentialBlock", () => {
     expect(link.getAttribute("href")).toBe(
       "https://console.cloud.google.com/apis/library/people.googleapis.com",
     );
-    // Beside the three it already named.
-    for (const name of ["Google Drive API", "Google Calendar API", "Google Sheets API"]) {
+    // Beside the others.
+    for (const api of ["Drive", "Calendar", "Sheets", "Docs"]) {
+      const name = `Google ${api} API`;
       expect(screen.getByRole("link", { name })).toBeTruthy();
     }
   });

@@ -44,6 +44,7 @@ mod cloud_sync;
 mod commands;
 mod commands_dev;
 mod components;
+mod connected_edit;
 mod connector_sync;
 mod connector_text;
 mod contacts_accounts;
@@ -3097,6 +3098,9 @@ pub fn run() {
             commands::document_locations,
             commands::read_document_image,
             commands::view_document,
+            commands::allow_connected_editing,
+            commands::open_connected_document,
+            commands::save_connected_document,
             commands::view_document_pages,
             commands::close_document_view,
             commands::open_url,

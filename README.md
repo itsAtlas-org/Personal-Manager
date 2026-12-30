@@ -45,7 +45,8 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
 - **Index your cloud and your computer without copying a thing.** Connect Google Drive,
   OneDrive, or a folder on your own machine and PM indexes what's inside so it turns up in
   search — reading each file only to index it, never importing the bytes. Local folders stay
-  live: edit a file and it re-indexes within seconds.
+  live: edit a file and it re-indexes within seconds. Word files, Google Docs and text files can be
+  edited in PM and are saved back where they live, once you allow it for the account.
 - **Grounded answers, with citations.** Ask a question and get an answer drawn from your own
   material, each source cited. Retrieval blends meaning and keywords — and works in
   non-space-separated scripts like Chinese and Japanese — so the right passage surfaces even
@@ -369,7 +370,7 @@ the contacts of a Microsoft account you link for People, the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
 area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
 place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect
-(Google Drive, Google Sheets, OneDrive), and encrypted backups to your
+(Google Drive, Google Sheets, OneDrive), the documents there that you edit in PM, and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the
 network only if you choose a network folder). Nothing else leaves the machine from PM itself: it
 has no telemetry, analytics, or crash reporting, and it switches off the usage reporting of the

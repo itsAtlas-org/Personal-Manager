@@ -161,6 +161,7 @@ pub fn set_state(conn: &Connection, email: &str, state: &str) -> Result<()> {
 /// live refresh token with no row naming it, which no later disconnect or wipe could find.
 pub fn forget_account(conn: &Connection, email: &str) -> Result<()> {
     secrets::clear_microsoft_token_for(&account_token_key(email))?;
+    crate::connected_edit::set_allowed(conn, &account_token_key(email), false)?;
     // Through the places, never the document's own column: a file PM can still reach somewhere else
     // stays reachable, and the account coming back finds these unreachable and clears them.
     crate::locations::set_source_state(

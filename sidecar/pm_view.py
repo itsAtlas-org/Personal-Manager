@@ -460,11 +460,13 @@ def _bullet(text, depth):
     return ("•", "◦", "▪")[depth % 3]
 
 
+# What stands between a paragraph and its runs without changing how they look: accepted changes,
+# tags, and the direction of a stretch of text.
+_RUN_WRAPPERS = tuple(W + t for t in ("ins", "moveTo", "smartTag", "customXml", "bdo", "dir"))
+
+
 class _Word:
     def __init__(self, path):
-        from defusedxml import ElementTree
-
-        self.parse_xml = ElementTree.fromstring
         self.zip = zipfile.ZipFile(path)
         self.names = set(self.zip.namelist())
         self.pictures = _Pictures()
@@ -482,6 +484,12 @@ class _Word:
         self.folder = folder
         self.notes = []
         self.note_texts = {}
+
+    @staticmethod
+    def parse_xml(raw):
+        from defusedxml import ElementTree
+
+        return ElementTree.fromstring(raw)
 
     def _main_part(self):
         for target, kind in self._rels("").values():
@@ -586,7 +594,9 @@ class _Word:
                 out.extend(self._blocks(el, depth + 1))
         return out
 
-    def _paragraph(self, el, depth):
+    def _about(self, el):
+        """What is said of a paragraph as a whole: its block, still without text, what its runs
+        start from, and every fact of it."""
         self.blocks_left -= 1
         ppr = el.find(W + "pPr")
         style_id = _val(ppr, "pStyle") or getattr(self, "default_style", None)
@@ -614,7 +624,10 @@ class _Word:
         _put(block, "li", listed)
         for key in ("a", "in", "fi", "sb", "sa", "lh", "bg"):
             _put(block, key, facts.get(key))
-        # How big a heading's letters are is the style's to say, so runs state only what differs.
+        return block, runs, facts
+
+    def _paragraph(self, el, depth):
+        block, runs, facts = self._about(el)
         after = []  # what a paragraph holds but can't draw in its line: text boxes
         out_runs = self._runs(el, runs, None, after, depth)
         block["r"] = self._joined(out_runs)
@@ -678,7 +691,7 @@ class _Word:
                 inner = el.find(W + "sdtContent")
                 if inner is not None:
                     out.extend(self._runs(inner, base, href, after, depth))
-            elif tag in (W + "ins", W + "moveTo", W + "smartTag", W + "customXml"):
+            elif tag in _RUN_WRAPPERS:
                 out.extend(self._runs(el, base, href, after, depth))
             elif tag in (M + "oMath", M + "oMathPara"):
                 text = _clean("".join(t.text or "" for t in el.iter(M + "t")))
@@ -686,12 +699,16 @@ class _Word:
                     out.append({"x": text, "i": True})
         return out
 
-    def _run(self, el, base, href, after, depth):
-        rpr = el.find(W + "rPr")
+    def _run_look(self, rpr, base):
+        """What a run looks like: what its paragraph gives it, its own style, then its own facts."""
         facts = dict(base)
         for style in self._chain(_val(rpr, "rStyle")):
             facts.update(style["run"])
         facts.update(_run_facts(rpr))
+        return facts
+
+    def _run(self, el, base, href, after, depth):
+        facts = self._run_look(el.find(W + "rPr"), base)
         if facts.pop("gone", None):
             return []
         caps = facts.pop("caps", None)
@@ -814,6 +831,7 @@ class _Word:
                 self.para_base = {**self.doc_para, **facts["para"]}
                 self.run_base = {**self.doc_run, **facts["run"]}
                 cell = {"b": self._blocks(tc, depth + 1)}
+                self._seen(tc, cell)
                 if span > 1:
                     cell["cs"] = span
                 _put(cell, "bg", _shade(tcpr) or facts["bg"])
@@ -825,6 +843,7 @@ class _Word:
                     open_cells.pop(column, None)
                 column += span
             row = {"c": cells}
+            self._seen(tr, row)
             _put(row, "h", _on(tr.find(W + "trPr"), "tblHeader"))
             rows.append(row)
         if not rows:
@@ -834,6 +853,10 @@ class _Word:
         _put(table, "plain", line is None)
         _put(table, "line", line)
         return table
+
+    def _seen(self, el, shown):
+        """Called with each row and cell of a table and what is shown for it. The editor
+        (`pm_edit_word`) gives them their numbers here."""
 
     def _rows(self, el):
         for child in el:

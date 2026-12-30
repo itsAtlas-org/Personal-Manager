@@ -42,8 +42,13 @@ pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 /// A Drive consent's `include_granted_scopes=true` ([`merges_granted_scopes`]) unions it onto the
 /// account's existing Drive grant.
 pub const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets.readonly";
+/// Reading and changing the files in Drive, for the document editor (`crate::connected_edit`): Google has
+/// no narrower scope that reaches a file PM didn't make, and the Docs API takes this one too. Asked for
+/// on the first Edit of a file in an account ([`drive_editing_scopes`]), never by a connect. Holding it is
+/// not enough to change anything: the person's own yes has to be there as well.
+pub const DRIVE_EDIT_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 /// The Drive **write** scope, least-privilege, granted just for encrypted backup (PM's other Google
-/// write scopes are [`CALENDAR_EVENTS_SCOPE`] and [`CONTACTS_SCOPE`]). `drive.file` can create and manage only
+/// write scopes are [`DRIVE_EDIT_SCOPE`], [`CALENDAR_EVENTS_SCOPE`] and [`CONTACTS_SCOPE`]). `drive.file` can create and manage only
 /// files/folders the app itself created (PM's "Personal Manager Backups" folder and its `.pmbackup`
 /// archives); it can never touch the user's other Drive content. Requested via a dedicated
 /// re-consent (the connector scopes are read-only), which UNIONS it with any existing
@@ -92,6 +97,11 @@ pub fn calendar_editing_scopes() -> String {
     format!("{CALENDAR_SCOPE} {CALENDAR_EVENTS_SCOPE}")
 }
 
+/// The scope set of the first Edit in a Drive account: what a connect asks, and to change files.
+pub fn drive_editing_scopes() -> String {
+    format!("{DRIVE_SCOPE} {SHEETS_SCOPE} {DRIVE_EDIT_SCOPE}")
+}
+
 /// The scope set of a Contacts link: read-only, plus the address and `openid` scopes that say which
 /// account signed in. Contacts consents never ask Google to fold in earlier grants
 /// ([`merges_granted_scopes`]), so each states everything it needs.
@@ -127,10 +137,17 @@ pub fn scope_set_has(scopes: &str, wanted: &str) -> bool {
 }
 
 /// The scopes whose consents ask Google to fold the account's earlier grants into the new token
-/// (`include_granted_scopes=true`): Drive, Sheets and `drive.file`. A backup's `drive.file` must land
-/// on the same token as the Drive connector's read scopes, because both use one keychain key.
+/// (`include_granted_scopes=true`): Drive, Sheets, `drive.file` and Drive's editing. A backup's
+/// `drive.file` and the editor's scope must land on the same token as the Drive connector's read scopes,
+/// because all of them use one keychain key. So a Drive connect can come back holding the editing scope
+/// from before, which is why the editor asks for the person's own yes too (`connected_edit::allowed`).
 /// Anything not named here states its whole scope set instead.
-const MERGING_SCOPES: [&str; 3] = [DRIVE_SCOPE, SHEETS_SCOPE, DRIVE_FILE_SCOPE];
+const MERGING_SCOPES: [&str; 4] = [
+    DRIVE_SCOPE,
+    SHEETS_SCOPE,
+    DRIVE_FILE_SCOPE,
+    DRIVE_EDIT_SCOPE,
+];
 
 /// Whether a consent for `scope` asks Google to fold the account's earlier grants into the new token
 /// (`include_granted_scopes=true`): only when every scope it asks for is on [`MERGING_SCOPES`]. Google
@@ -604,6 +621,19 @@ where
     F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
 {
     authorized_send_with(client, token_key, SendPolicy::BACKGROUND, build).await
+}
+
+/// Whether `url` is an address of Google's own API: where an upload is told to go comes out of an answer.
+pub(crate) fn is_google_api_url(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.host_str().is_some_and(|h| {
+                h.eq_ignore_ascii_case("www.googleapis.com")
+                    || h.to_ascii_lowercase().ends_with(".googleapis.com")
+            })
+    })
 }
 
 /// How an authorised send waits out a 429.
