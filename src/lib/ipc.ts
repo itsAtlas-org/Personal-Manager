@@ -2973,6 +2973,10 @@ export const readDocumentImage = (docId: number) =>
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 
+/** Stop waiting for a browser sign-in (`SignInPage.id`): the page's link no longer works, and whatever
+ *  started it ends as cancelled. */
+export const cancelSignIn = (id: number) => invoke<void>("cancel_sign_in", { id });
+
 /** A browser sign-in started (Google, Microsoft or Proton): PM opened, or couldn't open, the default
  *  browser on its page, and offers the link while it waits. */
 export const onSignInOpened = (handler: (page: SignInPage) => void): Promise<UnlistenFn> =>
