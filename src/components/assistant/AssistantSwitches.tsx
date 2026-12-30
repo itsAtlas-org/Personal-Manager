@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The assistant's switches (#1441) and its choice about small changes (#1445), at the top of its tab. This is the one place that says what the
+// The assistant's switches (#1441) and its choice about small changes (#1445), first on its page. This is the one place that says what the
 // assistant reads and where that may go, contacts included, so the words beside the switches are the
 // notice Atlas asked for (29-12-2026) and stay on screen, on or off.
 
 import { useFocusReplies, writeFocusReplies, type FocusReplies } from "../../lib/focusPrefs";
 import type { AssistantSwitches as Switches } from "../../lib/types";
-import { Card, Explain, SegmentedControl, SettingRow, Toggle } from "../ui";
+import { Explain, SegmentedControl, SettingRow, Toggle } from "../ui";
 
 const SMALL: { value: "ask" | "at_once"; label: string }[] = [
   { value: "ask", label: "Ask first" },
@@ -38,10 +38,7 @@ export function AssistantSwitches({
   const replies = useFocusReplies();
   const waiting = busy || switches === null;
   return (
-    <Card
-      className="grid gap-x-10 gap-y-4 p-4 @[44rem]:grid-cols-[3fr_2fr]"
-      data-help="assistant-switches"
-    >
+    <div className="mt-3 grid gap-5" data-help="assistant-switches">
       <SettingRow
         label="Assistant"
         spacing="none"
@@ -158,6 +155,6 @@ export function AssistantSwitches({
           />
         )}
       </SettingRow>
-    </Card>
+    </div>
   );
 }

@@ -6110,7 +6110,7 @@ export interface DayPlan extends DayPlanLists {
   cost_usd: number | null;
 }
 
-/** The "Daily plan" part of the Assistant tab. */
+/** The "Daily plan" part of the Assistant page in Settings. */
 export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;

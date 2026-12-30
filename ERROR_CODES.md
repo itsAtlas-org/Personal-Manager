@@ -56,8 +56,8 @@ itself: quote it, with the mod's name, when you report a problem with a mod.
 Ranges: `1xxx` the call itself · `2xxx` permission · `3xxx` limits · `4xxx` the data · `5xxx` the
 state of PM or the mod · `6xxx` the network · `9xxx` PM's own failure.
 
-Twenty-four surfaces are experimental: the AI, network and key calls (`ai.complete`, `net.fetch`,
-`secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
+Twenty-five surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
+`net.fetch`, `secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
 (`calendar.agenda`) and its sync event (`calendar.synced`), the map's calls (`map.status`,
 `map.tile`, `ui.openMapData`) and its event (`map.changed`), and the calls for the people on it
 (`people.places`, `people.done`, `ui.openPerson`) and their events (`people.changed`, `map.showPlace`),

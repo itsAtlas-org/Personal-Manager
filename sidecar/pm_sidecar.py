@@ -243,7 +243,9 @@ def _release_free_memory():
 
 # Handlers heavy enough to be worth a trim once they return — the ones that run a model or hold a
 # whole file in memory. Everything else returns promptly to a small steady state on its own.
-_TRIM_AFTER = frozenset({"embed", "rerank", "convert", "analyze_image", "analyze_spreadsheet"})
+_TRIM_AFTER = frozenset(
+    {"embed", "rerank", "convert", "analyze_image", "analyze_spreadsheet", "view", "view_pages"}
+)
 
 
 # The session posture both ONNX models are built with. PM sets these two of fastembed's knobs
@@ -1300,6 +1302,19 @@ _PHOTO_FORMATS = {
 _ANY_PHOTO_FORMAT = tuple(dict.fromkeys(f for own in _PHOTO_FORMATS.values() for f in own))
 
 
+def _register_heif():
+    """Teaches Pillow to open HEIC, once, where pi-heif is there (the optional OCR component)."""
+    global _heif_registered
+    if not _heif_registered:
+        try:
+            from pi_heif import register_heif_opener
+
+            register_heif_opener()
+        except Exception:
+            pass  # pi-heif absent → HEIC won't open (Pillow knows no "HEIF"), the rest still do
+        _heif_registered = True
+
+
 def _open_image(path):
     """Open a photo with Pillow, ONLY as a photo format (see `_PHOTO_FORMATS`), the one its
     extension names first, registering the HEIC opener if pi-heif is available. Pillow is already
@@ -1313,17 +1328,9 @@ def _open_image(path):
     A venv still holding the old pillow-heif is not read here — changing the pins changes the
     component's stamp, so PM reports photo OCR as not installed until it is re-added.
     """
-    global _heif_registered
     from PIL import Image
 
-    if not _heif_registered:
-        try:
-            from pi_heif import register_heif_opener
-
-            register_heif_opener()
-        except Exception:
-            pass  # pi-heif absent → HEIC won't open (Pillow knows no "HEIF"), the rest still do
-        _heif_registered = True
+    _register_heif()
     # Every plugin's opener registered (Pillow loads WEBP's lazily), so a format missing from OPEN
     # now is one Pillow cannot open at all: HEIF without pi-heif.
     Image.init()
@@ -1845,6 +1852,30 @@ def do_analyze_spreadsheet(params):
     return {"sheets": sheets, "row_cap": SPREADSHEET_ROW_CAP}
 
 
+def do_view(params):
+    """One file, formatted, for the document reader (`pm_view`). Nothing of it is indexed."""
+    import pm_view
+
+    path = params["path"]
+    ext = (params.get("ext") or "").lower().lstrip(".")
+    _guard_file_size(path)
+    if str(path).lower().endswith(ZIP_CONTAINER_EXTS):
+        _guard_archive_inflation(path)
+    if ext in pm_view.PICTURE_EXTS:
+        _register_heif()
+    return pm_view.view(path, ext, _csv_encoding)
+
+
+def do_view_pages(params):
+    """Pages of a PDF as pictures, `width` pixels wide, with their words and links."""
+    import pm_view
+
+    _guard_file_size(params["path"])
+    return pm_view.view_pdf_pages(
+        params["path"], params.get("pages") or [], params.get("width") or 1000
+    )
+
+
 def do_net_selftest(_params):
     """Dev-only network-block probe (issue #286): report whether the OS refused (1) a direct
     outbound TCP socket and (2) out-of-process DNS resolution.
@@ -1972,6 +2003,8 @@ HANDLERS = {
     "rerank": do_rerank,
     "analyze_image": do_analyze_image,
     "analyze_spreadsheet": do_analyze_spreadsheet,
+    "view": do_view,
+    "view_pages": do_view_pages,
 }
 
 # The probes are unlocked only for debug builds (Rust sets PM_SIDECAR_DEV=1 there, never in

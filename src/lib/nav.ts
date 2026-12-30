@@ -44,7 +44,6 @@ export type CoreView =
   | "focus"
   | "project"
   | "chat"
-  | "assistant"
   | "calendar"
   | "mail"
   | "people"
@@ -144,15 +143,6 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     label: "Chats",
     source: "core",
     helpId: "nav-chat",
-    hideable: true,
-    defaultShown: always,
-  },
-  // The assistant's own tab (#1440), at every Depth and whether it is on or off: its switch is in it.
-  {
-    id: "assistant",
-    label: "Assistant",
-    source: "core",
-    helpId: "nav-assistant",
     hideable: true,
     defaultShown: always,
   },

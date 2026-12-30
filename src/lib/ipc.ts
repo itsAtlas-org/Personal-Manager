@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
@@ -1100,9 +1101,13 @@ export const documentEditText = (docId: number) =>
   invoke<DocumentEdit>("document_edit_text", { docId });
 
 /** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
- *  the last save answered with. */
-export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
-  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+ *  the last save answered with. `title` renames it; null leaves the title it has. */
+export const saveDocumentText = (
+  docId: number,
+  baseHash: string,
+  text: string,
+  title: string | null = null,
+) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
@@ -3036,6 +3041,17 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
+ *  No view when it has no file, or one PM only takes the text of. */
+export const viewDocument = (docId: number) => invoke<DocumentView>("view_document", { docId });
+
+/** Pages of the PDF that `viewDocument` opened, drawn `width` pixels wide. */
+export const viewDocumentPages = (docId: number, pages: number[], width: number) =>
+  invoke<{ pages: PageDrawn[] }>("view_document_pages", { docId, pages, width });
+
+/** Let go of the file `viewDocument` opened: the reader was closed. */
+export const closeDocumentView = () => invoke<void>("close_document_view");
 
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */

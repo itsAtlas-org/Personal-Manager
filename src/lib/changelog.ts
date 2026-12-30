@@ -41,11 +41,83 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.346.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The assistant uses the documents you watch when you ask it something in Focus. Ask what is new in them, or name one of them and a day, and it answers from its entries. Before, it only saw them once a day, with your plan.",
+      "This takes no extra calls to the AI model. Chats don't get these entries.",
+    ],
+  },
+  {
+    version: "3.345.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents have the formatting you know from Google Docs and Word: underline, highlight, text colour, sub and superscript, alignment, and headings from 1 to 6. The buttons are at the bottom of the document, and Clear formatting takes it all off again.",
+      "Colours can be read in every look PM has. Copy the text to another app and it takes the exact colours along.",
+      "Find and replace: press Ctrl+F (⌘F) in a document. Undo takes a replace back.",
+      "The top of a document says how many words it has, and how many you selected.",
+      "All of it works in the Markdown view too.",
+    ],
+  },
+  {
+    version: "3.344.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents open looking like the file they are. Word files and Google Docs keep their headings, lists, tables and pictures, PDFs show their pages, presentations their slides, spreadsheets their cells, and photos are shown as photos. Text is one press away.",
+      "Zoom with − and + above the document, or hold Ctrl (⌘ on a Mac) and scroll. The window button beside the title opens the document in a large window.",
+      "The author, the dates and everything else PM knows about a document are now behind the ⓘ button, so the document has the whole height.",
+      "PM reads the file again each time you open it, from this computer, Google Drive or OneDrive, and keeps no copy of it.",
+    ],
+  },
+  {
+    version: "3.343.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "You can leave News while a briefing is being written. PM keeps the answer, and the briefing is there when you open News again, unless PM was closed or locked in between.",
+      "News is version 1.4.0.",
+    ],
+  },
+  {
+    version: "3.342.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Watching a document costs less. PM still asks once an hour, but only whether the document changed, and downloads it when it did. For a document that changes once a day, that is one download a day instead of 24. The AI model never took part in these checks.",
+      "The work log on the Dev tab is read the same way.",
+    ],
+  },
+  {
+    version: "3.341.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Assistant tab moved into Settings, under AI: its switches, the daily plan, what waits for your yes, what it changed and what apps asked it. You still talk to it in the box on Focus.",
+    ],
+  },
+  {
+    version: "3.340.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM's assistant gives one finished answer when another app asks it something: no corrections in the middle, no missing names, planned days as a range, and only what was asked for.",
+      "Ask a chat or the Focus box what is on this week, and events that are over stay out. The next question no longer takes back what PM just told you.",
+      "“What is the most important thing I have to get done” now looks at every open task.",
+      "With web on Auto, a chat searches for trains, flights and the weather, and tells you how to have it search when it didn't.",
+    ],
+  },
+  {
     version: "3.339.0-alpha",
     date: "2026-12-30",
     highlights: [
       "Speak instead of typing on the Pinboard too: with Voice on, the microphone is on its notes, titles, lists and timelines, and Ctrl+Shift+D (⌘⇧D on a Mac) works there. PM listens and hands the Pinboard the words, never the sound.",
       "In a small note the text now makes room for the microphone instead of running under it.",
+    ],
+  },
+  {
+    version: "3.338.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "New document has everything in one window. Click its title to change it, choose the project beside it, and press Save. There is no second window to go through.",
+      "The top of a document says who wrote it, when it was made and when it was last edited. What you write in PM is by You, where it used to say Unknown.",
+      "The buttons are at the bottom, beside Close and Save: undo and redo, headings, bold, lists, checklists, links, tables and the rest.",
+      "The Markdown view has the same buttons and shortcuts. Enter goes on with a list, Tab moves an item in, and Table lets you choose its size.",
     ],
   },
   {

@@ -5,7 +5,14 @@
 // when the source knows nothing (#701).
 
 import { describe, expect, it } from "vitest";
-import { SOURCE_FACT_KEYS, sourceFactValue, sourceFacts, UNKNOWN } from "./sourceFacts";
+import {
+  knownFacts,
+  SOURCE_FACT_KEYS,
+  sourceFactValue,
+  sourceFacts,
+  UNKNOWN,
+  YOU,
+} from "./sourceFacts";
 import type { Document } from "./types";
 
 function doc(over: Partial<Document> = {}): Document {
@@ -40,6 +47,45 @@ function doc(over: Partial<Document> = {}): Document {
     ...over,
   };
 }
+
+describe("what PM knows itself", () => {
+  const MADE = "2026-07-30T09:00:00Z";
+  const EDITED = "2026-08-02T10:00:00Z";
+
+  it("says who wrote a document in PM, and when", () => {
+    expect(knownFacts(doc({ source_id: "doc:1" }))).toEqual({
+      author: YOU,
+      modifiedBy: YOU,
+      created: MADE,
+      updated: MADE,
+      size: 100,
+    });
+    expect(knownFacts(doc({ source_id: "doc:1", pm_refreshed_at: EDITED })).updated).toBe(EDITED);
+    expect(knownFacts(doc({ source_id: "note:4" })).author).toBe(YOU);
+  });
+
+  it("has the dates of a saved chat or a mod's document, and no author", () => {
+    for (const source_id of ["note:chat-3", "mod:atlas.example:1"]) {
+      expect(knownFacts(doc({ source_id }))).toMatchObject({
+        author: null,
+        modifiedBy: null,
+        created: MADE,
+      });
+    }
+  });
+
+  it("says who changed an added file last once it was edited here, and not who wrote it", () => {
+    const facts = knownFacts(
+      doc({ source_author: "Jane Okafor", source_modified_at: MADE, pm_refreshed_at: EDITED }),
+    );
+    expect(facts).toMatchObject({ author: "Jane Okafor", modifiedBy: YOU, updated: EDITED });
+  });
+
+  it("never takes a connected file for the person's own", () => {
+    const facts = knownFacts(doc({ source_type: "index_only", pm_refreshed_at: EDITED }));
+    expect(facts).toMatchObject({ author: null, modifiedBy: null, updated: null });
+  });
+});
 
 describe("sourceFacts", () => {
   it("renders what the provider said", () => {

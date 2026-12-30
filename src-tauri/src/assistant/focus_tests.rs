@@ -429,6 +429,30 @@ fn a_link_stands_behind_what_it_is_about() {
             "Send the budget [T1].\nSend the budget first.",
         ),
         ("[see below] 1 thing", "[see below] 1 thing"),
+        // Ids used as names inside a sentence.
+        (
+            "In the week, only [T1] and [T2] are due.",
+            "In the week, only \"Send the budget\" [T1] and \"Call the plumber\" [T2] are due.",
+        ),
+        (
+            "Late are both [T1, T2] now.",
+            "Late are both \"Send the budget\", \"Call the plumber\" [T1, T2] now.",
+        ),
+        (
+            "[T1] is due today.",
+            "\"Send the budget\" [T1] is due today.",
+        ),
+        ("- [T2]: Friday", "- \"Call the plumber\" [T2]: Friday"),
+        // Named already, and in other words.
+        (
+            "Send the budget is what you planned for [T1].",
+            "Send the budget is what you planned for [T1].",
+        ),
+        (
+            "- [T2] Phone them, due Friday",
+            "- Phone them, due Friday [T2]",
+        ),
+        ("Only [T9] is due.", "Only [T9] is due."),
     ] {
         assert_eq!(ids_behind(written, &refs), wanted);
     }

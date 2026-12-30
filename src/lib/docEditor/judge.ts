@@ -26,7 +26,9 @@ interface Tree {
   ordered?: boolean | null;
   start?: number | null;
   checked?: boolean | null;
-  align?: (string | null)[] | null;
+  align?: (string | null)[] | string | null;
+  tag?: string;
+  colour?: string | null;
   url?: string;
   title?: string | null;
   identifier?: string;
@@ -52,9 +54,13 @@ function readerTree(text: string): Tree {
 const isLink = (mark: string) => /^(?:link |own:)/.test(mark);
 /** `marks` and one more. Of a link inside a link the inner one is what a click opens. */
 const marked = (marks: string[], more: string) => [
-  ...marks.filter((m) => !(isLink(more) && isLink(m))),
+  ...marks.filter((m) => !(isLink(more) && isLink(m)) && kindOf(m) !== kindOf(more)),
   more,
 ];
+/** Of two colours the inner one shows, and words are above the line or under it. */
+const kindOf = (mark: string) =>
+  /^(?:mark|colour)(?=:)|^su[bp]$/.exec(mark)?.[0].replace("p", "b") ?? mark;
+const TAGS: Record<string, string> = { u: "underline", mark: "mark:", span: "colour:" };
 const chars = (text: string, marks: string[]): Char[] =>
   [...text].map((ch) => [ch, [...new Set(marks)].sort().join()]);
 /** What a character is part of: `what` it is, and which one. */
@@ -160,6 +166,11 @@ function readInline(nodes: Tree[], text: string, marks: string[]): Char[] {
         return readInline(kids, text, marked(marks, "em"));
       case "delete":
         return readInline(kids, text, marked(marks, "strike"));
+      case "textTag": {
+        const what = TAGS[n.tag!] ?? n.tag!;
+        const more = what.endsWith(":") ? what + (n.colour ?? "") : what;
+        return readInline(kids, text, marked(marks, more));
+      }
       case "inlineCode":
         return chars(n.value!.replace(/\n/g, " "), marked(marks, "code"));
       case "break":
@@ -204,6 +215,10 @@ function readBlocks(nodes: Tree[], text: string): Seen[] {
         return paragraph(readInline(kids, text, []));
       case "heading":
         return [["h", n.depth!, ...line(readInline(kids, text, []))]];
+      case "sidedBlock": {
+        const [[what, ...rest] = []] = readBlocks(kids, text) as Seen[][];
+        return what ? [[what, `to the ${n.align as string}`, ...rest] as Seen] : [];
+      }
       case "thematicBreak":
         return [["rule"]];
       case "blockquote":
@@ -232,9 +247,10 @@ function readBlocks(nodes: Tree[], text: string): Seen[] {
           ],
         ];
       case "table": {
+        const sides = n.align as (string | null)[];
         const row = (r: Tree): Seen =>
-          n.align!.map((_, c) => line(readInline(r.children?.[c]?.children ?? [], text, [])));
-        return [["table", n.align!.map((a) => a ?? "none"), ...kids.map(row)]];
+          sides.map((_, c) => line(readInline(r.children?.[c]?.children ?? [], text, [])));
+        return [["table", sides.map((a) => a ?? "none"), ...kids.map(row)]];
       }
       case "html":
         // The same tags alone in a paragraph can be that or a block of them.
@@ -304,6 +320,8 @@ function pageInline(block: PMNode, definitions: string[]): Char[] {
         if (m.attrs.kind === "literal") return [];
         return [linkMark(linked(m, i), m.attrs.href as string, m.attrs.title as string | null)];
       }
+      if (m.type.name === "highlight") return [`mark:${(m.attrs.colour as string | null) ?? ""}`];
+      if (m.type.name === "colour") return [`colour:${m.attrs.colour as string}`];
       return m.type.name === "src" || m.type.name === "raw" ? [] : [m.type.name];
     });
   const rawOf = (n: PMNode | undefined) => n?.marks.find((m) => m.type.name === "raw");
@@ -363,11 +381,12 @@ function pageBlocks(
 ): Seen[] {
   return nodes.flatMap((n, i): Seen[] => {
     const words = () => pageInline(n, definitions);
+    const side = n.attrs.align ? [`to the ${n.attrs.align as string}`] : [];
     switch (n.type.name) {
       case "paragraph":
-        return paragraph(words());
+        return paragraph(words()).map(([what, ...rest]) => [what, ...side, ...rest]);
       case "heading":
-        return [["h", n.attrs.level as number, ...line(words())]];
+        return [["h", ...side, n.attrs.level as number, ...line(words())]];
       case "horizontal_rule":
         return [["rule"]];
       case "blockquote":

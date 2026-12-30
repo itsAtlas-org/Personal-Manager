@@ -82,8 +82,15 @@ const BY_KIND: readonly (readonly [begins: string, place: PlaceId])[] = [
 /** Where each help entry's subject is, by the beginning of its id: the longest that fits counts. An empty
  *  place is something with no address of its own, such as the sidebar. */
 const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
-  ["assistant-", "tab/assistant"],
-  ["chats-may-see", "tab/assistant"],
+  ["assistant-", "settings/assistant"],
+  ["assistant-switches", "settings/assistant/sec-assistant-may"],
+  ["assistant-waiting", "settings/assistant/sec-assistant-waiting"],
+  ["assistant-log", "settings/assistant/sec-assistant-log"],
+  ["assistant-apps", "settings/assistant/sec-assistant-apps"],
+  ["assistant-watching", "settings/assistant/sec-assistant-watching"],
+  ["assistant-plan", "settings/assistant/sec-assistant-plan"],
+  ["assistant-reads", "settings/assistant/sec-assistant-reads"],
+  ["chats-may-see", "settings/assistant/sec-assistant-chats"],
   ["nav-mod-tab", "tab/mods"],
   ["mod-", "tab/mods"],
   ["mods-", "tab/mods"],

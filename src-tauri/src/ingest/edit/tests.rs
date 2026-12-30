@@ -174,7 +174,7 @@ impl World {
     }
 
     fn save_by(&self, engine: &Engine, id: i64, base: &str, text: &str) -> Result<DocumentWrite> {
-        answer(save_with(&self.state, engine, id, base, text))
+        answer(save_with(&self.state, engine, id, base, text, None))
     }
 
     /// Open, change to `text`, save.
@@ -973,6 +973,7 @@ fn what_changes_during_the_embedding_is_seen_before_the_write() {
             id,
             &other_base,
             words,
+            None,
         )));
     });
     assert_eq!(
@@ -1878,7 +1879,7 @@ fn a_write_never_sets_the_document_engine_up() {
     let base = world.base(id);
     // The app's own way in, over a state whose engine has never been installed.
     assert_eq!(
-        refused(save_document_text(&world.state, id, &base, NEW)),
+        refused(save_document_text(&world.state, id, &base, NEW, None)),
         RefusedBecause::EngineNotReady
     );
     assert_eq!(
@@ -1993,6 +1994,48 @@ fn a_project_typed_in_another_casing_is_the_same_project() {
     assert_eq!(made.project, "École Atlas");
     assert_eq!(world.header(made.id)["project"], "École Atlas");
     assert_eq!(world.count("entities"), entities, "no second project");
+}
+
+/// A save can give the document another title: its row, its header, and the search index, which holds the
+/// title with each part of the text. A Rebuild reads the same back.
+#[test]
+fn a_save_can_rename() {
+    for (vault, world) in World::both() {
+        let made = world.create("Plan", "Atlas", OLD, None);
+        assert_eq!(made.byte_size, Some(OLD.len() as i64));
+        let rename = |text: &str, title: &str| {
+            let base = world.base(made.id);
+            let engine = Engine::new();
+            answer(save_with(
+                &world.state,
+                &engine,
+                made.id,
+                &base,
+                text,
+                Some(title),
+            ))
+        };
+        let renamed = saved(rename(OLD, " A \"new\"\nplan "));
+        assert_eq!(renamed.title, "A \"new\" plan", "{vault}");
+        assert_eq!(world.header(made.id)["title"], "A \"new\" plan");
+        assert_eq!(world.body(made.id).trim_end(), OLD);
+        assert!(renamed.last_activity >= made.last_activity);
+        // Its own title again, or none, is no change.
+        assert!(!changed(rename(OLD, "A \"new\" plan")));
+        assert!(!changed(rename(OLD, "  ")));
+        assert_eq!(
+            refused(rename(OLD, &"x".repeat(MAX_TITLE_CHARS + 1))),
+            RefusedBecause::TitleTooLong
+        );
+        let both = saved(rename(NEW, "Third"));
+        assert_eq!(
+            (both.title.as_str(), both.byte_size),
+            ("Third", Some(NEW.len() as i64))
+        );
+        let before = world.rebuildable(made.id);
+        world.rebuild(&world.vault_path(made.id), "pass-1");
+        assert_eq!(world.rebuildable(made.id), before, "{vault}");
+    }
 }
 
 #[test]
@@ -2118,6 +2161,13 @@ fn a_new_document_always_has_a_title() {
     assert_eq!(titled(" Mine\n too ", ""), "Mine  too");
     assert_eq!(titled("", "\n\n## The plan\n\nText"), "The plan");
     assert_eq!(titled(" ", "#\n\n  \n"), "Untitled document");
+    // Its words, not how they look.
+    let centred = "<div align=\"center\">\n\n# The <span style=\"color:#c5221f\">red</span> <u>plan</u>\n\n</div>";
+    assert_eq!(titled("", centred), "The red plan");
+    assert_eq!(
+        titled("", "a <b> is no tag of ours"),
+        "a <b> is no tag of ours"
+    );
     assert_eq!(titled("", ""), "Untitled document");
     assert_eq!(titled("", &"x".repeat(500)).chars().count(), 81);
     let most = "é".repeat(MAX_TITLE_CHARS);

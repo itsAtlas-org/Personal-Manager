@@ -445,15 +445,21 @@ impl Reading {
             .max(began.to_owned())
     }
 
+    /// Whether `e` has ended. An all-day one of today is on until the day ends.
+    pub(super) fn is_over(&self, e: &CalendarEvent) -> bool {
+        if e.all_day {
+            let began = clock::zone_date_of(&e.start, self.zone);
+            return self.last_day(e, &began) < self.today;
+        }
+        self.is_past(e.end.as_deref().unwrap_or(&e.start))
+    }
+
     /// One event as the bundle writes it, and the day it is on: its own, or today for one that began
     /// before and still runs.
     pub(super) fn event_line(&self, e: &CalendarEvent, fresh: Fresh) -> (String, String) {
         let began = clock::zone_date_of(&e.start, self.zone);
         let last = self.last_day(e, &began);
-        let over = match e.all_day {
-            true => last < self.today,
-            false => self.is_past(e.end.as_deref().unwrap_or(&e.start)),
-        };
+        let over = self.is_over(e);
         let day = if over {
             began
         } else {
@@ -516,7 +522,12 @@ impl Reading {
                 notes.push("done".into());
             } else {
                 notes.extend(fresh.note());
-                notes.extend(planned.map(|d| format!("planned for {d}")));
+                // With its last day, or work that is going on reads as overdue.
+                let until = briefing::day_of(t.do_end.as_deref());
+                notes.extend(planned.map(|d| match until.filter(|until| *until > d) {
+                    Some(until) => format!("planned for {d} to {until}"),
+                    None => format!("planned for {d}"),
+                }));
                 if planned.zip(due).is_some_and(|(planned, due)| planned > due) {
                     notes.push("planned after its own deadline".into());
                 }

@@ -4,7 +4,7 @@
 // What Markdown has no way to write. The page doesn't take it: it would be there until the next time the
 // document is opened, and gone then.
 
-import type { Mark, MarkType, Node as PMNode } from "prosemirror-model";
+import type { Mark, MarkType, Node as PMNode, ResolvedPos } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 
 import { docSchema as S } from "./schema";
@@ -57,6 +57,13 @@ function keeps(block: PMNode): (readonly Mark[])[] | null {
   return out.some((marks, i) => marks.length < kids[i].marks.length) ? out : null;
 }
 
+/** Whether a paragraph or heading can be set to a side where it stands. In an item the tags would take the
+ *  place of the words its bullet and checkbox go with. */
+export const canTakeSide = ($pos: ResolvedPos): boolean => {
+  for (let d = $pos.depth; d > 0; d--) if ($pos.node(d).type === S.nodes.list_item) return false;
+  return true;
+};
+
 /** The block with only what it can be saved with. */
 export function sayable(block: PMNode): PMNode {
   const cut = !canBreak(block) && block.children.some(isBreak);
@@ -88,6 +95,9 @@ export const onlySayable = new Plugin({
           tr.setNodeAttribute(pos, "checked", null);
         }
         if (!block.isTextblock) return true;
+        if (block.attrs.align && !canTakeSide(state.doc.resolve(pos))) {
+          tr.setNodeAttribute(pos, "align", null);
+        }
         const marks = keeps(block);
         const whole = canBreak(block);
         block.forEach((k, offset, i) => {

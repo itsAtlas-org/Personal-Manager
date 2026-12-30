@@ -70,14 +70,14 @@ export const DO_CHOICES: readonly Choice[] = [
     id: "assistant.suggest",
     label: "Leave suggestions",
     detail:
-      "A new task, another day for one, or that something is finished. Each waits for your yes in the Assistant tab.",
+      "A new task, another day for one, or that something is finished. Each waits for your yes in Settings, under Assistant.",
     on: false,
   },
   {
     id: "tasks.write",
     label: "Add and change tasks",
     detail:
-      "Right away, without asking you. Each change is listed in the Assistant tab, where you can undo it. It can't delete a task. To change one that is there, it needs Tasks above too.",
+      "Right away, without asking you. Each change is listed in Settings, under Assistant, where you can undo it. It can't delete a task. To change one that is there, it needs Tasks above too.",
     on: false,
   },
   {
