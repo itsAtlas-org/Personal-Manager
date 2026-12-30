@@ -3,9 +3,9 @@
 
 //! A message as plain text. Pure: bytes in, text out.
 //!
-//! PM never shows a mail's own page: it reads the text out of it and drops the rest, so nothing in a
-//! mail runs, loads a picture or tells the sender it was opened (INVARIANTS.md I-24, I-47). Text a
-//! page hides from its reader is left out. The addresses its links go to are kept beside the text, each
+//! This is what PM keeps, searches and shows first: the words of a mail and nothing else (INVARIANTS.md
+//! I-47). How it looks is `page.rs`'s, made anew each time it is opened. Text a page hides from its
+//! reader is left out. The addresses its links go to are kept beside the text, each
 //! with the words it stood under, so the reader sees where a link really goes before pressing it.
 
 use mail_parser::decoders::html::html_to_text;
@@ -100,8 +100,8 @@ pub fn header_words(raw: &str) -> String {
         .unwrap_or(line)
 }
 
-/// The text of one part, decoded from how it was sent.
-pub fn text(part: &TextPart, bytes: &[u8]) -> Text {
+/// A part as its sender wrote it, letters for letters: the words, or the page's markup.
+pub fn written(part: &TextPart, bytes: &[u8]) -> Option<String> {
     let token = |s: &str| -> String {
         s.chars()
             .filter(|c| c.is_ascii_alphanumeric() || "-_.:+".contains(*c))
@@ -115,19 +115,29 @@ pub fn text(part: &TextPart, bytes: &[u8]) -> Text {
     )
     .into_bytes();
     mail.extend_from_slice(bytes);
-    let Some(m) = MessageParser::new().parse(&mail) else {
+    let m = MessageParser::new().parse(&mail)?;
+    let body = if part.html {
+        m.body_html(0)
+    } else {
+        m.body_text(0)
+    };
+    Some(body.unwrap_or_default().into_owned())
+}
+
+/// The text of one part, decoded from how it was sent.
+pub fn text(part: &TextPart, bytes: &[u8]) -> Text {
+    let Some(body) = written(part, bytes) else {
         return Text::default();
     };
     if part.html {
-        let page = m.body_html(0).unwrap_or_default();
-        let (seen, links) = visible(&page);
+        let (seen, links) = visible(&body);
         Text {
             text: clean_text(&html_to_text(&seen)),
             links,
         }
     } else {
         Text {
-            text: clean_text(&m.body_text(0).unwrap_or_default()),
+            text: clean_text(&body),
             links: Vec::new(),
         }
     }
@@ -145,7 +155,7 @@ pub fn snippet(text: &str) -> String {
 
 /// Characters that show nothing and can only mislead: the ones that turn text around, and the ones
 /// newsletters pad their preview with.
-fn hides(c: char) -> bool {
+pub(super) fn hides(c: char) -> bool {
     matches!(c,
         '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}'
         | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
@@ -199,7 +209,7 @@ fn clean_text(raw: &str) -> String {
 }
 
 /// Elements with no end tag.
-const VOID: [&str; 14] = [
+pub(super) const VOID: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
     "track", "wbr",
 ];
@@ -287,23 +297,23 @@ fn push_link(links: &mut Vec<Link>, words: &str, url: String) {
 }
 
 /// A link PM may offer: a web page. Not `javascript:`, not a file, not something for another app.
-fn web_address(raw: &str) -> Option<String> {
+pub(super) fn web_address(raw: &str) -> Option<String> {
     let url: String = raw.trim().chars().filter(|c| !c.is_whitespace()).collect();
     let lower = url.get(..8.min(url.len()))?.to_ascii_lowercase();
     let web = lower.starts_with("https://") || lower.starts_with("http://");
     (web && url.len() <= MAX_URL && !url.chars().any(|c| c.is_control() || hides(c))).then_some(url)
 }
 
-struct Tag {
-    name: String,
-    closes: bool,
+pub(super) struct Tag {
+    pub name: String,
+    pub closes: bool,
     attributes: String,
-    length: usize,
+    pub length: usize,
 }
 
 impl Tag {
     /// The tag at the start of `text`, whose first character is `<`. `None` when it isn't one.
-    fn read(text: &str) -> Option<Tag> {
+    pub fn read(text: &str) -> Option<Tag> {
         let bytes = text.as_bytes();
         let closes = bytes.get(1) == Some(&b'/');
         let start = if closes { 2 } else { 1 };
@@ -342,7 +352,7 @@ impl Tag {
     }
 
     /// An attribute's value as written.
-    fn attribute(&self, name: &str) -> Option<String> {
+    pub fn attribute(&self, name: &str) -> Option<String> {
         let mut rest = self.attributes.as_str();
         loop {
             rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
@@ -371,11 +381,27 @@ impl Tag {
         }
     }
 
+    /// Whether a browser would leave this element out of the page altogether.
+    pub fn is_not_shown(&self) -> bool {
+        self.attribute("hidden").is_some()
+            || self.styled(|name, value| (name, value) == ("display", "none"))
+    }
+
     /// Whether the page hides this element: `hidden`, `display:none` and the tricks that amount to it.
     fn is_hidden(&self) -> bool {
-        if self.attribute("hidden").is_some() {
-            return true;
-        }
+        self.is_not_shown()
+            || self.styled(|name, value| match name {
+                "visibility" => value == "hidden",
+                "mso-hide" => value == "all",
+                "opacity" | "font-size" | "max-height" => {
+                    matches!(value, "0" | "0px" | "0pt" | "0em" | "0%" | "0.0")
+                }
+                _ => false,
+            })
+    }
+
+    /// Whether one of its own styles is one that `is` says yes to.
+    fn styled(&self, is: impl Fn(&str, &str) -> bool) -> bool {
         let Some(style) = self.attribute("style") else {
             return false;
         };
@@ -386,16 +412,7 @@ impl Tag {
             .collect();
         style.split(';').any(|rule| {
             let (name, value) = rule.split_once(':').unwrap_or((rule, ""));
-            let value = value.trim_end_matches("!important");
-            match name {
-                "display" => value == "none",
-                "visibility" => value == "hidden",
-                "mso-hide" => value == "all",
-                "opacity" | "font-size" | "max-height" => {
-                    matches!(value, "0" | "0px" | "0pt" | "0em" | "0%" | "0.0")
-                }
-                _ => false,
-            }
+            is(name, value.trim_end_matches("!important"))
         })
     }
 }

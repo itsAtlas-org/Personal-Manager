@@ -7,11 +7,12 @@
 //! sent as. PM reads that with the same readers iCloud's mail goes through ([`crate::mail::text`]), so one
 //! set of rules decides what a mail may show.
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::mail::imap::TEXT_LIMIT;
-use crate::mail::shape::{file, MailFile, TextPart, MAX_FILES};
+use crate::mail::shape::{file, sent_name, MailFile, TextPart, MAX_FILES};
 use crate::mail::text::{self, clean_line, Head, Party, Text};
 
 /// The most addresses PM keeps of one To or Cc line.
@@ -187,10 +188,7 @@ impl RawMail {
         };
         let content = body.content.as_deref().unwrap_or_default();
         // A very long one has only its start read, as iCloud's has.
-        let end = (0..=TEXT_LIMIT.min(content.len()))
-            .rev()
-            .find(|i| content.is_char_boundary(*i))
-            .unwrap_or(0);
+        let content = start_of(content, TEXT_LIMIT);
         let part = TextPart {
             html: body
                 .content_type
@@ -200,7 +198,60 @@ impl RawMail {
             encoding: "8bit".into(),
             ..TextPart::unknown()
         };
-        text::text(&part, &content.as_bytes()[..end])
+        text::text(&part, content.as_bytes())
+    }
+
+    /// The page as its sender made it, or the first `most` bytes of it. `None` for a mail of plain words.
+    pub fn page(&self, most: usize) -> Option<&str> {
+        let body = self.body.as_ref()?;
+        let html = body.content_type.as_deref()?.eq_ignore_ascii_case("html");
+        html.then(|| start_of(body.content.as_deref().unwrap_or_default(), most))
+    }
+}
+
+fn start_of(text: &str, most: usize) -> &str {
+    let end = (0..=most.min(text.len()))
+        .rev()
+        .find(|i| text.is_char_boundary(*i))
+        .unwrap_or(0);
+    &text[..end]
+}
+
+/// Something attached, as the list has it. The name a page has for a picture isn't in the list, only in
+/// the [`Attached`] thing itself.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Listed {
+    pub id: String,
+    pub size: Option<u64>,
+    content_type: Option<String>,
+    is_inline: Option<bool>,
+}
+
+impl Listed {
+    pub fn is_picture(&self) -> bool {
+        let kind = self.content_type.as_deref().unwrap_or_default();
+        kind.to_ascii_lowercase().starts_with("image/")
+    }
+
+    pub fn is_inline(&self) -> bool {
+        self.is_inline == Some(true)
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Attached {
+    content_id: Option<String>,
+    content_bytes: Option<String>,
+}
+
+impl Attached {
+    /// The name a page has for it, and what is in it.
+    pub fn picture(&self) -> Option<(String, Vec<u8>)> {
+        let name = sent_name(self.content_id.as_deref()?);
+        let bytes = STANDARD.decode(self.content_bytes.as_deref()?).ok()?;
+        (!name.is_empty()).then_some((name, bytes))
     }
 }
 
