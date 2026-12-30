@@ -956,6 +956,7 @@ pub async fn add_ics_feed(
     // events it gave are real), but stamping it clean would claim a picture we don't have.
     if complete {
         calendar::set_last_sync(&conn)?;
+        calendar::set_source_synced(&conn, &feed.id)?;
     } else {
         calendar::set_source_state(&conn, &feed.id, "error")?;
     }
@@ -1735,7 +1736,7 @@ async fn sync_history(
 /// (rule #4). ICS feeds carry no separate list to reconcile (one feed is one calendar). A Google
 /// account whose list came back also has its default event length read again, for new events. iCloud
 /// accounts have a turn of their own ([`list_icloud_calendars`]).
-async fn reconcile_calendar_lists(app: &AppHandle) {
+async fn reconcile_calendar_lists(app: &AppHandle, only: Option<&[String]>) {
     let accounts: Vec<calendar::CalendarAccount> = {
         let state = app.state::<AppState>();
         let Ok(conn) = state.conn() else {
@@ -1743,6 +1744,7 @@ async fn reconcile_calendar_lists(app: &AppHandle) {
         };
         let mut v = calendar::list_sources(&conn, Some("google")).unwrap_or_default();
         v.extend(calendar::list_sources(&conn, Some("microsoft")).unwrap_or_default());
+        v.retain(|acc| asked_for(only, &acc.id));
         v
     };
     for acc in accounts {
@@ -1801,6 +1803,7 @@ async fn reconcile_calendar_lists(app: &AppHandle) {
 async fn list_icloud_calendars<'a>(
     store: &'a OpenStore<'a>,
     edit: &'a super::CalendarEditState,
+    only: Option<&[String]>,
 ) -> Vec<(
     String,
     icloud_turn::Listed<'a, OpenStore<'a>, crate::dav::client::ReqwestTransport>,
@@ -1811,6 +1814,9 @@ async fn list_icloud_calendars<'a>(
         .unwrap_or_default();
     let mut turns = Vec::new();
     for account in accounts {
+        if !asked_for(only, &account.id) {
+            continue;
+        }
         let client = || calendar_icloud::client_for(account.email.as_deref().unwrap_or_default());
         let listed = icloud_turn::list_for_sync(store, edit, store.epoch, &account, client).await;
         turns.push((account.id.clone(), listed));
@@ -1825,13 +1831,22 @@ async fn list_icloud_calendars<'a>(
 /// A source that fetched but couldn't see the whole calendar is stamped `error` ("the pass ran but
 /// didn't finish") rather than returned as an error — the write genuinely succeeded, so the honest
 /// signal is the state, not a toast.
+///
+/// With `sources`, only those accounts and calendar links are asked (their "Sync now"): the rest keep
+/// their events and their states, and the time of the last complete sync doesn't move.
 #[tauri::command]
-pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
-    let sync = sync_every_calendar(app.clone());
+pub async fn sync_calendar(app: AppHandle, sources: Option<Vec<String>>) -> Result<usize> {
+    let sync = sync_calendars_of(app.clone(), sources);
     app.state::<AppState>().sync_in_one_vault(sync).await
 }
 
-async fn sync_every_calendar(app: AppHandle) -> Result<usize> {
+/// Whether a sync asks this account or calendar link: all of them, where it names none.
+fn asked_for(only: Option<&[String]>, source_id: &str) -> bool {
+    only.is_none_or(|ids| ids.iter().any(|id| id == source_id))
+}
+
+async fn sync_calendars_of(app: AppHandle, sources: Option<Vec<String>>) -> Result<usize> {
+    let only = sources.as_deref();
     // One sync at a time (the Refresh button, the poll): an older fetch finishing after a newer one
     // has settled a save would show the event as it was before the save (plan A23).
     let state = app.state::<AppState>();
@@ -1840,16 +1855,16 @@ async fn sync_every_calendar(app: AppHandle) -> Result<usize> {
     // Pick up calendars created or deleted upstream before syncing events, so a new calendar shows up
     // and a deleted one stops pinning the account 'unreachable' every sync (deletions honoured only on
     // a provably complete list — see `reconcile_calendar_lists`).
-    reconcile_calendar_lists(&app).await;
+    reconcile_calendar_lists(&app, only).await;
     let store = OpenStore {
         app: &app,
         epoch: state.store_epoch(),
     };
     let states_before = icloud_states(&*state.conn()?)?;
-    let icloud_turns = list_icloud_calendars(&store, &state.calendar_edit).await;
+    let icloud_turns = list_icloud_calendars(&store, &state.calendar_edit, only).await;
 
     // Phase 1 (brief lock): snapshot what to sync.
-    let (calendars, feeds, live, tz) = {
+    let (mut calendars, feeds, live, tz) = {
         let conn = state.conn()?;
         (
             calendar::selected_calendars(&conn)?,
@@ -1868,6 +1883,9 @@ async fn sync_every_calendar(app: AppHandle) -> Result<usize> {
         calendar::set_last_sync(&conn)?;
         return Ok(0);
     }
+    // Naming every account there is asks them all (Settings' "Sync everything" does that).
+    let whole = calendars.iter().all(|cal| asked_for(only, &cal.source_id));
+    calendars.retain(|cal| asked_for(only, &cal.source_id));
 
     let feed_by_id: std::collections::HashMap<String, calendar::IcsFeed> =
         feeds.into_iter().map(|f| (f.id.clone(), f)).collect();
@@ -2034,8 +2052,9 @@ async fn sync_every_calendar(app: AppHandle) -> Result<usize> {
         }
         // Only stamp a clean global sync when every selected source refreshed IN FULL — "last
         // synced" has to keep meaning "last complete sync", or a permanently-truncated calendar
-        // would show a fresh timestamp over a mirror that is quietly missing its tail.
-        if last_err.is_none() && partial_sources.is_empty() {
+        // would show a fresh timestamp over a mirror that is quietly missing its tail. A sync of
+        // some of the accounts says nothing of the others.
+        if whole && last_err.is_none() && partial_sources.is_empty() {
             calendar::set_last_sync(&conn)?;
         }
         // The mirror just moved, so what the briefing says about today may have moved with it (a
@@ -3386,6 +3405,17 @@ mod tests {
         assert_eq!(icloud_failed_state("error", true), Some("unreachable"));
         assert_eq!(icloud_failed_state("ok", false), Some("error"));
         assert_eq!(icloud_failed_state("unreachable", false), None);
+    }
+
+    /// "Sync now" on one account asks that one; the button for everything, the poll and the Calendar
+    /// tab name none and ask them all.
+    #[test]
+    fn a_sync_asks_the_accounts_it_names_or_all_of_them() {
+        let one = vec!["gcal:me@example.com".to_string()];
+        assert!(asked_for(None, "ics:1"));
+        assert!(asked_for(Some(&one), "gcal:me@example.com"));
+        assert!(!asked_for(Some(&one), "outlook:me@example.com"));
+        assert!(!asked_for(Some(&[]), "ics:1"));
     }
 
     /// An iCloud failure is logged as a category, never as its words or anything a server sent.

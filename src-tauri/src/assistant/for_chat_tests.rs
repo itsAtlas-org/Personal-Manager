@@ -255,6 +255,99 @@ fn counted(text: &str) -> Option<&str> {
     text.lines().find(|l| l.contains(" there are: "))
 }
 
+/// Asked on a Tuesday what is on this week, PM told of Monday's meeting. Then, of Thursday, it took the
+/// meeting back.
+#[test]
+fn what_is_over_already_is_not_on_this_week() {
+    let (_d, conn) = vault();
+    run(&conn, "DELETE FROM calendar_events", []);
+    event(
+        &conn,
+        "past",
+        "Harbour meeting",
+        "2026-12-28T10:00:00Z",
+        &[],
+    );
+    event(&conn, "early", "Standup", "2026-12-29T09:00:00Z", &[]);
+    event(&conn, "next", "Dentist", "2026-12-30T09:00:00Z", &[]);
+    let mut chat = Chat::with_all(&conn);
+    let week = chat.says("whats on this week");
+    has(
+        &week,
+        &[
+            "Dentist",
+            "1 event still to come in the calendar",
+            "2 events of those days are over already and left out here",
+        ],
+        &["Harbour meeting", "Standup"],
+    );
+    // Asked what was, or for a day that is gone, or for it by name.
+    for typed in [
+        "what meetings did I have this week?",
+        "what was on yesterday?",
+        "when is the harbour meeting?",
+    ] {
+        has(&chat.says(typed), &["Harbour meeting"], &["left out here"]);
+    }
+    chat.before = Some("whats on this week");
+    let thursday = chat.says("and on Thursday?");
+    has(
+        &thursday,
+        &["no events in the calendar"],
+        &["left out here"],
+    );
+}
+
+/// Work planned over days is planned on each of them, and says when it ends.
+#[test]
+fn work_that_is_going_on_says_until_when() {
+    let (_d, conn) = vault();
+    run(
+        &conn,
+        "INSERT INTO tasks(title, do_start, do_end, deadline, created_at, updated_at) \
+         VALUES ('Sand the floor', '2026-12-27', '2026-12-31', '2027-01-20', ?1, ?1)",
+        [OLD],
+    );
+    let text = Chat::with_all(&conn).says("what's planned for Wednesday?");
+    has(
+        &text,
+        &["Sand the floor (planned for 2026-12-27 to 2026-12-31, due 2027-01-20)"],
+        &[],
+    );
+    has(counted(&text).unwrap(), &["1 task planned"], &[]);
+}
+
+/// "Only two of your 8 open tasks came up": the one due the next day wasn't among them.
+#[test]
+fn what_comes_first_is_asked_of_every_open_task_however_small_the_model() {
+    let (_d, conn) = vault();
+    run(
+        &conn,
+        "UPDATE tasks SET why = ?1",
+        ["Because it has to be done ".repeat(12)],
+    );
+    task(&conn, "Dine out", None, Some("2026-12-30"));
+    let chat = Chat::with_all(&conn);
+    let found = chat.found("What is the single most important thing I have to get done");
+    let all = [
+        "Renew the passport",
+        "Dine out",
+        "Book the hotel",
+        "Choose the tiles",
+        "Pack the sun cream",
+        "Learn the ukulele",
+    ];
+    for room in [None, Some(4_000), Some(1_200)] {
+        has(&found.text(room), &all, &[]);
+    }
+    // What is due within a week goes along with any question.
+    has(
+        &chat.says("how do I grow tomatoes?"),
+        &all[..3],
+        &["ukulele"],
+    );
+}
+
 /// "And on Thursday?" of an empty Thursday got "I didn't find that in PM": nothing said that it is empty.
 #[test]
 fn an_empty_day_is_said_to_be_empty() {
@@ -305,10 +398,10 @@ fn several_days_are_counted_one_by_one() {
     has(
         counted(&text).unwrap(),
         &[
-            "From Monday 2026-12-28 to Sunday 2027-01-03 there are: 2 events in the calendar, 2 tasks due",
-            "Wednesday 2026-12-30: 1 event in the calendar, 1 task due;",
-            "Thursday 2026-12-31: 1 event in the calendar;",
-            "Friday 2027-01-01: 1 event in the calendar;",
+            "From Monday 2026-12-28 to Sunday 2027-01-03 there are: 2 events still to come in the calendar, 2 tasks due",
+            "Wednesday 2026-12-30: 1 event still to come in the calendar, 1 task due;",
+            "Thursday 2026-12-31: 1 event still to come in the calendar;",
+            "Friday 2027-01-01: 1 event still to come in the calendar;",
             "Saturday 2027-01-02: 1 task due;",
             "Sunday 2027-01-03: 1 milestone due.",
         ],

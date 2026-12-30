@@ -57,6 +57,9 @@ pub struct RepeatingEvent {
     /// The provider's id for the series, not for one occurrence of it.
     #[serde(skip)]
     pub uid: Option<String>,
+    /// The mirror's rows of all of it that was read: an event pressed in the Calendar may be any of them.
+    #[serde(skip)]
+    pub rows: Vec<String>,
 }
 
 /// One mirrored occurrence.
@@ -126,7 +129,7 @@ pub fn repeating(
 }
 
 /// A series' id without the mark Google gives the part split off it by "this and following".
-fn whole_series(series_id: &str) -> &str {
+pub(crate) fn whole_series(series_id: &str) -> &str {
     match series_id.split_once("_R") {
         Some((whole, _)) if !whole.is_empty() => whole,
         _ => series_id,
@@ -168,6 +171,7 @@ fn going_on(occurrences: Vec<Occurrence>, today: NaiveDate) -> Option<RepeatingE
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    let rows = occurrences.iter().map(|o| o.id.clone()).collect();
     let next = occurrences
         .into_iter()
         .filter(|o| o.day >= today)
@@ -178,6 +182,7 @@ fn going_on(occurrences: Vec<Occurrence>, today: NaiveDate) -> Option<RepeatingE
         next: next.day.to_string(),
         repeat: rhythm(&days),
         uid: next.uid,
+        rows,
     })
 }
 
@@ -446,6 +451,7 @@ mod tests {
                 next: "2027-11-20".into(),
                 repeat: every(1, Unit::Year),
                 uid: Some("yearly@google.com".into()),
+                rows: vec!["y1".into(), "y2".into()],
             }]
         );
     }

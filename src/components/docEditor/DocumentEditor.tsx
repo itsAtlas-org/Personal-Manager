@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What is inside the document editor's dialog (#1135): the title, the toolbar, the text (as a page or as
-// Markdown) and the footer that saves it. The text and every write are the session's
+// What is inside the document editor's dialog (#1135): the title, the project and the dates, the text (as
+// a page or as Markdown), and under it the toolbar beside Close and Save. The text and every write are the session's
 // (lib/docEditor/session.ts); this shows them and asks the questions.
 //
 // Nothing typed is lost without being asked about: Close, Escape, a press outside and "Open original" all
@@ -13,6 +13,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,12 +22,20 @@ import {
 import {
   closeLinkPanel,
   COMMANDS,
+  formatState,
   linkTarget,
-  newTable,
   openLinkPanel,
   removeLink,
   setLink,
 } from "../../lib/docEditor/editing";
+import {
+  type PlainLink,
+  plainLinkTarget,
+  plainState,
+  plainTable,
+  removePlainLink,
+  setPlainLink,
+} from "../../lib/docEditor/plainEditing";
 import { type DocumentSession, noEngine } from "../../lib/docEditor/session";
 import {
   beforeLosingText,
@@ -34,20 +43,15 @@ import {
   editorHoldsText,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
+import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";
 import { LinkPanel } from "../calendar/edit/LinkPanel";
-import {
-  Button,
-  Callout,
-  ConfirmDialog,
-  IconButton,
-  Textarea,
-  Toggle,
-  VisuallyHidden,
-} from "../ui";
+import { Button, Callout, ConfirmDialog, IconButton, Toggle, VisuallyHidden } from "../ui";
+import { DocumentFacts, DocumentTitle } from "./DocumentFacts";
 import { EngineNote } from "./EngineNote";
 import { EditorToolbar, type ToolbarHandle, type ToolbarKey } from "./EditorToolbar";
 import { IntoView } from "./IntoView";
+import { type PlainDocHandle, PlainDocEditor } from "./PlainDocEditor";
 import { type RichDocHandle, RichDocEditor } from "./RichDocEditor";
 import { SaveAsDialog } from "./SaveAsDialog";
 
@@ -84,7 +88,7 @@ interface Props {
 export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   useSyncExternalStore(session.subscribe, session.snapshot);
   const editor = useRef<RichDocHandle>(null);
-  const plain = useRef<HTMLTextAreaElement>(null);
+  const plain = useRef<PlainDocHandle>(null);
   const toolbar = useRef<ToolbarHandle>(null);
   // The text takes focus when the editor opens. After the Markdown switch, focus stays on the switch.
   const [switched, setSwitched] = useState(false);
@@ -100,9 +104,21 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
 
   const { rich, notice, saving } = session;
   const link = rich && linkTarget(rich.state);
+  /** The same in the Markdown: where the cursor is, and what the link panel was opened on. It is about
+   *  the text as it was then, so the next change to that closes it. */
+  const [cursor, setCursor] = useState({ from: 0, to: 0 });
+  const [asked, setAsked] = useState<{ at: PlainLink; of: string } | null>(null);
+  const plainLink = !rich && asked?.of === session.plain ? asked.at : null;
+  const linking = link != null || plainLink != null;
+  // The box shows every line end as one character.
+  const shownPlain = useMemo(() => session.plain.replace(/\r\n?/g, "\n"), [session.plain]);
+  const richState = rich?.state;
+  const now = useMemo(
+    () => (richState ? formatState(richState) : plainState(shownPlain, cursor.from, cursor.to)),
+    [richState, shownPlain, cursor],
+  );
   const isNew = session.id == null;
-  const title = isNew ? "New document" : session.title;
-  const dirty = session.dirty();
+  const title = session.shownTitle;
   const busy = saving != null || session.reloading;
 
   useEffect(() => {
@@ -154,11 +170,15 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   // Nothing to make a document of yet.
   const nothing = isNew && session.empty();
   const mayCreate = !session.tooLong && !nothing;
+  const maySave = mayCreate && !session.nameTooLong;
 
+  const saveAs = useCallback(() => {
+    if (mayCreate && session.saving == null) setSavingAs(true);
+  }, [mayCreate, session]);
   const save = useCallback(() => {
-    if (canSave) void session.save();
-    else if (mayCreate && session.saving == null) setSavingAs(true);
-  }, [canSave, mayCreate, session]);
+    if (!canSave) saveAs();
+    else if (maySave) void session.save();
+  }, [canSave, maySave, saveAs, session]);
 
   // On the window: a press on the dialog's own background leaves focus outside this component.
   useEffect(() => {
@@ -168,24 +188,49 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       // Never the browser's own Save, also while a question is up.
       e.preventDefault();
       if (e.repeat || asking) return;
-      if (!e.shiftKey) save();
-      else if (mayCreate && session.saving == null) setSavingAs(true);
+      // A new document is one to begin with.
+      if (!e.shiftKey || session.id == null) save();
+      else saveAs();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [asking, save, mayCreate, session]);
+  }, [asking, save, saveAs, session]);
+
+  function toggleLink() {
+    if (rich) editor.current?.run(link ? closeLinkPanel : openLinkPanel);
+    else if (plainLink) closeLink();
+    else {
+      plain.current?.run((text, from, to) => {
+        const can = plainState(text, from, to).canLink;
+        if (can) setAsked({ at: plainLinkTarget(text, from, to), of: session.plain });
+        return null;
+      });
+    }
+  }
+  function closeLink() {
+    setAsked(null);
+    if (rich) editor.current?.run(closeLinkPanel);
+    else plain.current?.focus();
+  }
 
   function press(key: ToolbarKey, button: HTMLElement) {
-    if (key === "link") {
-      editor.current?.run(link ? closeLinkPanel : openLinkPanel);
-    } else if (key === "table") {
-      if (button.getAttribute("aria-haspopup") === "menu") editor.current?.tableMenu(button);
-      else editor.current?.run(newTable);
-    } else editor.current?.run(COMMANDS[key]);
+    if (key === "link") toggleLink();
+    else if (key === "table") editor.current?.tableMenu(button);
+    else if (rich) editor.current?.run(COMMANDS[key]);
+    else plain.current?.press(key);
   }
+
+  function addTable(cols: number, rows: number) {
+    if (rich) editor.current?.run(insertTable(cols, rows));
+    else plain.current?.run((text, _from, to) => plainTable(text, to, cols, rows));
+  }
+
+  const toText = () => (editor.current ?? plain.current)?.focus();
 
   function showMarkdown(on: boolean) {
     if (link) editor.current?.run(closeLinkPanel);
+    setAsked(null);
+    setCursor({ from: 0, to: 0 });
     session.showMarkdown(on);
   }
 
@@ -197,6 +242,8 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         : session.tooLong
           ? TOO_LONG
           : (notice?.text ?? session.plainOnly ?? "");
+  // "Saved" alone is said at the top.
+  const told = notice?.kind === "saved" && notice.text !== "Saved" ? notice : null;
   // The engine's own note says this one, and has the way out of it.
   const warning =
     notice && notice.kind !== "saved" && !(engine !== "ready" && noEngine(notice)) ? notice : null;
@@ -204,18 +251,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   return (
     <>
       <div className="flex shrink-0 items-start gap-3 border-b border-border px-5 py-3">
-        <div className="min-w-0 flex-1">
-          <h1
-            id={titleId}
-            className="truncate font-head text-lg font-semibold text-ink"
-            title={title}
-          >
-            {title}
-          </h1>
-          <p className="text-xs text-ink3">
-            {dirty ? "Not saved yet" : isNew ? "Nothing written yet" : "Saved"}
-            {session.policy.reason && ` · ${session.policy.reason}`}
-          </p>
+        <div className="min-w-0 flex-1" data-help="document-editor-title">
+          <DocumentTitle session={session} titleId={titleId} onEnter={toText} />
+          <DocumentFacts session={session} />
         </div>
         <div className="flex shrink-0 items-center gap-2" data-help="document-editor-markdown">
           <span id={`${titleId}-md`} className="text-sm text-ink3">
@@ -245,37 +283,10 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       {/* The text takes what is left and scrolls. In a window too small for that this scrolls instead,
           with room kept for the text, so the title and Save are always in view. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {rich ? (
-          <div className="shrink-0 border-b border-border px-5 py-2">
-            <EditorToolbar
-              ref={toolbar}
-              state={rich.state}
-              linking={link != null}
-              onPress={press}
-              onLeave={() => editor.current?.focus()}
-            />
-            {link && (
-              <div className="mt-2 max-w-md">
-                <LinkPanel
-                  key={link.n}
-                  text={link.text}
-                  href={(link.old?.attrs.href as string | undefined) ?? ""}
-                  editing={link.old != null}
-                  // An address left as it was stays, whatever kind it is.
-                  keep={(href) => href}
-                  onApply={(words, href) => editor.current?.run(setLink(words, href))}
-                  onRemove={() => editor.current?.run(removeLink)}
-                  onCancel={() => editor.current?.run(closeLinkPanel)}
-                />
-              </div>
-            )}
-          </div>
-        ) : (
-          session.plainOnly && (
-            <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink3">
-              {session.plainOnly}
-            </p>
-          )
+        {session.plainOnly && (
+          <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink3">
+            {session.plainOnly}
+          </p>
         )}
 
         {rich ? (
@@ -292,14 +303,16 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           </div>
         ) : (
           <div className="flex min-h-40 flex-1 p-3" data-help="document-editor">
-            <Textarea
+            <PlainDocEditor
               ref={plain}
-              aria-label={`${title}, as Markdown`}
+              session={session}
+              label={`${title}, as Markdown`}
               autoFocus={!switched}
-              spellCheck
-              className="h-full font-mono"
-              value={session.plain}
-              onChange={(e) => session.setPlain(e.target.value)}
+              onToolbar={() => toolbar.current?.focus()}
+              onLink={toggleLink}
+              onSelect={(from, to) =>
+                setCursor((was) => (was.from === from && was.to === to ? was : { from, to }))
+              }
             />
           </div>
         )}
@@ -349,34 +362,59 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         )}
       </div>
 
-      <div
-        className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-5 py-3"
-        data-help="document-editor-save"
-      >
-        <VisuallyHidden role="status" aria-live="polite">
-          {wait ? STILL_SAVING : status}
-        </VisuallyHidden>
-        <VisuallyHidden aria-live="polite">
-          <span key={said.n}>{said.text}</span>
-        </VisuallyHidden>
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink3">
-          {wait ? (
-            <span aria-hidden="true">{STILL_SAVING}</span>
-          ) : (
-            notice?.kind === "saved" && (
-              <span aria-hidden="true" className="min-w-0">
-                {notice.text}
-              </span>
-            )
-          )}
-          {notice?.kind === "saved" && notice.original && (
+      <VisuallyHidden role="status" aria-live="polite">
+        {wait ? STILL_SAVING : status}
+      </VisuallyHidden>
+      <VisuallyHidden aria-live="polite">
+        <span key={said.n}>{said.text}</span>
+      </VisuallyHidden>
+
+      {linking && (
+        <div className="shrink-0 border-t border-border px-5 py-2">
+          <div className="max-w-md">
+            {link ? (
+              <LinkPanel
+                key={link.n}
+                text={link.text}
+                href={(link.old?.attrs.href as string | undefined) ?? ""}
+                editing={link.old != null}
+                // An address left as it was stays, whatever kind it is.
+                keep={(href) => href}
+                onApply={(words, href) => editor.current?.run(setLink(words, href))}
+                onRemove={() => editor.current?.run(removeLink)}
+                onCancel={closeLink}
+              />
+            ) : (
+              <LinkPanel
+                key={`${plainLink!.from}-${plainLink!.to}`}
+                text={plainLink!.text}
+                href={plainLink!.href}
+                editing={plainLink!.href !== ""}
+                keep={(href) => href}
+                onApply={(words, href) =>
+                  plain.current?.run(() => setPlainLink(plainLink!, words, href))
+                }
+                onRemove={() => plain.current?.run(() => removePlainLink(plainLink!))}
+                onCancel={closeLink}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {(wait || told) && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2 text-sm text-ink3">
+          <span aria-hidden="true" className="min-w-0">
+            {wait ? STILL_SAVING : told!.text}
+          </span>
+          {told?.original && (
             <Button
               variant="tertiary"
               size="xs"
               className="shrink-0 whitespace-nowrap"
-              title={notice.original.title}
+              title={told.original.title}
               onClick={() => {
-                const { id } = notice.original!;
+                const { id } = told.original!;
                 leave(() => {
                   closeEditor();
                   onRead(id);
@@ -387,34 +425,47 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             </Button>
           )}
         </div>
-        <Button variant="tertiary" onClick={() => leave(closeEditor)}>
-          Close
-        </Button>
-        {!isNew && (
-          <Button
-            variant={canSave ? "secondary" : "primary"}
-            aria-keyshortcuts={`${ARIA_MOD}+Shift+S`}
-            disabled={!mayCreate}
-            onClick={() => {
-              if (!busy) setSavingAs(true);
-            }}
-          >
-            Save as…
+      )}
+
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-5 py-3">
+        <div className="min-w-0 flex-1 basis-80">
+          <EditorToolbar
+            ref={toolbar}
+            now={now}
+            linking={linking}
+            onPress={press}
+            onTable={addTable}
+            onLeave={toText}
+          />
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2" data-help="document-editor-save">
+          <Button variant="tertiary" onClick={() => leave(closeEditor)}>
+            Close
           </Button>
-        )}
-        {(canSave || isNew) && (
-          // While it saves it is only `aria-disabled`, so it keeps the focus of whoever pressed it; the
-          // session itself refuses a second save.
-          <Button
-            variant="primary"
-            aria-keyshortcuts={`${ARIA_MOD}+S`}
-            aria-disabled={busy || undefined}
-            disabled={!mayCreate}
-            onClick={save}
-          >
-            {saving === "save" ? "Saving…" : isNew ? "Save…" : "Save"}
-          </Button>
-        )}
+          {!isNew && (
+            <Button
+              variant={canSave ? "secondary" : "primary"}
+              aria-keyshortcuts={`${ARIA_MOD}+Shift+S`}
+              disabled={!mayCreate}
+              onClick={saveAs}
+            >
+              Save as…
+            </Button>
+          )}
+          {canSave && (
+            // While it saves it is only `aria-disabled`, so it keeps the focus of whoever pressed it; the
+            // session itself refuses a second save.
+            <Button
+              variant="primary"
+              aria-keyshortcuts={`${ARIA_MOD}+S`}
+              aria-disabled={busy || undefined}
+              disabled={!maySave}
+              onClick={save}
+            >
+              {saving != null && !savingAs ? "Saving…" : "Save"}
+            </Button>
+          )}
+        </div>
       </div>
 
       {savingAs && <SaveAsDialog session={session} onClose={() => setSavingAs(false)} />}

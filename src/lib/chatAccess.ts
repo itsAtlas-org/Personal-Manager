@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The words for what chats may see of PM (#1442), for the three places that show it: the card in a chat,
-// the button by its message box and the Assistant tab. PM keeps the answers and does the checking.
+// the button by its message box and the Assistant page in Settings. PM keeps the answers and does the checking.
 
 import type { ChatArea, ChatAreaState } from "./types";
 

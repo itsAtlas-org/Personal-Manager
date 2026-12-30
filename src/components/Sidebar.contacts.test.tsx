@@ -102,6 +102,15 @@ describe("the Settings row's dot for Contacts", () => {
     expect(screen.getByRole("status", { name: /better-fitting local model/ })).toBeTruthy();
   });
 
+  it("says first that another app's suggestion waits for a yes", async () => {
+    const ipc = (await import("../lib/ipc")) as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    ipc.assistantWaiting.mockResolvedValueOnce([{ origin: { from: "app" } }]);
+    mount({ contactsNudge: true, betterFit: true });
+    const dot = await screen.findByRole("status", { name: /suggestion is waiting for your yes/ });
+    expect(dot.closest("button")?.textContent).toContain("Settings");
+    expect(screen.queryByRole("status", { name: /better-fitting local model/ })).toBeNull();
+  });
+
   it("shows the count it is given beside People", () => {
     mount({ peopleCount: 5 });
     expect(screen.getByText("5")).toBeTruthy();

@@ -209,6 +209,29 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     timer = env.setTimer(look, LOOK_EVERY);
   };
 
+  /** What came before the list was read: "Add to Finances" in PM's Calendar opens this tab with it. */
+  let early: Omit<Waiting, "id">[] = [];
+  const bringIn = (picked: readonly Omit<Waiting, "id">[]) => {
+    if (!state.ready) return void early.push(...picked);
+    if (state.locked || waitsUnread) return set({ notice: NOT_BROUGHT });
+    const fresh = newOnes(picked, state.subscriptions, state.waiting);
+    const here = picked.length - fresh.length;
+    const room = Math.max(0, WAITING_MOST - state.waiting.length);
+    const coming = fresh.slice(0, room).map((w) => ({ id: env.newId(), ...w }));
+    if (coming.length > 0) waits.change((all) => [...all, ...coming]);
+    if (coming.length < fresh.length) set({ notice: WAITING_FULL });
+    else if (here > 0) {
+      set({
+        notice:
+          picked.length === 1
+            ? "That event is here already."
+            : here === 1
+              ? "One of them was here already."
+              : `${here} were here already.`,
+      });
+    }
+  };
+
   return {
     get: () => state,
     subscribe(listener) {
@@ -221,6 +244,8 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
       await settings.open();
       await papers.open();
       set({ ready: true });
+      if (early.length > 0) bringIn(early);
+      early = [];
       if (closed || state.locked) return;
       look();
       void lookAtGoogle();
@@ -240,20 +265,7 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     pick() {
       askForEvents().catch((error: unknown) => set({ notice: reasonOf(error) }));
     },
-    bringIn(picked) {
-      if (state.locked || waitsUnread) return set({ notice: NOT_BROUGHT });
-      const fresh = newOnes(picked, state.subscriptions, state.waiting);
-      const here = picked.length - fresh.length;
-      const room = Math.max(0, WAITING_MOST - state.waiting.length);
-      const coming = fresh.slice(0, room).map((w) => ({ id: env.newId(), ...w }));
-      if (coming.length > 0) waits.change((all) => [...all, ...coming]);
-      if (coming.length < fresh.length) set({ notice: WAITING_FULL });
-      else if (here > 0) {
-        set({
-          notice: here === 1 ? "One of them was here already." : `${here} were here already.`,
-        });
-      }
-    },
+    bringIn,
     finish(id, draft) {
       const one = state.waiting.find((w) => w.id === id);
       if (one && addOne(draft, one.source)) dropWaiting(id);
