@@ -30,6 +30,12 @@ function parts(name: string): string[] {
   return all.some((p) => p.trim() === "") ? [name] : all;
 }
 
+/** The last part of a nested name, which is what tells `Work/2026/Trips` from its neighbours. */
+export const folderEnd = (name: string): string => parts(name).slice(-1)[0];
+
+/** The folders a nested one stands in, "Work / 2026". Empty for one that stands in none. */
+export const foldersAbove = (name: string): string => parts(name).slice(0, -1).join(" / ");
+
 const one = (account: MailAccount, f: MailFolder, name: string): FolderNode => ({
   entry: folderEntry(account, f),
   path: f.name,
