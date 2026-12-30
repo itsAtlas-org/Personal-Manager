@@ -573,8 +573,9 @@ async fn a_forgotten_place_is_read_from_the_start_without_losing_or_doubling() {
         ]
     );
     assert!(!inbox[6].unread);
-    // The texts PM has aren't asked for again.
-    assert_eq!(o.asked_for("/me/messages/"), 1);
+    // The texts PM has aren't asked for again, but for a draft's: it may have been written on.
+    assert_eq!(o.asked_for("/me/messages/m8"), 1);
+    assert_eq!(o.asked_for("/me/messages/"), 2);
 }
 
 /// A change that names only what changed, of a mail PM hasn't got.
