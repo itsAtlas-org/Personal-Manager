@@ -818,7 +818,7 @@ describe("an Apple account's calendars", () => {
     calendars([source()]);
     ipc.syncCalendar.mockRejectedValue("PM couldn't read the app-specific password.");
     await show([calendarOnly()], []);
-    await press("Sync calendars");
+    await press("Sync now");
     expect(screen.getByText("PM couldn't read the app-specific password.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
   });
@@ -1353,7 +1353,7 @@ describe("iCloud Mail on an Apple account", () => {
       },
     ]);
     await show([apple({ mail: true })], [account()], [status()]);
-    expect(mailPart().textContent).toContain("mia@me.com. Last read 29-12-2026");
+    expect(mailPart().textContent).toMatch(/Last read 29-12-2026.*mia@me\.com\./);
     expect(appleUnlinkConfirm(apple({ mail: true, calendar: true }))).toContain(
       "Its calendars, their events and its mail leave PM",
     );
