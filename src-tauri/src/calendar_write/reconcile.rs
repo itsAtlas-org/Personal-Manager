@@ -14,7 +14,8 @@
 //! Only a fetch that STARTED after the save may settle its entry. One that started before can't have
 //! seen the save, whatever it shows, so it is overlaid and the entry stays for the next. (C4 also
 //! makes the sync single-flight, so an older fetch can never arrive after a newer one has settled an
-//! entry.)
+//! entry. A download of history is the exception: it runs beside the others, and [`keep_newer`] holds it
+//! to what the mirror held when it began.)
 //!
 //! `updated` is only ever compared with another `updated` from Google, never with this computer's
 //! clock (which has run hours off). An entry expires after ten minutes by the monotonic clock OR the
@@ -22,10 +23,11 @@
 //! records), so a save from before an overnight sleep would otherwise still outrank the first fetch
 //! after it, and bring back an event deleted overnight.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::calendar::CalendarEvent;
+use crate::calendar::{Band, CalendarEvent};
+use crate::calendar_history::{start_instant, RowVersions};
 
 /// How long a save outranks a fetch that doesn't show it yet.
 pub const TTL: Duration = Duration::from_secs(10 * 60);
@@ -266,6 +268,47 @@ impl RecentWrites {
     }
 }
 
+/// What a slow listing of `band` may still write. A download of history takes minutes, and meanwhile
+/// changes from Google and saves of PM's own go on landing in the mirror, each of them newer than what
+/// the listing had already read. `before` is what the mirror held when the listing began, `now` what it
+/// holds as it is written. Returns the rows to write, and the ids it may not remove for being missing.
+///
+/// - A row that changed or appeared since `before` stays, unless the listing has it at a later version
+///   (its later pages are read later).
+/// - A row that was there and is gone was deleted meanwhile, and isn't put back.
+/// - A listed event that starts outside the band isn't written: the request reaches past the band
+///   (`calendar_history::margin`), and a newer fetch of the band next door may have moved or removed it.
+///
+/// Told by comparing versions, not by a clock: this computer's can run hours off Google's.
+pub fn keep_newer(
+    band: &Band,
+    before: &RowVersions,
+    now: &RowVersions,
+    listed: Vec<CalendarEvent>,
+) -> (Vec<CalendarEvent>, HashSet<String>) {
+    let moved_on: HashSet<String> = now
+        .iter()
+        .filter(|(id, held)| before.get(*id) != Some(*held))
+        .map(|(id, _)| id.clone())
+        .collect();
+    let rows = listed
+        .into_iter()
+        .filter(|e| {
+            if start_instant(&e.start).is_some() && !band.holds(&e.start) {
+                return false;
+            }
+            match now.get(&e.id) {
+                Some(held) => {
+                    !moved_on.contains(&e.id)
+                        || strictly_later(e.updated.as_deref(), held.updated.as_deref())
+                }
+                None => !before.contains_key(&e.id),
+            }
+        })
+        .collect();
+    (rows, moved_on)
+}
+
 /// Whether Google's `a` is strictly after Google's `b`. Unknown or unparseable on either side is
 /// "not later": the save keeps its place until it expires.
 fn strictly_later(a: Option<&str>, b: Option<&str>) -> bool {
@@ -279,6 +322,7 @@ fn strictly_later(a: Option<&str>, b: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calendar_history::RowVersion;
 
     fn row(id: &str, summary: &str, etag: &str, updated: &str) -> CalendarEvent {
         CalendarEvent {
@@ -671,5 +715,66 @@ mod tests {
         assert!(!strictly_later(None, Some(T0)));
         assert!(strictly_later(Some(T1), Some(T0)));
         assert!(!strictly_later(Some(T0), Some(T0)));
+    }
+
+    /// Every rule of a slow listing, one event each.
+    #[test]
+    fn a_slow_listing_yields_to_what_is_newer() {
+        let version = |day: &str, v: u32| RowVersion {
+            start: format!("2025-{day}T09:00:00Z"),
+            etag: Some(format!("\"{v}\"")),
+            updated: Some(format!("2026-10-09T1{v}:00:00Z")),
+        };
+        let listed = |id: &str, day: &str, v: u32| {
+            let at = version(day, v);
+            CalendarEvent {
+                id: id.into(),
+                start: at.start,
+                etag: at.etag,
+                updated: at.updated,
+                ..Default::default()
+            }
+        };
+        let rows = |all: &[(&str, &str, u32)]| -> RowVersions {
+            all.iter()
+                .map(|(id, day, v)| (id.to_string(), version(day, *v)))
+                .collect()
+        };
+        let before = rows(&[
+            ("same", "01-01", 1),
+            ("changed", "01-02", 1),
+            ("changed-twice", "01-03", 1),
+            ("deleted", "01-04", 1),
+        ]);
+        let now = rows(&[
+            ("same", "01-01", 1),
+            ("changed", "01-02", 2),
+            ("changed-twice", "01-03", 2),
+            ("added", "01-05", 2),
+        ]);
+        let band = Band::before(start_instant("2025-09-01T00:00:00Z").unwrap());
+        let unreadable = CalendarEvent {
+            start: "soon".into(),
+            ..listed("unreadable", "01-07", 1)
+        };
+        let (rows, keep) = keep_newer(
+            &band,
+            &before,
+            &now,
+            vec![
+                listed("same", "01-01", 1),
+                listed("changed", "01-02", 1),
+                listed("changed-twice", "01-03", 3),
+                listed("deleted", "01-04", 1),
+                listed("new", "01-06", 1),
+                listed("next-door", "09-02", 1),
+                unreadable,
+            ],
+        );
+        let ids: Vec<&str> = rows.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, vec!["same", "changed-twice", "new", "unreadable"]);
+        let mut keep: Vec<&str> = keep.iter().map(String::as_str).collect();
+        keep.sort_unstable();
+        assert_eq!(keep, vec!["added", "changed", "changed-twice"]);
     }
 }

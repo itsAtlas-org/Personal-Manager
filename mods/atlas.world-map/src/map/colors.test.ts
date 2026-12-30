@@ -9,6 +9,7 @@ import { contrastRatio, oklabLCH, oklchLuminance } from "../../../../src/kit/des
 import { ACCENTS, CONTRASTS, MODES, SYSTEMS } from "../../../../src/kit/design/profiles";
 import { themeVars } from "../../../../src/kit/design/tokens";
 import { css, mix, palette, parseColor, type Lab } from "./colors";
+import { streetPalette } from "./streetColors";
 
 describe("a colour as PM writes it", () => {
   it.each([
@@ -90,6 +91,56 @@ describe.each(THEMES)("in $system, $mode, $accent, contrast $contrast", (theme) 
     expect(Math.abs(L(c.land) - L(c.sea))).toBeGreaterThan(0.05);
     for (const road of [c.street, c.road, c.mainRoad]) {
       expect(Math.abs(L(road) - L(c.land))).toBeGreaterThan(0.08);
+    }
+  });
+});
+
+describe.each(THEMES)("the street map in $system, $mode, $accent, $contrast", (theme) => {
+  const vars = themeVars(theme.system, theme.mode, theme.accent, false, theme.contrast);
+  const { colors: c, streets } = streetPalette(vars);
+  const rgb = (color: string) => css(parseColor(color) as Lab);
+  const { kinds, wood, park, farm, wetland, rock, work, shops, school, hospital } = streets;
+  const { cemetery, sport, parking } = streets;
+  const surfaces = [
+    ...[c.land, c.green, c.sand, c.ice, c.town, wood, park, farm, wetland, rock, work, shops],
+    ...[school, hospital, cemetery, sport, parking],
+  ].map(rgb);
+  const grounds = [...surfaces, rgb(c.sea)];
+  const lowest = (color: string, on: string[]) =>
+    Math.min(...on.map((ground) => contrast(color, ground)));
+
+  it("every name can be read on every ground, a place's name on all but water", () => {
+    for (const name of [c.label, c.quietLabel, c.seaLabel]) {
+      expect(lowest(name, grounds)).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const name of Object.values(kinds)) {
+      expect(lowest(name, surfaces)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("borders, areas and pins stand out from every ground", () => {
+    for (const color of [c.border, c.area, c.pin, c.now]) {
+      expect(lowest(color, grounds)).toBeGreaterThanOrEqual(3);
+    }
+    for (const pin of [c.pin, c.now]) expect(contrast(pin, c.pinEdge)).toBeGreaterThanOrEqual(3);
+    expect(contrast(c.label, c.pinEdge)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("follows the light or the dark of the theme", () => {
+    const L = (color: string) => (parseColor(color) as Lab).L;
+    expect(L(c.land) > 0.5).toBe(theme.mode === "light");
+    expect(Math.abs(L(c.land) - L(c.sea))).toBeGreaterThan(0.05);
+    // A road is told from the land by itself or by its edge.
+    for (const [road, edge] of [
+      [c.street, streets.streetEdge],
+      [streets.tertiary, streets.roadEdge],
+      [streets.secondary, streets.roadEdge],
+      [streets.primary, streets.mainRoadEdge],
+      [streets.trunk, streets.mainRoadEdge],
+      [streets.motorway, streets.mainRoadEdge],
+    ]) {
+      const most = Math.max(...[road, edge].map((color) => Math.abs(L(color) - L(c.land))));
+      expect(most).toBeGreaterThan(0.08);
     }
   });
 });

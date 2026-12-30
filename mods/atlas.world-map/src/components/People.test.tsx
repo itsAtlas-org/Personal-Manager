@@ -1105,7 +1105,9 @@ describe("hostile words", () => {
     expect(new Set(kept.map(({ key }) => key))).toEqual(new Set(["settings", "view"]));
     for (const { key, value } of kept) {
       expect(Object.keys(value).sort()).toEqual(
-        key === "view" ? ["bearing", "lat", "lng", "zoom"] : ["hidden", "showAreas", "showPeople"],
+        key === "view"
+          ? ["bearing", "lat", "lng", "zoom"]
+          : ["hidden", "look", "showAreas", "showPeople"],
       );
     }
     // The frame has no storage of its own; the kit's theme is all that would be in it.
