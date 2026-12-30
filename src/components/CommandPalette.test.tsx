@@ -138,7 +138,6 @@ describe("CommandPalette's Go to", () => {
     expect(await gotoLabels()).toEqual([
       "Focus",
       "Chats",
-      "Assistant",
       "Calendar",
       "Mail",
       "People",
@@ -147,7 +146,26 @@ describe("CommandPalette's Go to", () => {
       "Teach",
       "Mods",
       "Settings",
+      "Assistant",
     ]);
+  });
+
+  it("opens the assistant's page in Settings, where its tab went", async () => {
+    const onOpenAssistant = vi.fn();
+    const { findByRole } = render(
+      <CommandPalette
+        onClose={noop}
+        onOpenProject={noop}
+        onOpenConversation={noop}
+        onOpenEvent={noop}
+        onOpenPerson={noop}
+        onNavigate={noop}
+        onOpenSettings={noop}
+        onOpenAssistant={onOpenAssistant}
+      />,
+    );
+    fireEvent.click(await findByRole("option", { name: /Assistant/ }));
+    expect(onOpenAssistant).toHaveBeenCalledTimes(1);
   });
 
   // A place reached by name: not one of the tabs, so not in the list until something is typed.
@@ -205,13 +223,13 @@ describe("CommandPalette's Go to", () => {
     expect(await gotoLabels()).toEqual([
       "Focus",
       "Chats",
-      "Assistant",
       "Calendar",
       "Mail",
       "People",
       "Documents",
       "Mods",
       "Settings",
+      "Assistant",
     ]);
   });
 
@@ -221,7 +239,6 @@ describe("CommandPalette's Go to", () => {
       "Documents",
       "Focus",
       "Chats",
-      "Assistant",
       "Mail",
       "People",
       "Review",
@@ -229,6 +246,7 @@ describe("CommandPalette's Go to", () => {
       "Mods",
       "Calendar",
       "Settings",
+      "Assistant",
     ]);
   });
 
@@ -239,13 +257,13 @@ describe("CommandPalette's Go to", () => {
       "Calendar",
       "Focus",
       "Chats",
-      "Assistant",
       "Mail",
       "People",
       "Documents",
       "Review",
       "Teach",
       "Settings",
+      "Assistant",
     ]);
   });
 

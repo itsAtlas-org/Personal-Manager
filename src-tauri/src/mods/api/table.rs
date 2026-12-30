@@ -21,7 +21,7 @@
 //! keeps in their Google Calendar through PM (`calendar.sync.set`, `.get` and `.keep`,
 //! `ui.openCalendarSync`, and the event `calendar.syncChanged`). API 1.9 adds the words the person speaks into
 //! a mod's own text box (`voice.status`, `voice.start` and `voice.stop`, and the events `voice.heard` and
-//! `voice.changed`).
+//! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -137,7 +137,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
 /// 1.4 one event more, 1.5 `focus.panel.set`, 1.6 a call and an event for a pick from the calendar and
-/// five rows for a list kept in one, and 1.9 three calls and two events for spoken words, all experimental.
+/// five rows for a list kept in one, 1.9 three calls and two events for spoken words, and 1.10 `ai.kept`, all
+/// experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -163,6 +164,12 @@ pub const ROWS: &[Row] = &[
     // PR B's experimental calls (D13: outside the API freeze), each under its limits' family.
     // Asks a model PM routes, books its worst-case price against the mod's monthly cap first.
     experimental_call("ai.complete", "ai", Class::Money, Family::Ai),
+    // The answer of an `ai.complete` whose frame closed first. Asks no model, so it is only counted
+    // among the general calls: a page asks now and then while the answer is still being written.
+    since(
+        (1, 10),
+        experimental_call("ai.kept", "ai", Class::Money, Family::General),
+    ),
     // Fetches an https URL on a host the manifest lists, through PM's pinned, screened client; the
     // `internet` permission is egress class, so D3 judges it like any other egress call.
     experimental_call("net.fetch", "internet", Class::Egress, Family::Net),
@@ -633,7 +640,7 @@ mod tests {
         ));
     }
 
-    /// The only experimental rows the live table may ever carry are PR B's four calls, PR C3's two
+    /// The only experimental rows the live table may ever carry are PR B's four calls and `ai.kept`, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
     /// list kept in one, and the three calls and two events of spoken words, each under the family its limits are written for; every other row is
@@ -647,6 +654,7 @@ mod tests {
                 seen.push(row.name);
                 let (want, kind) = match row.name {
                     "ai.complete" => (Family::Ai, Kind::Call),
+                    "ai.kept" => (Family::General, Kind::Call),
                     "net.fetch" => (Family::Net, Kind::Call),
                     "secrets.set" | "notify" => (Family::General, Kind::Call),
                     "documents.search" => (Family::Embed, Kind::Call),
@@ -668,12 +676,13 @@ mod tests {
                     | "ui.openCalendarSync" => (Family::General, Kind::Call),
                     "voice.status" | "voice.start" | "voice.stop" => (Family::General, Kind::Call),
                     "voice.heard" | "voice.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the twenty-nine"),
+                    other => panic!("{other} is experimental but isn't one of the thirty"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6 and spoken words with
-                // 1.9; the others were there from the first.
+                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9
+                // and `ai.kept` with 1.10; the others were there from the first.
                 let came = match (row.name, row.permission) {
+                    ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
                     ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
@@ -694,11 +703,12 @@ mod tests {
                 );
             }
         }
-        // Exactly these twenty-nine, in table order (the Developer tab lists them so).
+        // Exactly these thirty, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
                 "ai.complete",
+                "ai.kept",
                 "net.fetch",
                 "secrets.set",
                 "notify",

@@ -23,6 +23,8 @@ interface OpenTargetsProps {
   onOpenChat: (id: number) => void;
   onOpenPerson: (uid: string) => void;
   onOpenPlace: (place: Place) => void;
+  /** Before anything of PM's opens: Settings, where the assistant's lines have links too, would lie over it. */
+  onLeaveSettings?: () => void;
 }
 
 const PUBLIC_LIST = "https://github.com/itsAtlas-org/Personal-Manager/issues";
@@ -37,6 +39,7 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
   const open = useCallback(
     async (target: Target) => {
       dismissLinkFailure();
+      if (target.kind !== "place" && target.kind !== "public") toRef.current.onLeaveSettings?.();
       const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson, onOpenPlace } = toRef.current;
       switch (target.kind) {
         case "project":

@@ -92,12 +92,15 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
+    `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
+    `docView/` (a document with its formatting, in the reader: `useDocumentView` asks for it, one view per
+    kind of file draws it, and `src/lib/docView.ts` has the shapes and checks every colour, link and picture
+    a file names before it is used),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
     (read-only inspectors), `ConnectorsSettings` + per-provider connection components,
     `SettingsView` (tabbed: keys/model, appearance, storage, backup, security, developer…),
@@ -163,9 +166,11 @@ release remain the open post-v1 work.
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
     of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
-    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
-    Both are read at the source by one schedule, `commands/read_at_source.rs`, about once an hour while the
-    assistant is on and before a plan is made. Another document to read again and again joins it there, named by
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
+    gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
+    Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
+    on and before a plan is made: it asks the source for its word for the text (a checksum or a time), and
+    fetches the text only when that changed. No model is asked. Another document to read again and again joins it there, named by
     `assistant/source.rs`'s key; don't write a second reader.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
     `decide` makes them on the person's yes, `record` makes what a connected app was allowed to
@@ -441,6 +446,11 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+  `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader
+  only: a Word file's paragraphs, a PDF's pages, a deck's slides, a workbook's cells or a photo, as text,
+  numbers and pictures and never as HTML. `commands/document_view.rs` finds the file (on disk, or fetched
+  from Drive or OneDrive; a Google Doc comes as Word, a Sheet as Excel, Slides as a PDF) and stores nothing.
+  What PM indexes stays the text of `convert`: changing that would index every document again.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
   sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
@@ -522,7 +532,8 @@ code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
 system can't express), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
-and the text colour each carries (`src/theme/eventPalette.ts`), and the fixed modal scrim tint.
+and the text colour each carries (`src/theme/eventPalette.ts`), the white paper a file is shown on in the
+reader (`src/styles/doc-view.css`; its own colours were chosen for that), and the fixed modal scrim tint.
 
 **Fonts are self-hosted** (`src/theme/fonts.ts` has the list) — bundled, never a font CDN (privacy + offline + CSP `default-src 'self'`).
 

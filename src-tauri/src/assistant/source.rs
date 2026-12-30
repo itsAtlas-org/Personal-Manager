@@ -11,8 +11,21 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::error::Result;
 use crate::{ingest, locations};
 
-/// How long the schedule waits after one read for the next. It reads at the source rather than waiting for
-/// the sync, so a PM opened in the morning has the night's text before it plans the day.
+/// What came of reading a document at its source.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reading {
+    /// The source says that it is as it was at the last read, so its text wasn't fetched.
+    Same,
+    Text {
+        text: String,
+        /// The source's word for this text: it changes when the text does. `None` when it has none.
+        version: Option<String>,
+    },
+}
+
+/// How long the schedule waits after one look for the next. It looks at the source rather than waiting for
+/// the sync, so a PM opened in the morning has the night's text before it plans the day. A look asks whether
+/// the document changed, and fetches its text only then. No model has a part in it.
 pub const AGAIN_MINUTES: i64 = 60;
 
 /// Names a file by its place, where the source has no key of its own for it.

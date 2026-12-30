@@ -75,7 +75,7 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
     ...(hasOpenableSource(doc)
       ? [
           {
-            label: isLocal ? "Reveal in file manager" : "Open source",
+            label: isLocal ? "Show in folder" : "Open source",
             onSelect: () => openDocumentSource(doc),
           } satisfies MenuItem,
         ]

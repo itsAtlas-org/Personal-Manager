@@ -17,7 +17,7 @@ import {
   quoteSpace,
   type Source,
 } from "./parse";
-import { docSchema as S } from "./schema";
+import { docSchema as S, onSide } from "./schema";
 import { alignsOf } from "./shape";
 
 interface Ctx {
@@ -526,7 +526,7 @@ function one(slot: Slot, ctx: Ctx, where: Where, among: Among): string {
     // or with a blank line above where there was none.
     (node.type !== S.nodes.paragraph ||
       (place === placeOf(!!read?.item, from?.index === 0, !!read?.item?.check) &&
-        (kept || !NOT_UNDER_WORDS.test(words))));
+        (kept || !!node.attrs.align || !NOT_UNDER_WORDS.test(words))));
   if (slot.intact && from && ctx.source && asItWas && !(ctx.parted && endsOpen(from))) {
     const was = prefixOf(from);
     if (ctx.same && was === ctx.prefix) return words;
@@ -542,9 +542,9 @@ function one(slot: Slot, ctx: Ctx, where: Where, among: Among): string {
     });
   switch (node.type) {
     case S.nodes.paragraph:
-      return inline(place);
+      return onSide(node, ctx.prefix, inline(place));
     case S.nodes.heading:
-      return heading(node, ctx, inline);
+      return onSide(node, ctx.prefix, heading(node, ctx, inline));
     case S.nodes.horizontal_rule:
       return !where.bullet ? (node.attrs.raw as string) : where.bullet === "*" ? "---" : "***";
     case S.nodes.code_block:
@@ -610,6 +610,8 @@ function edge(node: PMNode, end: boolean): string {
   let path = "";
   for (let n: PMNode | undefined = node; n;) {
     path += `${n.type.name}${isBlank(n) ? " empty" : ""}${isSetIn(n) ? " set in" : ""} `;
+    // Its last line is a tag, which runs on to the next blank one.
+    if (n.attrs.align) path += "to a side ";
     if (n.type === S.nodes.raw_block) path += kindOfRaw(n.textContent);
     const kids: PMNode[] = n.isTextblock ? [] : childrenOf(n);
     const said = kids.filter((k) => !isBlank(k));

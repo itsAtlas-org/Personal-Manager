@@ -88,7 +88,8 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
 (`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. The file is written first and put back if the rows can't follow, under the DB guard and the
+never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
@@ -1006,6 +1007,12 @@ elsewhere and a `beforeinput` paste over before the library does and gives it te
 (`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
 the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
 
+The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
+colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter
+for letter, on its list, and any other stays text the reader drops. A colour goes through the sanitizer as
+`data-colour`, whose value the schema pins to `#rrggbb`, and becomes a style only in React or by
+`style.setProperty`. A new tag is a new line on that list and in that schema, never a wider pattern.
+
 ### I-24 · A mod frame is `<iframe sandbox="allow-scripts" allow="">` in `ModFrame.tsx`, and no frame is anywhere else — **Enforced**
 
 The only `<iframe>` in `src/` is the one in `src/components/mods/ModFrame.tsx`, written with the literal
@@ -1669,7 +1676,7 @@ scope, so they are never in it, and the request says which kinds weren't ticked.
 combination of ticks and reads what the model was sent. The question is another program's text: it goes in
 the user message, starts no web search and no change, and no other model is shown it. An app's next question
 may go on from its own last ones, for an hour, and only from answers made while it was allowed no more than now.
-The person sees every question and answer in the Assistant tab. It asks as `Role::Assistant`, one question at a time and
+The person sees every question and answer in the Assistant page in Settings. It asks as `Role::Assistant`, one question at a time and
 60 an hour for all apps together, and the assistant's own switch turns it off.
 
 **An app's suggestion always waits** (`changes::left_by_app`, I-46): never made at once, whatever the
