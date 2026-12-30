@@ -51,6 +51,9 @@ impl Listener for Ear {
     }
 }
 
+/// A document: its name, the words and the summary.
+type Saved = (String, Vec<Passage>, Option<String>);
+
 struct Pm {
     kept: Mutex<Option<Kept>>,
     /// How each listener in turn fails, if it does. After the last one they all go well.
@@ -59,7 +62,7 @@ struct Pm {
     listeners: Mutex<usize>,
     summary: Mutex<Result<String, String>>,
     cannot_save: AtomicBool,
-    saved: Mutex<Vec<(String, Vec<Passage>, Option<String>)>>,
+    saved: Mutex<Vec<Saved>>,
     open: AtomicBool,
     told: Mutex<Vec<View>>,
 }

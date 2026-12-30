@@ -225,8 +225,10 @@ impl Tape {
             let bytes = crypto::decrypt(&sealed, &self.key, "meeting", &self.stem(number))
                 .map_err(broken)?;
             let sound = bytes
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b))
                 .collect();
             inner.last_read = Some((number, sound));
         }
