@@ -31,7 +31,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub use crate::calendar_history::{Band, Changed};
-use crate::calendar_history::{Held, HistoryState};
+use crate::calendar_history::{Held, HistoryState, RowVersion, RowVersions};
 use crate::error::{Error, Result};
 use crate::mods::netfetch::{
     self, Failure, FetchError, FetchRequest, HopFetcher, Method as NetMethod, Policy, SystemHops,
@@ -2199,6 +2199,19 @@ pub fn replace_band(
     events: &[CalendarEvent],
     complete: bool,
 ) -> Result<Replaced> {
+    replace_band_keeping(conn, calendar_id, band, events, complete, &HashSet::new())
+}
+
+/// [`replace_band`] for a listing that may be older than some of what the mirror holds: a row in `keep`
+/// (by id) is never removed for being missing from it.
+pub fn replace_band_keeping(
+    conn: &Connection,
+    calendar_id: &str,
+    band: &Band,
+    events: &[CalendarEvent],
+    complete: bool,
+    keep: &HashSet<String>,
+) -> Result<Replaced> {
     // Nothing observed proves nothing: an empty partial set is no evidence at all.
     if !complete && events.is_empty() {
         return Ok(Replaced::default());
@@ -2219,7 +2232,7 @@ pub fn replace_band(
     }
     if complete {
         for (id, row) in &held {
-            if band.holds(&row.start) && !fresh.contains_key(id.as_str()) {
+            if band.holds(&row.start) && !fresh.contains_key(id.as_str()) && !keep.contains(id) {
                 tx.execute(
                     "DELETE FROM calendar_events WHERE id = ?1 AND calendar_id = ?2",
                     params![id, calendar_id],
@@ -2857,6 +2870,25 @@ pub fn rows_with_uid(conn: &Connection, calendar_id: &str) -> Result<Vec<UidRow>
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
+}
+
+/// The version of every row the mirror holds of a calendar, by row id: what a slow download of history
+/// is compared with, so that it can't undo what landed while it ran.
+pub fn row_versions(conn: &Connection, calendar_id: &str) -> Result<RowVersions> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, start, etag, updated FROM calendar_events WHERE calendar_id = ?1",
+    )?;
+    let rows = stmt.query_map(params![calendar_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            RowVersion {
+                start: r.get(1)?,
+                etag: r.get(2)?,
+                updated: r.get(3)?,
+            },
+        ))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// What the mirror holds of one changed event in `calendar_id`, for
