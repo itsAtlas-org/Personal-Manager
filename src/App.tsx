@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { globalChats } from "./lib/chatNav";
-import { CONNECTOR_POLL_MS, shouldIncludeSharedWithMe } from "./lib/connectorPoll";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
 import { isTypingTarget } from "./lib/calendarNavKey";
 import { isAnyDialogOpen, onceNoDialogIsOpen } from "./lib/useDialogLayer";
@@ -147,9 +146,6 @@ import {
   onVaultMetaWarning,
   driveStatus,
   resumeDriveSync,
-  syncDrive,
-  syncLocalFolder,
-  syncOneDrive,
   resumeRebuild,
   resumeLocalFolderSync,
   resumeOneDriveSync,
@@ -158,7 +154,6 @@ import {
   switchToLargerChatModel,
   setConversationProject,
   setHelpMode,
-  syncCalendar,
   vaultLockStatus,
   vaultStatus,
 } from "./lib/ipc";
@@ -881,81 +876,8 @@ export default function App() {
     if (aiReady) void resumeLocalFolderSync().catch(() => {});
   }, [aiReady]);
 
-  // Keep the CLOUD CONNECTORS fresh the same way the calendar mirror is: one pass shortly after
-  // unlock, then every 15 minutes. Before this, nothing refreshed a connector on its own — the resume
-  // effects above only FINISH an interrupted walk — so a file someone added to an indexed folder
-  // stayed invisible until you thought to press Sync, which is not a thing you think to do about a
-  // file you don't know exists.
-  //
-  // Push isn't an option: Drive's `changes.watch` and Graph's subscriptions both deliver to a public
-  // HTTPS webhook, which a local-first desktop app doesn't have. Polling is cheap regardless, because
-  // My Drive / shared drives / OneDrive all ride a delta cursor — an idle poll is one request that
-  // returns an empty page. Shared-with-me is the exception (no cursor, a real re-walk), so it rides
-  // its own hourly cadence and the frequent passes skip it.
-  //
-  // Errors are swallowed on purpose: a connector that is unreachable, or a sync refused because a
-  // rebuild is running, is already reported in Connectors. A background tick must not raise anything.
-  useEffect(() => {
-    if (!aiReady) return;
-    let running = false;
-    let lastSwmAt: number | null = null;
-    const pass = async () => {
-      if (running) return; // a slow pass must not stack on the next tick
-      running = true;
-      const withSwm = shouldIncludeSharedWithMe(lastSwmAt, Date.now());
-      try {
-        // Sequential, not Promise.all: these share one DB and one sidecar, and three concurrent
-        // index passes would contend for both to no benefit — nobody is waiting on this.
-        // `true` = scheduled: a pass that finds nothing leaves the last report as it was.
-        await syncDrive(null, withSwm, true).catch(() => {});
-        await syncOneDrive(null, true).catch(() => {});
-        await syncLocalFolder(null, true).catch(() => {});
-        // Stamped only after the pass that actually asked for it, so a failed or skipped run doesn't
-        // start the hour over and delay the next real re-walk.
-        if (withSwm) lastSwmAt = Date.now();
-      } finally {
-        running = false;
-      }
-    };
-    void pass();
-    const id = setInterval(() => void pass(), CONNECTOR_POLL_MS);
-    // Stop the moment "Remove PM data" starts. Nothing here would recreate the data dir any more,
-    // but a sync firing against a machine that has just been erased is work with nowhere to go --
-    // and this used to keep ticking for as long as the user left the done screen open.
-    const off = onTeardown(() => clearInterval(id));
-    return () => {
-      clearInterval(id);
-      off();
-    };
-  }, [aiReady]);
-
-  // Keep the read-only calendar mirror fresh in the background: one poll shortly after unlock, then
-  // every 15 minutes. The mirror feeds the calendar view, the focus agenda, the daily briefing, and
-  // chat's "what's on" answer, so it belongs at app scope (not the tab, which unmounts). Best-effort
-  // and guarded against overlap; a manual "Refresh now" in the calendar header re-polls on demand.
-  useEffect(() => {
-    if (!aiReady) return;
-    let syncing = false;
-    const poll = async () => {
-      if (syncing) return;
-      syncing = true;
-      try {
-        await syncCalendar();
-      } catch {
-        // A provider being unreachable is surfaced in the calendar header, not here.
-      } finally {
-        syncing = false;
-      }
-    };
-    void poll();
-    const id = setInterval(() => void poll(), 15 * 60 * 1000);
-    // Same as the connector poll above: an erase in progress ends the schedule.
-    const off = onTeardown(() => clearInterval(id));
-    return () => {
-      clearInterval(id);
-      off();
-    };
-  }, [aiReady]);
+  // Drive, OneDrive, the watched folders and the calendars are read by a schedule in the backend
+  // (`connector_schedule.rs`): a timer here stops when the window is closed to the tray.
 
   // Between full syncs, changes made in Google show within about half a minute (#884, F3): while the
   // window is on screen, a cheap check asks Google which calendars changed and fetches only those
