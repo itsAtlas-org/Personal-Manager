@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.349.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Answer, answer everybody, forward and write mail in the Mail tab, from Gmail, Outlook and iCloud. You turn sending on for each account the first time you want it, and off again in Settings › Connectors.",
+      "Before a mail goes, PM shows from whom it goes, everybody who gets it and every word, and marks whoever wasn't on the mail you answer. Nothing goes until you press Send there, and the assistant can't send any.",
+      "What you write is kept as you type. A mail that couldn't go waits under “Not sent” and says why. PM never sends it later by itself, and never twice.",
+    ],
+  },
+  {
     version: "3.336.0-alpha",
     date: "2026-12-30",
     highlights: [
