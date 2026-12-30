@@ -12,6 +12,9 @@
 //! `main.tsx` can mount a tiny popover root instead of a second full `<App/>` (which would duplicate
 //! the boot IPC, the calendar poll and every resume effect).
 //!
+//! It holds the briefing and the Focus box, unless the key of `open_anywhere` asked for other pieces
+//! (`open_anywhere/panel.rs`): what comes up is then what was ticked in Settings, in this same window.
+//!
 //! **It is created ONCE during `setup()`, and every later call only shows/hides it.** That placement
 //! is load-bearing, not an optimisation: `WebviewWindowBuilder::build()` documents that on Windows it
 //! **deadlocks when called from a synchronous command or an event handler** (tauri 2.11.5,
@@ -60,6 +63,10 @@
 //!
 //! # Linux reality
 //!
+//! On Wayland an app can't keep its own window above the others, so `always_on_top` does nothing there. KDE
+//! does it when it is asked in its own way (`open_anywhere/kwin.rs`), at every showing. GNOME has no way to
+//! ask, and there this is an ordinary window.
+//!
 //! `TrayIconEvent` is never emitted on Linux — upstream documents it as unsupported, so a left click
 //! does nothing there no matter which desktop is running. The context menu is therefore the primary
 //! affordance and is wired first, with the left-click handler as a Windows/macOS convenience. Tauri
@@ -80,6 +87,7 @@ use tauri::{
 use crate::db;
 use crate::error::{Error, Result};
 use crate::mods;
+use crate::open_anywhere::{self, panel::Panel, Target};
 
 /// `tauri::Error` isn't one of the kinds `error::Error` converts from, and widening that enum
 /// for one module would be the tail wagging the dog — fold it to the string variant here.
@@ -144,6 +152,7 @@ pub fn build_briefing_window(app: &AppHandle) -> Result<()> {
     if app.get_webview_window(BRIEFING_LABEL).is_some() {
         return Ok(());
     }
+    let (width, height) = Panel::USUAL.size();
     let builder = WebviewWindowBuilder::new(
         app,
         BRIEFING_LABEL,
@@ -151,8 +160,8 @@ pub fn build_briefing_window(app: &AppHandle) -> Result<()> {
     )
     // Matches the strip the popover root draws (and the in-app floating panel's), so the window
     // manager's name for it and the one on screen agree.
-    .title("Briefing — Today")
-    .inner_size(360.0, 440.0)
+    .title(Panel::USUAL.title())
+    .inner_size(width, height)
     .min_inner_size(280.0, 200.0)
     .decorations(false)
     .always_on_top(true)
@@ -179,8 +188,10 @@ pub fn set_briefing_window_visible(app: &AppHandle, visible: bool) -> Result<()>
         return Ok(());
     };
     if visible {
+        open_anywhere::show_in_panel(app, Panel::USUAL);
         let _ = win.show();
         let _ = win.set_focus();
+        open_anywhere::shown_on_top(win);
     } else {
         let _ = win.hide();
     }
@@ -190,17 +201,18 @@ pub fn set_briefing_window_visible(app: &AppHandle, visible: bool) -> Result<()>
 /// Flip the briefing window between shown and hidden — the tray's affordance (menu item + left
 /// click), where "toggle" is exactly the intent. Settings uses [`set_briefing_window_visible`].
 ///
-/// Showing it goes the way of every other "open this" ([`crate::open_anywhere::request`]), which asks
+/// Showing it goes the way of every other "open this" ([`open_anywhere::request`]), which asks
 /// about the locks first: the tray is there while PM is locked, and the briefing names today's meetings.
+/// A window that is showing something else, asked for with the key, shows the briefing instead of closing.
 pub fn toggle_briefing_window(app: &AppHandle) -> Result<()> {
     let showing = app
         .get_webview_window(BRIEFING_LABEL)
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
-    if showing {
+    if showing && open_anywhere::panel(app).briefing {
         return set_briefing_window_visible(app, false);
     }
-    crate::open_anywhere::request(app, crate::open_anywhere::Target::BriefingWindow);
+    open_anywhere::request(app, Target::Panel(Panel::USUAL));
     Ok(())
 }
 

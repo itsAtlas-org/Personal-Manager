@@ -6,7 +6,7 @@
 import { writeDates } from "../../lib/format";
 import { Button, Callout } from "../ui";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
-import { facts, isWhole, verb, type Fact } from "./changeWords";
+import { eventFacts, facts, isEvent, isWhole, verb, type Fact } from "./changeWords";
 
 function Facts({ list }: { list: Fact[] }) {
   if (list.length === 0) return null;
@@ -31,7 +31,7 @@ export function ChangeText({ entry, why = false }: { entry: AssistantEntry; why?
         {verb(entry)}{" "}
         <span className={`font-medium ${undone ? "line-through" : "text-ink"}`}>{entry.about}</span>
       </p>
-      <Facts list={facts(entry.fields, isWhole(entry))} />
+      <Facts list={isEvent(entry) ? eventFacts(entry) : facts(entry.fields, isWhole(entry))} />
       {why && entry.reason && (
         <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
           {writeDates(entry.reason)}

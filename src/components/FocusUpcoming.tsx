@@ -113,6 +113,9 @@ interface Props {
   onOpenMod?: (view: ModView) => void;
   /** Given when no calendar is connected: where to connect one. */
   onConnectCalendar?: () => void;
+  /** Opens an event, or a task by its id, somewhere else. For the small always-on-top window, which has
+   *  neither the event's card nor the task editor. */
+  onOpenElsewhere?: (what: { event: string } | { task: number }) => void;
 }
 
 export function FocusUpcoming({
@@ -122,6 +125,7 @@ export function FocusUpcoming({
   onOpenProject,
   onOpenMod,
   onConnectCalendar,
+  onOpenElsewhere,
 }: Props) {
   const { system, accent, colorblind } = useTheme();
   // `deviceZone`: the zone the grid is drawn in, re-read each minute and on focus (#1172).
@@ -164,7 +168,10 @@ export function FocusUpcoming({
       if (m) onOpenProject?.(m.project_name);
     } else if (isTaskEvent(ev)) {
       const id = taskIdOfEvent(ev);
+      if (onOpenElsewhere) return id === null ? undefined : onOpenElsewhere({ task: id });
       setEditing(overlays.tasks.find((t) => t.id === id) ?? null);
+    } else if (onOpenElsewhere) {
+      onOpenElsewhere({ event: ev.id });
     } else {
       setEventPopup({ ev, anchor });
     }

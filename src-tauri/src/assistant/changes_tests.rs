@@ -1040,3 +1040,146 @@ fn a_milestone_that_has_tasks_by_now_is_not_undone_unseen() {
         None
     );
 }
+
+// --- what the Calendar tab did (#1447) ---
+
+fn at(start: &str, end: &str) -> When {
+    When {
+        start: start.into(),
+        end: some(end),
+        all_day: !start.contains('T'),
+    }
+}
+
+/// The dentist from Thursday to Friday, and a lunch that is new, both as the calendar has them now.
+fn with_events(conn: &Connection) -> (Change, Change) {
+    conn.execute_batch(
+        "INSERT INTO calendar_events(id, calendar_id, summary, start, end, all_day, uid) VALUES
+           ('c:e1', 'c', 'Dentist', '2027-01-01T10:00:00Z', '2027-01-01T11:00:00Z', 0, 'u1'),
+           ('b:e2', 'b', 'Lunch', '2027-01-02', '2027-01-03', 1, 'u2'),
+           ('c:e2', 'c', 'Lunch', '2027-01-02', '2027-01-03', 1, 'u2');",
+    )
+    .unwrap();
+    let moved = Change::MoveEvent {
+        event: "c:e1".into(),
+        from: at("2026-12-31T15:30:00Z", "2026-12-31T16:30:00Z"),
+        // The page writes the same instant its own way.
+        to: at("2027-01-01T11:00:00+01:00", "2027-01-01T12:00:00+01:00"),
+        scope: None,
+    };
+    let new = Change::AddEvent {
+        uid: some("u2"),
+        calendar: "c".into(),
+        at: at("2027-01-02", "2027-01-03"),
+    };
+    (moved, new)
+}
+
+#[test]
+fn an_event_the_calendar_changed_is_in_the_log_and_goes_back_through_the_calendar() {
+    let (_dir, conn) = store();
+    let (moved, new) = with_events(&conn);
+    let first = note_event(&conn, "move the dentist to friday at 11", "Dentist", &moved).unwrap();
+    let second = note_event(&conn, "lunch on saturday", " Lunch\n", &new).unwrap();
+
+    let entries = log(&conn, 0, 10).unwrap();
+    assert_eq!(
+        entries.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [second, first]
+    );
+    assert_eq!(entries[0].about, "Lunch");
+    assert_eq!(entries[1].said, "move the dentist to friday at 11");
+    assert_eq!(entries[1].origin.from, From::Focus);
+    assert_eq!(entries[1].state, "applied");
+    assert!(!entries[1].small && entries[1].change == moved);
+    assert_eq!(standing(&conn).unwrap(), 2);
+
+    // The newest first: the new one, for the Calendar to ask whether it goes. Nothing is done here.
+    let Outcome::InCalendar { id, event, back } = &undo_last(&conn).unwrap().0[0] else {
+        panic!("not for the calendar");
+    };
+    assert_eq!((*id, event.id.as_str(), back), (second, "c:e2", &None));
+    assert_eq!(standing(&conn).unwrap(), 2);
+    event_undone(&conn, second, true).unwrap();
+    assert_eq!(standing(&conn).unwrap(), 1);
+
+    let Outcome::InCalendar { id, event, back } = &undo_last(&conn).unwrap().0[0] else {
+        panic!("not for the calendar");
+    };
+    assert_eq!((*id, event.id.as_str()), (first, "c:e1"));
+    assert_eq!(back.as_ref().unwrap().start, "2026-12-31T15:30:00Z");
+    event_undone(&conn, first, true).unwrap();
+    assert_eq!(standing(&conn).unwrap(), 0);
+    assert!(log(&conn, 0, 10).unwrap()[1].undone_at.is_some());
+    // The Calendar's own Undo of that puts the change on again.
+    event_undone(&conn, first, false).unwrap();
+    let again = &log(&conn, 0, 10).unwrap()[1];
+    assert!(again.state == "applied" && again.undone_at.is_none());
+}
+
+#[test]
+fn an_event_that_was_moved_since_or_is_gone_is_left_alone_and_stands_in_no_ones_way() {
+    let (_dir, conn) = store();
+    let task = apply(&conn, add("Buy a rake"));
+    let (moved, new) = with_events(&conn);
+    let first = note_event(&conn, "", "Dentist", &moved).unwrap();
+    let second = note_event(&conn, "", "Lunch", &new).unwrap();
+    conn.execute_batch(
+        "UPDATE calendar_events SET start = '2027-01-01T10:30:00Z' WHERE id = 'c:e1';
+         DELETE FROM calendar_events WHERE uid = 'u2';",
+    )
+    .unwrap();
+    for (id, says) in [(first, "another time"), (second, "doesn't find")] {
+        let [Outcome::Refused { why, .. }] = &back(&conn, &[id])[..] else {
+            panic!("not refused");
+        };
+        assert!(why.contains(says), "{why}");
+    }
+    assert_eq!(undo_last(&conn).unwrap().0, [Outcome::Done { id: task }]);
+}
+
+#[test]
+fn an_event_is_never_changed_by_way_of_a_suggestion() {
+    let (_dir, conn) = store();
+    let (moved, new) = with_events(&conn);
+    let before = picture(&conn);
+    for change in [moved.clone(), new] {
+        assert!(!change.is_small());
+        assert_eq!(suggest(&conn, vec![change.clone()]).dropped, 1);
+        let focus = vec![draft(change.clone())];
+        let asked = propose(&conn, FOCUS, "dentist", focus, Small::AtOnce, &now()).unwrap();
+        assert!(asked.entries.is_empty());
+        assert!(
+            left_by_app(&conn, "An app", draft(change.clone()), &now()).unwrap() == Left::Nothing
+        );
+        assert!(record(&conn, "An app", vec![change.clone()], &now()).is_err());
+        let waits = suggest(&conn, vec![add("Buy a rake")]).entries[0].id;
+        assert!(revise(&conn, waits, change, &now()).is_err());
+    }
+    // And only an event is noted, with times that are times.
+    assert!(note_event(&conn, "", "Rake", &add("Buy a rake")).is_err());
+    let Change::MoveEvent { event, from, .. } = moved else {
+        unreachable!()
+    };
+    let to = When {
+        start: "Friday".into(),
+        ..from.clone()
+    };
+    let odd = Change::MoveEvent {
+        event,
+        from,
+        to,
+        scope: None,
+    };
+    assert!(note_event(&conn, "", "Dentist", &odd).is_err());
+    assert!(log(&conn, 0, 10).unwrap().is_empty());
+    assert_eq!(picture(&conn), before);
+}
+
+#[test]
+fn only_a_change_to_an_event_is_marked_undone_from_outside() {
+    let (_dir, conn) = store();
+    let id = apply(&conn, add("Buy a rake"));
+    event_undone(&conn, id, true).unwrap();
+    assert_eq!(standing(&conn).unwrap(), 1);
+}

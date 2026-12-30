@@ -41,8 +41,10 @@ pub(super) fn require_own_mail(window: &tauri::Window, app: &AppHandle) -> Resul
 pub struct MailAccount {
     pub source_id: String,
     pub provider: Provider,
-    /// The Apple ID, or the Google or Microsoft address, whose sign-in opens it.
+    /// The Apple ID, or the address of any other account, whose sign-in opens it.
     pub owner: String,
+    /// Where a mailbox at any other provider is, for signing in to it again.
+    pub server: Option<ItsServer>,
     pub address: String,
     pub folders: Vec<FolderRow>,
     pub last_synced_at: Option<String>,
@@ -54,7 +56,17 @@ pub struct MailAccount {
     pub can_send: bool,
     /// They let PM make rules that run at its provider.
     pub can_rule: bool,
+    /// Whether the assistant may read its mail. Nothing until they were asked.
+    pub assistant: Option<bool>,
     pub live: Live,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ItsServer {
+    /// As the person would type it.
+    pub place: String,
+    /// The user name.
+    pub name: String,
 }
 
 /// The linked mailboxes with their folders and what PM is doing with each. No network.
@@ -80,6 +92,11 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             can_file: filed::can_file(&a),
             can_send: a.sign_in.sends,
             can_rule: a.sign_in.rules,
+            assistant: a.sign_in.assistant,
+            server: a.sign_in.server.map(|place| ItsServer {
+                place: place.shown(),
+                name: a.sign_in.login,
+            }),
             address: a.sign_in.address,
             source_id: a.source_id,
             provider: a.provider,

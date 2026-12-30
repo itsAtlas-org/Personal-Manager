@@ -7,7 +7,8 @@
 import { formatDateOnly } from "../../lib/format";
 import { MILESTONE_STATUSES } from "../../kit/lib/milestoneStatus";
 import { TASK_STATUS_LABEL } from "../../lib/tasks";
-import type { AssistantEntry, AssistantField } from "../../lib/types";
+import type { AssistantEntry, AssistantField, CalendarEvent, SeenTimes } from "../../lib/types";
+import { whenText } from "../calendar/parts/whenText";
 import { quoteName } from "../mods/modText";
 
 /** The words before the thing's name: [while it waits, once it is done]. */
@@ -36,6 +37,10 @@ function verbs(entry: AssistantEntry): [string, string] {
       return ["Put off the reminder about", "Put off the reminder about"];
     case "resolve_flag":
       return ["Mark as done", "Marked as done"];
+    case "move_event":
+      return ["Move the event", "Moved the event"];
+    case "add_event":
+      return ["Add the event", "Added the event"];
   }
 }
 
@@ -98,6 +103,22 @@ export function facts(fields: AssistantField[], whole: boolean): Fact[] {
       from: whole || f.from === null ? null : value(f.name, f.from),
       to: value(f.name, whole ? (f.to ?? f.from) : f.to),
     }));
+}
+
+/** It is about an event of the calendar, which only the Calendar tab changes. */
+export const isEvent = (entry: AssistantEntry) =>
+  entry.change.kind === "move_event" || entry.change.kind === "add_event";
+
+/** When the event is, in the Calendar's own words. */
+export function eventFacts({ change }: AssistantEntry): Fact[] {
+  const when = (at: SeenTimes) => whenText(at as CalendarEvent);
+  if (change.kind === "add_event") return [{ label: "When", from: null, to: when(change.at) }];
+  if (change.kind !== "move_event") return [];
+  const which = { following: "this one and those after it", all: "all of them" };
+  return [
+    { label: "When", from: when(change.from), to: when(change.to) },
+    ...(change.scope ? [{ label: "Which", from: null, to: which[change.scope] }] : []),
+  ];
 }
 
 export const isWhole = (entry: AssistantEntry) =>

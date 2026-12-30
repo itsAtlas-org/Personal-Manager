@@ -8,12 +8,14 @@
 //! All of them for the main window and the pop-out Calendar, which shows the same event. Not model-path code:
 //! what they answer names the user's contacts.
 
-use tauri::{AppHandle, State, Window};
+use tauri::{AppHandle, Manager, State, Window};
 
 use super::shared::{require_people_window, resolve_zone};
+use crate::blocking::spawn_blocking_result;
 use crate::error::Result;
 use crate::event_kept;
 use crate::event_projects::Reach;
+use crate::people::expected::{self, Expected, Meeting};
 use crate::people::on_events::{self, DueReminder, EventKept};
 use crate::{clock, AppState};
 
@@ -27,6 +29,23 @@ pub fn event_kept(
     require_people_window(&window)?;
     let conn = state.conn()?;
     on_events::describe(&conn, &event_kept::mirrored(&conn, &event_id)?)
+}
+
+/// Who to offer as guests of a meeting being made or changed, before anything is typed: those expected at
+/// it, then those the user meets most. Off the main thread: it reads a year of meetings.
+#[tauri::command]
+pub async fn expected_guests(
+    window: Window,
+    app: AppHandle,
+    meeting: Meeting,
+) -> Result<Vec<Expected>> {
+    require_people_window(&window)?;
+    spawn_blocking_result("who a meeting would have", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        expected::expected(&conn, &meeting, chrono::Utc::now())
+    })
+    .await
 }
 
 /// Put somebody on an event, or take them off (`coming`), every time it repeats or this once. Resolves to

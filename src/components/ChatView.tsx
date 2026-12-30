@@ -18,11 +18,13 @@ import type {
   Citation,
   GroundingConfidence,
   LiveThought,
+  LookedIn,
   Message,
   PromptMessage,
   ServedBy,
   ThoughtFold,
 } from "../lib/types";
+import { MailLinks } from "./MailLinks";
 import { scrollBehavior, useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
 import { useReader } from "../lib/reader";
@@ -80,7 +82,7 @@ interface Props {
    *  message, keyed by assistant message id: a sentence of PM's. Live-session only, like `providers`. */
   webNotes?: Record<number, string>;
   /** The parts of PM looked in for an answer (#1442), keyed by assistant message id. Live-session only. */
-  lookedIn?: Record<number, string[]>;
+  lookedIn?: Record<number, LookedIn>;
   /** Show the per-message "via <model> · local/cloud" provenance footer. True only when a local
    *  endpoint is configured, so a cloud-only user sees no change (#297). */
   showProvenance?: boolean;
@@ -731,7 +733,7 @@ const MessageBlock = memo(function MessageBlock({
   confidence?: GroundingConfidence;
   provider?: ServedBy;
   webNote?: string;
-  lookedIn?: string[];
+  lookedIn?: LookedIn;
   showProvenance?: boolean;
   showPrompt?: boolean;
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
@@ -820,9 +822,10 @@ const MessageBlock = memo(function MessageBlock({
       )}
       {/* At every Depth: which of the person's own things went to the model for this. */}
       {lookedIn && message.role === "assistant" && (
-        <p className="px-1 text-xs text-ink3" data-help="chat-looked-in">
-          Looked in PM: {lookedIn.join(", ")}
-        </p>
+        <div className="px-1 text-xs text-ink3" data-help="chat-looked-in">
+          <p>Looked in PM: {lookedIn.parts.join(", ")}</p>
+          {lookedIn.mails.length > 0 && <MailLinks mails={lookedIn.mails} />}
+        </div>
       )}
       {/* At every Depth: what left for Brave without the person pressing Web. */}
       {message.web_searched && message.role === "assistant" && (

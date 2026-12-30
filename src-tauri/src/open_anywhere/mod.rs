@@ -24,24 +24,29 @@ pub mod accelerator;
 mod keys;
 #[cfg(target_os = "linux")]
 pub(crate) mod kwin;
+pub mod panel;
 #[cfg(target_os = "linux")]
 mod portal;
 pub mod store;
 
+use std::borrow::Cow;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition};
 
 use crate::error::{Error, Result};
 use crate::{popout, settings, tray, AppState};
+use panel::Panel;
 use store::{Go, Saved};
 
 /// To the main window: a request is waiting (no payload; the page asks for it when it can).
 const PENDING_EVENT: &str = "open-anywhere://pending";
 /// To the main window: the key's state changed (no payload; the Settings page reads it again).
 const STATUS_EVENT: &str = "open-anywhere://status";
+/// To the small window: it is to show other pieces (no payload; the page asks which).
+const PANEL_EVENT: &str = "briefing://panel";
 
 /// The argument that carries a word.
 const OPEN_FLAG: &str = "--open";
@@ -75,7 +80,8 @@ pub enum Target {
     /// A core tab, or a mod's (`mod:<id>`).
     Tab(String),
     CalendarWindow,
-    BriefingWindow,
+    /// The small always-on-top window, with these pieces in it: `panel:<pieces>`.
+    Panel(Panel),
     NewDocument,
 }
 
@@ -85,10 +91,14 @@ impl Target {
         Some(match word {
             "last" => Self::Last,
             "calendar-window" => Self::CalendarWindow,
-            "briefing-window" => Self::BriefingWindow,
+            // What the small window was called while it only held the briefing and the box.
+            "briefing-window" => Self::Panel(Panel::USUAL),
             "new-document" => Self::NewDocument,
             tab if TABS.contains(&tab) => Self::Tab(tab.to_string()),
             other => {
+                if let Some(pieces) = other.strip_prefix("panel:") {
+                    return Panel::read(pieces).map(Self::Panel);
+                }
                 let id = other.strip_prefix("mod:")?;
                 crate::mods::ids::ModId::parse(id).ok()?;
                 Self::Tab(other.to_string())
@@ -96,13 +106,13 @@ impl Target {
         })
     }
 
-    pub fn word(&self) -> &str {
+    pub fn word(&self) -> Cow<'_, str> {
         match self {
-            Self::Last => "last",
-            Self::Tab(tab) => tab,
-            Self::CalendarWindow => "calendar-window",
-            Self::BriefingWindow => "briefing-window",
-            Self::NewDocument => "new-document",
+            Self::Last => "last".into(),
+            Self::Tab(tab) => tab.into(),
+            Self::CalendarWindow => "calendar-window".into(),
+            Self::Panel(panel) => format!("panel:{panel}").into(),
+            Self::NewDocument => "new-document".into(),
         }
     }
 }
@@ -203,6 +213,8 @@ struct Pending {
 pub struct OpenAnywhere {
     pending: Mutex<Option<Pending>>,
     key: Mutex<Key>,
+    /// What the small window shows; `None` for the usual, which is what it is built with.
+    panel: Mutex<Option<Panel>>,
     #[cfg(target_os = "linux")]
     portal: Mutex<Option<portal::Running>>,
 }
@@ -277,7 +289,7 @@ async fn answer(app: &AppHandle, target: Target, at: Moment, token: Option<Strin
         }
     }
     // The main window, on whatever screen it is: PM itself, its lock, the vault's passphrase.
-    raise(app, "main", go, token).await;
+    raise(app, "main", go, token, None).await;
     let _ = app.emit_to("main", PENDING_EVENT, ());
 }
 
@@ -285,30 +297,60 @@ async fn answer(app: &AppHandle, target: Target, at: Moment, token: Option<Strin
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OwnWindow {
     Calendar,
-    Briefing,
+    Small(Panel),
 }
 
 fn window_of(target: &Target) -> Option<OwnWindow> {
     match target {
         Target::CalendarWindow => Some(OwnWindow::Calendar),
-        Target::BriefingWindow => Some(OwnWindow::Briefing),
+        Target::Panel(panel) => Some(OwnWindow::Small(*panel)),
         _ => None,
     }
 }
 
 async fn open_window(app: &AppHandle, window: OwnWindow, go: Go, token: Option<String>) {
-    let label = match window {
-        OwnWindow::Calendar => popout::CALENDAR_LABEL,
-        OwnWindow::Briefing => tray::BRIEFING_LABEL,
-    };
-    if window == OwnWindow::Calendar && app.get_webview_window(label).is_none() {
-        // It comes up in front, being new. `popout::open` asks about the locks for itself as well.
-        if let Err(e) = popout::open(app) {
-            eprintln!("open from anywhere: the calendar window didn't open ({e})");
-            return;
+    let (label, resized) = match window {
+        OwnWindow::Calendar => {
+            if app.get_webview_window(popout::CALENDAR_LABEL).is_none() {
+                // It comes up in front, being new. `popout::open` asks about the locks for itself as well.
+                if let Err(e) = popout::open(app) {
+                    eprintln!("open from anywhere: the calendar window didn't open ({e})");
+                    return;
+                }
+            }
+            (popout::CALENDAR_LABEL, None)
         }
+        OwnWindow::Small(panel) => {
+            let resized = show_in_panel(app, panel);
+            (tray::BRIEFING_LABEL, resized)
+        }
+    };
+    raise(app, label, go, token, resized).await;
+}
+
+/// What the small window shows.
+pub fn panel(app: &AppHandle) -> Panel {
+    lock(&app.state::<OpenAnywhere>().panel).unwrap_or(Panel::USUAL)
+}
+
+/// Have the small window show `panel`. When that is something else than it was showing, it gets the name
+/// and the size that go with it (answered, when it is another one); otherwise it stays as big as the person
+/// made it.
+pub fn show_in_panel(app: &AppHandle, wanted: Panel) -> Option<(f64, f64)> {
+    let was = lock(&app.state::<OpenAnywhere>().panel)
+        .replace(wanted)
+        .unwrap_or(Panel::USUAL);
+    let win = app.get_webview_window(tray::BRIEFING_LABEL)?;
+    if was == wanted {
+        return None;
     }
-    raise(app, label, go, token).await;
+    let _ = win.set_title(wanted.title());
+    let resized = (was.size() != wanted.size()).then(|| wanted.size());
+    if let Some((width, height)) = resized {
+        let _ = win.set_size(LogicalSize::new(width, height));
+    }
+    let _ = app.emit_to(tray::BRIEFING_LABEL, PANEL_EVENT, ());
+    resized
 }
 
 /// Whether the store is open and the app lock is down. "No" while the store doesn't answer.
@@ -320,44 +362,165 @@ async fn unlocked(app: &AppHandle) -> bool {
     matches!(tokio::time::timeout(STORE_WAIT, read).await, Ok(Ok(true)))
 }
 
-/// Bring a window to the front.
-async fn raise(app: &AppHandle, label: &str, go: Go, token: Option<String>) {
+/// Bring a window to the front, where `go` says. The pointer is for the small window: a big one has no
+/// room to follow it, and comes to the desktop in front.
+async fn raise(
+    app: &AppHandle,
+    label: &str,
+    go: Go,
+    token: Option<String>,
+    resized: Option<(f64, f64)>,
+) {
     let Some(win) = app.get_webview_window(label) else {
         return;
+    };
+    let go = match go {
+        Go::Pointer if label != tray::BRIEFING_LABEL => Go::Here,
+        go => go,
     };
     #[cfg(target_os = "linux")]
     {
         let title = win.title().unwrap_or_default();
-        let shown = win.is_visible().unwrap_or(false);
-        if shown {
-            match kwin::activate(&title, go).await {
-                kwin::Outcome::Activated => return,
-                // On another desktop, and wanted on this one: a window that is shown afresh comes up on
-                // the desktop in front.
-                kwin::Outcome::Elsewhere => {
-                    let _ = win.hide();
-                    show(&win);
-                    let _ = kwin::activate(&title, Go::There).await;
-                    return;
-                }
-                kwin::Outcome::NotKwin => {}
+        // KWin can bring the small window over as it is. Hiding and showing it, as for the others, would
+        // lose the place it was dragged to.
+        let place = match go {
+            Go::Pointer => Some(kwin::Place::Pointer),
+            Go::Here if label == tray::BRIEFING_LABEL => Some(kwin::Place::Stay),
+            _ => None,
+        };
+        if let Some(place) = place {
+            if let Some(ready) = kwin::ready(&title, place, false).await {
+                show(&win);
+                ready.kept().await;
+                let _ = kwin::activate(&title, Go::There).await;
+                return;
             }
         }
-        if let Some(token) = token {
-            portal::present_with(&win, token);
-            return;
+        if go == Go::Pointer && on_x11() {
+            return show_at_pointer(&win, resized);
         }
-        show(&win);
-        if !shown {
-            let _ = kwin::activate(&title, Go::There).await;
+        bring_forward(&win, &title, go, token).await;
+        if label == tray::BRIEFING_LABEL {
+            keep_above(&win).await;
         }
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = token;
+        if go == Go::Pointer {
+            return show_at_pointer(&win, resized);
+        }
         // Windows and macOS go to the window's desktop or Space by their own settings.
-        let _ = (go, token);
         show(&win);
     }
+}
+
+/// Bring a window to the front where it is, or to the desktop in front.
+#[cfg(target_os = "linux")]
+async fn bring_forward(win: &tauri::WebviewWindow, title: &str, go: Go, token: Option<String>) {
+    let shown = win.is_visible().unwrap_or(false);
+    if shown {
+        match kwin::activate(title, go).await {
+            kwin::Outcome::Activated => return,
+            // On another desktop, and wanted on this one: a window that is shown afresh comes up on
+            // the desktop in front.
+            kwin::Outcome::Elsewhere => {
+                let _ = win.hide();
+                show(win);
+                let _ = kwin::activate(title, Go::There).await;
+                return;
+            }
+            kwin::Outcome::NotKwin => {}
+        }
+    }
+    if let Some(token) = token {
+        portal::present_with(win, token);
+        return;
+    }
+    show(win);
+    if !shown {
+        let _ = kwin::activate(title, Go::There).await;
+    }
+}
+
+/// Keep the small window above the others where only the desktop can: on Wayland the wish it is built with
+/// (`always_on_top`) reaches nobody, and every showing makes a new window of it. Once it is on screen.
+#[cfg(target_os = "linux")]
+async fn keep_above(win: &tauri::WebviewWindow) {
+    let title = win.title().unwrap_or_default();
+    if let Some(ready) = kwin::ready(&title, kwin::Place::Stay, false).await {
+        ready.kept().await;
+    }
+}
+
+/// The small window has just been shown by something else than a request: have it stay on top.
+pub fn shown_on_top(win: tauri::WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    tauri::async_runtime::spawn(async move { keep_above(&win).await });
+    #[cfg(not(target_os = "linux"))]
+    let _ = win;
+}
+
+/// Show the window under the mouse pointer. Hidden first, as a window that is shown afresh comes up on the
+/// desktop (or Space) in front. `resized` is the size it was only just given. Not for Wayland, where an app
+/// can't place its own window.
+fn show_at_pointer(win: &tauri::WebviewWindow, resized: Option<(f64, f64)>) {
+    let _ = win.hide();
+    if let Some(at) = spot_at_pointer(win, resized) {
+        let _ = win.set_position(at);
+    }
+    show(win);
+}
+
+fn spot_at_pointer(
+    win: &tauri::WebviewWindow,
+    resized: Option<(f64, f64)>,
+) -> Option<PhysicalPosition<i32>> {
+    let pointer = win.cursor_position().ok()?;
+    let screen = win.monitor_from_point(pointer.x, pointer.y).ok()??;
+    // As big as it will be on that screen, whose scale can be another one.
+    // On X11 a window that isn't on screen still tells the size it had before, or none at all.
+    let told = win
+        .outer_size()
+        .ok()?
+        .to_logical::<f64>(win.scale_factor().ok()?);
+    let size = resized
+        .or((told.width < 1.0).then(|| panel(win.app_handle()).size()))
+        .map_or(told, LogicalSize::from)
+        .to_physical::<f64>(screen.scale_factor());
+    let area = screen.work_area();
+    let along = |pointer: f64, offset: f64, size: f64, from: i32, length: u32| {
+        under_pointer(pointer, offset, size, from.into(), length.into())
+    };
+    let grip = GRIP * screen.scale_factor();
+    Some(PhysicalPosition::new(
+        along(
+            pointer.x,
+            size.width / 2.0,
+            size.width,
+            area.position.x,
+            area.size.width,
+        ),
+        along(
+            pointer.y,
+            grip,
+            size.height,
+            area.position.y,
+            area.size.height,
+        ),
+    ))
+}
+
+/// How far down the window the pointer is: on the strip that moves it.
+const GRIP: f64 = 16.0;
+
+/// Where a window of `size` starts along one axis, with the pointer `offset` into it, and the whole of it
+/// on the screen that runs from `from` for `length`. One that is too big starts where the screen does.
+fn under_pointer(pointer: f64, offset: f64, size: f64, from: f64, length: f64) -> i32 {
+    (pointer - offset)
+        .min(from + length - size)
+        .max(from)
+        .round() as i32
 }
 
 fn show(win: &tauri::WebviewWindow) {
@@ -376,7 +539,7 @@ pub async fn take_pending(app: &AppHandle) -> Option<String> {
             open_window(app, window, saved(app).go, None).await;
             None
         }
-        None => Some(target.word().to_string()),
+        None => Some(target.word().into_owned()),
     }
 }
 
@@ -407,8 +570,8 @@ pub struct OpenAnywhereStatus {
     /// The target's word.
     pub target: String,
     pub go: Go,
-    /// Whether [`Go`] means something here: PM can only choose where KWin runs the windows.
-    pub can_choose_desktop: bool,
+    /// Where PM can come up on this system. [`Go::Pointer`] is for the small window alone.
+    pub places: Vec<Go>,
     /// The recorded key, for [`Method::Keys`].
     pub accelerator: Option<String>,
     pub method: Method,
@@ -422,13 +585,13 @@ pub struct OpenAnywhereStatus {
 
 pub async fn status(app: &AppHandle) -> OpenAnywhereStatus {
     let saved = saved(app);
-    let (method, can_choose_desktop) = abilities().await;
+    let (method, places) = abilities().await;
     let key = lock(&app.state::<OpenAnywhere>().key).clone();
     OpenAnywhereStatus {
         enabled: saved.enabled,
         target: saved.target,
         go: saved.go,
-        can_choose_desktop,
+        places,
         accelerator: saved.accelerator,
         method,
         state: key.state,
@@ -441,19 +604,35 @@ pub async fn status(app: &AppHandle) -> OpenAnywhereStatus {
 }
 
 #[cfg(target_os = "linux")]
-async fn abilities() -> (Method, bool) {
+async fn abilities() -> (Method, Vec<Go>) {
     let (portal, kwin) = futures_util::future::join(portal::available(), kwin::available()).await;
     let method = if portal {
         Method::Desktop
     } else {
         Method::Command
     };
-    (method, kwin)
+    let places = if kwin {
+        vec![Go::There, Go::Here, Go::Pointer]
+    } else if on_x11() {
+        vec![Go::There, Go::Pointer]
+    } else {
+        // Wayland tells an app neither where the pointer is nor where its own windows are.
+        vec![Go::There]
+    };
+    (method, places)
+}
+
+/// Whether the desktop itself is X11. In a Wayland one PM can still be drawn through X11, and then sees the
+/// pointer only while it is over such a window, so that doesn't count.
+#[cfg(target_os = "linux")]
+fn on_x11() -> bool {
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    set("DISPLAY") && !set("WAYLAND_DISPLAY")
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn abilities() -> (Method, bool) {
-    (Method::Keys, false)
+async fn abilities() -> (Method, Vec<Go>) {
+    (Method::Keys, vec![Go::There, Go::Pointer])
 }
 
 /// Keep a choice and put it into force. A NEW key that can't be had is refused, and what was in force stays.
@@ -607,7 +786,16 @@ mod tests {
             (&["--open=calendar"], tab("calendar")),
             (&["--open", "mod:atlas.pinboard"], tab("mod:atlas.pinboard")),
             (&["--open", "calendar-window"], Some(Target::CalendarWindow)),
-            (&["--open", "briefing-window"], Some(Target::BriefingWindow)),
+            (
+                &["--open", "briefing-window"],
+                Some(Target::Panel(Panel::USUAL)),
+            ),
+            (
+                &["--open", "panel:assistant+briefing"],
+                Some(Target::Panel(Panel::USUAL)),
+            ),
+            (&["--open", "panel:"], Some(Target::Last)),
+            (&["--open", "panel:briefing+mail"], Some(Target::Last)),
             (&["--open", "new-document"], Some(Target::NewDocument)),
             (&["--open", "last"], Some(Target::Last)),
             // PM as it was left, for anything else: never a guess, a path or a page's address.
@@ -628,7 +816,15 @@ mod tests {
 
     #[test]
     fn every_word_reads_back_as_itself() {
-        let words = ["last", "calendar-window", "briefing-window", "new-document"];
+        let old = Target::from_word("briefing-window").unwrap();
+        assert_eq!(old.word(), "panel:briefing+assistant");
+        let words = [
+            "last",
+            "calendar-window",
+            "new-document",
+            "panel:briefing+assistant",
+            "panel:tasks+upcoming+assistant-texting",
+        ];
         for word in words.into_iter().chain(TABS).chain(["mod:atlas.map"]) {
             assert_eq!(Target::from_word(word).unwrap().word(), word);
         }
@@ -644,6 +840,17 @@ mod tests {
         for tab in TABS {
             assert!(list.contains(&format!("\"{tab}\"")), "{tab}");
         }
+    }
+
+    #[test]
+    fn a_window_at_the_pointer_stays_on_its_screen() {
+        // The middle of a screen, both its edges, and one that starts left of the main one.
+        assert_eq!(under_pointer(960.0, 180.0, 360.0, 0.0, 1920.0), 780);
+        assert_eq!(under_pointer(5.0, 180.0, 360.0, 0.0, 1920.0), 0);
+        assert_eq!(under_pointer(1915.0, 180.0, 360.0, 0.0, 1920.0), 1560);
+        assert_eq!(under_pointer(-1900.0, 180.0, 360.0, -1920.0, 1920.0), -1920);
+        // Taller than the screen: its strip stays in reach.
+        assert_eq!(under_pointer(500.0, 16.0, 900.0, 30.0, 700.0), 30);
     }
 
     #[test]
@@ -668,7 +875,7 @@ mod tests {
         let earlier = Moment(now.0, now.1 - Duration::from_secs(3600));
         assert_eq!(state.take(earlier), Some(Target::NewDocument));
         // A newer request is never taken for an older one.
-        state.hold(Target::BriefingWindow, now);
+        state.hold(Target::CalendarWindow, now);
         state.hold(Target::NewDocument, soon);
         assert!(!state.take_that(now));
         assert!(state.take_that(soon) && !state.take_that(soon));

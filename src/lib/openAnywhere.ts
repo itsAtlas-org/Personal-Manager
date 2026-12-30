@@ -10,7 +10,8 @@ import { useEffect, useRef } from "react";
 import { onOpenRequested, takeOpenRequest } from "./ipc";
 import type { NavEntryDef, View } from "./nav";
 import { subscribeUntilCleanup } from "./subscribe";
-import type { OpenAnywhereStatus } from "./types";
+import { panelOfTarget, targetOfPanel, USUAL_PANEL } from "./panelParts";
+import type { OpenAnywhereStatus, OpenPlace } from "./types";
 
 /** What a request does in the main window. Windows of their own are opened by Rust and never get here. */
 export type OpenAction = { kind: "view"; view: View } | { kind: "new-document" };
@@ -33,13 +34,15 @@ export function openChoices(
   tabs: readonly NavEntryDef[],
   chosen: string,
 ): { tabs: OpenChoice[]; windows: OpenChoice[]; gone: OpenChoice | null } {
+  // The pieces in it are chosen beside this: the word here is the one chosen, or the usual pieces.
+  const small = panelOfTarget(chosen) ? chosen : targetOfPanel(USUAL_PANEL);
   const offered = {
     tabs: tabs
       .filter((e) => !e.requires && !e.absent)
       .map((e) => ({ word: e.id as string, label: e.label })),
     windows: [
+      { word: small, label: "A small window with what you tick" },
       { word: "calendar-window", label: "Calendar, in its own window" },
-      { word: "briefing-window", label: "Today's briefing, in its own window" },
     ],
   };
   const known =
@@ -47,6 +50,17 @@ export function openChoices(
     chosen === "new-document" ||
     [...offered.tabs, ...offered.windows].some((c) => c.word === chosen);
   return { ...offered, gone: known ? null : { word: chosen, label: "A tab that isn't here now" } };
+}
+
+/** Where the chosen thing can come up here. The mouse pointer is for the small window alone. */
+export const openPlaces = ({ places, target }: Pick<OpenAnywhereStatus, "places" | "target">) =>
+  places.filter((p) => p !== "pointer" || panelOfTarget(target) !== null);
+
+/** Where it does: with the pointer chosen, any other window comes to the desktop in front. */
+export function openPlace(status: Pick<OpenAnywhereStatus, "places" | "target" | "go">): OpenPlace {
+  const places = openPlaces(status);
+  if (places.includes(status.go)) return status.go;
+  return status.go === "pointer" && places.includes("here") ? "here" : "there";
 }
 
 /** The command that opens `word`. */

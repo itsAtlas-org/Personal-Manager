@@ -41,6 +41,16 @@ pub(super) fn require_changes_window(window: &tauri::Window) -> Result<()> {
     }
 }
 
+fn require_main(window: &tauri::Window) -> Result<()> {
+    if main_window_ok(window.label()) {
+        Ok(())
+    } else {
+        Err(Error::Other(
+            "Only PM's own window can note a change to the calendar.".into(),
+        ))
+    }
+}
+
 /// Run `work` on the open store, off the UI's thread.
 async fn read<T: Send + 'static>(
     window: tauri::Window,
@@ -167,6 +177,37 @@ pub async fn undo_assistant_changes(
 #[tauri::command]
 pub async fn undo_last_assistant_change(window: tauri::Window) -> Result<Vec<Outcome>> {
     write(window, |conn, _, _| changes::undo_last(conn)).await
+}
+
+/// The Calendar tab changed an event because a line in the Focus box asked it to (#1447): `change` says what,
+/// for the log. Only written down; no calendar is touched from here (I-22). For PM's own window, which alone
+/// takes such a line. Answers the row, for [`set_event_undone`].
+#[tauri::command]
+pub async fn note_event_change(
+    window: tauri::Window,
+    said: String,
+    title: String,
+    change: Change,
+) -> Result<i64> {
+    require_main(&window)?;
+    write(window, move |conn, _, _| {
+        let id = changes::note_event(conn, &said, &title, &change)?;
+        Ok((id, Aftermath::default()))
+    })
+    .await
+}
+
+/// The Calendar tab took such a change back, or put it on again.
+#[tauri::command]
+pub async fn set_event_undone(window: tauri::Window, id: i64, undone: bool) -> Result<()> {
+    require_main(&window)?;
+    write(window, move |conn, _, _| {
+        Ok((
+            changes::event_undone(conn, id, undone)?,
+            Aftermath::default(),
+        ))
+    })
+    .await
 }
 
 /// Developer mode's way to see all this work before the Focus box suggests anything: a

@@ -27,6 +27,7 @@ import {
   type AccountPart,
 } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog } from "./ui";
+import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
 
 const GmailApiLink = () => (
@@ -156,6 +157,7 @@ export function GoogleMailConnection({
                 )}
                 <MailSync account={a} disabled={busy !== null} />
                 <StopSending account={a} />
+                <AssistantReads account={a} />
                 <Button
                   variant="tertiary"
                   size="sm"

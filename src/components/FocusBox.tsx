@@ -19,7 +19,7 @@ import {
   wordsToLookUp,
 } from "../lib/ipc";
 import { ask, startLookup, useFocusTalk, withOurDates } from "../lib/focusTalk";
-import { useFocusReplies } from "../lib/focusPrefs";
+import { useFocusReplies, type FocusReplies } from "../lib/focusPrefs";
 import type { AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { announceWebSearchChanged } from "../lib/webSearch";
@@ -40,7 +40,7 @@ type Which = {
 /** Changes that wait for a yes, or were made and can be undone here. */
 type Changes = { kind: "changes"; proposed: AssistantProposed };
 /** What a line asks of the calendar, shown before the Calendar tab does it. */
-type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar };
+type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar; said: string };
 
 /** Loaded when a line is about the calendar: the small briefing window does without it. */
 const FocusEvent = lazy(() => import("./FocusEvent").then((m) => ({ default: m.FocusEvent })));
@@ -114,22 +114,32 @@ export function FocusBox({
   onOpenProject,
   onResolved,
   onCalendar,
+  onMail,
   className = "",
   compact = false,
+  replies,
+  fill = false,
 }: {
   onAsk: (text: string) => void | Promise<void>;
   onOpenProject: (project: string) => void | Promise<void>;
   onResolved: () => void;
   /** Take a line about the calendar to the Calendar tab. Absent where there is none (I-22). */
   onCalendar?: (ask: CalendarAsk) => void;
+  /** Take a line that asks for a mail to the Mail tab. Absent where there is none (I-22). */
+  onMail?: (text: string) => void;
   className?: string;
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
+  /** How answers show, where it isn't as chosen for Focus. */
+  replies?: FocusReplies;
+  /** The host has nothing else in it: the answers take all the room it has. */
+  fill?: boolean;
 }) {
   const { text, pending, note, busy } = useSyncExternalStore(subscribe, () => draft);
   const talk = useFocusTalk();
   const answering = talk.running !== null;
-  const texting = useFocusReplies() === "texting";
+  const asOnFocus = useFocusReplies();
+  const texting = (replies ?? asOnFocus) === "texting";
   const { depth } = useTheme();
 
   /** Do something with the line, and say what went wrong where it did. */
@@ -197,6 +207,13 @@ export function FocusBox({
         case "change":
           show(route.text, await changeFromFocus(route.text, route.flag));
           break;
+        case "mail":
+          if (onMail) {
+            set({ text: "" });
+            onMail(route.text);
+          } else
+            set({ note: "PM's own window can write mail, this small one can't. Ask it there." });
+          break;
         case "unclear":
           set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
           break;
@@ -226,7 +243,7 @@ export function FocusBox({
         break;
       case "new_event":
       case "move_event":
-        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered } });
+        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered, said: line } });
         else
           set({
             note: "PM's own window can change your calendar, this small one can't. Ask it there.",
@@ -272,10 +289,13 @@ export function FocusBox({
   // In the small window what PM asks takes the room of what it said before.
   const asks = ["choose", "words", "which", "changes", "calendar"].includes(pending?.kind ?? "");
   const answers = !(compact && asks) && (
-    <FocusAnswer talk={talk} compact={compact} texting={texting} />
+    <FocusAnswer talk={talk} compact={compact} texting={texting} fill={fill} />
   );
   return (
-    <div className={`pm-box ${className}`} data-help="focus-box">
+    <div
+      className={`pm-box ${fill ? `flex h-full min-h-0 flex-col ${texting ? "justify-end" : ""}` : ""} ${className}`}
+      data-help="focus-box"
+    >
       {texting && answers}
       <div className="pm-box-field flex items-center gap-2">
         <Input
@@ -387,6 +407,7 @@ export function FocusBox({
         <Suspense fallback={null}>
           <FocusEvent
             asked={pending.asked}
+            said={pending.said}
             onGo={(ask) => {
               set(EMPTY);
               onCalendar?.(ask);

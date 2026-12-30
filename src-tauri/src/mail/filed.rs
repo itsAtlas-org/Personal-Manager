@@ -41,7 +41,7 @@ pub fn can_file(account: &Account) -> bool {
     match account.provider {
         Provider::Icloud => true,
         Provider::Gmail => account.sign_in.files,
-        Provider::Outlook => false,
+        Provider::Outlook | Provider::Server => false,
     }
 }
 

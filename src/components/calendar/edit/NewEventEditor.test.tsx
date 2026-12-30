@@ -88,6 +88,7 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 }));
 
 import { NewEventEditor, type CopyOf, type CreateHandover } from "./NewEventEditor";
+import type { AskExpected } from "./useExpectedGuests";
 
 const ME = "gcal:me@x.com";
 const WORK = "gcal:work@x.com";
@@ -270,6 +271,7 @@ function open(
     /** Inside <StrictMode>, as the app's development build runs: every effect set up twice. */
     strict?: boolean;
     suggestions?: GuestSuggestion[];
+    expectedGuests?: AskExpected;
     overview?: CalendarOverview;
     /** A copy to open on (Duplicate, C18c), its fields the seed. */
     copy?: { fields: EditorFields; of: CopyOf };
@@ -285,6 +287,7 @@ function open(
       overview={shown}
       hidden={over.hidden ?? new Set()}
       suggestions={over.suggestions ?? []}
+      expectedGuests={over.expectedGuests}
       colorOf={() => "var(--accent)"}
       shapeOf={() => undefined}
       handover={over.handover}
@@ -2253,6 +2256,40 @@ describe("NewEventEditor video call (C18b)", () => {
     expect(createEvent.mock.calls).toEqual([
       [PERSONAL, { ...sentFor("Dentist").draft, meet: true }, null, null],
     ]);
+  });
+
+  it("offers the people expected once the call is added, and a press puts one on the list", async () => {
+    const expectedGuests = vi.fn<AskExpected>(async () => [
+      { email: "sam@example.org", name: "Sam Okafor", why: { kind: "project", name: "Apollo" } },
+      { email: "me@x.com", name: "Me", why: { kind: "met", times: 9 } },
+    ]);
+    open({ overview: meetOverview({}), expectedGuests });
+    fireEvent.change(title(), { target: { value: "Apollo launch" } });
+    expect(expectedGuests).not.toHaveBeenCalled();
+    fireEvent.click(addMeet());
+    const sam = await screen.findByRole("button", { name: "Add Sam Okafor as a guest" });
+    expect(sam.title).toBe("sam@example.org · On Apollo");
+    expect(
+      screen.queryByRole("button", { name: "Add Me as a guest" }),
+      "never yourself",
+    ).toBeNull();
+    fireEvent.click(sam);
+    expect(screen.getByRole("list", { name: "Guests" }).textContent).toContain("Sam Okafor");
+    expect(screen.queryByRole("group", { name: "Suggested guests" })).toBeNull();
+    expect(meetAsked(), "the call was the user's own choice").toBe(true);
+  });
+
+  it("the guest box offers them as it is opened, call or none", async () => {
+    const expectedGuests = vi.fn<AskExpected>(async () => [
+      { email: "sam@example.org", name: "Sam Okafor", why: { kind: "met", times: 9 } },
+    ]);
+    open({ expectedGuests });
+    act(() => screen.getByRole("combobox", { name: "Add guests" }).focus());
+    const list = await screen.findByRole("listbox", { name: "Suggestions" });
+    expect(within(list).getByRole("option").textContent).toBe(
+      "Sam Okaforsam@example.org · You meet often",
+    );
+    expect(screen.queryByRole("group", { name: "Suggested guests" })).toBeNull();
   });
 
   it("the row is off while what was sent may be in Google", async () => {

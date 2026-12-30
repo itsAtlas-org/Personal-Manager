@@ -126,6 +126,7 @@ vi.mock("../../../lib/markdown", async (importOriginal) => ({
 }));
 
 import { EventEditor, UNREADABLE_REPEAT } from "./EventEditor";
+import type { AskExpected } from "./useExpectedGuests";
 import {
   A11_NOTE,
   CALENDAR_ALONE,
@@ -258,6 +259,7 @@ async function open(
   onDelete?: (r: CalendarEvent) => void,
   clicked: CalendarEvent = row,
   calendar: Calendar | null = null,
+  expectedGuests?: AskExpected,
 ) {
   render(
     <EventEditor
@@ -265,6 +267,7 @@ async function open(
       calendar={calendar}
       account="me@x.com"
       suggestions={NO_SUGGESTIONS}
+      expectedGuests={expectedGuests}
       milestone={null}
       colorOf={colourOf}
       {...NO_CALENDARS}
@@ -452,6 +455,20 @@ describe("EventEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saveEdit).toHaveBeenCalledWith("s1", { meet: "remove" }, ...UNSCOPED);
+  });
+
+  it("adding a call offers the people expected, and a press only fills the draft", async () => {
+    openForEdit.mockResolvedValue(ready(event({ meet_offered: true })));
+    const expectedGuests = vi.fn<AskExpected>(async () => [
+      { email: "sam@example.org", name: "Sam Okafor", why: { kind: "named" } },
+    ]);
+    await open(undefined, undefined, undefined, undefined, expectedGuests);
+    expect(expectedGuests).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Add Google Meet video conferencing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Sam Okafor as a guest" }));
+    expect(expectedGuests.mock.calls[0][0].title).toBe("Dentist");
+    expect(screen.getByRole("list", { name: "Guests" }).textContent).toContain("Sam Okafor");
+    expect(saveEdit).not.toHaveBeenCalled();
   });
 
   it("Add sends add, and the saved notice says when Google is still making it", async () => {

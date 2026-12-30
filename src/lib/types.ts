@@ -1039,7 +1039,13 @@ export type ChatEvent =
   // `project` is the one whose chat this is, which is all it would see.
   | { type: "ask_access"; areas: ChatArea[]; project: string | null }
   // Before the reply: the parts of PM that were looked in for this message, by title. Not persisted.
-  | { type: "looked_in"; parts: string[] };
+  | ({ type: "looked_in" } & LookedIn);
+
+/** What PM looked in for one answer: the parts by title, and each mail that fitted (#1499). */
+export interface LookedIn {
+  parts: string[];
+  mails: { id: number; label: string }[];
+}
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
  *  separate mounts with a gap between them, so this is how a fold opened to read mid-answer stays
@@ -2012,9 +2018,12 @@ export interface MailFolder {
 /** A linked mailbox, in the Mail tab's list. */
 export interface MailAccount {
   source_id: string;
-  provider: "icloud" | "gmail" | "outlook";
-  /** The Apple ID, or the Google or Microsoft address, whose sign-in opens it. */
+  /** `server`: one at any other provider, on a server the person named. */
+  provider: "icloud" | "gmail" | "outlook" | "server";
+  /** The Apple ID, or the address of any other account, whose sign-in opens it. */
   owner: string;
+  /** Where a mailbox at any other provider is, and the user name it is opened with. */
+  server?: { place: string; name: string };
   /** The address its mail comes to. */
   address: string;
   /** The inbox first; none until PM has read the mailbox once. */
@@ -2027,6 +2036,8 @@ export interface MailAccount {
   can_send: boolean;
   /** They let PM make rules that run in Gmail or Outlook itself. */
   can_rule: boolean;
+  /** Whether the assistant may read its mail. Null until the person was asked. */
+  assistant: boolean | null;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -2039,6 +2050,46 @@ export interface MailAccount {
     /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
     left_out?: { mails: number; code: string };
   };
+}
+
+/** What PM found out about an address before any password (`find_mail_server`). */
+export interface MailServerFound {
+  address: string;
+  /** Null when PM found none: the person has to name it. */
+  server: string | null;
+  /** A provider with something to say about its passwords. */
+  known: "yahoo" | "aol" | "fastmail" | "gmx" | "web_de" | "zoho" | "virgin" | null;
+}
+
+/** Something PM looked up for a mail the assistant wrote. `used`: it says it took something from it. */
+export type MailWrittenFrom = { used: boolean } & (
+  | { what: "mails"; count: number }
+  /** `given`: the assistant was told when the person is free then. Otherwise only the person sees it. */
+  | {
+      what: "day";
+      day: string;
+      events: { id: string; title: string; when: string }[];
+      given: boolean;
+    }
+  | { what: "person"; uid: string; name: string; details: string[] }
+);
+
+/** What the assistant wrote for a draft. Mirrors `Written` in src-tauri/src/assistant/letters.rs. */
+export interface MailWritten {
+  text: string;
+  /** A subject, where the mail had none. */
+  subject: string | null;
+  told: MailWrittenFrom[];
+  /** Dates, times, numbers, links and addresses in it that nobody gave. */
+  unsaid: string[];
+  missing: string | null;
+}
+
+/** Where a line typed in the Focus box leads: a mail to answer, whom to write to, or whom it may mean. */
+export interface MailForWords {
+  about: number | null;
+  to: MailParty[];
+  pick: MailParty[];
 }
 
 /** Which mail to list. */
@@ -4433,6 +4484,8 @@ export type FocusRoute =
   | { kind: "about_pm"; text: string; idea: boolean }
   /** Something is to be added, moved, ticked off or deleted. `flag`: the reminder it is about, where PM knows. */
   | { kind: "change"; text: string; flag: number | null }
+  /** A mail to somebody PM knows: the Mail tab opens a draft, and the assistant helps to write it. */
+  | { kind: "mail"; text: string }
   | { kind: "unclear" };
 
 /** One question typed in the Focus box and the assistant's answer. Mirrors `Exchange` in
@@ -6091,6 +6144,32 @@ export interface PeopleGuestMatch {
   primary: boolean;
 }
 
+/** The meeting being made, for who to offer as its guests (`people::expected::Meeting`). */
+export interface MeetingToFill {
+  title: string;
+  /** The addresses on its guest list already. */
+  guests: string[];
+  /** The contacts put on it with "@", by id. */
+  people: number[];
+}
+
+/** Why somebody is offered (`people::expected::Why`): expected at this meeting, or (`met`) one of the
+ *  people the user meets most. */
+export type ExpectedWhy =
+  | { kind: "named" }
+  | { kind: "coming" }
+  | { kind: "before"; title: string }
+  | { kind: "project"; name: string }
+  | { kind: "with"; name: string }
+  | { kind: "met"; times: number };
+
+/** Somebody to offer as a guest before anything is typed (`people::expected::Expected`). */
+export interface ExpectedGuest {
+  email: string;
+  name: string | null;
+  why: ExpectedWhy;
+}
+
 /** Who a card ticked: someone in People (also one in Trash, who is brought back) or a new guest. */
 export type PersonRef = { id: number } | { new: { name: string; email: string } };
 
@@ -6320,20 +6399,25 @@ export interface PeopleExportDone {
   files: string[];
 }
 
+export type OpenPlace = "there" | "here" | "pointer";
+
 /** What was chosen for opening PM from anywhere (Rust `open_anywhere::store::Saved`). */
 export interface OpenAnywhereChoice {
   enabled: boolean;
-  /** What it opens: `last`, a tab's id, `calendar-window`, `briefing-window` or `new-document`. */
+  /** What it opens: `last`, a tab's id, `calendar-window`, `new-document`, or the small
+   *  window with some pieces in it (`panel:<pieces>`, `lib/panelParts`). */
   target: string;
-  /** Where a window on another desktop comes up. */
-  go: "there" | "here";
+  /** Where PM comes up: where its window is, on the desktop in front, or (the small window only) at the
+   *  mouse pointer. */
+  go: OpenPlace;
   /** The key PM recorded (Windows and macOS). */
   accelerator: string | null;
 }
 
 /** The same, with how it is doing (Rust `open_anywhere::OpenAnywhereStatus`). */
 export interface OpenAnywhereStatus extends OpenAnywhereChoice {
-  can_choose_desktop: boolean;
+  /** Where PM can come up on this system. */
+  places: OpenPlace[];
   /** Who has the key: the desktop, PM itself, or nobody (only the command works). */
   method: "desktop" | "keys" | "command";
   state: "off" | "waiting" | "ready" | "no_key" | "failed";
@@ -6426,7 +6510,7 @@ export interface ComparedPlan {
 export type AssistantSmall = "not_said" | "at_once" | "ask";
 
 /** One kind of data a chat may see or not (#1442): `assistant/access.rs`. */
-export type ChatArea = "calendar" | "work" | "files" | "people" | "notes" | "learned";
+export type ChatArea = "calendar" | "work" | "files" | "people" | "notes" | "learned" | "mail";
 
 /** What holds for every chat: PM asks when a question needs it, or it is always or never allowed. */
 export type ChatAccessRule = "ask" | "always" | "never";
@@ -6619,7 +6703,23 @@ export type AssistantChange =
   | { kind: "milestone_date"; id: number; date: string }
   | { kind: "quiet_milestone"; id: number }
   | { kind: "resolve_flag"; id: number }
-  | { kind: "quiet_flag"; id: number };
+  | { kind: "quiet_flag"; id: number }
+  | EventChange;
+
+/** What the Calendar tab did with an event because a line in the Focus box asked for it (#1447): only for the
+ *  list of what was changed. */
+export type EventChange =
+  | {
+      kind: "move_event";
+      /** PM's row of it. */
+      event: string;
+      from: SeenTimes;
+      to: SeenTimes;
+      /** Which of a repeating event, where that isn't only this one. */
+      scope: Exclude<SeriesScope, "this"> | null;
+    }
+  /** `uid`: its iCal UID, where the service told one. */
+  | { kind: "add_event"; uid: string | null; calendar: string; at: SeenTimes };
 
 /** One thing that is or would be different. */
 export interface AssistantField {
@@ -6675,7 +6775,9 @@ export interface AssistantEntry {
 export type AssistantOutcome =
   | { result: "done"; id: number }
   | { result: "changed"; id: number; since: AssistantField[] }
-  | { result: "refused"; id: number; why: string };
+  | { result: "refused"; id: number; why: string }
+  /** For the Calendar tab: put `event` back to that time, or ask whether to delete it (null). */
+  | { result: "in_calendar"; id: number; event: CalendarEvent; back: SeenTimes | null };
 
 export interface AssistantProposed {
   entries: AssistantEntry[];

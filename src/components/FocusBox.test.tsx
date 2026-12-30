@@ -119,6 +119,7 @@ const onAsk = vi.fn<(text: string) => void | Promise<void>>();
 const onOpenProject = vi.fn<(project: string) => void | Promise<void>>();
 const onResolved = vi.fn();
 const onCalendar = vi.fn();
+const onMail = vi.fn();
 
 /** The small briefing window has no Calendar to go to. */
 const show = (compact = false) =>
@@ -129,6 +130,7 @@ const show = (compact = false) =>
         onOpenProject={onOpenProject}
         onResolved={onResolved}
         onCalendar={compact ? undefined : onCalendar}
+        onMail={compact ? undefined : onMail}
         compact={compact}
       />
     </ThemeProvider>,
@@ -232,6 +234,20 @@ describe("the Focus box", () => {
     expect(line().value).toBe("");
   });
 
+  it("takes a line that asks for a mail to the Mail tab, and the small window says where", async () => {
+    const text = "email Ann that Thursday works";
+    show();
+    await type(text, { kind: "mail", text });
+    expect(onMail).toHaveBeenCalledWith(text);
+    expect(line().value).toBe("");
+    cleanup();
+    onMail.mockReset();
+    show(true);
+    await type(text, { kind: "mail", text });
+    expect(screen.getByRole("status").textContent).toMatch(/this small one can't/);
+    expect(line().value).toBe(text);
+  });
+
   it("empties the line once a question or a project has been handed over", async () => {
     show();
     await type("what is due?", { kind: "ask", text: "what is due?" });
@@ -326,7 +342,12 @@ describe("the Focus box", () => {
       expect(said).toMatch(/02-01-2031 .*3:30.* → 03-01-2031 .*10:00/);
       expect(onCalendar).not.toHaveBeenCalled();
       await act(async () => void fireEvent.click(yes));
-      expect(onCalendar).toHaveBeenCalledWith({ kind: "move", event: event("e1", "Dentist"), at });
+      expect(onCalendar).toHaveBeenCalledWith({
+        kind: "move",
+        event: event("e1", "Dentist"),
+        at,
+        said: "move the dentist to Friday at 10",
+      });
       expect(line().value).toBe("");
       expect(screen.queryByRole("button", { name: "Move it" })).toBeNull();
     });
@@ -349,7 +370,12 @@ describe("the Focus box", () => {
       await type("add an event lunch", change("add an event lunch"));
       const open = await screen.findByRole("button", { name: "Open in Calendar" });
       await act(async () => void fireEvent.click(open));
-      expect(onCalendar).toHaveBeenCalledWith({ kind: "add", title: "Lunch", at });
+      expect(onCalendar).toHaveBeenCalledWith({
+        kind: "add",
+        title: "Lunch",
+        at,
+        said: "add an event lunch",
+      });
     });
 
     it("sends the small window's person to PM's own", async () => {

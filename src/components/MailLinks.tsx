@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The mails an answer was given (#1499), each a link that opens it in the Mail tab.
+
+import { useState } from "react";
+import { mailHref, openTarget } from "../lib/targets";
+import type { LookedIn } from "../lib/types";
+import { Button } from "./ui";
+
+/** As many as fit on a line or two. */
+const AT_FIRST = 6;
+
+export function MailLinks({ mails }: { mails: LookedIn["mails"] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? mails : mails.slice(0, AT_FIRST);
+  const more = mails.length - shown.length;
+  return (
+    <ul className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5" aria-label="Mails">
+      {shown.map((mail) => (
+        <li key={mail.id} className="min-w-0 max-w-64">
+          <a
+            href={mailHref(mail.id)}
+            title={mail.label}
+            className="block truncate text-ink2 underline underline-offset-2 hover:text-ink"
+            onClick={(e) => {
+              e.preventDefault();
+              openTarget(mailHref(mail.id));
+            }}
+          >
+            {mail.label}
+          </a>
+        </li>
+      ))}
+      {more > 0 && (
+        <li>
+          <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>
+            {more} more
+          </Button>
+        </li>
+      )}
+    </ul>
+  );
+}

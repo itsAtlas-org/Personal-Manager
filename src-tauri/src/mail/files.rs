@@ -50,7 +50,7 @@ pub async fn fetch(
             of_outlook(&super::outlook_client(&account), id, known, wanted).await
         }
         (Provider::Gmail | Provider::Outlook, None) => Err(MailError::Gone),
-        (Provider::Icloud, _) => {
+        (Provider::Icloud | Provider::Server, _) => {
             let mut client = super::signed_in(&account).await?;
             let got = of_icloud(&mut client, at, known, wanted).await?;
             client.logout().await;
