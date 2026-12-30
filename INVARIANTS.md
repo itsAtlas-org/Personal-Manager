@@ -2145,16 +2145,18 @@ yes) changes this entry on purpose, in the same pull request.
   (`package::permission_fault`).
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
-- **It ends by itself** after a minute without a word, and at once when the person types, presses somewhere else
-  or goes to another box.
+- **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
 - **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
   the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
-  of what was said.
+  of what was said. What couldn't be sent to a company stays in memory for "Try again", until the person closes that
+  message or speaks again, or PM locks (`Dictation::again`).
 - **It leaves this computer only for a company the person chose by name**, after a question that says so.
   Settings → Voice has "This computer" until then, on each computer anew (`voice.json` is never synced or backed
   up), and a stored word PM doesn't know is "This computer" (`By::from_setting`). The sign names the company
-  for as long as it hears them. A key that is missing or refused ends the listening and says so: nothing falls
-  back from this computer to a company, or from one company to another.
+  for as long as it hears them. Whether it is still their choice is asked again before each recording goes out
+  (`cloud::Still`). A key that is missing or refused ends the listening and says so: nothing falls back from this
+  computer to a company, or from one company to another.
 - **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
   presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).

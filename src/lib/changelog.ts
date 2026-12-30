@@ -39,6 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "If your computer is too slow for the speech model, a company can turn speech into words instead: OpenRouter or OpenAI, with your own key. Choose it in Settings › Voice. It is off until you do, on each computer, and PM asks first, because then your voice leaves this computer.",
       "With OpenRouter the words come when you stop, and PM asks for zero data retention every time. With OpenAI they come while you speak, under OpenAI's own terms.",
       "The “Listening” sign names the company for as long as it hears you. What it costs is in Usage, and your daily limit counts it.",
+      "If a recording can't be sent, what you said isn't lost: PM keeps it until you press Try again or close the message.",
     ],
   },
   {
