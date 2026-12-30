@@ -77,12 +77,15 @@ async fn undo(store: &TestStore, gmail: &Gmail, press: i64) -> (Filed, filed::Ba
     (done, back)
 }
 
-/// What each mail wears in PM's copy, by its id at Gmail.
+/// What each mail wears in PM's copy, by its id at Gmail. A draft, spam and deleted mail wear nothing there:
+/// they stand in the folder itself.
 fn worn_here(store: &TestStore) -> Vec<(String, Vec<String>)> {
     store
         .conn
         .prepare(
-            "SELECT m.remote_id, json_group_array(f.path) FILTER (WHERE f.path IS NOT NULL), m.seen \
+            "SELECT m.remote_id, json_group_array(f.path) FILTER (WHERE f.path IS NOT NULL), m.seen, \
+                    (SELECT path FROM mail_folders h \
+                      WHERE h.id = m.folder_id AND h.role IN ('drafts', 'junk', 'trash')) \
                FROM mail_messages m LEFT JOIN mail_labels l ON l.message_id = m.id \
                LEFT JOIN mail_folders f ON f.id = l.folder_id \
               GROUP BY m.id ORDER BY m.remote_id",
@@ -91,6 +94,7 @@ fn worn_here(store: &TestStore) -> Vec<(String, Vec<String>)> {
         .query_map([], |r| {
             let mut labels: Vec<String> =
                 serde_json::from_str(&r.get::<_, String>(1)?).unwrap_or_default();
+            labels.extend(r.get::<_, Option<String>>(3)?);
             if !r.get::<_, bool>(2)? {
                 labels.push("UNREAD".into());
             }
@@ -111,6 +115,11 @@ async fn assert_alike(store: &TestStore, gmail: &Gmail) {
         for (id, here) in worn_here(store) {
             let mut there = gmail.worn(&id);
             there.retain(|l| l != "STARRED");
+            // Of a mail that lies there PM keeps no other label, and asks again when it comes out.
+            let away = |l: &String| matches!(l.as_str(), "DRAFT" | "SPAM" | "TRASH");
+            if there.iter().any(away) {
+                there.retain(|l| away(l) || l == "UNREAD");
+            }
             assert_eq!(here, there, "{id}, read again: {again}");
         }
     }

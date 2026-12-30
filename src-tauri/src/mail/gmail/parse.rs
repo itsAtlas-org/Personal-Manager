@@ -12,7 +12,9 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::mail::imap::TEXT_LIMIT;
-use crate::mail::shape::{choose, file, MailFile, Shape, TextPart, MAX_DEPTH, MAX_FILES};
+use crate::mail::shape::{
+    choose, file, sent_name, MailFile, Shape, TextPart, MAX_DEPTH, MAX_FILES,
+};
 use crate::mail::text::{self, Head, Text};
 
 /// The headers PM reads.
@@ -137,18 +139,37 @@ impl RawMail {
         else {
             return Text::default();
         };
-        let mut bytes = decoded(data);
         // A very long one has only its start read, as iCloud's has.
-        let cut = bytes.len() > TEXT_LIMIT;
-        bytes.truncate(TEXT_LIMIT);
-        // Gmail hands texts over as UTF-8 whatever they were written in. One that isn't is read as the
-        // mail says. The old Japanese and Chinese ways of writing look like plain letters, but for the
-        // escapes in them.
-        let escapes = bytes.contains(&0x1b) || part.charset.to_ascii_lowercase().starts_with("hz");
-        if !escapes && is_utf8(&bytes, cut) {
-            part.charset = "utf-8".into();
-        }
+        let bytes = as_said(&mut part, data, TEXT_LIMIT);
         text::text(&part, &bytes)
+    }
+
+    /// The mail's page, if it has one.
+    pub fn page(&self) -> Option<(TextPart, Piece)> {
+        let mut html = None;
+        walk(&self.payload, 0, &mut None, &mut html, &mut Vec::new());
+        let part = html?;
+        let piece = self.payload.at(&part.part)?.piece()?;
+        Some((part, piece))
+    }
+
+    /// The pictures sent along for its page, by the name the page has for each.
+    pub fn pictures(&self) -> Vec<(String, Piece)> {
+        fn look(part: &Part, depth: usize, out: &mut Vec<(String, Piece)>) {
+            if depth > MAX_DEPTH || out.len() >= MAX_FILES {
+                return;
+            }
+            let name = part.header("Content-ID");
+            if !name.is_empty() && part.mime_type.to_ascii_lowercase().starts_with("image/") {
+                out.extend(part.piece().map(|p| (sent_name(name), p)));
+            }
+            for inside in &part.parts {
+                look(inside, depth + 1, out);
+            }
+        }
+        let mut out = Vec::new();
+        look(&self.payload, 0, &mut out);
+        out
     }
 
     /// The text's own id, when Gmail left it out of the mail.
@@ -168,6 +189,35 @@ impl RawMail {
     }
 }
 
+/// A piece of a mail: here, or kept apart under an id of its own. As Gmail writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    Here(String),
+    Apart(String),
+}
+
+impl Part {
+    fn piece(&self) -> Option<Piece> {
+        let here = self.body.data.clone().map(Piece::Here);
+        here.or_else(|| self.body.attachment_id.clone().map(Piece::Apart))
+    }
+}
+
+/// The start of a text, up to `most` bytes, and in `part` how to read it.
+pub fn as_said(part: &mut TextPart, data: &str, most: usize) -> Vec<u8> {
+    let mut bytes = decoded(data);
+    let cut = bytes.len() > most;
+    bytes.truncate(most);
+    // Gmail hands texts over as UTF-8 whatever they were written in. One that isn't is read as the mail
+    // says. The old Japanese and Chinese ways of writing look like plain letters, but for the escapes in
+    // them.
+    let escapes = bytes.contains(&0x1b) || part.charset.to_ascii_lowercase().starts_with("hz");
+    if !escapes && is_utf8(&bytes, cut) {
+        part.charset = "utf-8".into();
+    }
+    bytes
+}
+
 /// Whether the bytes are UTF-8. Where PM `cut` them, the last letter may be a half one.
 fn is_utf8(bytes: &[u8], cut: bool) -> bool {
     match std::str::from_utf8(bytes) {
@@ -177,7 +227,7 @@ fn is_utf8(bytes: &[u8], cut: bool) -> bool {
 }
 
 /// Gmail's base64, with or without the padding. What can't be read is no text.
-fn decoded(data: &str) -> Vec<u8> {
+pub fn decoded(data: &str) -> Vec<u8> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(data.trim_end_matches('='))
         .unwrap_or_default()
