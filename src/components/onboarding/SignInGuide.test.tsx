@@ -120,6 +120,10 @@ vi.mock("@tauri-apps/api/core", () => ({
         world.mail.push(mailbox("gmail", email));
         return email;
       },
+      link_outlook_mail: () => {
+        world.mail.push(mailbox("outlook", "sam@outlook.example"));
+        return "sam@outlook.example";
+      },
       link_icloud_account: () =>
         apple({
           ...(args.mail ? { mail: true } : {}),
@@ -214,7 +218,7 @@ describe("the list", () => {
         ],
       },
       { title: "Contacts", offers: ["Link Google Contacts", "Link iCloud Contacts"] },
-      { title: "Mail", offers: ["Link Gmail", "Link iCloud Mail"] },
+      { title: "Mail", offers: ["Link Gmail", "Link Outlook Mail", "Link iCloud Mail"] },
       { title: "Files", offers: ["Choose a folder", "Link Google Drive", "Link OneDrive"] },
     ]);
   });
@@ -418,6 +422,23 @@ describe("Microsoft", () => {
     await press("Back to the list");
     await press("Link Outlook Calendar");
     expect(steps()).toEqual(["Sign in with Microsoft"]);
+  });
+
+  it("links Outlook mail, and says who can help when an organisation refuses", async () => {
+    world.microsoft = true;
+    await openList();
+    await press("Link Outlook Mail");
+    expect(steps()).toEqual(["Sign in with Microsoft"]);
+    world.fail = { link_outlook_mail: "Microsoft didn't allow it." };
+    const signIn = () => screen.getAllByRole("button", { name: /Sign in with Microsoft/ }).pop()!;
+    fireEvent.click(signIn());
+    await settle();
+    expect(screen.getByText(/asked for admin approval/)).toBeTruthy();
+    fireEvent.click(signIn());
+    await settle();
+    expect(called("link_outlook_mail")[1].args).toEqual({ reconnect: null });
+    expect(screen.getByText(/sam@outlook.example is linked/)).toBeTruthy();
+    expect(screen.getByText(/copying your mail now/)).toBeTruthy();
   });
 });
 

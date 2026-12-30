@@ -27,8 +27,25 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.305.0-alpha",
     date: "2026-12-30",
     highlights: [
-      "The Mail tab has Spam, Bin and Drafts, and Starred for Gmail (Flagged for iCloud), beside Sent and All mail. What lies in Spam, Bin or Drafts shows only there: not in All inboxes, not in the search. PM copies them the next time it looks for mail.",
-      "Labels sit under each other as in Gmail: one with others inside has an arrow that opens them, and PM remembers which you left open. iCloud's folders do the same.",
+      "The Mail tab has Spam, Bin and Drafts, and Starred for Gmail (Flagged for iCloud and Outlook), beside Sent and All mail. What lies in Spam, Bin or Drafts shows only there: not in All inboxes, not in the search. PM copies them the next time it looks for mail.",
+      "Labels sit under each other as in Gmail: one with others inside has an arrow that opens them, and PM remembers which you left open. iCloud's and Outlook's folders do the same.",
+    ],
+  },
+  {
+    version: "3.294.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Outlook. Link outlook.com, Hotmail and Live accounts, or work and school ones (Microsoft 365), in Settings › Connectors › Microsoft. They join your other mail in All inboxes, with their folders.",
+      "It uses the Microsoft sign-in OneDrive and Outlook Calendar already use, with one more sign-in per account. PM only reads: a mail you open here stays unread in Outlook.",
+      "Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app Mail.Read.",
+    ],
+  },
+  {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
     ],
   },
   {

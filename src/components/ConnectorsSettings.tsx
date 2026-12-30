@@ -15,6 +15,7 @@ import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
+import { OutlookMailConnection } from "./OutlookMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import {
@@ -71,7 +72,7 @@ export function ConnectorsSettings({
 /** The blocks each row waits to hear from before the list is put in order. */
 const PARTS = {
   google: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
-  microsoft: ["microsoft-drive", "microsoft-calendar"],
+  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-mail"],
   apple: ["apple-accounts", "apple-links"],
   device: ["folders"],
   links: ["links"],
@@ -261,7 +262,7 @@ function GoogleProvider({ state }: { state: RowState }) {
 /**
  * The **Microsoft** row — mirrors {@link GoogleProvider}. The shared Microsoft client is a public
  * client (just a client ID, no secret); reads the provider-level `configured` flag from
- * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above OneDrive.
+ * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above its services.
  */
 function MicrosoftProvider({ state }: { state: RowState }) {
   const [configured, setConfigured] = useState(false);
@@ -289,7 +290,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Microsoft"
       id={CONNECTOR_ANCHORS.microsoft}
-      brings="OneDrive and Outlook Calendar"
+      brings="OneDrive, Outlook Calendar and Outlook Mail"
       icon={<CloudGlyph />}
       state={state}
     >
@@ -299,7 +300,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
       <Divider />
       <CalendarConnection provider="microsoft" refreshSignal={signal} />
       <Divider />
-      <ComingSoonRow name="Outlook Mail" />
+      <OutlookMailConnection configured={configured} refreshSignal={signal} />
     </ConnectorRow>
   );
 }

@@ -976,6 +976,8 @@ pub const MICROSOFT_TOKEN_ONEDRIVE_PREFIX: &str = "microsoft_oauth_token_onedriv
 /// `Calendars.Read` OAuth path (card 6A). Mirrors the OneDrive prefix: the same provider-level client
 /// id (shared with OneDrive — no new client setup), one token blob per connected account.
 pub const MICROSOFT_TOKEN_CALENDAR_PREFIX: &str = "microsoft_oauth_token_calendar::";
+/// Per-account Outlook mail token key prefix (`<prefix><email>`): `Mail.Read`, for the Mail tab.
+pub const MICROSOFT_TOKEN_MAIL_PREFIX: &str = "microsoft_oauth_token_mail::";
 
 // --- Apple (iCloud) app-specific password ---
 //
@@ -1003,6 +1005,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "mail") => GOOGLE_TOKEN_MAIL_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
+        ("microsoft", "mail") => MICROSOFT_TOKEN_MAIL_PREFIX,
         ("icloud", "calendar" | "contacts" | "mail") => ICLOUD_APP_PASSWORD_PREFIX,
         _ => return None,
     };
@@ -1413,6 +1416,10 @@ mod tests {
         assert_eq!(
             token_key_for("google", "mail", "mia@example.org").unwrap(),
             "google_oauth_token_mail::mia@example.org"
+        );
+        assert_eq!(
+            token_key_for("microsoft", "mail", "mia@example.org").unwrap(),
+            "microsoft_oauth_token_mail::mia@example.org"
         );
     }
 

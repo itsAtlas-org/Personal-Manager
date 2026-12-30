@@ -1740,8 +1740,8 @@ export interface MailFolder {
 /** A linked mailbox, in the Mail tab's list. */
 export interface MailAccount {
   source_id: string;
-  provider: "icloud" | "gmail";
-  /** The Apple ID or the Google address whose sign-in opens it. */
+  provider: "icloud" | "gmail" | "outlook";
+  /** The Apple ID, or the Google or Microsoft address, whose sign-in opens it. */
   owner: string;
   /** The address its mail comes to. */
   address: string;

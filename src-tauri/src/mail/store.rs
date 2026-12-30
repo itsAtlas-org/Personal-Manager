@@ -13,6 +13,7 @@
 //! mail looks in both.
 
 mod gmail;
+mod outlook;
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +26,7 @@ use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
 use crate::error::Result;
 pub use gmail::*;
+pub use outlook::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -32,6 +34,7 @@ pub use gmail::*;
 pub enum Provider {
     Icloud,
     Gmail,
+    Outlook,
 }
 
 /// `connector_sources.service` of a mail account.
@@ -55,13 +58,23 @@ pub fn gmail_source_id(email: &str) -> String {
     format!("{GMAIL_ID_PREFIX}{}", key_of(email))
 }
 
+/// `connector_sources.provider` of an Outlook account.
+const MICROSOFT: &str = "microsoft";
+/// The id prefix of an Outlook account's row: `outlookmail:<address>`. As one-way a door. `outlook:` is the
+/// calendar's.
+pub const OUTLOOK_ID_PREFIX: &str = "outlookmail:";
+
+pub fn outlook_source_id(email: &str) -> String {
+    format!("{OUTLOOK_ID_PREFIX}{}", key_of(email))
+}
+
 /// How PM signs in to an account's mailbox, kept in its row's `cursor`. No secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignIn {
     /// The address mail comes to, which isn't always the Apple ID.
     pub address: String,
-    /// The name Apple's mail server took: the address, or the part before the `@`. Gmail's is empty: PM
-    /// signs in there with Google's own sign-in.
+    /// The name Apple's mail server took: the address, or the part before the `@`. Gmail's and
+    /// Outlook's are empty: PM signs in there with the provider's own sign-in.
     pub login: String,
 }
 
@@ -70,7 +83,7 @@ pub struct SignIn {
 pub struct Account {
     pub source_id: String,
     pub provider: Provider,
-    /// The Apple ID or the Google address whose sign-in opens it.
+    /// The Apple ID, or the Google or Microsoft address, whose sign-in opens it.
     pub owner: String,
     pub sign_in: SignIn,
     /// The sign-in was refused: nothing is asked until it is reconnected.
@@ -108,10 +121,10 @@ pub fn accounts(conn: &Connection) -> Result<Vec<Account>> {
                     });
                 Account {
                     source_id,
-                    provider: if provider == GOOGLE {
-                        Provider::Gmail
-                    } else {
-                        Provider::Icloud
+                    provider: match provider.as_str() {
+                        GOOGLE => Provider::Gmail,
+                        MICROSOFT => Provider::Outlook,
+                        _ => Provider::Icloud,
                     },
                     owner,
                     sign_in,
@@ -149,6 +162,16 @@ pub fn link_gmail(conn: &Connection, email: &str) -> Result<()> {
     put_row(conn, &id, GOOGLE, &email, &sign_in)
 }
 
+/// The same for Outlook.
+pub fn link_outlook(conn: &Connection, email: &str) -> Result<()> {
+    let (id, email) = (outlook_source_id(email), key_of(email));
+    let sign_in = SignIn {
+        address: email.clone(),
+        login: String::new(),
+    };
+    put_row(conn, &id, MICROSOFT, &email, &sign_in)
+}
+
 fn put_row(
     conn: &Connection,
     id: &str,
@@ -182,6 +205,10 @@ pub fn unlink(conn: &Connection, apple_id: &str) -> Result<()> {
 
 pub fn unlink_gmail(conn: &Connection, email: &str) -> Result<()> {
     drop_row(conn, &gmail_source_id(email))
+}
+
+pub fn unlink_outlook(conn: &Connection, email: &str) -> Result<()> {
+    drop_row(conn, &outlook_source_id(email))
 }
 
 fn drop_row(conn: &Connection, source_id: &str) -> Result<()> {
@@ -480,7 +507,7 @@ pub fn reconcile(conn: &Connection, folder: i64, marks: &Marks) -> Result<(bool,
 /// A message as the server describes it, before its text.
 pub struct NewMessage {
     pub uid: u32,
-    /// Gmail's id of it.
+    /// Gmail's or Outlook's id of it.
     pub remote_id: Option<String>,
     pub received_at: String,
     pub seen: bool,
@@ -827,7 +854,7 @@ pub struct AtServer {
     pub source_id: String,
     /// The mail's row in PM.
     pub id: i64,
-    /// Gmail's own id: then the number and the folder's life say nothing.
+    /// Gmail's or Outlook's own id: then the number and the folder's life say nothing.
     pub remote_id: Option<String>,
     pub folder_id: i64,
     pub path: String,

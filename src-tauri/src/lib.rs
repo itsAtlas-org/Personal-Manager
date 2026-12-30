@@ -2916,6 +2916,8 @@ pub fn run() {
             commands::mail_ready_to_file,
             commands::link_google_mail,
             commands::unlink_google_mail,
+            commands::link_outlook_mail,
+            commands::unlink_outlook_mail,
             commands::list_mail,
             commands::open_mail,
             commands::mark_mail_opened,

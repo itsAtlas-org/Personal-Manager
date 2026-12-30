@@ -204,7 +204,7 @@ pub fn put_gmail(conn: &Connection, labels: &Labels, mails: Vec<GmailMail>) -> R
     Ok(())
 }
 
-fn put_words(conn: &Connection, id: i64, text: &Text) -> Result<()> {
+pub(super) fn put_words(conn: &Connection, id: i64, text: &Text) -> Result<()> {
     conn.execute(
         "UPDATE mail_messages SET body = ?2, links = ?3, snippet = ?4 WHERE id = ?1",
         params![id, text.text, json(&text.links)?, snippet(&text.text)],
@@ -282,7 +282,7 @@ fn take_off(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
 }
 
 /// Read or not, at Gmail. Marked unread there after it had been read: unread here too.
-fn put_seen(conn: &Connection, id: i64, seen: bool) -> Result<bool> {
+pub(super) fn put_seen(conn: &Connection, id: i64, seen: bool) -> Result<bool> {
     let n = conn.execute(
         "UPDATE mail_messages SET seen = ?2, \
                 opened_at = CASE WHEN seen = 1 AND ?2 = 0 THEN NULL ELSE opened_at END \
@@ -292,7 +292,7 @@ fn put_seen(conn: &Connection, id: i64, seen: bool) -> Result<bool> {
     Ok(n > 0)
 }
 
-fn put_flagged(conn: &Connection, id: i64, flagged: bool) -> Result<bool> {
+pub(super) fn put_flagged(conn: &Connection, id: i64, flagged: bool) -> Result<bool> {
     let n = conn.execute(
         "UPDATE mail_messages SET flagged = ?2 WHERE id = ?1 AND flagged <> ?2",
         params![id, flagged],
@@ -300,7 +300,7 @@ fn put_flagged(conn: &Connection, id: i64, flagged: bool) -> Result<bool> {
     Ok(n > 0)
 }
 
-fn drop_mail(conn: &Connection, id: i64) -> Result<()> {
+pub(super) fn drop_mail(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM mail_messages WHERE id = ?1", [id])?;
     Ok(())
 }

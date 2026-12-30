@@ -1984,7 +1984,7 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 ### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
 
-A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own encrypted copy, and:
+A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
 - **Reading changes nothing.** Everything PM can say to Apple's mail server is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
@@ -1995,11 +1995,15 @@ A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own enc
   way out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
   writes. A test reads the folder and fails on any other verb or permission.
+- **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
+  `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
+  the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
+  `Mail.Read`, which writes nothing. A test reads the folder and fails on any other verb or permission.
 - **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
   or connected app can. PM names the folder it expects and moves nothing by itself. Only iCloud's mail can be
-  filed so far: `filed::can_file` says so in one place, and for a Gmail account it says no.
+  filed so far: `filed::can_file` says so in one place, and for a Gmail or an Outlook account it says no.
 - **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
@@ -2021,8 +2025,8 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
-`commands/icloud.rs`, `backup/strip.rs`. Anything that comes to change a mailbox in another way (filing in
-Gmail, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+`commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
+that comes to change a mailbox in another way (filing in Gmail or Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---

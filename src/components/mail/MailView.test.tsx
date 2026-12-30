@@ -526,6 +526,18 @@ describe("with nothing to show", () => {
     expect(onLinkAccount).toHaveBeenLastCalledWith("icloud");
     await press("Link Gmail");
     expect(onLinkAccount).toHaveBeenLastCalledWith("gmail");
+    await press("Link Outlook");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("outlook");
+  });
+
+  it("names Outlook where an Outlook account is signed out", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      { ...account("sam@outlook.example", 1), provider: "outlook", needs_reconnect: true },
+    ]);
+    await show();
+    expect(screen.getByText(/signed out of Outlook/).textContent).toContain("sam@outlook.example");
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("outlook");
   });
 
   it("says why it can't be opened", async () => {
