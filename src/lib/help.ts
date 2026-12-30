@@ -539,7 +539,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-view": {
     title: "How the document is shown",
-    body: "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. The percentage fits the page to the width again. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
+    body: "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. Zoom with − and +, or with Ctrl (⌘) and the wheel, + or -; the percentage goes back to 100%. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
+  },
+  "document-info": {
+    title: "Information about this document",
+    body: "Shows who wrote it, its dates, where the file is and why PM can or can't edit it. Press again to hide it. The button beside it opens the document in a large window; press it again, or Escape, to put it back at the side.",
   },
   "document-editor": {
     title: "The document",

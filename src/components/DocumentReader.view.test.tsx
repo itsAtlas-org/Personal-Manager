@@ -294,17 +294,45 @@ describe("other kinds of file", () => {
 });
 
 describe("how large and how wide", () => {
-  it("zooms in steps and back to the width, and takes the whole window", async () => {
+  it("zooms by its buttons, by Ctrl and the wheel, and by Ctrl and the keys", async () => {
     answers(flow());
     const { container } = await read();
     await press("Zoom in");
     expect(screen.getByText("125%")).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByText("125%")));
     expect(screen.getByText("100%")).toBeTruthy();
-    const panel = container.querySelector<HTMLElement>(".pm-reader")!;
-    await press("Full width");
-    expect(panel.style.left).toBe("0px");
-    await press("Side view");
-    expect(panel.style.maxWidth).toBe("50vw");
+    const paper = container.querySelector(".pm-view-paper")!;
+    const wheel = (init: WheelEventInit) =>
+      act(async () => void fireEvent.wheel(paper, { deltaY: -100, ...init }));
+    await wheel({});
+    expect(screen.getByText("100%")).toBeTruthy();
+    await wheel({ ctrlKey: true });
+    expect(screen.getByText("110%")).toBeTruthy();
+    await act(async () => void fireEvent.keyDown(window, { key: "-", ctrlKey: true }));
+    expect(screen.getByText("100%")).toBeTruthy();
+    await act(async () => void fireEvent.keyDown(window, { key: "=", ctrlKey: true }));
+    await act(async () => void fireEvent.keyDown(window, { key: "0", ctrlKey: true }));
+    expect(screen.getByText("100%")).toBeTruthy();
+  });
+
+  it("opens in a window of its own, and Escape puts it back at the side", async () => {
+    answers(flow());
+    await read();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await press("Open in a window");
+    expect(screen.getByRole("dialog").querySelector(".pm-view-paper")).toBeTruthy();
+    await act(async () => void fireEvent.keyDown(window, { key: "Escape" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText("Resize reader")).toBeTruthy();
+  });
+
+  it("keeps what it knows about the document behind a button", async () => {
+    answers(flow());
+    await read();
+    expect(screen.queryByText("Added to PM")).toBeNull();
+    await press("Information about this document");
+    expect(screen.getByText("Added to PM")).toBeTruthy();
+    await press("Information about this document");
+    expect(screen.queryByText("Added to PM")).toBeNull();
   });
 });

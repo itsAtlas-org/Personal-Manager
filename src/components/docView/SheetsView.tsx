@@ -119,6 +119,7 @@ function Grid({
   return (
     <div
       className="pm-view-paper pm-view-grid-box"
+      data-zoom-scroll
       tabIndex={0}
       role="region"
       aria-label={label}

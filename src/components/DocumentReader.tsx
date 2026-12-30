@@ -5,8 +5,9 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  useCallback,
   useEffect,
-  useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -18,7 +19,8 @@ import type {
   DocumentLocation,
   ImageData,
 } from "../lib/types";
-import { Button, IconButton, Popover } from "./ui";
+import { Button, IconButton, Modal, Popover } from "./ui";
+import { GrowIcon, InfoIcon } from "./ui/ActionIcons";
 import { intoPanel, outOfPanel } from "./ui/panelKeys";
 import {
   documentChunkSpans,
@@ -32,6 +34,7 @@ import {
 } from "../lib/ipc";
 import { Markdown } from "../lib/markdown";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
+import { useDocZoom } from "../lib/docZoom";
 import { formatDate } from "../lib/format";
 import { isPlainText } from "../lib/docView";
 import { isPinboardNote } from "../lib/documentFolders";
@@ -162,21 +165,22 @@ export function DocumentReader({
   const readText = textOf === doc.id;
   const viewFailed = viewed.failed;
 
-  const [wide, setWide] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => setZoom(1), [doc.id]);
-  const scroller = useRef<HTMLDivElement>(null);
-  // Closer or wider, the same place stays in view: everything grows, so it is the same share of the way.
-  const share = useRef<number | null>(null);
-  const keepPlace = () => {
-    const el = scroller.current;
-    share.current = el && el.scrollHeight > 0 ? el.scrollTop / el.scrollHeight : null;
-  };
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && share.current !== null) el.scrollTop = share.current * el.scrollHeight;
-    share.current = null;
-  }, [zoom, wide]);
+  // In a window of its own, as large as the editor's, or docked at the side.
+  const [windowed, setWindowed] = useState(false);
+  // What PM knows about the document takes the height the document needs, so it waits behind a button.
+  const [showInfo, setShowInfo] = useState(false);
+  const titleId = useId();
+  const infoId = useId();
+  const zoom = useDocZoom(doc.id);
+  const setScroller = zoom.scroller;
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const atScroller = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroller.current = el;
+      setScroller(el);
+    },
+    [setScroller],
+  );
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [doc.id]);
@@ -369,26 +373,11 @@ export function DocumentReader({
     raw: devMode,
   };
 
-  return (
-    // Docked to the right, starting *below* the custom title bar (`top-9` = its `h-9`) so its drag
-    // region and window controls stay reachable — the reader never covers the window chrome.
-    <aside
-      className="pm-reader fixed bottom-0 right-0 top-9 z-40 flex flex-col border-l border-border bg-panel shadow-2xl"
-      style={wide ? { left: 0 } : { width, maxWidth: "50vw", minWidth: `${READER_MIN_WIDTH}px` }}
-    >
-      {/* Left-edge grip: drag to resize up to half the window. */}
-      {!wide && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize reader"
-          onPointerDown={startResize}
-          className="absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize bg-transparent transition-colors hover:bg-accent-soft"
-        />
-      )}
+  const page = (
+    <>
       <div className="flex items-start gap-2 border-b border-rule px-4 py-3">
         <div className="min-w-0 flex-1">
-          <div className="pm-h2 truncate" title={doc.title}>
+          <div id={titleId} className="pm-h2 truncate" title={doc.title}>
             {doc.title}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink3">
@@ -406,34 +395,8 @@ export function DocumentReader({
               ) : (
                 <span>· {doc.project}</span>
               ))}
-            <span>· {formatDate(doc.ingested_at)}</span>
           </div>
-          {/* What the SOURCE knows (#701), on the surface where there is room to read it properly.
-              A wrapping row of label/value pairs rather than a table: the header is already narrow
-              and resizable, and this must not push the document itself down the panel. All four
-              always render — an "Unknown" is information, and a field that vanished when empty
-              would make the reader look like it renders different things for different files. */}
-          <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
-            {sourceFacts(doc).map((fact) => (
-              <div key={fact.key} className="flex items-baseline gap-1">
-                <dt className="text-ink3" title={fact.note}>
-                  {fact.label}
-                </dt>
-                <dd className={fact.known ? "text-ink2" : "text-ink3"}>{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {/* Where the file actually is, as folders (#736). Its own line rather than a fifth pair in
-              the `dl` above: those are short values on one wrapping row and a trail would blow it
-              out. The URL that used to sit here has moved to the Open source button below, which is
-              where it is actually actionable — and stays copyable from the caret beside it. */}
-          <DocumentBreadcrumb doc={doc} className="mt-1" />
-          {/* Every place this file lives (#710/#711). Renders nothing at all for a document with
-              one place, which is nearly all of them — the source line above already said where it
-              is, and "In 1 place" beneath it would be chrome restating the header. */}
-          <DocumentPlaces docId={doc.id} />
-          <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />
-          {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
+          {doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
           {onOpenPinboard && isPinboardNote(doc) && (
             <button
               type="button"
@@ -465,10 +428,68 @@ export function DocumentReader({
             {showChunks ? "Hide chunks" : "Show chunks"}
           </button>
         )}
+        <IconButton
+          label="Information about this document"
+          variant="subtle"
+          aria-expanded={showInfo}
+          aria-controls={infoId}
+          data-help="document-info"
+          onClick={() => setShowInfo(!showInfo)}
+          className={showInfo ? "shrink-0 text-accent-text" : "shrink-0"}
+        >
+          <InfoIcon />
+        </IconButton>
+        <IconButton
+          label={windowed ? "Back to the side" : "Open in a window"}
+          variant="subtle"
+          onClick={() => setWindowed(!windowed)}
+          className="shrink-0"
+        >
+          <GrowIcon back={windowed} />
+        </IconButton>
         <IconButton label="Close reader" variant="subtle" onClick={onClose} className="shrink-0">
           ✕
         </IconButton>
       </div>
+
+      {showInfo && (
+        <div
+          id={infoId}
+          role="region"
+          aria-label="Information about this document"
+          className="max-h-[40%] shrink-0 overflow-y-auto border-b border-rule px-4 py-2"
+        >
+          {/* What the SOURCE knows (#701), on the surface where there is room to read it properly.
+              A wrapping row of label/value pairs rather than a table: the panel is narrow. All four
+              always render — an "Unknown" is information, and a field that vanished when empty
+              would make the reader look like it renders different things for different files. */}
+          <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
+            <div className="flex items-baseline gap-1">
+              <dt className="text-ink3">Added to PM</dt>
+              <dd className="text-ink2">{formatDate(doc.ingested_at)}</dd>
+            </div>
+            {sourceFacts(doc).map((fact) => (
+              <div key={fact.key} className="flex items-baseline gap-1">
+                <dt className="text-ink3" title={fact.note}>
+                  {fact.label}
+                </dt>
+                <dd className={fact.known ? "text-ink2" : "text-ink3"}>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {/* Where the file actually is, as folders (#736). Its own line rather than a fifth pair in
+              the `dl` above: those are short values on one wrapping row and a trail would blow it
+              out. The URL that used to sit here has moved to the Open source button below, which is
+              where it is actually actionable — and stays copyable from the caret beside it. */}
+          <DocumentBreadcrumb doc={doc} className="mt-1" />
+          {/* Every place this file lives (#710/#711). Renders nothing at all for a document with
+              one place, which is nearly all of them — the source line above already said where it
+              is, and "In 1 place" beneath it would be chrome restating the header. */}
+          <DocumentPlaces docId={doc.id} />
+          {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
+          {!doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
+        </div>
+      )}
 
       {known && (
         <ViewBar
@@ -476,22 +497,13 @@ export function DocumentReader({
           photo={viewed.view?.kind === "image"}
           onShown={(next) => setChoice({ doc: doc.id, shown: next })}
           zoom={zoom}
-          onZoom={(next) => {
-            keepPlace();
-            setZoom(next);
-          }}
-          wide={wide}
-          onWide={(next) => {
-            keepPlace();
-            setWide(next);
-          }}
         >
           {isIndexOnly && <SourceButton doc={doc} />}
         </ViewBar>
       )}
 
       <div
-        ref={scroller}
+        ref={atScroller}
         className={`min-h-0 flex-1 px-4 py-3 ${
           shown === "formatted" && viewed.view?.kind === "sheets"
             ? "overflow-hidden" // A grid scrolls in itself, under its own headings.
@@ -513,7 +525,7 @@ export function DocumentReader({
                 view={viewed.view}
                 docId={doc.id}
                 title={doc.title}
-                zoom={zoom}
+                zoom={zoom.zoom}
               />
             </>
           ) : (
@@ -540,16 +552,49 @@ export function DocumentReader({
             onError={() => setImage(null)}
           />
         ) : body != null ? (
-          <>
+          <div style={{ zoom: zoom.zoom }}>
             {viewed.note && bodyFull && <p className="mb-3 text-xs text-ink3">{viewed.note}</p>}
             {isIndexOnly && !bodyFull ? (
               <Summary body={body} fallbackReason={indexOnlyFallback} />
             ) : (
               <BodyView body={body} chunk={chunk} plain={isPlainText(doc)} />
             )}
-          </>
+          </div>
         ) : null}
       </div>
+    </>
+  );
+
+  if (windowed)
+    return (
+      <Modal
+        open
+        onClose={() => setWindowed(false)}
+        labelledBy={titleId}
+        widthClassName="max-w-7xl"
+        heightClassName="h-full"
+        overflowClassName="overflow-hidden"
+        className="pm-reader flex flex-col"
+      >
+        {page}
+      </Modal>
+    );
+  return (
+    // Docked to the right, starting *below* the custom title bar (`top-9` = its `h-9`) so its drag
+    // region and window controls stay reachable — the reader never covers the window chrome.
+    <aside
+      className="pm-reader fixed bottom-0 right-0 top-9 z-40 flex flex-col border-l border-border bg-panel shadow-2xl"
+      style={{ width, maxWidth: "50vw", minWidth: `${READER_MIN_WIDTH}px` }}
+    >
+      {/* Left-edge grip: drag to resize up to half the window. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize reader"
+        onPointerDown={startResize}
+        className="absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize bg-transparent transition-colors hover:bg-accent-soft"
+      />
+      {page}
     </aside>
   );
 }
