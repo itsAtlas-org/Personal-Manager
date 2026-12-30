@@ -2107,6 +2107,11 @@ export const mailWebPicture = (id: number, number: number) =>
 export const showPicturesFrom = (id: number, always: boolean) =>
   invoke<void>("show_pictures_from", { id, always });
 
+/** Save a file that came with a mail, by its place in the mail's list, where the person says. The name it
+ *  has there, or null when they changed their mind. PM never opens it. */
+export const saveMailFile = (mail: number, file: number) =>
+  invoke<string | null>("save_mail_file", { mail, file });
+
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>
   invoke<void>("mark_mail_opened", { id, opened });
@@ -2153,6 +2158,17 @@ export const lookAtMailDraft = (id: number) => invoke<MailLookOver>("look_at_mai
 /** Send a draft as the person was shown it. One that changed since isn't sent. */
 export const sendMailDraft = (id: number, seal: string) =>
   invoke<MailSendOutcome>("send_mail_draft", { id, seal });
+
+/** Let the person pick files to go along with a draft. Null when they changed their mind. */
+export const attachToMailDraft = (id: number) =>
+  invoke<MailDraft | null>("attach_to_mail_draft", { id });
+
+/** Fetch the files of the mail that a draft hands on, so that they go along. */
+export const bringMailFiles = (id: number) => invoke<MailDraft>("bring_mail_files", { id });
+
+/** Leave a file out of a draft again. The file itself stays where it is. */
+export const dropMailDraftFile = (id: number, file: number) =>
+  invoke<MailDraft>("drop_mail_draft_file", { id, file });
 
 /** Say whether a mail PM isn't sure of went out. */
 export const decideMailDraft = (id: number, went: boolean) =>

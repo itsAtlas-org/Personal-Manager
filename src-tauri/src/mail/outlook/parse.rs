@@ -75,6 +75,8 @@ struct Body {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RawFile {
+    #[serde(default)]
+    id: String,
     name: Option<String>,
     size: Option<u64>,
     is_inline: Option<bool>,
@@ -187,12 +189,7 @@ impl RawMail {
 
     /// The files that came with the mail. A picture that belongs to the page isn't one.
     pub(super) fn put_files(&mut self, files: Vec<RawFile>) {
-        self.files = files
-            .into_iter()
-            .filter(|f| f.is_inline != Some(true))
-            .take(MAX_FILES)
-            .map(|f| file(f.name.as_deref(), f.size.unwrap_or(0)))
-            .collect();
+        self.files = placed(files).into_iter().map(|(file, _)| file).collect();
     }
 
     pub fn files(&self) -> &[MailFile] {
@@ -225,6 +222,16 @@ impl RawMail {
         let html = body.content_type.as_deref()?.eq_ignore_ascii_case("html");
         html.then(|| start_of(body.content.as_deref().unwrap_or_default(), most))
     }
+}
+
+/// The files of a mail with the id of each.
+pub(super) fn placed(files: Vec<RawFile>) -> Vec<(MailFile, String)> {
+    files
+        .into_iter()
+        .filter(|f| f.is_inline != Some(true))
+        .take(MAX_FILES)
+        .map(|f| (file(f.name.as_deref(), f.size.unwrap_or(0)), f.id))
+        .collect()
 }
 
 fn start_of(text: &str, most: usize) -> &str {
@@ -270,6 +277,11 @@ impl Attached {
         let name = sent_name(self.content_id.as_deref()?);
         let bytes = STANDARD.decode(self.content_bytes.as_deref()?).ok()?;
         (!name.is_empty()).then_some((name, bytes))
+    }
+
+    /// `None` for what is no file: a mail or an event attached whole, or a link to a file elsewhere.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        STANDARD.decode(self.content_bytes.as_deref()?).ok()
     }
 }
 

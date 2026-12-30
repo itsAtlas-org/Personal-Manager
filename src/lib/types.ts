@@ -2071,9 +2071,18 @@ export interface MailDraft {
   said: string | null;
   /** The address the answered mail came from, when the answer doesn't go there. */
   came_from: string | null;
-  /** How many files of a mail that is handed on don't go along. */
+  files: MailDraftFile[];
+  /** How many files of a mail that is handed on PM hasn't fetched yet: they don't go along. */
   files_left: number;
   changed_at: string;
+}
+/** A file that goes along with a mail. */
+export interface MailDraftFile {
+  id: number;
+  name: string;
+  size: number;
+  /** The person added it. Otherwise it came with the mail they hand on. */
+  own: boolean;
 }
 export type MailDraftKind = "new" | "reply" | "reply_all" | "forward";
 
@@ -2096,6 +2105,7 @@ export interface MailLookOver {
   added: string[];
   subject: string;
   words: string;
+  files: MailDraftFile[];
   /** Sending asks for it: one changed letter makes another. */
   seal: string;
 }

@@ -2578,6 +2578,22 @@ const MIGRATIONS: &[&str] = &[
         changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     "#,
+    // v89: the files that go with a mail being written (`mail/outbox.rs`, as v88's table). Whole copies, so
+    // that what goes out is what the person saw there; each goes with its draft, so with the mail once that
+    // went out. In no backup. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_draft_files (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        draft_id INTEGER NOT NULL REFERENCES mail_drafts(id) ON DELETE CASCADE,
+        name     TEXT NOT NULL,
+        size     INTEGER NOT NULL,
+        own      INTEGER NOT NULL,  -- 1 = the person added it, 0 = it came with the mail that is handed on
+        sum      TEXT NOT NULL,     -- SHA-256 of `bytes`
+        bytes    BLOB NOT NULL
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2681,6 +2697,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_draft_files;
              DROP TABLE mail_drafts;
              DROP TABLE event_people;
              DROP TABLE event_reminders;
@@ -3006,7 +3023,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 88,
+            version, 89,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -6437,26 +6454,32 @@ mod tests {
         }
     }
 
-    /// The mails being written: one new table that goes with its account, and nothing else is touched.
+    /// The mails being written and their files: two new tables that go with their account, and nothing else
+    /// is touched.
     #[test]
-    fn the_mail_drafts_step_only_creates_its_table() {
-        let sql = super::MIGRATIONS
-            .iter()
-            .find(|sql| sql.contains("CREATE TABLE mail_drafts"))
-            .expect("the step is there")
-            .to_uppercase();
-        assert_eq!(sql.matches("CREATE ").count(), 1);
-        assert!(sql.contains("CONNECTOR_SOURCES(ID) ON DELETE CASCADE"));
-        for forbidden in [
-            "UPDATE ",
-            "ALTER ",
-            "DELETE FROM",
-            "DROP ",
-            "RENAME ",
-            "INSERT ",
-            "GUARD:ALLOW",
+    fn the_mail_drafts_steps_only_create_their_tables() {
+        for (table, goes_with) in [
+            ("mail_drafts", "CONNECTOR_SOURCES(ID) ON DELETE CASCADE"),
+            ("mail_draft_files", "MAIL_DRAFTS(ID) ON DELETE CASCADE"),
         ] {
-            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+            let sql = super::MIGRATIONS
+                .iter()
+                .find(|sql| sql.contains(&format!("CREATE TABLE {table} (")))
+                .expect("the step is there")
+                .to_uppercase();
+            assert_eq!(sql.matches("CREATE ").count(), 1);
+            assert!(sql.contains(goes_with));
+            for forbidden in [
+                "UPDATE ",
+                "ALTER ",
+                "DELETE FROM",
+                "DROP ",
+                "RENAME ",
+                "INSERT ",
+                "GUARD:ALLOW",
+            ] {
+                assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+            }
         }
     }
 

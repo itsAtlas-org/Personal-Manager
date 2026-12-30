@@ -443,9 +443,10 @@ pub async fn authorized_get_text(
     url: &str,
     query: &[(&str, &str)],
     max_bytes: usize,
+    wait: std::time::Duration,
 ) -> Result<(u16, String)> {
     let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
-        c.get(url).query(query).bearer_auth(bearer)
+        c.get(url).query(query).timeout(wait).bearer_auth(bearer)
     })
     .await?;
     let status = resp.status().as_u16();
@@ -461,9 +462,31 @@ pub async fn authorized_post_text(
     url: &str,
     body: &serde_json::Value,
     max_bytes: usize,
+    wait: std::time::Duration,
 ) -> Result<(u16, String)> {
     let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
-        c.post(url).json(body).bearer_auth(bearer)
+        c.post(url).json(body).timeout(wait).bearer_auth(bearer)
+    })
+    .await?;
+    let status = resp.status().as_u16();
+    let body = read_capped_bytes(resp, max_bytes).await?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// [`authorized_post_text`] for a body of the caller's own making, such as a mail with files.
+pub async fn authorized_post_whole(
+    token_key: &str,
+    url: &str,
+    (kind, body): (&str, Vec<u8>),
+    max_bytes: usize,
+    wait: std::time::Duration,
+) -> Result<(u16, String)> {
+    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+        c.post(url)
+            .header(reqwest::header::CONTENT_TYPE, kind)
+            .body(body.clone())
+            .timeout(wait)
+            .bearer_auth(bearer)
     })
     .await?;
     let status = resp.status().as_u16();

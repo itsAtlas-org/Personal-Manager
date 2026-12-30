@@ -1628,6 +1628,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_draft_files; \
              DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
              DROP TABLE event_reminders; \
@@ -1888,6 +1889,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_draft_files; \
              DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
              DROP TABLE event_reminders; \

@@ -77,6 +77,7 @@ async fn a_mail_that_went_out_lies_in_sent_once() {
         subject: "The room".into(),
         text: "Tuesday is fine.".into(),
         quote: None,
+        files: Vec::new(),
         message_id: "one@example.org".into(),
         answers: None,
         before: Vec::new(),

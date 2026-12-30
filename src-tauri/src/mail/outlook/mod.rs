@@ -28,6 +28,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use super::imap::MailError;
+use super::shape::MailFile;
 use super::store::Role;
 use super::text::{clean_line, Answering};
 use crate::error::Error;
@@ -60,6 +61,8 @@ pub(super) type Answer<T> = std::result::Result<T, MailError>;
 
 pub const DIDNT_UNDERSTAND: MailError =
     MailError::Failed("Outlook answered in a way PM didn't understand.");
+/// A mail or an event attached whole, or a link to a file somewhere else.
+const NOT_A_FILE: MailError = MailError::Failed("PM can't fetch this one. Open it in Outlook.");
 pub const NO_MAILBOX: MailError =
     MailError::Failed("This Microsoft account has no Outlook mailbox that PM can read.");
 
@@ -77,6 +80,11 @@ pub fn may_read(email: &str) -> bool {
 /// Sends PM's questions: Graph, or in the tests a made-up mailbox.
 pub trait Ask {
     async fn get(&self, url: &str, prefer: &[&str]) -> Answer<GraphReply>;
+
+    /// The same for a whole file.
+    async fn file(&self, url: &str, prefer: &[&str]) -> Answer<GraphReply> {
+        self.get(url, prefer).await
+    }
 }
 
 /// The real one, with an account's own sign-in.
@@ -87,6 +95,12 @@ pub struct Graph {
 impl Ask for Graph {
     async fn get(&self, url: &str, prefer: &[&str]) -> Answer<GraphReply> {
         microsoft::authorized_read(&self.token_key, url, prefer)
+            .await
+            .map_err(unasked)
+    }
+
+    async fn file(&self, url: &str, prefer: &[&str]) -> Answer<GraphReply> {
+        microsoft::authorized_read_file(&self.token_key, url, prefer)
             .await
             .map_err(unasked)
     }
@@ -389,6 +403,27 @@ impl<A: Ask> Client<A> {
         Ok(all)
     }
 
+    /// The files of a mail, the same ones and in the same order as [`Client::whole`] names them.
+    pub async fn files(&self, id: &str) -> Answer<Vec<(MailFile, String)>> {
+        let url = address(
+            &["messages", id, "attachments"],
+            &[("$select", "id,name,size,isInline")],
+        )?;
+        Ok(parse::placed(self.all(url, &[LASTING]).await?))
+    }
+
+    /// What is in one of them.
+    pub async fn file(&self, id: &str, attachment: &str) -> Answer<Vec<u8>> {
+        let url = address(&["messages", id, "attachments", attachment], &[])?;
+        let reply = self.ask.file(&url, &[LASTING]).await?;
+        if !(200..300).contains(&reply.status) {
+            return Err(refusal(reply.status, &reply.body));
+        }
+        let file: parse::Attached =
+            serde_json::from_str(&reply.body).map_err(|_| DIDNT_UNDERSTAND)?;
+        file.bytes().ok_or(NOT_A_FILE)
+    }
+
     pub async fn attached(&self, id: &str, attachment: &str) -> Answer<parse::Attached> {
         let url = address(&["messages", id, "attachments", attachment], &[])?;
         self.get(&url, &[LASTING]).await
@@ -465,17 +500,18 @@ mod tests {
         assert_eq!(refusal(400, "mia@example.org"), DIDNT_UNDERSTAND);
     }
 
-    /// PM reads an Outlook mailbox and does nothing else to it: two functions of `microsoft.rs` are named
-    /// here, both can only `GET`, and only from Graph. One other, in `send.rs`, sends a mail of the person's.
+    /// PM reads an Outlook mailbox and does nothing else to it: the functions of `microsoft.rs` that are named
+    /// here can only `GET`, and only from Graph. One other, in `send.rs`, sends a mail of the person's.
     #[test]
     fn outlook_is_only_ever_asked_outside_sending() {
-        let (mut calls, mut sends) = (0, 0);
+        let (mut calls, mut files, mut sends) = (0, 0, 0);
         for (name, source) in crate::mail::sources() {
             if !name.starts_with("outlook/") {
                 continue;
             }
             calls += source.matches("microsoft::authorized_read(").count();
             calls += source.matches("microsoft::read_with_token(").count();
+            files += source.matches("microsoft::authorized_read_file(").count();
             sends += source.matches("authorized_send").count();
             assert!(name == "outlook/send.rs" || !source.contains("authorized_send"));
             for other in [
@@ -492,16 +528,24 @@ mod tests {
                 assert!(!source.contains(other), "{name} names {other}");
             }
         }
-        assert_eq!((calls, sends), (2, 1));
+        assert_eq!((calls, files, sends), (2, 1, 1));
         let microsoft = include_str!("../../microsoft.rs");
         let read = microsoft
-            .split("pub async fn read_with_token(")
+            .split("async fn say_get(")
             .nth(1)
             .unwrap()
             .split("\n}")
             .next()
             .unwrap();
         assert!(read.contains("only_graph(url)?;") && read.contains(".get(url)"));
+        // Every one of them goes through it.
+        for name in ["read_with_token", "read_within"] {
+            let one = microsoft.split(&format!("fn {name}(")).nth(1).unwrap();
+            assert!(
+                one.split("\n}").next().unwrap().contains("say_get("),
+                "{name}"
+            );
+        }
         // The one that sends has one address, and it isn't its caller's to choose.
         let send = microsoft
             .split("pub async fn authorized_send_mail(")

@@ -2151,7 +2151,7 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
   the person turns it on again.
 - **A mail goes out only when the person presses Send on exactly what goes.** Each one is shown first: the
-  account it leaves from, everybody who gets it one by one, blind copies too, and every word, with a mark on
+  account it leaves from, everybody who gets it one by one, blind copies too, every file and every word, with a mark on
   whoever wasn't on the mail it answers. What was shown has a seal (`outbox::Look`), and `outbox::claim`
   refuses a mail that isn't the one with that seal. No setting skips this. `commands/mail_send.rs` alone calls
   `mail/send.rs`, which alone hands a mail over; no sync, schedule, model, mod or connected app does either.
@@ -2181,7 +2181,14 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
-  reader is dropped from it. Files are named and not fetched.
+  reader is dropped from it. Files are named; none is fetched before the person asks.
+- **PM saves a file and never opens one.** `mail/files.rs` gets it when the person presses Save on it, to the
+  place they pick in the system's own window, or when they hand its mail on. The page names a mail and a place in its
+  list, never a path. The saved file is marked as come from the internet, as a browser marks a download, so that
+  Windows and macOS ask before one runs. Its name is the sender's, so PM makes it a plain one first.
+- **What goes along is what was shown.** A file the person attaches is copied into the draft
+  (`mail_draft_files`, encrypted, in no backup), and the last look names each one. The seal covers their bytes, so a
+  file that changed on the computer afterwards changes nothing.
 - **How it looks is drawn by PM, never handed to a browser.** Opening a mail asks the mailbox for its page.
   `mail/page.rs` reads it letter by letter and makes a tree of its own from lists of elements, attributes and
   styles; what isn't on a list isn't in the tree: no script, form or frame, nothing that gets out of its place, no
@@ -2200,9 +2207,9 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
-`commands/mail_send.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
-(`authorized_read`, `authorized_send_mail`), `backup/strip.rs`.
+(`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
 Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending later) or lets a
 model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.

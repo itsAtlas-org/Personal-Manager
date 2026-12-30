@@ -16,6 +16,7 @@ const ipc = vi.hoisted(() => ({
   mailWebPicture: vi.fn(),
   showPicturesFrom: vi.fn(),
   markMailOpened: vi.fn(),
+  saveMailFile: vi.fn(),
   syncMailNow: vi.fn(),
   syncMailIfDue: vi.fn(),
   setPref: vi.fn(),
@@ -593,15 +594,38 @@ describe("a Gmail account", () => {
   it("names Gmail as the place for what PM can't show", async () => {
     ipc.mailOverview.mockResolvedValue([gmail()]);
     ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
-    ipc.openMail.mockResolvedValue(
-      opened(labelled, { files: [{ name: "a.pdf", size: 10 }], cut: true }),
-    );
+    ipc.openMail.mockResolvedValue(opened(labelled, { cut: true }));
     await show();
     await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 5/ })));
     const pane = screen.getByRole("region", { name: "Message" });
-    expect(pane.textContent).toContain("Open them in Gmail for now.");
     expect(pane.textContent).toContain("The rest is in Gmail.");
     expect(pane.textContent).toContain("Bills");
+  });
+
+  it("saves a file of the mail where the person says, and tells why it couldn't", async () => {
+    ipc.mailOverview.mockResolvedValue([gmail()]);
+    ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
+    const files = [
+      { name: "a.pdf", size: 10 },
+      { name: "b.png", size: 20 },
+    ];
+    ipc.openMail.mockResolvedValue(opened(labelled, { files }));
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 5/ })));
+    const its = within(screen.getByRole("region", { name: "Attached files" }));
+    const save = (name: string) =>
+      act(async () => void fireEvent.click(its.getByRole("button", { name })));
+    ipc.saveMailFile.mockResolvedValueOnce("plan b.png");
+    await save("Save b.png");
+    expect(ipc.saveMailFile).toHaveBeenCalledWith(5, 1);
+    expect(its.getByText("Saved as plan b.png")).toBeTruthy();
+    // Closing the window that asks where is no failure and saves nothing.
+    ipc.saveMailFile.mockResolvedValueOnce(null);
+    await save("Save a.pdf");
+    expect(its.getAllByText(/Saved as/)).toHaveLength(1);
+    ipc.saveMailFile.mockRejectedValueOnce("You're offline.");
+    await save("Save a.pdf");
+    expect(its.getByText("You're offline.")).toBeTruthy();
   });
 
   it("leads to the Google account when it is signed out, and to the API when that is off", async () => {
@@ -680,6 +704,7 @@ describe("writing", () => {
     state: "draft",
     said: null,
     came_from: null,
+    files: [],
     files_left: 0,
     changed_at: "2026-12-29T09:00:00Z",
     ...over,

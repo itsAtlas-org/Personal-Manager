@@ -39,6 +39,11 @@ use parse::RawMail;
 const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me/";
 /// The most bytes PM takes of one answer.
 const MOST: usize = 24 * 1024 * 1024;
+/// And of a file, which comes as letters: Gmail takes no mail over 50 MB, and hardly any over 25.
+const MOST_FILE: usize = 72 * 1024 * 1024;
+/// How long Gmail gets for an answer, and for a file on a slow line.
+const WAIT: Duration = Duration::from_secs(30);
+const FILE_WAIT: Duration = Duration::from_secs(600);
 /// How many ids one page lists: the most Gmail gives.
 const PAGE: &str = "500";
 /// No mailbox has more pages than this: a list that never ends is an answer PM doesn't follow.
@@ -86,7 +91,12 @@ pub struct Google {
 
 impl Ask for Google {
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Answer<(u16, String)> {
-        google::authorized_get_text(&self.token_key, &format!("{API}{path}"), query, MOST)
+        let (most, wait) = match path.contains("/attachments/") {
+            true => (MOST_FILE, FILE_WAIT),
+            false => (MOST, WAIT),
+        };
+        let url = format!("{API}{path}");
+        google::authorized_get_text(&self.token_key, &url, query, most, wait)
             .await
             .map_err(no_answer)
     }
@@ -430,7 +440,7 @@ impl<A: Ask> Client<A> {
         Ok(mail.answering())
     }
 
-    /// What Gmail keeps apart from its mail, as it writes it: a long text, a picture.
+    /// What Gmail keeps apart from its mail, as it writes it: a long text, a picture, a file.
     pub async fn kept_apart(&mut self, asked: Asked, id: &str, piece: &str) -> Answer<String> {
         #[derive(Default, Deserialize)]
         #[serde(default)]
@@ -609,13 +619,15 @@ mod tests {
                 assert!(!source.contains(other), "{name} names {other}");
             }
             for (at, _) in source.match_indices("https://") {
+                let large = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send";
                 assert!(
-                    source[at..].starts_with(API),
+                    source[at..].starts_with(API)
+                        || (name == "gmail/send.rs" && source[at..].starts_with(large)),
                     "{name} names another address"
                 );
             }
         }
-        assert_eq!((calls, changes), (1, 2));
+        assert_eq!((calls, changes), (1, 3));
         assert!(API.starts_with("https://gmail.googleapis.com/"));
     }
 }
