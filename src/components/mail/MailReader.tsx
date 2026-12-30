@@ -19,9 +19,16 @@ import {
 } from "../../lib/mail";
 import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
-import type { MailAccount, MailParty, OpenedMail } from "../../lib/types";
+import type { MailAccount, MailDraftKind, MailParty, OpenedMail } from "../../lib/types";
 import { Button, Callout, IconButton } from "../ui";
-import { FormattedIcon, UnreadIcon, WordsIcon } from "../ui/ActionIcons";
+import {
+  FormattedIcon,
+  ForwardIcon,
+  ReplyAllIcon,
+  ReplyIcon,
+  UnreadIcon,
+  WordsIcon,
+} from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
 import { MailPage } from "./MailPage";
 import { useMailPage } from "./useMailPage";
@@ -101,6 +108,10 @@ interface Props {
   /** The account it came to, and that account's colour. */
   account: MailAccount | undefined;
   color: string;
+  /** Answer it or hand it on. Left out for a mail that isn't finished itself. */
+  onWrite?: (kind: MailDraftKind) => void;
+  /** It has more people on it than the person and its sender. */
+  others: boolean;
   /** The buttons that file it, on the row of what it is. */
   actions?: ReactNode;
   /** Show the words alone, and change that. */
@@ -115,6 +126,8 @@ export function MailReader({
   opened,
   account,
   color,
+  onWrite,
+  others,
   actions,
   wordsOnly,
   onWordsOnly,
@@ -156,6 +169,21 @@ export function MailReader({
             {row.answered && <Chip>Replied</Chip>}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {onWrite && (
+              <span className="flex items-center" data-help="mail-write">
+                <IconButton label="Reply" onClick={() => onWrite("reply")}>
+                  <ReplyIcon />
+                </IconButton>
+                {others && (
+                  <IconButton label="Reply to all" onClick={() => onWrite("reply_all")}>
+                    <ReplyAllIcon />
+                  </IconButton>
+                )}
+                <IconButton label="Forward" onClick={() => onWrite("forward")}>
+                  <ForwardIcon />
+                </IconButton>
+              </span>
+            )}
             {actions}
             {/* Not for a mail that was read at the server: PM can't make that unread. */}
             {!row.read_there && (

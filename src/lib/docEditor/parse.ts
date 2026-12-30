@@ -13,7 +13,7 @@
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
-import { docSchema as S, type RawKind } from "./schema";
+import { docSchema as S, MARK_OF, type RawKind } from "./schema";
 import { endOf, markdownTree, startOf, type MdNode } from "./tree";
 
 /** Where a block came from. Offsets are into the text it was read from. */
@@ -235,6 +235,12 @@ function inlineNodes(
           out,
         );
         break;
+      case "textTag": {
+        const { open, close, colour } = n;
+        const attrs = { open, close, depth, ...(colour && { colour }) };
+        inlineNodes(kids, at, MARK_OF[n.tag!].create(attrs).addToSet(marks), depth + 1, out);
+        break;
+      }
       case "inlineCode":
         inlineCode(n, at, marks, out);
         break;
@@ -406,7 +412,7 @@ const align = (a: string | null | undefined) => a ?? "none";
 
 function tableBlock(n: MdNode, prefix: string, ctx: Ctx): Origin {
   const at: InlineAt = { text: ctx.text, prefix, cell: true, count: ctx.count };
-  const aligns = (n.align ?? []).map(align);
+  const aligns = ((n.align ?? []) as (string | null)[]).map(align);
   const rows = (n.children ?? []).map((row, r) => {
     const cells = row.children ?? [];
     if (cells.length > aligns.length) throw new Unsupported();
@@ -553,6 +559,11 @@ function block(n: MdNode, prefix: string, ctx: Ctx): Origin {
         close: hash && last ? after.trimEnd() : "",
       };
       return origin(S.nodes.heading.create(attrs, inlineOf(kids, at)), start, end);
+    }
+    case "sidedBlock": {
+      const { node } = block(kids[0], prefix, ctx);
+      const attrs = { ...node.attrs, align: n.align };
+      return origin(node.type.create(attrs, node.content), start, end);
     }
     case "thematicBreak":
       return origin(S.nodes.horizontal_rule.create({ raw }), start, end);

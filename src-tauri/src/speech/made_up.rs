@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! A made-up company on this computer, for the tests of the ones PM sends speech to.
+
+use std::io::{Read, Write};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use tokio_tungstenite::tungstenite::Message;
+
+use super::line::{Event, Line, News};
+
+/// Answer one request with `reply`, and give back all that was asked.
+pub(crate) fn once(reply: String) -> (String, Receiver<Vec<u8>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let (give, take) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let (mut seen, mut buf) = (Vec::new(), [0; 4096]);
+        while let Ok(n) = sock.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            seen.extend_from_slice(&buf[..n]);
+        }
+        sock.write_all(reply.as_bytes()).unwrap();
+        give.send(seen).unwrap();
+    });
+    (url, take)
+}
+
+pub(crate) fn http(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// One that takes a line, says `hello`, writes down what it is told and answers each message.
+pub(crate) async fn line(
+    hello: Vec<Value>,
+    answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+) -> (String, Receiver<Value>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1/realtime", listener.local_addr().unwrap());
+    let (give, take) = std::sync::mpsc::channel();
+    tokio::spawn(async move {
+        let (sock, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(sock).await.unwrap();
+        for said in hello {
+            socket.send(Message::text(said.to_string())).await.unwrap();
+        }
+        while let Some(Ok(message)) = socket.next().await {
+            let Message::Text(text) = message else { break };
+            let told: Value = serde_json::from_str(&text).unwrap();
+            for reply in answer(&told) {
+                socket.send(Message::text(reply.to_string())).await.unwrap();
+            }
+            let _ = give.send(told);
+        }
+    });
+    (url, take)
+}
+
+pub(crate) fn next(line: &Line) -> News {
+    line.news.recv_timeout(Duration::from_secs(5)).unwrap()
+}
+
+pub(crate) fn next_event(line: &Line) -> Event {
+    match next(line) {
+        News::Event(event) => event,
+        News::Over(e) => panic!("it is over: {e}"),
+    }
+}

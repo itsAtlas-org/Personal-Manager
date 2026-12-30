@@ -2,10 +2,10 @@
   "id": "atlas.meetings",
   "name": "Meetings",
   "description": "Record a meeting and get a document with what was said. The words are worked out on your computer unless you choose otherwise.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": {
-    "min": "1.8",
-    "target": "1.8"
+    "min": "1.9",
+    "target": "1.9"
   },
   "publisher": {
     "tier": "first",
@@ -22,7 +22,7 @@
       {
         "id": "meetings-record",
         "title": "Record a meeting",
-        "body": "Open the Meetings tab, tell everyone that you are recording, and press Record. You can use the rest of PM meanwhile: a red Recording sign stays in view, with the time and a Stop button.\nPM hears what your microphone hears. In an online call that is you, and the others only if they come out of your speakers.\nPress Stop when the meeting is over. If nobody speaks for 15 minutes, or after 8 hours, PM stops by itself."
+        "body": "Open the Meetings tab, tell everyone that you are recording, and press Record. You can use the rest of PM meanwhile: a red Recording sign stays in view, with the time and a Stop button.\nFor an online call, leave \"Record what this computer plays too\" on: PM then hears the others as well as you, and also any music or video you play. Wear headphones if you can, so that your microphone hears only you.\nPress Stop when the meeting is over. If nobody speaks for 15 minutes, or after 8 hours, PM stops by itself."
       },
       {
         "id": "meetings-after",

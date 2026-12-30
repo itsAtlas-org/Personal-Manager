@@ -20,7 +20,9 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+use super::gmail::sync::Standing as GmailStanding;
 use super::imap::{Listed, Status};
+use super::outlook::sync::Standing as OutlookStanding;
 use super::shape::{MailFile, Shape, TextPart};
 use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
@@ -35,6 +37,16 @@ pub enum Provider {
     Icloud,
     Gmail,
     Outlook,
+}
+
+impl Provider {
+    fn read(word: &str) -> Provider {
+        match word {
+            GOOGLE => Provider::Gmail,
+            MICROSOFT => Provider::Outlook,
+            _ => Provider::Icloud,
+        }
+    }
 }
 
 /// `connector_sources.service` of a mail account.
@@ -80,6 +92,30 @@ pub struct SignIn {
     /// it of an iCloud account, whose password allows it from the start.
     #[serde(default)]
     pub files: bool,
+    /// The person lets PM send from this account.
+    #[serde(default)]
+    pub sends: bool,
+    /// How they last signed a mail from it: the name beside the address.
+    #[serde(default)]
+    pub name: String,
+}
+
+impl SignIn {
+    /// Of an account whose mailbox is opened with the provider's own sign-in.
+    fn with_provider(address: String) -> SignIn {
+        SignIn {
+            address,
+            login: String::new(),
+            files: false,
+            sends: false,
+            name: String::new(),
+        }
+    }
+
+    /// Whether both open the same mailbox. What PM may do there is beside the point.
+    pub fn same_mailbox(&self, other: &SignIn) -> bool {
+        (&self.address, &self.login) == (&other.address, &other.login)
+    }
 }
 
 /// A mail account's row.
@@ -120,17 +156,12 @@ pub fn accounts(conn: &Connection) -> Result<Vec<Account>> {
                     .and_then(|c| serde_json::from_str(&c).ok())
                     // A row PM can't read the rest of still names its account.
                     .unwrap_or_else(|| SignIn {
-                        address: owner.clone(),
                         login: owner.clone(),
-                        files: false,
+                        ..SignIn::with_provider(owner.clone())
                     });
                 Account {
                     source_id,
-                    provider: match provider.as_str() {
-                        GOOGLE => Provider::Gmail,
-                        MICROSOFT => Provider::Outlook,
-                        _ => Provider::Icloud,
-                    },
+                    provider: Provider::read(&provider),
                     owner,
                     sign_in,
                     refused: state == "unreachable",
@@ -147,26 +178,45 @@ pub fn account(conn: &Connection, source_id: &str) -> Result<Option<Account>> {
         .find(|a| a.source_id == source_id))
 }
 
-/// Turning mail on, in the caller's one guard. On again keeps what is here, unless it is now another
-/// mailbox: then nothing of the first one stays under its name.
+/// Turning mail on, in the caller's one guard. On again keeps what is here, and what the person lets PM do
+/// with it, unless it is now another mailbox: then nothing of the first one stays under its name.
 pub fn link(conn: &Connection, apple_id: &str, sign_in: &SignIn) -> Result<()> {
     let (id, email) = (icloud_source_id(apple_id), key_of(apple_id));
-    if account(conn, &id)?.is_some_and(|a| a.sign_in.address != sign_in.address) {
-        unlink(conn, apple_id)?;
+    let mut sign_in = sign_in.clone();
+    if let Some(now) = account(conn, &id)? {
+        if now.sign_in.address == sign_in.address {
+            sign_in.sends = now.sign_in.sends;
+            sign_in.name = now.sign_in.name;
+        } else {
+            unlink(conn, apple_id)?;
+        }
     }
-    put_row(conn, &id, crate::icloud_accounts::PROVIDER, &email, sign_in)
+    put_row(
+        conn,
+        &id,
+        crate::icloud_accounts::PROVIDER,
+        &email,
+        &sign_in,
+    )
 }
 
-/// The same for Gmail, whose address is the account itself. Linked again, what is here stays. `files`:
-/// this sign-in may change labels too.
-pub fn link_gmail(conn: &Connection, email: &str, files: bool) -> Result<()> {
+/// The same for Gmail, whose address is the account itself. Linked again, what is here stays. `files` and
+/// `sends`: this sign-in may change labels too, and send.
+pub fn link_gmail(conn: &Connection, email: &str, files: bool, sends: bool) -> Result<()> {
     let (id, email) = (gmail_source_id(email), key_of(email));
     let sign_in = SignIn {
-        address: email.clone(),
-        login: String::new(),
         files,
+        sends,
+        name: name_of(conn, &id)?,
+        ..SignIn::with_provider(email.clone())
     };
     put_row(conn, &id, GOOGLE, &email, &sign_in)
+}
+
+fn name_of(conn: &Connection, source_id: &str) -> Result<String> {
+    Ok(account(conn, source_id)?
+        .map(|a| a.sign_in.name)
+        .unwrap_or_default())
 }
 
 /// Google doesn't let PM change this account's labels any more: filing is off until it is turned on again.
@@ -179,13 +229,33 @@ pub fn stop_filing(conn: &Connection, source_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether the person lets PM send from an account.
+pub fn let_send(conn: &Connection, source_id: &str, sends: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE connector_sources SET cursor = json_set(cursor, '$.sends', json(?2)) \
+          WHERE id = ?1 AND json_valid(cursor)",
+        params![source_id, if sends { "true" } else { "false" }],
+    )?;
+    Ok(())
+}
+
+/// The name beside the address, for the next mail from this account.
+pub fn put_name(conn: &Connection, source_id: &str, name: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE connector_sources SET cursor = json_set(cursor, '$.name', ?2) \
+          WHERE id = ?1 AND json_valid(cursor)",
+        [source_id, name],
+    )?;
+    Ok(())
+}
+
 /// The same for Outlook.
-pub fn link_outlook(conn: &Connection, email: &str) -> Result<()> {
+pub fn link_outlook(conn: &Connection, email: &str, sends: bool) -> Result<()> {
     let (id, email) = (outlook_source_id(email), key_of(email));
     let sign_in = SignIn {
-        address: email.clone(),
-        login: String::new(),
-        files: false,
+        sends,
+        name: name_of(conn, &id)?,
+        ..SignIn::with_provider(email.clone())
     };
     put_row(conn, &id, MICROSOFT, &email, &sign_in)
 }
@@ -258,7 +328,7 @@ pub fn mark_synced(conn: &Connection, source_id: &str) -> Result<()> {
 // --- folders ----------------------------------------------------------------------------------------
 
 /// What a folder is for. The owner of `mail_folders.role`'s values (INVARIANTS.md I-12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Inbox,
@@ -427,6 +497,17 @@ pub fn status_word(s: &Status) -> String {
         "{}:{}:{}:{}",
         s.uid_validity, s.uid_next, s.messages, s.unseen
     )
+}
+
+/// How many mails PM has of an account.
+pub fn how_many(conn: &Connection, source_id: &str) -> Result<usize> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM mail_messages \
+          WHERE folder_id IN (SELECT id FROM mail_folders WHERE source_id = ?1)",
+        [source_id],
+        |r| r.get(0),
+    )?;
+    Ok(n as usize)
 }
 
 /// Note that PM has all of the folder as it was at `status`, or (`None`) that it hasn't.
@@ -653,6 +734,8 @@ pub struct FolderRow {
     pub name: String,
     pub role: Role,
     pub unread: i64,
+    /// PM hasn't had all of it yet, so with nothing in it here there may be something there.
+    pub coming: bool,
 }
 
 /// Unread is unread at the server and not opened in PM.
@@ -661,32 +744,61 @@ const UNREAD: &str = "m.seen = 0 AND m.opened_at IS NULL";
 /// Each account's folders, by its row's id.
 pub fn folder_rows(conn: &Connection) -> Result<HashMap<String, Vec<FolderRow>>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT f.source_id, f.id, f.name, f.role, \
+        "SELECT f.source_id, f.id, f.name, f.role, f.seen_status, s.provider, \
                 (SELECT COUNT(*) FROM mail_messages m WHERE m.folder_id = f.id AND {UNREAD}) \
                 + (SELECT COUNT(*) FROM mail_labels l JOIN mail_messages m ON m.id = l.message_id \
                     WHERE l.folder_id = f.id AND {UNREAD}) \
-           FROM mail_folders f ORDER BY f.name COLLATE NOCASE, f.id"
+           FROM mail_folders f JOIN connector_sources s ON s.id = f.source_id \
+          ORDER BY f.name COLLATE NOCASE, f.id"
     ))?;
     let mut out: HashMap<String, Vec<FolderRow>> = HashMap::new();
+    let mut gmail: HashMap<String, GmailStanding> = HashMap::new();
     let rows = stmt.query_map([], |r| {
+        let (role, seen) = (
+            Role::read(&r.get::<_, String>(3)?),
+            r.get::<_, Option<String>>(4)?,
+        );
+        let provider = Provider::read(&r.get::<_, String>(5)?);
         Ok((
             r.get::<_, String>(0)?,
             FolderRow {
                 id: r.get(1)?,
                 name: r.get(2)?,
-                role: Role::read(&r.get::<_, String>(3)?),
-                unread: r.get(4)?,
+                role,
+                unread: r.get(6)?,
+                coming: match provider {
+                    Provider::Outlook => !kept::<OutlookStanding>(seen.as_deref()).whole,
+                    // Said below: one folder knows it for all of them.
+                    Provider::Gmail => false,
+                    Provider::Icloud => seen.is_none(),
+                },
             },
+            (provider == Provider::Gmail && role == Role::All)
+                .then(|| kept::<GmailStanding>(seen.as_deref())),
         ))
     })?;
     for row in rows {
-        let (source, folder) = row?;
+        let (source, folder, standing) = row?;
+        if let Some(standing) = standing {
+            gmail.insert(source.clone(), standing);
+        }
         out.entry(source).or_default().push(folder);
     }
-    for folders in out.values_mut() {
+    for (source, folders) in &mut out {
+        if let Some(standing) = gmail.get(source) {
+            for f in folders.iter_mut() {
+                let away = matches!(f.role, Role::Drafts | Role::Junk | Role::Trash);
+                f.coming = !(standing.whole || away && standing.away);
+            }
+        }
         folders.sort_by_key(|f| f.role);
     }
     Ok(out)
+}
+
+fn kept<T: Default + serde::de::DeserializeOwned>(word: Option<&str>) -> T {
+    word.and_then(|w| serde_json::from_str(w).ok())
+        .unwrap_or_default()
 }
 
 /// Which mail to list.
@@ -697,9 +809,14 @@ pub enum Scope {
     Inboxes,
     /// Every folder of every account, but for spam, the bin and drafts.
     Everything,
-    /// An account's mail with a star, or a flag as iCloud calls it.
+    /// An account's mail with a star, or a flag as iCloud calls it. Without an account, every one's.
     Flagged {
-        source_id: String,
+        #[serde(default)]
+        source_id: Option<String>,
+    },
+    /// The folders every account has for the same thing, together: Sent, Drafts, Spam.
+    Role {
+        role: Role,
     },
     Folder {
         id: i64,
@@ -802,16 +919,21 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
     let mut sql = format!("{ROW} WHERE ");
     let mut with: Vec<rusqlite::types::Value> = Vec::new();
     match &wanted.scope {
+        Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
+        Scope::Flagged { source_id } => {
+            sql.push_str(&format!("m.flagged = 1 AND f.role NOT IN {AWAY}"));
+            if let Some(source_id) = source_id {
+                sql.push_str(" AND f.source_id = ?");
+                with.push(source_id.clone().into());
+            }
+        }
         Scope::Inboxes => {
             sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
             with.extend((0..2).map(|_| Role::Inbox.word().to_string().into()));
         }
-        Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
-        Scope::Flagged { source_id } => {
-            sql.push_str(&format!(
-                "m.flagged = 1 AND f.source_id = ? AND f.role NOT IN {AWAY}"
-            ));
-            with.push(source_id.clone().into());
+        Scope::Role { role } => {
+            sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
+            with.extend((0..2).map(|_| role.word().to_string().into()));
         }
         Scope::Folder { id } => {
             sql.push_str(&stands_in("?"));
@@ -939,7 +1061,89 @@ pub fn mail(conn: &Connection, id: i64) -> Result<Option<(Mail, Option<AtServer>
     Ok(Some((mail, at)))
 }
 
-/// Remember that a mail was opened in PM, or (`false`) that it wasn't.
+/// How the person signed the newest mail they sent from an account.
+pub fn sent_name(conn: &Connection, source_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT m.from_name FROM mail_messages m \
+              WHERE m.from_name != '' AND m.from_address = \
+                    (SELECT lower(label) FROM connector_sources WHERE id = ?1) \
+                AND (m.folder_id IN (SELECT id FROM mail_folders WHERE source_id = ?1 AND role = 'sent') \
+                     OR m.id IN (SELECT l.message_id FROM mail_labels l \
+                                   JOIN mail_folders f ON f.id = l.folder_id \
+                                  WHERE f.source_id = ?1 AND f.role = 'sent')) \
+              ORDER BY m.received_at DESC, m.id DESC LIMIT 1",
+            [source_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// How many people [`written_to`] names.
+const MOST_KNOWN: usize = 12;
+
+/// Whom the person wrote to before, by every word of a name or an address, the most written to first. Only
+/// out of what they sent themselves, so nobody comes up by writing to them. SQLite takes a person's name and
+/// address from the row that `MAX` found: the latest mail that had their name.
+pub fn written_to(conn: &Connection, words: &str) -> Result<Vec<Party>> {
+    let mut sql = "SELECT json_extract(p.value, '$.name'), json_extract(p.value, '$.address'), \
+                          MAX((json_extract(p.value, '$.name') <> '') || m.received_at) AS best \
+                     FROM mail_messages m JOIN json_each(m.recipients) l JOIN json_each(l.value) p \
+                    WHERE (m.folder_id IN (SELECT id FROM mail_folders WHERE role = 'sent') \
+                           OR m.id IN (SELECT w.message_id FROM mail_labels w \
+                                         JOIN mail_folders f ON f.id = w.folder_id WHERE f.role = 'sent')) \
+                      AND json_extract(p.value, '$.address') LIKE '%_@_%'"
+        .to_string();
+    let mut with = Vec::new();
+    for word in words.split_whitespace().take(4) {
+        sql.push_str(
+            " AND instr(lower(json_extract(p.value, '$.name') || ' ' || json_extract(p.value, '$.address')), ?)",
+        );
+        with.push(word.to_lowercase());
+    }
+    sql.push_str(&format!(
+        " GROUP BY lower(json_extract(p.value, '$.address')) \
+          ORDER BY COUNT(*) DESC, best DESC LIMIT {MOST_KNOWN}"
+    ));
+    let rows = conn
+        .prepare(&sql)?
+        .query_map(params_from_iter(with), |r| {
+            Ok(Party {
+                name: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                address: r.get(1)?,
+            })
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(rows)
+}
+
+/// A mail's own id.
+pub fn message_id(conn: &Connection, id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT message_id FROM mail_messages WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Whether PM has a mail with this id of its own.
+pub fn has_message(conn: &Connection, message_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mail_messages WHERE message_id = ?1)",
+        [message_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// The path of the folder of an iCloud mailbox that is for `role`.
+pub fn folder_for(listed: &[Listed], role: Role) -> Option<String> {
+    let found = listed.iter().find(|l| Role::of(l) == Some(role));
+    found.map(|l| l.path.clone())
+}
+
 /// Whether a mail lies in Spam.
 pub fn in_spam(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.query_row(
@@ -950,6 +1154,7 @@ pub fn in_spam(conn: &Connection, id: i64) -> Result<bool> {
     )?)
 }
 
+/// Remember that a mail was opened in PM, or (`false`) that it wasn't.
 pub fn put_opened(conn: &Connection, id: i64, opened: bool) -> Result<()> {
     conn.execute(
         "UPDATE mail_messages SET opened_at = \

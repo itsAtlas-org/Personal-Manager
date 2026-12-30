@@ -4,7 +4,8 @@
 //! Microsoft accounts for the Mail tab: link one, and take it out again. The reading is
 //! [`crate::mail::outlook`]'s.
 //!
-//! **Its own sign-in.** Mail asks Microsoft to read mail and nothing else, and keeps that sign-in under a
+//! **Its own sign-in.** Mail asks Microsoft to read mail and nothing else until the person turns sending on,
+//! which asks for that too, and keeps that sign-in under a
 //! key of its own, apart from OneDrive's and Calendar's. Microsoft has no way for PM to take a permission
 //! back: taking Mail out deletes the sign-in here, and the person can remove PM's app at Microsoft.
 //!
@@ -42,21 +43,35 @@ fn not_allowed() -> Error {
     )
 }
 
+/// The same for sending.
+fn may_not_send() -> Error {
+    Error::Other(
+        "Microsoft didn't give PM permission to send, so nothing changed. If this is a work or school \
+         account, its admin may have to approve your Microsoft app for Mail.Send first."
+            .into(),
+    )
+}
+
 /// What the sign-in page's own refusals come to in PM. The rest is said as it always was.
-fn said_no(e: Error) -> Error {
+fn said_no(e: Error, sending: bool) -> Error {
     let words = e.to_string();
     let refused = ["access_denied", "consent_required", "admin_consent"];
     if refused.iter().any(|r| words.contains(r)) {
-        return not_allowed();
+        return if sending {
+            may_not_send()
+        } else {
+            not_allowed()
+        };
     }
     e
 }
 
 /// Whether Microsoft gave what the Mail tab needs. An answer that doesn't say is settled by asking for the
 /// inbox ([`outlook::opens`]).
-fn check(granted: Option<&str>) -> Result<()> {
+fn check(granted: Option<&str>, sending: bool) -> Result<()> {
     match granted {
         Some(g) if !microsoft::scope_set_has(g, "Mail.Read") => Err(not_allowed()),
+        Some(g) if sending && !microsoft::scope_set_has(g, "Mail.Send") => Err(may_not_send()),
         _ => Ok(()),
     }
 }
@@ -72,12 +87,14 @@ fn check_account(meant: Option<&str>, is: &str) -> Result<()> {
 }
 
 /// Link a Microsoft account's mail, and read it in the background. `reconnect` is the account to sign in
-/// again. Answers with the address.
+/// again. `sending` turns sending on for it: Microsoft is asked for that too, as it is each time an account
+/// where it is on is reconnected. Answers with the address.
 #[tauri::command]
 pub async fn link_outlook_mail(
     window: tauri::Window,
     app: AppHandle,
     reconnect: Option<String>,
+    sending: Option<bool>,
 ) -> Result<String> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -85,10 +102,16 @@ pub async fn link_outlook_mail(
     let state = app.state::<AppState>();
     // The store the person linked from: Microsoft's page can stay open for minutes.
     let epoch = state.store_epoch();
-    let token = microsoft::run_consent(&app, microsoft::MAIL_SCOPE, LABEL)
+    let sending = sending == Some(true) || sends_already(&*state.conn()?, known.as_deref())?;
+    let scope = if sending {
+        microsoft::MAIL_SEND_SCOPE
+    } else {
+        microsoft::MAIL_SCOPE
+    };
+    let token = microsoft::run_consent(&app, scope, LABEL)
         .await
-        .map_err(said_no)?;
-    check(token.scope.as_deref())?;
+        .map_err(|e| said_no(e, sending))?;
+    check(token.scope.as_deref(), sending)?;
     let (address, _) = microsoft::me(&token).await?;
     let email = key_of(&address);
     check_account(known.as_deref(), &email)?;
@@ -114,7 +137,7 @@ pub async fn link_outlook_mail(
         let conn = state.conn()?;
         store_unchanged(&state, epoch, "Microsoft")?;
         microsoft::require_sign_in(&token_key)?;
-        store::link_outlook(&conn, &email)
+        store::link_outlook(&conn, &email, sending)
     }
     .await;
     sign_in.settle_locked(&state, written).await?;
@@ -123,6 +146,14 @@ pub async fn link_outlook_mail(
     mail::announce(&app);
     mail::start(&app, Some(source));
     Ok(email)
+}
+
+fn sends_already(conn: &rusqlite::Connection, known: Option<&str>) -> Result<bool> {
+    let Some(email) = known else {
+        return Ok(false);
+    };
+    let account = store::account(conn, &store::outlook_source_id(email))?;
+    Ok(account.is_some_and(|a| a.sign_in.sends))
 }
 
 /// Take an account's mail out of PM: its sign-in, and every mail PM has of it. The mailbox stays as it is.
@@ -172,10 +203,19 @@ mod tests {
 
     #[test]
     fn nothing_is_kept_without_the_permission_or_of_another_account() {
-        assert!(check(Some("https://graph.microsoft.com/Mail.Read User.Read")).is_ok());
-        assert!(check(None).is_ok());
+        assert!(check(
+            Some("https://graph.microsoft.com/Mail.Read User.Read"),
+            false
+        )
+        .is_ok());
+        assert!(check(None, true).is_ok());
+        assert!(check(Some("mail.read Mail.Send"), true).is_ok());
+        let said = check(Some("Mail.Read User.Read"), true)
+            .unwrap_err()
+            .to_string();
+        assert!(said.contains("permission to send"), "{said}");
         for less in ["", "User.Read", "Mail.ReadBasic"] {
-            let said = check(Some(less)).unwrap_err().to_string();
+            let said = check(Some(less), false).unwrap_err().to_string();
             assert!(said.contains("admin may have to approve"), "{said}");
         }
         assert!(check_account(None, "mia@example.org").is_ok());
@@ -188,15 +228,24 @@ mod tests {
 
     #[test]
     fn a_no_on_microsofts_page_says_who_may_have_to_say_yes() {
-        let said = |words: &str| said_no(Error::Other(words.into())).to_string();
+        let said = |words: &str| said_no(Error::Other(words.into()), false).to_string();
         assert!(said("Microsoft sign-in was declined: access_denied").contains("admin"));
         assert_eq!(said("Timed out waiting."), "Timed out waiting.");
     }
 
-    /// The sign-in may read, and nothing else: no scope that changes, sends or deletes.
+    /// The sign-in may read, and nothing else until sending is turned on: no scope changes or deletes.
     #[test]
-    fn mail_asks_microsoft_for_reading_only() {
+    fn mail_asks_microsoft_for_reading_only_until_sending_is_on() {
         assert_eq!(microsoft::MAIL_SCOPE, "Mail.Read offline_access User.Read");
+        assert_eq!(
+            microsoft::MAIL_SEND_SCOPE,
+            "Mail.Read Mail.Send offline_access User.Read"
+        );
+        let (_dir, conn) = super::super::shared::temp_db();
+        store::link_outlook(&conn, "mia@example.org", true).unwrap();
+        store::link_outlook(&conn, "ann@example.org", false).unwrap();
+        let on = |known| sends_already(&conn, known).unwrap();
+        assert!(on(Some("mia@example.org")) && !on(Some("ann@example.org")) && !on(None));
     }
 
     /// Taking the Microsoft client out takes the mailboxes with it, each sign-in first, and leaves other
@@ -204,9 +253,9 @@ mod tests {
     #[test]
     fn without_the_client_no_mailbox_is_left() {
         let (_dir, conn) = super::super::shared::temp_db();
-        store::link_outlook(&conn, "Mia@Example.org").unwrap();
-        store::link_outlook(&conn, "ann@example.org").unwrap();
-        store::link_gmail(&conn, "mia@example.org", false).unwrap();
+        store::link_outlook(&conn, "Mia@Example.org", false).unwrap();
+        store::link_outlook(&conn, "ann@example.org", false).unwrap();
+        store::link_gmail(&conn, "mia@example.org", false, false).unwrap();
         crate::calendar::upsert_source(
             &conn,
             "outlook:mia@example.org",

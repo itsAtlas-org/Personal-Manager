@@ -23,7 +23,7 @@ use serde::Serialize;
 
 use super::entries::{self, plain, Entry, Known, Layout};
 use super::entry_filing::{self, Sorting};
-use super::source::{self, waited, Reading};
+use super::source::{self, waited, waited_for_news, waited_long, Reading};
 use crate::error::{Error, Result};
 
 const DOCUMENT: &str = "document";
@@ -300,10 +300,37 @@ pub struct Wanted {
     pointer: String,
 }
 
+/// Whether it is time to ask about a chosen document at its source. The syncs say when it changed: it is
+/// asked about right after one that found it so. Otherwise once an hour while no sync looks after it, or none
+/// has lately (PM was just opened), and seldom while one does.
+///
+/// What a sync says is news only when it ended after the last try. Before that it can be the older word of
+/// the two, and for a file on this computer it is never the same word as the source's.
+fn time_to_ask(
+    seen: Option<&str>,
+    current: &str,
+    tried_at: Option<DateTime<Utc>>,
+    failed: bool,
+    synced_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> bool {
+    // Never read, or the source has no word for what it has.
+    let Some(seen) = seen.filter(|s| !s.is_empty()) else {
+        return waited(tried_at, now);
+    };
+    let news = seen != current && synced_at > tried_at && !failed && waited_for_news(tried_at, now);
+    let looked_after = synced_at.is_some_and(|at| !waited(Some(at), now)) && !failed;
+    news || if looked_after {
+        waited_long(tried_at, now)
+    } else {
+        waited(tried_at, now)
+    }
+}
+
 /// What to read now, the one tried longest ago first. A document that was chosen itself is asked about at its
-/// source once an hour, and read when it changed; one in a folder, and one PM has the text of, is read once PM
-/// knows that it changed. `of`: only what belongs to this one, without waiting, and a chosen document in any
-/// case.
+/// source ([`time_to_ask`]), and read when it changed; one in a folder, and one PM has the text of, is read
+/// once PM knows that it changed. `of`: only what belongs to this one, without waiting, and a chosen document
+/// in any case.
 pub fn due(
     conn: &Connection,
     now: DateTime<Utc>,
@@ -311,29 +338,62 @@ pub fn due(
     most: usize,
 ) -> Result<Vec<Wanted>> {
     let mut stmt = conn.prepare(
-        "SELECT d.id, d.key, w.kind, d.pointer, d.tried_at \
+        "SELECT d.id, d.key, w.kind, d.pointer, d.tried_at, d.error IS NOT NULL \
            FROM watched_documents d JOIN watches w ON w.id = d.watch_id \
           WHERE ?1 IS NULL OR d.watch_id = ?1 \
           ORDER BY d.tried_at IS NOT NULL, d.tried_at, d.id",
     )?;
-    let found: Vec<(i64, [String; 2], [Option<String>; 2])> = stmt
+    /// A watched document as it was left: its key, what kind of watch it is in, the version read, when it
+    /// was last tried and whether that failed.
+    struct Left {
+        watched: i64,
+        key: String,
+        kind: String,
+        pointer: Option<String>,
+        tried_at: Option<String>,
+        failed: bool,
+    }
+    let found: Vec<Left> = stmt
         .query_map([of], |r| {
-            Ok((r.get(0)?, [r.get(1)?, r.get(2)?], [r.get(3)?, r.get(4)?]))
+            Ok(Left {
+                watched: r.get(0)?,
+                key: r.get(1)?,
+                kind: r.get(2)?,
+                pointer: r.get(3)?,
+                tried_at: r.get(4)?,
+                failed: r.get(5)?,
+            })
         })?
         .collect::<std::result::Result<_, _>>()?;
     let mut wanted = Vec::new();
-    for (watched, [key, kind], [pointer, tried_at]) in found {
+    for one in found {
+        let Left {
+            watched,
+            key,
+            kind,
+            pointer,
+            tried_at,
+            failed,
+        } = one;
         if wanted.len() == most {
             break;
         }
-        if of.is_none() && !waited(instant(tried_at), now) {
-            continue;
-        }
+        let tried_at = instant(tried_at);
         let Some(row) = source::row(conn, &key)? else {
             continue;
         };
         let current = row.pointer.unwrap_or_default();
         let at_source = kind == DOCUMENT && !row.stored;
+        let time = of.is_some()
+            || if at_source {
+                let synced = source::synced_at(conn, row.id)?;
+                time_to_ask(pointer.as_deref(), &current, tried_at, failed, synced, now)
+            } else {
+                waited(tried_at, now) || (!failed && waited_for_news(tried_at, now))
+            };
+        if !time {
+            continue;
+        }
         if at_source || pointer.as_deref() != Some(&current) {
             wanted.push(Wanted {
                 document: row.id,

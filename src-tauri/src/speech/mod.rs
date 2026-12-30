@@ -17,11 +17,15 @@ pub mod catalogue;
 pub mod cloud;
 pub mod dictation;
 pub mod download;
+pub(crate) mod line;
+#[cfg(test)]
+pub(crate) mod made_up;
 pub mod microphone;
 pub mod minutes;
 pub mod pauses;
 pub mod recorder;
 mod resample;
+pub mod system_sound;
 mod tape;
 pub mod trial;
 

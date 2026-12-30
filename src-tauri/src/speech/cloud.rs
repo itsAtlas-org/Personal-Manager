@@ -17,17 +17,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::dictation::Listener;
+use super::line::{Event, Line, News, Protocol, Tokens};
 use super::pauses::Pauses;
 use super::resample::Resampler;
 use super::{Heard, Passage, Trouble, SAMPLE_RATE};
 use crate::error::{Billing, Error, FailureClass};
 use crate::llm_gateway::{speech_call, CallMeta, CloudProvider, Provider};
-use crate::openai_speech::{self, Line, News};
 use crate::openrouter::{self, Completion, Usage};
 use crate::secret::Secret;
+use crate::{elevenlabs_speech, openai_speech};
 
 /// Who turns speech into words. Stored in `voice.json`, so for this computer alone.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +38,7 @@ pub enum By {
     Here,
     OpenRouter,
     OpenAi,
+    ElevenLabs,
 }
 
 impl By {
@@ -46,6 +47,7 @@ impl By {
         match word {
             Some("openrouter") => Self::OpenRouter,
             Some("openai") => Self::OpenAi,
+            Some("elevenlabs") => Self::ElevenLabs,
             _ => Self::Here,
         }
     }
@@ -59,6 +61,16 @@ impl By {
             Self::Here => None,
             Self::OpenRouter => Some(CloudProvider::OpenRouter),
             Self::OpenAi => Some(CloudProvider::OpenAi),
+            Self::ElevenLabs => Some(CloudProvider::ElevenLabs),
+        }
+    }
+
+    /// How a company gives words while somebody still speaks. The others hear a recording.
+    pub fn live(self) -> Option<&'static Protocol> {
+        match self {
+            Self::Here | Self::OpenRouter => None,
+            Self::OpenAi => Some(&openai_speech::LIVE),
+            Self::ElevenLabs => Some(&elevenlabs_speech::LIVE),
         }
     }
 }
@@ -98,7 +110,7 @@ type Send1 = Arc<dyn Fn(Vec<u8>, f64) -> Words + Send + Sync>;
 pub struct Way {
     pub by: CloudProvider,
     pub key: Secret,
-    /// OpenRouter's name for it. OpenAI's own has one model for recordings.
+    /// OpenRouter's name for it. The others have one model for recordings.
     pub model: String,
     /// Two letters, or `None` for whichever it hears.
     pub language: Option<String>,
@@ -151,6 +163,14 @@ impl Way {
                 )
                 .await?
             }
+            CloudProvider::ElevenLabs => {
+                speech_call(
+                    self.by,
+                    elevenlabs_speech::FILES_MODEL,
+                    elevenlabs_speech::transcribe(key, wav, seconds, language),
+                )
+                .await?
+            }
             _ => {
                 speech_call(
                     self.by,
@@ -178,12 +198,17 @@ fn may_ask_again(e: &Error) -> bool {
 }
 
 /// A failure, for somebody who was speaking.
-fn said(by: CloudProvider, e: &Error) -> Trouble {
+pub(crate) fn said(by: CloudProvider, e: &Error) -> Trouble {
     let company = by.display_name();
     let Some(f) = e.provider_failure() else {
         return Trouble::Other(e.to_string());
     };
     let why = match f.class {
+        FailureClass::Other if f.billing == Billing::NeverLeft => {
+            format!("PM couldn't reach {company}. Check your internet connection.")
+        }
+        // Its key and its model have no page but Voice, and its own words say so.
+        _ if by == CloudProvider::ElevenLabs => f.message.clone(),
         // PM chose the model here, so it isn't gone: the key's project doesn't have it.
         FailureClass::ModelGone if by == CloudProvider::OpenAi => {
             "Your OpenAI key can't use OpenAI's speech model. Allow it for the key's project at \
@@ -200,9 +225,6 @@ fn said(by: CloudProvider, e: &Error) -> Trouble {
         }
         FailureClass::KeyBad => {
             format!("{company} doesn't accept your key. Look at it in Settings, under AI & Models.")
-        }
-        FailureClass::Other if f.billing == Billing::NeverLeft => {
-            format!("PM couldn't reach {company}. Check your internet connection.")
         }
         _ => f.message.clone(),
     };
@@ -415,12 +437,12 @@ pub fn wav_head(samples: usize) -> Vec<u8> {
 const PASSAGE_ENDS: f64 = 1.2;
 /// A passage without a pause ends after this many samples all the same.
 const LONGEST: usize = 60 * SAMPLE_RATE;
-/// Less than this is too little to be a passage, for OpenAI.
-const SHORTEST: usize = SAMPLE_RATE / 5;
+/// Less than this is too little to be a passage: ElevenLabs wants three tenths of a second, OpenAI one.
+const SHORTEST: usize = 3 * SAMPLE_RATE / 10;
 /// How long the last words may take once the microphone is closed.
 const LAST_WORDS: Duration = Duration::from_secs(15);
 
-/// A passage as OpenAI tells it.
+/// A passage as the company tells it.
 #[derive(Default)]
 struct Item {
     id: String,
@@ -428,7 +450,7 @@ struct Item {
     whole: bool,
 }
 
-/// What OpenAI has said so far, apart from the line it came over.
+/// What the company has said so far, apart from the line it came over.
 #[derive(Default)]
 struct Told {
     items: VecDeque<Item>,
@@ -436,19 +458,19 @@ struct Told {
     open: usize,
     /// Seconds of sound it says it has charged for, and the words' tokens when it counts those.
     seconds: f64,
-    tokens: (Option<i64>, Option<i64>),
+    tokens: Tokens,
 }
 
 impl Told {
-    fn item(&mut self, id: &Value) -> &mut Item {
-        let id = id.as_str().unwrap_or_default();
+    /// The passage with this name that isn't whole yet, or a new one.
+    fn item(&mut self, id: String) -> &mut Item {
         let at = self
             .items
             .iter()
-            .position(|i| i.id == id)
+            .position(|i| !i.whole && i.id == id)
             .unwrap_or_else(|| {
                 self.items.push_back(Item {
-                    id: id.to_owned(),
+                    id,
                     ..Item::default()
                 });
                 self.items.len() - 1
@@ -456,34 +478,36 @@ impl Told {
         &mut self.items[at]
     }
 
-    fn take(&mut self, event: &Value) {
-        match event["type"].as_str().unwrap_or_default() {
-            "input_audio_buffer.committed" => {
-                self.item(&event["item_id"]);
+    fn take(&mut self, event: Event) {
+        match event {
+            Event::Ready => {}
+            Event::Begun { id } => {
+                self.item(id);
             }
-            "conversation.item.input_audio_transcription.delta" => {
-                let more = event["delta"].as_str().unwrap_or_default().to_owned();
-                self.item(&event["item_id"]).text.push_str(&more);
-            }
-            "conversation.item.input_audio_transcription.completed" => {
-                let item = self.item(&event["item_id"]);
-                if let Some(text) = event["transcript"].as_str() {
-                    text.clone_into(&mut item.text);
+            Event::More { id, text } => self.item(id).text.push_str(&text),
+            Event::SoFar { id, text } => self.item(id).text = text,
+            Event::Whole {
+                id,
+                text,
+                seconds,
+                tokens,
+            } => {
+                let item = self.item(id);
+                if let Some(text) = text {
+                    item.text = text;
                 }
                 item.whole = true;
                 self.open = self.open.saturating_sub(1);
-                let usage = &event["usage"];
-                self.seconds += usage["seconds"].as_f64().unwrap_or(0.0).max(0.0);
-                let add = |sum: &mut Option<i64>, more: &Value| {
-                    if let Some(more) = more.as_i64() {
+                self.seconds += seconds;
+                let add = |sum: &mut Option<i64>, more: Option<i64>| {
+                    if let Some(more) = more {
                         *sum = Some(sum.unwrap_or(0) + more);
                     }
                 };
-                add(&mut self.tokens.0, &usage["input_tokens"]);
-                add(&mut self.tokens.1, &usage["output_tokens"]);
+                add(&mut self.tokens.0, tokens.0);
+                add(&mut self.tokens.1, tokens.1);
             }
-            // The passage PM closed had nothing in it.
-            _ => self.open = self.open.saturating_sub(1),
+            Event::Empty => self.open = self.open.saturating_sub(1),
         }
     }
 
@@ -507,7 +531,7 @@ impl Told {
     }
 }
 
-/// OpenAI's live words. Dropping it hangs up, and books what was sent.
+/// A company's live words. Dropping it hangs up, and books what was sent.
 pub struct Live {
     line: Line,
     told: Told,
@@ -521,23 +545,27 @@ pub struct Live {
 }
 
 impl Live {
-    /// Open the line. **Blocking**, for as long as OpenAI takes to answer.
-    pub fn open(key: &Secret, language: Option<&str>, book: Book) -> Result<Self, Trouble> {
+    /// Open the line. **Blocking**, for as long as the company takes to answer.
+    pub fn open(
+        protocol: &'static Protocol,
+        key: &Secret,
+        language: Option<&str>,
+        book: Book,
+    ) -> Result<Self, Trouble> {
         let call = speech_call(
-            CloudProvider::OpenAi,
-            openai_speech::LIVE_MODEL,
-            openai_speech::listen(key.expose(), language),
+            protocol.by,
+            protocol.model,
+            Line::open(protocol, key.expose(), language),
         );
-        let line =
-            tauri::async_runtime::block_on(call).map_err(|e| said(CloudProvider::OpenAi, &e))?;
+        let line = tauri::async_runtime::block_on(call).map_err(|e| said(protocol.by, &e))?;
         Ok(Self::on(line, book))
     }
 
     fn on(line: Line, book: Book) -> Self {
         Self {
+            to: Resampler::to(SAMPLE_RATE as u32, line.protocol.rate, 1),
             line,
             told: Told::default(),
-            to: Resampler::to(SAMPLE_RATE as u32, openai_speech::LIVE_RATE, 1),
             pauses: Pauses::default(),
             passage: 0,
             all: 0,
@@ -561,10 +589,10 @@ impl Live {
     fn take(&mut self, news: News) -> Result<(), Trouble> {
         match news {
             News::Event(event) => {
-                self.told.take(&event);
+                self.told.take(event);
                 Ok(())
             }
-            News::Over(e) => Err(wrong(e)),
+            News::Over(e) => Err(self.wrong(&e)),
         }
     }
 
@@ -572,7 +600,7 @@ impl Live {
         self.told.heard(self.all as f64 / SAMPLE_RATE as f64)
     }
 
-    /// What OpenAI has said since the last time.
+    /// What the company has said since the last time.
     fn take_news(&mut self) -> Result<(), Trouble> {
         while let Ok(news) = self.line.news.try_recv() {
             self.take(news)?;
@@ -580,17 +608,17 @@ impl Live {
         Ok(())
     }
 
-    /// A line that is closed doesn't know why. OpenAI said it before it hung up.
+    /// A line that is closed doesn't know why. The company said it before it hung up.
     fn or_why(&mut self, sent: crate::error::Result<()>) -> Result<(), Trouble> {
         match sent {
             Ok(()) => Ok(()),
-            Err(e) => self.take_news().and(Err(wrong(e))),
+            Err(e) => self.take_news().and(Err(self.wrong(&e))),
         }
     }
-}
 
-fn wrong(e: Error) -> Trouble {
-    said(CloudProvider::OpenAi, &e)
+    fn wrong(&self, e: &Error) -> Trouble {
+        said(self.line.protocol.by, e)
+    }
 }
 
 impl Listener for Live {
@@ -600,7 +628,7 @@ impl Listener for Live {
         self.to
             .take(sound.iter().map(|s| f32::from(*s) / 32_768.0), &mut out);
         // In tenths of a second, so that what waits for a slow line can be counted.
-        for piece in out.chunks(openai_speech::LIVE_RATE as usize / 10) {
+        for piece in out.chunks(self.line.protocol.rate as usize / 10) {
             let sent = self.line.sound(piece);
             self.or_why(sent)?;
         }
@@ -644,13 +672,13 @@ impl Drop for Live {
         if self.all == 0 {
             return;
         }
-        // What OpenAI didn't account for was sent all the same.
+        // What the company didn't account for was sent all the same.
         let sent = self.all as f64 / SAMPLE_RATE as f64;
-        let model = openai_speech::LIVE_MODEL;
-        let usage = openai_speech::usage(model, self.told.seconds.max(sent), self.told.tokens);
+        let protocol = self.line.protocol;
+        let usage = (protocol.usage)(self.told.seconds.max(sent), self.told.tokens);
         (self.book)(bill(
-            CloudProvider::OpenAi,
-            model,
+            protocol.by,
+            protocol.model,
             usage,
             self.began.elapsed(),
         ));

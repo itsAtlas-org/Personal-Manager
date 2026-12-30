@@ -180,6 +180,7 @@ ruff-fmt:
 # pretend engine (sidecar/test_pm_voice.py).
 sidecar-test:
     python sidecar/test_pm_sidecar.py
+    python sidecar/test_pm_view.py
     python sidecar/test_pm_voice.py
 
 # --- supply chain & secrets ----------------------------------------------

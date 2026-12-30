@@ -67,10 +67,10 @@ const SPARE_TAB: NavEntryDef = {
   hideable: true,
   defaultShown: (depth) => depth !== "min",
 };
-// The Assistant's, Mail's and Meetings' tabs are left out of it: they bring no rule of their own, and the
+// Mail's and Meetings' tabs are left out of it: they bring no rule of their own, and the
 // slots below are counted against the tabs as they were before them.
 const WITH_SPARE: readonly NavEntryDef[] = CORE_NAV.filter(
-  (e) => e.id !== "assistant" && e.id !== "mail" && e.id !== "meetings",
+  (e) => e.id !== "mail" && e.id !== "meetings",
 ).flatMap((e) => (e.id === "mods" ? [SPARE_TAB, e] : [e]));
 
 const NONE: NavPlacement = { hidden: [], pinned: [] };
@@ -126,14 +126,18 @@ describe("Meetings' tab", () => {
   });
 });
 
-describe("the Assistant's tab", () => {
-  it("comes after Chats at every Depth, developer mode or not, and can be hidden", () => {
-    for (const depth of ["min", "standard", "power"] as const) {
-      const r = resolveNav(CORE_NAV, NONE, { depth, devMode: false });
-      expect(ids(r.shown).slice(0, 4)).toEqual(["focus", "chat", "assistant", "calendar"]);
+describe("the Assistant, whose tab moved into Settings", () => {
+  it("is no tab any more, also for somebody who had pinned, hidden or moved it", () => {
+    for (const kept of [
+      NONE,
+      { hidden: ["assistant"], pinned: [] },
+      { hidden: [], pinned: ["assistant"] },
+      { hidden: [], pinned: [], order: ["assistant", "calendar", "chat"] },
+    ]) {
+      const r = resolveNav(CORE_NAV, kept, STANDARD);
+      expect(ids([...r.shown, ...r.hidden, ...r.dormant])).not.toContain("assistant");
+      expect(ids(r.shown)).toEqual(expect.arrayContaining(["focus", "chat", "calendar"]));
     }
-    const hidden = resolveNav(CORE_NAV, hideEntry(NONE, "assistant", CORE_NAV), STANDARD);
-    expect(ids(hidden.hidden)).toEqual(["assistant"]);
   });
 });
 
@@ -141,7 +145,7 @@ describe("Mail's tab", () => {
   it("comes after Calendar at every Depth, whether an account is linked or not", () => {
     for (const depth of ["min", "standard", "power"] as const) {
       const r = resolveNav(CORE_NAV, NONE, { depth, devMode: false });
-      expect(ids(r.shown).slice(3, 6)).toEqual(["calendar", "mail", "people"]);
+      expect(ids(r.shown).slice(2, 5)).toEqual(["calendar", "mail", "people"]);
     }
   });
 });

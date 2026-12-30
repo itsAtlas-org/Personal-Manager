@@ -140,7 +140,7 @@ fn a_document_that_did_not_change_is_not_fetched_again() {
     assert_eq!(first.seen, None, "nothing was read yet");
     keep_reading(&mut conn, &first, Ok(said(TWO, Some("v1"))), at(1)).unwrap();
 
-    // The sync's own word for it plays no part.
+    // No sync looks after it here, so it is asked about once an hour.
     changed(&conn, 1, "m2");
     let again = ask(&conn, 2);
     assert_eq!(again.seen.as_deref(), Some("v1"));
@@ -168,6 +168,85 @@ fn a_document_that_did_not_change_is_not_fetched_again() {
         .query_row("SELECT pointer FROM watched_documents", [], |r| r.get(0))
         .unwrap();
     assert_eq!(kept, None);
+}
+
+/// The account of [`connected`], and when its last sync ended.
+fn synced(conn: &Connection, state: &str, at: &str) {
+    conn.execute(
+        "INSERT OR REPLACE INTO connector_sources(id, provider, service, label, state, last_synced_at) \
+         VALUES ('gdrive:me@example.org', 'google', 'drive', 'me', ?1, ?2)",
+        params![state, format!("2026-12-30T{at}:00.000Z")],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_document_the_syncs_look_after_is_asked_about_when_they_find_it_changed() {
+    let (_d, mut conn) = store();
+    connected(&conn, 1, "List");
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
+    follow(&mut conn, at(1), false).unwrap();
+    let then = |time: &str| -> DateTime<Utc> { format!("2026-12-30T{time}:00Z").parse().unwrap() };
+    let due_at = |conn: &Connection, time: &str| due(conn, then(time), None, 1).unwrap().pop();
+    let read = |conn: &mut Connection, time: &str, says: std::result::Result<Reading, String>| {
+        let one = due_at(conn, time).expect(time);
+        trying(conn, &one, then(time)).unwrap();
+        keep_reading(conn, &one, says, then(time)).unwrap();
+    };
+    synced(&conn, "ok", "08:00");
+    read(&mut conn, "08:01", Ok(said(TWO, Some("m1"))));
+
+    // Nothing changed: the syncs go on, and the source isn't asked each hour.
+    for sync in ["08:15", "09:00", "10:00"] {
+        synced(&conn, "ok", sync);
+    }
+    assert_eq!(due_at(&conn, "10:01"), None);
+    // The next sync finds it changed.
+    changed(&conn, 1, "m2");
+    synced(&conn, "ok", "10:15");
+    read(&mut conn, "10:16", Ok(said(TWO, Some("m3"))));
+    // The source was ahead of that sync, whose older word is no news.
+    assert_eq!(due_at(&conn, "10:17"), None);
+    synced(&conn, "ok", "10:30");
+    read(&mut conn, "10:31", Ok(Reading::Same));
+    assert_eq!(due_at(&conn, "10:32"), None);
+
+    // A read that failed waits its hour, whatever the syncs say.
+    synced(&conn, "ok", "10:45");
+    read(&mut conn, "10:46", Err("no network".into()));
+    synced(&conn, "ok", "11:00");
+    assert_eq!(due_at(&conn, "11:01"), None);
+    read(&mut conn, "11:46", Ok(said(TWO, Some("m2"))));
+
+    // The account had trouble, or PM was closed: it is asked about once an hour again.
+    synced(&conn, "error", "12:00");
+    assert_eq!(due_at(&conn, "12:45"), None);
+    read(&mut conn, "12:46", Ok(Reading::Same));
+    synced(&conn, "ok", "12:50");
+    assert_eq!(due_at(&conn, "13:49"), None);
+    read(&mut conn, "13:51", Ok(Reading::Same));
+    // Now and then it is, however well the syncs go.
+    synced(&conn, "ok", "19:45");
+    read(&mut conn, "19:52", Ok(Reading::Same));
+
+    // What no sync looks after keeps its hour: a drive that isn't read any more, a document that is only
+    // shared with me.
+    synced(&conn, "ok", "20:50");
+    assert_eq!(due_at(&conn, "20:53"), None);
+    let mine_off = r#"{"my_drive":false,"shared":[]}"#;
+    conn.execute("UPDATE connector_sources SET folder_ids = ?1", [mine_off])
+        .unwrap();
+    assert!(due_at(&conn, "20:53").is_some());
+    conn.execute("UPDATE connector_sources SET folder_ids = NULL", [])
+        .unwrap();
+    for (table, id) in [("documents", "id"), ("document_locations", "document_id")] {
+        conn.execute(
+            &format!("UPDATE {table} SET source_id = 'gdrive:swm:root:file1' WHERE {id} = 1"),
+            [],
+        )
+        .unwrap();
+    }
+    assert!(due_at(&conn, "20:53").is_some());
 }
 
 #[test]

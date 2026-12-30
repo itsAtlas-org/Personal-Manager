@@ -2552,7 +2552,33 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (event_uid, event_start)
     );
     "#,
-    // v88: which project each new entry of a watched document belongs to, and which one a name in the work log
+    // v88: the mails the person is writing (`mail/outbox.rs`, the only code that touches them, I-47). A row
+    // is a draft, on its way, or one that nobody knows of whether it went; one that went out is deleted, as
+    // the mailbox has it. It goes with its account, and is in no backup, so that an old copy of PM's data
+    // can't send a mail again. One new table, no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE mail_drafts (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id  TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,             -- mail::outbox::Kind
+        about      INTEGER REFERENCES mail_messages(id) ON DELETE SET NULL,
+        from_name  TEXT NOT NULL,
+        people     TEXT NOT NULL,             -- JSON mail::outbox::People
+        subject    TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        quote      TEXT,                      -- JSON mail::letter::Quote, NULL = nothing is quoted
+        origin     TEXT NOT NULL,             -- JSON: what an answer needs of the mail it answers
+        state      TEXT NOT NULL DEFAULT 'draft', -- mail::outbox::State
+        said       TEXT,                      -- why it didn't go out, in PM's own words
+        message_id TEXT,                      -- the id it went out with, or may have
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    "#,
+    // v89: which project each new entry of a watched document belongs to, and which one a name in the work log
     // is (`assistant::entry_filing`, the only code that touches these). `watched_entries` is written again at
     // each read, under the same ids, so nothing refers to it: `entry_filing::tidy` drops what is left over. A
     // watch from before this sorts nothing until the person says so, so no backfill.
@@ -2678,6 +2704,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_drafts;
              DROP TABLE event_people;
              DROP TABLE event_reminders;
              DROP TABLE person_distinct_pairs;
@@ -3004,7 +3031,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 88,
+            version, 89,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3055,8 +3082,8 @@ mod tests {
              which mail was filed where is v80, the lines a mod puts on Focus are v82, \
              what the person watches is v83, which lines Focus showed is v84, \
              who a relation is is v85, usage_log's speech kind is v86, \
-             who is coming to an event is v87, \
-             where new entries of a watched document go is v88)"
+             who is coming to an event is v87, mails being written are v88, \
+             where new entries of a watched document go is v89)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6439,6 +6466,29 @@ mod tests {
             .to_uppercase();
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
         assert_eq!(sql.matches("CREATE ").count(), 3);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// The mails being written: one new table that goes with its account, and nothing else is touched.
+    #[test]
+    fn the_mail_drafts_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mail_drafts"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        assert!(sql.contains("CONNECTOR_SOURCES(ID) ON DELETE CASCADE"));
         for forbidden in [
             "UPDATE ",
             "ALTER ",

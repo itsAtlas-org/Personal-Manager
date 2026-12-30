@@ -7,9 +7,13 @@
 import type { Ref } from "react";
 import { mailboxState } from "../lib/mail";
 import type { MailAccount } from "../lib/types";
+import { StopSending } from "./mail/StopSending";
+import { PartBar } from "./connectors/ServiceParts";
+import { MailSync } from "./connectors/SyncButton";
 import { Button } from "./ui";
 
 export function AppleMailPart({
+  untitled = false,
   on,
   signedOut,
   mailbox,
@@ -20,6 +24,8 @@ export function AppleMailPart({
   onReconnect,
   onRemove,
 }: {
+  /** The page around it says what it is. */
+  untitled?: boolean;
   /** The Apple ID has a Mail row. */
   on: boolean;
   /** PM has no password Apple takes for the account. */
@@ -42,44 +48,52 @@ export function AppleMailPart({
       role="group"
       aria-label="Mail"
       tabIndex={-1}
-      className="mt-3 border-t border-rule pt-2"
+      className="conn-part"
       data-help="settings-apple-mail"
     >
-      <span className="text-sm text-ink2">Mail</span>
+      {!untitled && <h4 className="text-sm font-semibold text-ink">Mail</h4>}
       {!on ? (
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-          <p className="min-w-0 text-xs text-ink3">
-            PM can show this account&rsquo;s iCloud Mail, and file it when you press a folder.
-          </p>
+        <PartBar status="PM can show this account’s iCloud Mail, and file it when you press a folder.">
           <Button size="sm" variant="secondary" disabled={busy} onClick={onTurnOn}>
             Turn on Mail
           </Button>
-        </div>
+        </PartBar>
       ) : (
         <>
-          {signedOut && (
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-              <p className="min-w-0 flex-1 text-xs text-st-due">
-                PM can&rsquo;t sign in to iCloud Mail. Reconnect with a new app-specific password.
-                The mail already here is kept.
-              </p>
-              {offersReconnect && (
-                <Button size="sm" variant="secondary" disabled={busy} onClick={onReconnect}>
-                  Reconnect
-                </Button>
-              )}
-            </div>
-          )}
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-            <p className="min-w-0 text-xs text-ink4">
-              {mailbox && `${mailbox.address}. `}
-              {!signedOut && state && `${state}. `}PM moves mail only when you file it, and never
-              deletes any.
-            </p>
-            <Button variant="tertiary" size="xs" disabled={busy} onClick={onRemove}>
+          <PartBar
+            status={
+              signedOut ? (
+                <span className="text-st-due">
+                  PM can&rsquo;t sign in to iCloud Mail. Reconnect with a new app-specific password.
+                  The mail already here is kept.
+                </span>
+              ) : (
+                state
+              )
+            }
+          >
+            {signedOut
+              ? offersReconnect && (
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={onReconnect}>
+                    Reconnect
+                  </Button>
+                )
+              : mailbox && <MailSync account={mailbox} disabled={busy} />}
+            {mailbox && <StopSending account={mailbox} />}
+            <Button
+              variant="tertiary"
+              size="sm"
+              disabled={busy}
+              onClick={onRemove}
+              className="hover:text-st-due"
+            >
               Remove mail
             </Button>
-          </div>
+          </PartBar>
+          <p className="mt-2 text-xs text-ink3">
+            {mailbox && `${mailbox.address}. `}PM moves mail only when you file it, sends only what
+            you press Send on, and never deletes any.
+          </p>
         </>
       )}
     </div>

@@ -139,11 +139,25 @@ impl Kind {
     /// The same in a small room, where one long line would be the whole section: short enough that a few
     /// fit in its share. `weights` is what the sections beside it weigh, itself included: with only a few
     /// of them, as in chat, each has more room.
-    fn line_max_in(self, room: Room, weights: i64) -> usize {
-        let share = usize::try_from(room.0 * self.weight() / weights.max(1)).unwrap_or(0);
-        self.line_max().min(share.max(80))
+    fn line_max_in(self, room: Room, weight: i64, weights: i64) -> usize {
+        let share = usize::try_from(room.0 * weight / weights.max(1)).unwrap_or(0);
+        self.line_max().min(share.max(SHORTEST))
+    }
+
+    /// Whether its lines still say what matters when they are cut: the name and the days come first in them.
+    fn shortens(self) -> bool {
+        matches!(
+            self,
+            Kind::Tasks | Kind::Calendar | Kind::Milestones | Kind::Projects
+        )
     }
 }
+
+/// How much more a part weighs that the question is about.
+const ASKED_WEIGHS: i64 = 4;
+const SHORTEST: usize = 80;
+/// What lines are cut to, in turn, where not all of them fit.
+const SHORTER: [usize; 4] = [200, 140, 110, SHORTEST];
 
 /// The one thing a line is about.
 #[derive(Clone)]
@@ -201,6 +215,8 @@ pub struct Gathered {
     pub unread: usize,
     /// PM's own words about the section, such as why it is empty. Never data.
     pub note: Option<&'static str>,
+    /// The question is about this part, so where the room is short it goes before the rest.
+    pub asked: bool,
 }
 
 impl Gathered {
@@ -210,6 +226,7 @@ impl Gathered {
             items,
             unread: 0,
             note: None,
+            asked: false,
         }
     }
 }
@@ -358,23 +375,23 @@ fn left_out_line(n: usize) -> String {
 /// Put `gathered` in one text that fits `room`. `opening` is PM's own words (the date, what the marks
 /// mean); a project's name goes in as data.
 fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room) -> Part {
-    let weights: Vec<i64> = gathered.iter().map(|g| g.kind.weight()).collect();
-    let lines: Vec<Vec<String>> = gathered
+    let weights: Vec<i64> = gathered
         .iter()
-        .map(|g| {
-            let max = g.kind.line_max_in(room, weights.iter().sum());
-            g.items.iter().map(|i| data_line(&i.text, max)).collect()
-        })
+        .map(|g| g.kind.weight() * if g.asked { ASKED_WEIGHS } else { 1 })
         .collect();
-    let costs: Vec<Vec<i64>> = lines
+    let in_lines = |g: &Gathered, max: usize| -> (Vec<String>, Vec<i64>) {
+        let each = g.items.iter().map(|i| {
+            let line = data_line(&i.text, max);
+            let cost = est_tokens_upper(&written(i, &line));
+            (line, cost)
+        });
+        each.unzip()
+    };
+    let (mut lines, mut costs): (Vec<Vec<String>>, Vec<Vec<i64>>) = gathered
         .iter()
-        .zip(gathered)
-        .map(|(of, g)| {
-            let each = of.iter().zip(&g.items);
-            each.map(|(l, i)| est_tokens_upper(&written(i, l)))
-                .collect()
-        })
-        .collect();
+        .zip(&weights)
+        .map(|(g, weight)| in_lines(g, g.kind.line_max_in(room, *weight, weights.iter().sum())))
+        .unzip();
 
     // What is there whatever fits: PM's own words, with room to say in each section what is missing.
     let start = match project {
@@ -417,6 +434,20 @@ fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room)
 
     let needs: Vec<i64> = costs.iter().map(|of| of.iter().sum()).collect();
     let budgets = share_out(&needs, &weights, room.0 - fixed);
+    // Every task in a few words says more than two of them with their reasons.
+    for (i, g) in gathered.iter().enumerate() {
+        if needs[i] <= budgets[i] || !g.kind.shortens() {
+            continue;
+        }
+        for max in SHORTER {
+            let (short, cost) = in_lines(g, max);
+            let fits = cost.iter().sum::<i64>() <= budgets[i];
+            (lines[i], costs[i]) = (short, cost);
+            if fits {
+                break;
+            }
+        }
+    }
 
     let mut text = start;
     let mut sections = Vec::new();

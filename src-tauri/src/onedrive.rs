@@ -980,6 +980,37 @@ pub async fn fetch_body(
     }
 }
 
+/// The Office files Microsoft turns into a PDF on request, which shows them as they look in Office:
+/// slides, and the older kinds PM's own engine can't read. Word and Excel files are read as they are,
+/// so their text wraps to the reader and their cells can be scrolled.
+const SHOWN_AS_PDF: &[&str] = &[
+    "pptx", "ppt", "ppsx", "pps", "odp", "doc", "odt", "rtf", "xls", "ods",
+];
+
+/// A file's own bytes for the document reader, with the extension that says what they are, or `None`
+/// when PM has no formatted view of its kind. A slide deck Microsoft can't convert comes as it is.
+pub async fn fetch_to_show(token_key: &str, item: &DriveItem) -> Result<Option<(Vec<u8>, String)>> {
+    let content = format!(
+        "{}/me/drive/items/{}/content",
+        microsoft::GRAPH_API,
+        item.id
+    );
+    let named = crate::commands::ext_of(&item.name).unwrap_or_default();
+    if SHOWN_AS_PDF.contains(&named.as_str()) {
+        let as_pdf = format!("{content}?format=pdf");
+        match microsoft::authorized_get_bytes(token_key, &as_pdf, MAX_FILE_BYTES).await {
+            Ok(bytes) => return Ok(Some((bytes, "pdf".into()))),
+            Err(e) if named != "pptx" => return Err(e),
+            Err(_) => {}
+        }
+    }
+    let Some(ext) = crate::commands::shown_ext(&item.name, &item.mime_type) else {
+        return Ok(None);
+    };
+    let bytes = microsoft::authorized_get_bytes(token_key, &content, MAX_FILE_BYTES).await?;
+    Ok(Some((bytes, ext)))
+}
+
 // `non_empty` / `stage_temp` / the DownloadBinary convert tail now live in [`crate::cloud_sync`]
 // (shared with Drive — the copies differed only in the temp-file prefix, passed as `pm-onedrive-`).
 

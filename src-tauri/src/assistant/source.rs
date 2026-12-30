@@ -9,7 +9,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
-use crate::{ingest, locations};
+use crate::index_only::SourceState;
+use crate::{drive, ingest, localfolder, locations, onedrive};
 
 /// What came of reading a document at its source.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +28,11 @@ pub enum Reading {
 /// the sync, so a PM opened in the morning has the night's text before it plans the day. A look asks whether
 /// the document changed, and fetches its text only then. No model has a part in it.
 pub const AGAIN_MINUTES: i64 = 60;
+/// The same for a document that the syncs look after ([`synced_at`]): they say when it changed, and this
+/// look is for a change that one of them missed.
+const LOOKED_AFTER_HOURS: i64 = 6;
+/// The same once a sync has found a document changed: somebody may be writing in it, so not every minute.
+const NEWS_MINUTES: i64 = 5;
 
 /// Names a file by its place, where the source has no key of its own for it.
 const PLACE: &str = "place:";
@@ -102,7 +108,61 @@ pub fn is_google(key: &str) -> bool {
     key.starts_with(locations::GOOGLE_FILE)
 }
 
+fn since(tried_at: Option<DateTime<Utc>>, now: DateTime<Utc>, wait: TimeDelta) -> bool {
+    tried_at.is_none_or(|at| now.signed_duration_since(at) >= wait)
+}
+
 /// Whether the last try was long enough ago for another.
 pub fn waited(tried_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
-    tried_at.is_none_or(|at| now.signed_duration_since(at) >= TimeDelta::minutes(AGAIN_MINUTES))
+    since(tried_at, now, TimeDelta::minutes(AGAIN_MINUTES))
+}
+
+/// The same for a document that a sync has found changed.
+pub fn waited_for_news(tried_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    since(tried_at, now, TimeDelta::minutes(NEWS_MINUTES))
+}
+
+/// The same for a document that the syncs look after.
+pub fn waited_long(tried_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    since(tried_at, now, TimeDelta::hours(LOOKED_AFTER_HOURS))
+}
+
+/// When the sync that would notice a change to this document last ended well. `None` when there is none: the
+/// document is read from another place than the one it is known by, its account or folder had trouble or is
+/// gone, or it is in "Shared with me", which most syncs pass over.
+pub fn synced_at(conn: &Connection, document: i64) -> Result<Option<DateTime<Utc>>> {
+    let place = locations::fetchable(conn, document)?;
+    let Some(place) = place.filter(|p| p.anchor && p.state == SourceState::Ok) else {
+        return Ok(None);
+    };
+    let source = &place.source_id;
+    let account = if let Some(rest) = source.strip_prefix("local:") {
+        let folder = rest.split_once(':').map(|(folder, _)| folder);
+        folder.map(localfolder::folder_source_id)
+    } else if let Some(email) = onedrive::account_of(source) {
+        Some(format!("onedrive:{email}"))
+    } else if let Some(shared) = drive::shared_drive_of(source) {
+        conn.query_row(
+            "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1 AND is_owner = 1",
+            [shared],
+            |r| r.get(0),
+        )
+        .optional()?
+    } else if let Some(email) = drive::account_of(source) {
+        let whole = drive::get_scope(conn, &email)?;
+        whole.my_drive.then(|| format!("gdrive:{email}"))
+    } else {
+        None
+    };
+    let Some(account) = account else {
+        return Ok(None);
+    };
+    let at: Option<Option<String>> = conn
+        .query_row(
+            "SELECT last_synced_at FROM connector_sources WHERE id = ?1 AND state = 'ok'",
+            [account],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(at.flatten().and_then(|t| t.parse().ok()))
 }

@@ -16,16 +16,18 @@ import { newest, useConnectorSummary } from "./connectorSummary";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { mailTile } from "./connectors/tiles";
+import { mailSync, mailTile } from "./connectors/tiles";
+import { MailSync } from "./connectors/SyncButton";
 import { useOnBoard } from "./connectors/board";
 import {
   AddByBrowser,
-  PartFoot,
+  PartBar,
   ServiceParts,
   SignInFirst,
   type AccountPart,
 } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog } from "./ui";
+import { StopSending } from "./mail/StopSending";
 
 const GmailApiLink = () => (
   <a
@@ -112,6 +114,7 @@ export function GoogleMailConnection({
               : null,
           lastSync: newest(list.map((a) => a.last_synced_at)),
           syncing: list.some((a) => a.live.reading),
+          syncs: list.flatMap((a) => mailSync(a) ?? []),
         },
   );
 
@@ -123,27 +126,10 @@ export function GoogleMailConnection({
       : accounts.map((a) => ({
           account: a.address,
           ...mailTile(a),
+          sync: mailSync(a),
           body: (
             <>
-              {!a.needs_reconnect && !a.can_file && (
-                <div className="conn-row">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <span className="text-sm text-ink2">Filing</span>
-                    <p className="text-xs text-ink3">
-                      PM only reads this mail. Google asks you to let it change labels.
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={busy !== null}
-                    aria-label={`Turn on filing for ${a.address}`}
-                    onClick={() => void turnOnFiling(a.owner)}
-                  >
-                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
-                  </Button>
-                </div>
-              )}
-              <PartFoot
+              <PartBar
                 status={
                   <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                     {a.needs_reconnect
@@ -168,6 +154,8 @@ export function GoogleMailConnection({
                     {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
                   </Button>
                 )}
+                <MailSync account={a} disabled={busy !== null} />
+                <StopSending account={a} />
                 <Button
                   variant="tertiary"
                   size="sm"
@@ -177,7 +165,25 @@ export function GoogleMailConnection({
                 >
                   Remove
                 </Button>
-              </PartFoot>
+              </PartBar>
+              {!a.needs_reconnect && !a.can_file && (
+                <div className="conn-row">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <span className="text-sm text-ink2">Filing</span>
+                    <p className="text-xs text-ink3">
+                      PM only reads this mail. Google asks you to let it change labels.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={`Turn on filing for ${a.address}`}
+                    onClick={() => void turnOnFiling(a.owner)}
+                  >
+                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
+                  </Button>
+                </div>
+              )}
             </>
           ),
         }));
@@ -198,7 +204,8 @@ export function GoogleMailConnection({
               <p>
                 PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
                 it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It never deletes or sends anything.
+                It never deletes anything, and sends only what you write in the Mail tab and press
+                Send on, once you turned sending on there.
               </p>
               <p>
                 Google asks you to let PM view your messages and see your labels. Leave both ticked.
@@ -266,8 +273,8 @@ export function GoogleMailConnection({
         }}
         onClose={() => setRemoving(null)}
       >
-        PM deletes its copy of the mail of {removing} and its Gmail sign-in. Your mailbox stays as
-        it is, and you can link it again.
+        PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and
+        its Gmail sign-in. Your mailbox stays as it is, and you can link it again.
       </ConfirmDialog>
     </div>
   );

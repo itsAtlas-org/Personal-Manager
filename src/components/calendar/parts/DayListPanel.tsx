@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import { draftNote, eventDaySpan, isEventPast } from "../../../lib/calendar-layout";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { formatClockIso } from "../../../lib/format";
@@ -176,8 +177,8 @@ export function DayListPanel({
           return (
             <li key={ev.id} className="shrink-0">
               <EventChip
-                summary={ev.summary}
-                color={colorOf(ev.calendar_id)}
+                summary={drawnTitle(ev)}
+                color={colorOf(drawnSource(ev))}
                 own={eventColour(ev.color_id)}
                 timeLabel={ev.all_day || !startsToday ? "" : formatClockIso(ev.start)}
                 showTime

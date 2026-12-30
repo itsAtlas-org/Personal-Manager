@@ -807,6 +807,23 @@ pub async fn run_accounts(
     Some(read)
 }
 
+/// Read what the person asked for now, and wait for the end of it: after a pass that is already running
+/// (the tick's, or another account's), which would otherwise swallow the press. Gives up after five
+/// minutes of waiting, and as soon as the vault it was asked in is no longer the one that is open.
+pub async fn read_now(app: &AppHandle, only: Option<Acct<'_>>) {
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    for _ in 0..150 {
+        if run_accounts(app, only, Trigger::Manual).await.is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if state.store_epoch() != epoch {
+            return;
+        }
+    }
+}
+
 /// The first read of a freshly linked account: a full sync, the same pass every later one is. For
 /// Keep in sync the sign-in stays; for Copy once [`run_accounts`] lets it go when the copy finishes, so
 /// the links stay and the access doesn't. Copy again and switching to Keep in sync are links too, and

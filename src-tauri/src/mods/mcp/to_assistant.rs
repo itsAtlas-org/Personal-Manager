@@ -140,7 +140,7 @@ fn require_on(conn: &Connection, device: Option<&str>) -> Result<(), ModError> {
     }
     Err(ModError::new(
         Code::Paused,
-        "PM's assistant is off on this computer. The user can turn it on in PM's Assistant tab.",
+        "PM's assistant is off on this computer. The user can turn it on in PM's Settings, under Assistant.",
     ))
 }
 

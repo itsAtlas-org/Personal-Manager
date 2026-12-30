@@ -360,7 +360,7 @@ pub async fn reindex_drive(app: AppHandle, account: String) -> Result<usize> {
         let conn = state.conn()?;
         drive::clear_cursors(&conn, &account)?;
     }
-    sync_drive(app, Some(account), Some(true), None).await
+    sync_drive(app, Some(account)).await
 }
 
 /// Re-index one OneDrive account from scratch — the sibling of [`reindex_drive`]; same guard, same
@@ -377,7 +377,7 @@ pub async fn reindex_onedrive(app: AppHandle, account: String) -> Result<usize> 
         let conn = state.conn()?;
         onedrive::clear_cursor(&conn, &account)?;
     }
-    sync_onedrive(app, Some(account), None).await
+    sync_onedrive(app, Some(account)).await
 }
 
 /// The rows half of the connector reset (#1019), inside the caller's transaction: every index-only
@@ -476,22 +476,12 @@ pub async fn reset_connector_documents(app: AppHandle) -> Result<usize> {
 /// Sync one Drive account (or every account when `account` is `None`) into the index-only store. See
 /// [`cloud_sync::drive_sync_core`] for the behaviour; this is the command the UI's "Sync now" calls.
 ///
-/// `includeSharedWithMe` defaults to TRUE when omitted, so every existing caller — and any future
-/// one that forgets the argument — keeps syncing the full corpus. Only the background poller's
-/// frequent passes opt out, because that corpus has no delta cursor and must be re-walked in full.
-///
-/// `scheduled` is true only for that poller's passes: nobody asked for them, so one that finds
-/// nothing says nothing ([`crate::connector_sync::settle_report`]).
+/// It always looks at "Shared with me" too: somebody who pressed the button wants everything looked at.
+/// PM's own passes ([`crate::connector_schedule`]) leave it out most of the time.
 #[tauri::command]
-pub async fn sync_drive(
-    app: AppHandle,
-    account: Option<String>,
-    include_shared_with_me: Option<bool>,
-    scheduled: Option<bool>,
-) -> Result<usize> {
+pub async fn sync_drive(app: AppHandle, account: Option<String>) -> Result<usize> {
     refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
-    let by = StartedBy::from_person(!scheduled.unwrap_or(false));
-    cloud_sync::drive_sync_core(&app, account, include_shared_with_me.unwrap_or(true), by).await
+    cloud_sync::drive_sync_core(&app, account, true, StartedBy::Person).await
 }
 
 /// Ask the running sync to stop after the current file. Already-indexed files are kept; the rest are
@@ -610,16 +600,10 @@ pub fn stop_local_folder_sync(state: State<'_, AppState>) -> Result<()> {
 }
 
 /// Sync one tracked folder (or every folder when `folder` is `None`) — the "Sync now" command.
-/// `scheduled`: see [`sync_drive`].
 #[tauri::command]
-pub async fn sync_local_folder(
-    app: AppHandle,
-    folder: Option<String>,
-    scheduled: Option<bool>,
-) -> Result<usize> {
+pub async fn sync_local_folder(app: AppHandle, folder: Option<String>) -> Result<usize> {
     refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
-    let by = StartedBy::from_person(!scheduled.unwrap_or(false));
-    localfolder::local_sync_core(&app, folder, by).await
+    localfolder::local_sync_core(&app, folder, StartedBy::Person).await
 }
 
 /// Resume a local-folder sync a previous session started but didn't finish (closed/crashed mid-index).
@@ -1186,17 +1170,11 @@ pub fn onedrive_sync_status(state: State<'_, AppState>) -> Result<crate::CloudSy
 }
 
 /// Sync one OneDrive account (or every account when `account` is `None`). The command the UI's
-/// "Sync now" calls; see [`cloud_sync::onedrive_sync_core`] for the behaviour. `scheduled`: see
-/// [`sync_drive`].
+/// "Sync now" calls; see [`cloud_sync::onedrive_sync_core`] for the behaviour.
 #[tauri::command]
-pub async fn sync_onedrive(
-    app: AppHandle,
-    account: Option<String>,
-    scheduled: Option<bool>,
-) -> Result<usize> {
+pub async fn sync_onedrive(app: AppHandle, account: Option<String>) -> Result<usize> {
     refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
-    let by = StartedBy::from_person(!scheduled.unwrap_or(false));
-    cloud_sync::onedrive_sync_core(&app, account, by).await
+    cloud_sync::onedrive_sync_core(&app, account, StartedBy::Person).await
 }
 
 /// Ask the running OneDrive sync to stop after the current file (kept-so-far stays indexed).

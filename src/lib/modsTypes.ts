@@ -248,6 +248,9 @@ export interface ModInfo {
   /** Its tab can open on one of somebody's places now (`map.showPlace`): what "Show on map" on a record in
    *  People goes by (showPlace.ts). */
   showsPlaces: boolean;
+  /** Its tab can be handed a repeating event now (`calendar.picked`): what "Add to" on an event in the
+   *  Calendar goes by (addToMod.ts). */
+  takesEvents: boolean;
   /** The mod's own help (`contributions.help`), shown in PM's "About this mod" panel. The maker's
    *  words: the title is a plain line and the body goes through `markdown.tsx` only. */
   help: ModHelpEntry[];

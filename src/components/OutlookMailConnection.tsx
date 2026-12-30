@@ -13,16 +13,18 @@ import type { MailAccount } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { mailTile } from "./connectors/tiles";
+import { mailSync, mailTile } from "./connectors/tiles";
+import { MailSync } from "./connectors/SyncButton";
 import { useOnBoard } from "./connectors/board";
 import {
   AddByBrowser,
-  PartFoot,
+  PartBar,
   ServiceParts,
   SignInFirst,
   type AccountPart,
 } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog } from "./ui";
+import { StopSending } from "./mail/StopSending";
 
 const LINK = "text-accent-text underline hover:brightness-110";
 
@@ -86,6 +88,7 @@ export function OutlookMailConnection({
               : null,
           lastSync: newest(linked.map((a) => a.last_synced_at)),
           syncing: linked.some((a) => a.live.reading),
+          syncs: linked.flatMap((a) => mailSync(a) ?? []),
         },
   );
 
@@ -97,8 +100,9 @@ export function OutlookMailConnection({
       : accounts.map((a) => ({
           account: a.address,
           ...mailTile(a),
+          sync: mailSync(a),
           body: (
-            <PartFoot
+            <PartBar
               status={
                 <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                   {a.needs_reconnect
@@ -117,6 +121,8 @@ export function OutlookMailConnection({
                   {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
                 </Button>
               )}
+              <MailSync account={a} disabled={busy !== null} />
+              <StopSending account={a} />
               <Button
                 variant="tertiary"
                 size="sm"
@@ -126,7 +132,7 @@ export function OutlookMailConnection({
               >
                 Remove
               </Button>
-            </PartFoot>
+            </PartBar>
           ),
         }));
 
@@ -146,13 +152,14 @@ export function OutlookMailConnection({
               <p>
                 PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
                 it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It changes, moves, deletes and sends nothing.
+                It changes, moves and deletes nothing, and sends only what you write in the Mail tab
+                and press Send on, once you turned sending on there.
               </p>
               <p>
                 It works for outlook.com, Hotmail and Live, and for work or school accounts
                 (Microsoft 365). Many organisations let only an admin allow an app that reads mail.
                 If Microsoft says “Need admin approval”, ask yours to allow your app{" "}
-                <span className="text-ink2">Mail.Read</span>.
+                <span className="text-ink2">Mail.Read</span>, and Mail.Send if you want to send.
               </p>
             </>
           ),
@@ -215,8 +222,8 @@ export function OutlookMailConnection({
         }}
         onClose={() => setRemoving(null)}
       >
-        PM deletes its copy of the mail of {removing} and its Outlook Mail sign-in. Your mailbox
-        stays as it is, and you can link it again.
+        PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and
+        its Outlook Mail sign-in. Your mailbox stays as it is, and you can link it again.
       </ConfirmDialog>
     </div>
   );

@@ -33,20 +33,34 @@ describe("readPrefs", () => {
       { confirmDelete: "false" },
       { showPast: 0 },
     ]) {
-      expect(readPrefs(raw)).toEqual({ confirmDelete: true, showPast: true, showCompleted: true });
+      expect(readPrefs(raw)).toEqual({
+        confirmDelete: true,
+        showPast: true,
+        showCompleted: true,
+        standardColours: true,
+      });
     }
   });
 
   it("takes only a literal false as off, the reading core's 'false' string had", () => {
-    expect(readPrefs({ confirmDelete: false, showPast: false, showCompleted: false })).toEqual({
+    expect(
+      readPrefs({
+        confirmDelete: false,
+        showPast: false,
+        showCompleted: false,
+        standardColours: true,
+      }),
+    ).toEqual({
       confirmDelete: false,
       showPast: false,
       showCompleted: false,
+      standardColours: true,
     });
     expect(readPrefs({ confirmDelete: false, showPast: true })).toEqual({
       confirmDelete: false,
       showPast: true,
       showCompleted: true,
+      standardColours: true,
     });
   });
 });
@@ -79,9 +93,9 @@ describe("the readers and writers", () => {
     writeShowCompletedTimelineItems(false);
     writeShowPastTimelineItems(true);
     expect(save.mock.calls.map((c) => c[0])).toEqual([
-      { confirmDelete: false, showPast: false, showCompleted: true },
-      { confirmDelete: false, showPast: false, showCompleted: false },
-      { confirmDelete: false, showPast: true, showCompleted: false },
+      { confirmDelete: false, showPast: false, showCompleted: true, standardColours: true },
+      { confirmDelete: false, showPast: false, showCompleted: false, standardColours: true },
+      { confirmDelete: false, showPast: true, showCompleted: false, standardColours: true },
     ]);
   });
 

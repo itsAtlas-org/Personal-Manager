@@ -7,7 +7,8 @@
 //!
 //! **Every command belongs to the main window and the vault's owner.** A mailbox is one person's, also
 //! where the vault is shared, so somebody who joined it gets no mail from any of these. Nothing here
-//! changes a mailbox: that is `commands::mail_filing` (INVARIANTS.md I-47).
+//! changes a mailbox or sends: that is `commands::mail_filing` and `commands::mail_send` (INVARIANTS.md
+//! I-47).
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -49,6 +50,8 @@ pub struct MailAccount {
     pub needs_reconnect: bool,
     /// Mail in it can be moved to a folder from PM.
     pub can_file: bool,
+    /// The person lets PM send from it.
+    pub can_send: bool,
     pub live: Live,
 }
 
@@ -73,6 +76,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             needs_reconnect: a.refused || !mail::may_sign_in(&a),
             live: state.mail.live(&a.source_id, epoch),
             can_file: filed::can_file(&a),
+            can_send: a.sign_in.sends,
             address: a.sign_in.address,
             source_id: a.source_id,
             provider: a.provider,
@@ -148,6 +152,15 @@ pub fn sync_mail_now(window: tauri::Window, app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Look for new mail in one mailbox, and answer when that is done: old mail that is still being copied
+/// isn't waited for. What came of it is in [`mail_overview`].
+#[tauri::command]
+pub async fn sync_mailbox(window: tauri::Window, app: AppHandle, source_id: String) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    mail::look_now(&app, source_id).await;
+    Ok(())
+}
+
 /// The Mail tab opened or the window came back: look for new mail, at most once a minute.
 #[tauri::command]
 pub fn sync_mail_if_due(window: tauri::Window, app: AppHandle) -> Result<()> {
@@ -177,7 +190,7 @@ mod tests {
             );
             found += 1;
         }
-        assert_eq!(found, 6);
+        assert_eq!(found, 7);
         let guard = shipped.split("fn require_own_mail").nth(1).unwrap();
         let guard = guard.split("\n}\n").next().unwrap();
         assert!(

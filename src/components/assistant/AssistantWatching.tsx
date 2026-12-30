@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "../../lib/format";
 import { onWatchChanged, readWatched, setWatchSorting, watchedEntries } from "../../lib/ipc";
 import type { Watch, WatchedEntry, WatchSorting } from "../../lib/types";
 import { useWatching, type WatchAsk } from "../../lib/watching";
-import { Button, Callout, Card, Select, Skeleton } from "../ui";
+import { Button, Callout, SectionLabel, Select, Skeleton } from "../ui";
 import { WatchDialog } from "../WatchDialog";
 
 const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -48,10 +48,13 @@ export function AssistantWatching() {
   }
 
   return (
-    <section aria-labelledby="assistant-watching" data-help="assistant-watching">
-      <h2 id="assistant-watching" className="pm-h2">
-        Watching
-      </h2>
+    <section
+      id="sec-assistant-watching"
+      data-settings-section
+      aria-labelledby="assistant-watching"
+      data-help="assistant-watching"
+    >
+      <SectionLabel id="assistant-watching">Watching</SectionLabel>
       {watching.watches.length === 0 && (
         <p className="mt-2 text-sm text-ink3">
           Nothing yet. Right-click a document in Documents to be told what is added to it.
@@ -62,7 +65,7 @@ export function AssistantWatching() {
       )}
       {error && <Callout className="mt-3">{error}</Callout>}
       {watching.watches.length > 0 && (
-        <Card className="mt-3 px-4">
+        <div className="mt-3">
           <ul className="divide-y divide-rule">
             {watching.watches.map((watch) => (
               <li key={watch.id} className="py-3">
@@ -131,7 +134,7 @@ export function AssistantWatching() {
               </li>
             ))}
           </ul>
-        </Card>
+        </div>
       )}
       {ask && <WatchDialog ask={ask} on={watching.on} onClose={() => setAsk(null)} />}
     </section>

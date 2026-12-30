@@ -37,6 +37,7 @@ import {
   Select,
   SettingRow,
 } from "../ui";
+import { VoiceKey, useVoiceKey } from "./VoiceKey";
 
 /** How often the page asks how far a job is. A try shows words as they come, so sooner. */
 const ASK_AGAIN = { install: 500, remove: 500, try: 200 } as const;
@@ -62,6 +63,11 @@ const CHOICES: { value: VoiceBy; label: string; detail: string }[] = [
     label: "OpenAI",
     detail: "Your voice leaves this computer. The words come as you speak.",
   },
+  {
+    value: "elevenlabs",
+    label: "ElevenLabs",
+    detail: "Your voice leaves this computer. The words come as you speak.",
+  },
 ];
 
 /** What saying yes to each means. */
@@ -73,6 +79,10 @@ const COMPANIES: Record<Company, { name: string; asks: string }> = {
   openai: {
     name: "OpenAI",
     asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenAI while you speak, and are charged to your key, at most about $1 for an hour. You can change this at any time.",
+  },
+  elevenlabs: {
+    name: "ElevenLabs",
+    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to ElevenLabs while you speak, and are charged to your key, about $0.22 for an hour. ElevenLabs may train its models on them, unless you turn that off under Data use in your account there. You can change this at any time.",
   },
 };
 
@@ -93,6 +103,9 @@ export function VoiceSettings() {
   const [removing, setRemoving] = useState<VoiceModel | null>(null);
   /** The company that was pressed, until the user has said yes to it. */
   const [asking, setAsking] = useState<Company | null>(null);
+  const [key, loadKey] = useVoiceKey();
+  /** ElevenLabs was pressed and its key is missing. */
+  const [keyWanted, setKeyWanted] = useState(false);
   /** Until PM has the choice: OpenRouter's list may take a while. */
   const [choosing, setChoosing] = useState(false);
 
@@ -109,6 +122,13 @@ export function VoiceSettings() {
       () => setVoiceBy(by),
       () => setChoosing(false),
     );
+  };
+
+  const press = (by: VoiceBy) => {
+    const missing = by === "elevenlabs" && key?.key !== "present";
+    setKeyWanted(missing);
+    if (by === "here") choose(by);
+    else if (!missing) setAsking(by);
   };
 
   useEffect(() => run(voiceStatus), [run]);
@@ -152,7 +172,7 @@ export function VoiceSettings() {
               name="voice-by"
               value={value}
               current={status.by}
-              onSelect={(by) => (by === "here" ? choose(by) : setAsking(by))}
+              onSelect={press}
               label={label}
               detail={detail}
               disabled={choosing}
@@ -163,6 +183,21 @@ export function VoiceSettings() {
           <CloudModel
             chosen={status.cloudModel}
             onChoose={(id) => run(() => setVoiceCloudModel(id))}
+          />
+        )}
+        {(status.by === "elevenlabs" || keyWanted || (key && key.key !== "absent")) && (
+          <VoiceKey
+            state={key}
+            wanted={keyWanted}
+            onChanged={loadKey}
+            onSaved={() => {
+              setKeyWanted(false);
+              if (status.by !== "elevenlabs") setAsking("elevenlabs");
+            }}
+            onRemoved={(now) => {
+              setKeyWanted(false);
+              setStatus(now);
+            }}
           />
         )}
         <SettingRow
@@ -208,6 +243,12 @@ export function VoiceSettings() {
           <p>
             <b>OpenAI:</b> what you say goes out while you speak, with your own key. OpenAI says it
             doesn&rsquo;t train on it, and may keep it for up to 30 days to look for misuse.
+          </p>
+          <p>
+            <b>ElevenLabs:</b> what you say goes out while you speak, with your own key. ElevenLabs
+            keeps it as your account there says, and may train its models on it unless you turn that
+            off: look for Data use under Terms and Privacy. Only its enterprise accounts can have
+            nothing kept.
           </p>
           <p>
             PM opens the microphone only when you press it in a text box or record a meeting, and
