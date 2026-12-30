@@ -113,6 +113,7 @@ pub struct Leaves {
     /// Its tab, by label.
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
+    pub focus_panel: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -220,6 +221,7 @@ fn read(conn: &Connection, id: &ModId) -> rusqlite::Result<Option<Stored>> {
         files_bytes: 0,
         nav_tab: view.nav_tab,
         calendar_overlay: view.calendar_overlay,
+        focus_panel: view.focus_panel,
     };
     // The same selection the deletion makes, so the dialog's count is what "also delete" removes.
     let gifts = match read_current(conn, id)? {

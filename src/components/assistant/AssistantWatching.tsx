@@ -1,0 +1,217 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The documents and folders PM watches (#1513) and what was added to them. It is here whether the assistant
+// is on or off, so that what is kept can always be looked at and ended. What a document says is outside text,
+// drawn as plain text; a link shows the site it goes to.
+
+import { useEffect, useState } from "react";
+import { formatDate, formatDateTime } from "../../lib/format";
+import { onWatchChanged, readWatched, watchedEntries } from "../../lib/ipc";
+import type { Watch, WatchedEntry } from "../../lib/types";
+import { useWatching, type WatchAsk } from "../../lib/watching";
+import { Button, Callout, Card, Skeleton } from "../ui";
+import { WatchDialog } from "../WatchDialog";
+
+const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function AssistantWatching() {
+  const watching = useWatching();
+  const [open, setOpen] = useState<number | null>(null);
+  const [ask, setAsk] = useState<WatchAsk | null>(null);
+  const [reading, setReading] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // With nothing to end, it is a part of the assistant like the others.
+  if (!watching || (!watching.on && watching.watches.length === 0)) return null;
+
+  async function read(id: number) {
+    setReading(id);
+    setError(null);
+    try {
+      await readWatched(id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setReading(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby="assistant-watching" data-help="assistant-watching">
+      <h2 id="assistant-watching" className="pm-h2">
+        Watching
+      </h2>
+      {watching.watches.length === 0 && (
+        <p className="mt-2 text-sm text-ink3">
+          Nothing yet. Right-click a document in Documents to be told what is added to it.
+        </p>
+      )}
+      {!watching.on && (
+        <p className="mt-2 text-sm text-ink3">PM reads these again once the assistant is on.</p>
+      )}
+      {error && <Callout className="mt-3">{error}</Callout>}
+      {watching.watches.length > 0 && (
+        <Card className="mt-3 px-4">
+          <ul className="divide-y divide-rule">
+            {watching.watches.map((watch) => (
+              <li key={watch.id} className="py-3">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                  <div className="min-w-48 flex-1">
+                    <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
+                      {watch.name}
+                    </p>
+                    <Standing watch={watch} />
+                  </div>
+                  <div className="flex gap-1">
+                    {watch.entries > 0 && (
+                      <Button
+                        size="sm"
+                        variant="tertiary"
+                        aria-expanded={open === watch.id}
+                        onClick={() => setOpen(open === watch.id ? null : watch.id)}
+                      >
+                        {open === watch.id ? "Hide entries" : "Show entries"}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      disabled={reading !== null}
+                      onClick={() => void read(watch.id)}
+                    >
+                      {reading === watch.id ? "Reading…" : "Read now"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      disabled={reading === watch.id}
+                      onClick={() => setAsk({ stop: watch })}
+                    >
+                      Stop…
+                    </Button>
+                  </div>
+                </div>
+                {watch.error && (
+                  <Callout className="mt-2">
+                    PM couldn&apos;t read {watch.kind === "folder" ? "a document in it" : "it"} the
+                    last time. {watch.error}
+                  </Callout>
+                )}
+                {open === watch.id && (
+                  <Entries watch={watch.id} inFolder={watch.kind === "folder"} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {ask && <WatchDialog ask={ask} on={watching.on} onClose={() => setAsk(null)} />}
+    </section>
+  );
+}
+
+function Standing({ watch }: { watch: Watch }) {
+  const parts = [
+    watch.kind === "folder" && `Folder, ${some(watch.documents, "document", "documents")}`,
+    some(watch.entries, "entry", "entries"),
+    watch.fresh > 0 && `${watch.fresh} new this week`,
+    watch.unread > 0 &&
+      (watch.kind === "folder" ? `${watch.unread} still to read` : "not read yet"),
+    watch.kind === "document" && watch.document === null && "no longer in PM",
+  ].filter(Boolean);
+  return (
+    <p className="mt-0.5 text-xs text-ink3">
+      {parts.join(" · ")}
+      {watch.read_at && (
+        <>
+          {" "}
+          · Read <span className="font-num">{formatDateTime(watch.read_at)}</span>
+        </>
+      )}
+    </p>
+  );
+}
+
+const DETAILS = [
+  ["why", "Why for me"],
+  ["check", "Check"],
+  ["source", "Source"],
+] as const;
+
+const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
+/** Found in the last seven days, as the count above says it. */
+const isFresh = (e: WatchedEntry) => !!e.found_at && Date.now() - Date.parse(e.found_at) < FRESH_MS;
+
+function siteOf(link: string): string {
+  try {
+    return new URL(link).host;
+  } catch {
+    return link;
+  }
+}
+
+function Entries({ watch, inFolder }: { watch: number; inFolder: boolean }) {
+  const [entries, setEntries] = useState<WatchedEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let here = true;
+    const read = () =>
+      watchedEntries(watch)
+        .then((now) => here && setEntries(now))
+        .catch((e) => here && setError(String(e)));
+    void read();
+    const stop = onWatchChanged(() => void read());
+    return () => {
+      here = false;
+      void stop.then((off) => off());
+    };
+  }, [watch]);
+
+  if (error) return <Callout className="mt-2">{error}</Callout>;
+  if (!entries) return <Skeleton className="mt-2 h-24 w-full" />;
+  return (
+    <ul className="mt-2 max-h-96 divide-y divide-rule overflow-y-auto border-t border-rule">
+      {entries.map((e) => (
+        <li key={e.id} className="py-2 text-xs text-ink3 [overflow-wrap:anywhere]">
+          <p className="text-sm text-ink2">
+            {isFresh(e) && <span className="mr-1.5 font-medium text-accent-text">New</span>}
+            {e.title}
+          </p>
+          {e.says && <p className="mt-0.5 text-ink2">{e.says}</p>}
+          {DETAILS.map(
+            ([part, label]) =>
+              e[part] && (
+                <p key={part} className="mt-0.5">
+                  {label}: {e[part]}
+                </p>
+              ),
+          )}
+          <p className="mt-0.5">
+            {[
+              e.found_at && `Found ${formatDate(e.found_at)}`,
+              e.day && `Dated ${formatDate(e.day)}`,
+              e.kind,
+              inFolder && e.document,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            {e.link && (
+              <>
+                {" "}
+                <a
+                  href={e.link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-ink"
+                >
+                  Open {siteOf(e.link)}
+                </a>
+              </>
+            )}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}

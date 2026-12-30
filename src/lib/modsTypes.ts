@@ -239,6 +239,8 @@ export interface ModInfo {
   /** The sidebar tab's label, when the mod has one. */
   navTab: string | null;
   calendarOverlay: string | null;
+  /** Its panel on Focus, by the mod's words for it (#1309). */
+  focusPanel: string | null;
   /** Its tab can open on one of somebody's places now (`map.showPlace`): what "Show on map" on a record in
    *  People goes by (showPlace.ts). */
   showsPlaces: boolean;
@@ -359,6 +361,7 @@ export interface ConsentScreen {
   secrets: { name: string; host: string }[];
   navTab: string | null;
   calendarOverlay: string | null;
+  focusPanel: string | null;
   /** What an update asks for that the installed version didn't. */
   widening: string[];
   /** Set for an unsigned file: the stark screen's extras. `null` for a signed mod. */
@@ -591,6 +594,7 @@ export interface UninstallPreview {
     filesBytes: number;
     navTab: string | null;
     calendarOverlay: string | null;
+    focusPanel: string | null;
   };
   /** What stays: the tasks, milestones and documents the mod made. `keptDocuments` are notes that are
    *  its own by an older name (the Pinboard's, from before it was a mod): listed as kept, and never

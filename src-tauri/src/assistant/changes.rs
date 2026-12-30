@@ -62,16 +62,19 @@ pub enum From {
     Chat,
     /// Another app on this computer, through PM's own server for them (`mods::mcp`). `said` is its name.
     App,
+    /// "Make it a task" on the line of the day.
+    Pick,
     Elsewhere,
 }
 
 impl From {
-    const KNOWN: [From; 5] = [
+    const KNOWN: [From; 6] = [
         From::Focus,
         From::Report,
         From::Notice,
         From::Chat,
         From::App,
+        From::Pick,
     ];
 
     fn word(self) -> &'static str {
@@ -81,6 +84,7 @@ impl From {
             From::Notice => "notice",
             From::Chat => "chat",
             From::App => "app",
+            From::Pick => "pick",
             From::Elsewhere => "elsewhere",
         }
     }
@@ -591,6 +595,7 @@ const TASKS: Aftermath = Aftermath {
     briefing: false, // `tasks::announce_changed` nudges it
     tasks: true,
     overlays: false,
+    focus: false,
 };
 
 /// Make `change` in the caller's transaction, with everything the person's own edit does. Answers the id of
@@ -1194,6 +1199,7 @@ const NOTHING: Aftermath = Aftermath {
     briefing: false,
     tasks: false,
     overlays: false,
+    focus: false,
 };
 
 fn refused(id: i64, why: impl Into<String>) -> (Outcome, Aftermath) {

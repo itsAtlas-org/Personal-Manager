@@ -8,6 +8,7 @@
 
 import { overlaySource } from "./calendarOverlays";
 import { readHidden, writeHidden } from "./calendarPrefs";
+import { forgetFocusPanel } from "./focusPrefs";
 import { pruneFolds } from "./foldPrefs";
 import type { ModPrune } from "./modsTypes";
 import { forgetNavTab } from "./nav";
@@ -25,11 +26,13 @@ export function modFoldKey(modId: string, section?: string): string {
  *
  * Its calendar row's untick goes too. The uninstall has already taken it out of the store, but this
  * page writes the hidden calendars whole from its own copy, so the next tick of any calendar would put
- * it back, and the mod would come back hidden if it were installed again.
+ * it back, and the mod would come back hidden if it were installed again. Its panel on Focus is
+ * forgotten for the same reason.
  */
 export function pruneAfterUninstall(modId: string, prune: ModPrune): void {
   if (prune.tab === `mod:${modId}`) forgetNavTab(prune.tab);
   if (prune.foldPrefix === modFoldKey(modId)) pruneFolds(prune.foldPrefix);
   const hidden = readHidden();
   if (hidden.delete(overlaySource(modId))) writeHidden(hidden);
+  forgetFocusPanel(`mod:${modId}`);
 }

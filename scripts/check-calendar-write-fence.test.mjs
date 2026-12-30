@@ -38,9 +38,11 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/calendar_edit.rs":
       `use crate::calendar_write::plan;\n${commands.join("")}${devCommands.join("")}` +
       `pub(super) fn edit_blocks() {}\n` +
-      `mod google_io { fn send() { crate::google::authorized_send_with(); } }\nmod outlook_io;`,
+      `mod google_io { fn send() { crate::google::authorized_send_with(); } }\nmod outlook_io;\nmod icloud_events;`,
     "src-tauri/src/commands/calendar_edit/outlook_io.rs": `use crate::calendar_write::plan;\nfn send() { crate::microsoft::calendar_request("https://graph.microsoft.com/v1.0/me/events"); }`,
     "src-tauri/src/microsoft.rs": `pub(crate) async fn calendar_request() { client.delete(url); }`,
+    "src-tauri/src/commands/calendar_edit/icloud_events.rs": `fn send(c: Client) { c.save_to_icloud_calendar(w, at); }`,
+    "src-tauri/src/dav/client.rs": `pub async fn save_to_icloud_calendar() {}`,
     "src-tauri/src/outlook_calendar.rs": `fn list() { microsoft::authorized_get("https://graph.microsoft.com/v1.0/me/calendars"); }`,
     "src-tauri/src/calendar_write/plan.rs": `const CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3";`,
     "src-tauri/src/commands/calendars.rs": `use crate::calendar_write::dto::ReadOnlyReason;\nuse crate::calendar_write::reconcile::Stamp;`,
@@ -123,6 +125,26 @@ describe("calendar write fence", () => {
     ).toMatch(/service\.rs:1 names `calendar_request`/);
   });
 
+  it("keeps iCloud's sender and its one write request to the write commands", () => {
+    expect(problems({ "src-tauri/src/drive.rs": `use super::icloud_events;` })).toMatch(
+      /drive\.rs:1 names `icloud_events`/,
+    );
+    const send = `fn f(c: Client) { c.save_to_icloud_calendar(w, at); }`;
+    for (const path of ["calendar_icloud.rs", "commands/calendar_edit/service.rs"]) {
+      expect(problems({ [`src-tauri/src/${path}`]: send })).toMatch(
+        /names `save_to_icloud_calendar`, the one request that can change an iCloud calendar/,
+      );
+    }
+    // Where it is may be said in a comment.
+    expect(
+      problems({ "src-tauri/src/dav/mod.rs": `//! Only icloud_events.rs may.\nmod client;` }),
+    ).toBe("");
+    // Renamed, the rule would look for nothing.
+    expect(problems({ "src-tauri/src/dav/client.rs": `pub async fn put_event() {}` })).toMatch(
+      /dav\/client\.rs no longer names `save_to_icloud_calendar`/,
+    );
+  });
+
   it("keeps the write core to the write commands, and the sync to its types and reconcile", () => {
     expect(problems({ "src-tauri/src/flags.rs": `use crate::calendar_write::plan;` })).toMatch(
       /flags\.rs:1 uses the calendar write core/,
@@ -148,6 +170,9 @@ describe("calendar write fence", () => {
     );
     expect(briefing(`microsoft::calendar_request(&c, k, b);`)).toMatch(
       /names Outlook's calendar write request/,
+    );
+    expect(briefing(`client.save_to_icloud_calendar(w, at);`)).toMatch(
+      /names iCloud's calendar write request/,
     );
     expect(briefing(`let u = "https://graph.microsoft.com/v1.0/me/events/1";`)).toMatch(
       /names the Outlook calendar API/,
@@ -182,7 +207,9 @@ describe("calendar write fence", () => {
       problems({
         "src-tauri/src/commands/calendar_edit.rs": `pub async fn update_calendar_event() {}`,
       }),
-    ).toMatch(/no longer declares `mod google_io`[\s\S]*no longer declares `mod outlook_io`/);
+    ).toMatch(
+      /no longer declares `mod google_io`[\s\S]*no longer declares `mod outlook_io`[\s\S]*no longer declares `mod icloud_events`/,
+    );
   });
 
   it("refuses a second Calendar writer outside the write commands", () => {

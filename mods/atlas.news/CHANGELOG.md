@@ -2,6 +2,11 @@
 
 News's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.0
+
+- The latest six headlines are on PM's Focus too, from each of your sources in turn. They are the ones
+  News had when its tab was last open. Needs PM 3.300.0 or later.
+
 ## 1.2.0
 
 - In Skylight, News is made of clear glass, as in PM.

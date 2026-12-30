@@ -44,13 +44,17 @@ export const HELP: Record<string, HelpEntry> = {
     title: "What apps asked the assistant",
     body: "The last 30 questions other apps on this computer asked the assistant, such as Claude Code, with what each was told. Only an app you ticked Ask the assistant for can ask, and the answer is made from what that app may read and nothing else. It can't search the web. Clear forgets the list. Turn it on in Settings, under Connected apps.",
   },
+  "assistant-watching": {
+    title: "Watching",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads them about once an hour and lists what was added since you began. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
+  },
   "assistant-try": {
     title: "Try the changes",
     body: "Only in developer mode. Ask for a task as you would in the Focus box, or let PM suggest a few changes to what you have. They work like real ones, so what you say yes to really changes, and Undo takes it back.",
   },
   "assistant-plan": {
     title: "Daily plan",
-    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
+    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. The amount is the most the plans may cost in a month.",
   },
   "chats-may-see": {
     title: "What chats can see",
@@ -62,7 +66,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-calendar": {
     title: "Calendar",
-    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google or Outlook account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google or Outlook. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
+    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for an account, you can create, change, move and delete events you can edit, and answer Google and Outlook invitations. Changes go straight to that account. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
   "nav-mail": {
     title: "Mail",
@@ -194,7 +198,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-calendar": {
     title: "Apple (iCloud) Calendar",
-    body: "Shows this account's iCloud calendars in PM. PM never changes them. Tick the ones you want. Mark one Quiet to keep it out of reminders, the briefing, chat and connected apps, or set it as work or personal. Changes in iCloud show within about 2 minutes while PM is on screen. Reminders lists aren't shown. Remove calendars takes them out of PM only.",
+    body: "Shows this account's iCloud calendars in PM. PM changes them only if you turn on editing. Tick the ones you want. Mark one Quiet to keep it out of reminders, the briefing, chat and connected apps, or set it as work or personal. Changes in iCloud show within about 2 minutes while PM is on screen. Reminders lists aren't shown. Remove calendars takes them out of PM only.",
   },
   "settings-apple-mail": {
     title: "Apple (iCloud) Mail",
@@ -202,7 +206,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-link": {
     title: "Linking an Apple account",
-    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars, moves mail only when you press a folder, and changes contacts only if you turn on sending.",
+    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM changes your calendars only if you turn on editing, moves mail only when you press a folder, and changes contacts only if you turn on sending.",
   },
   "settings-apple-writing": {
     title: "Send my PM changes to iCloud",
@@ -755,7 +759,7 @@ export const HELP: Record<string, HelpEntry> = {
   // 1,000 characters (help.test.ts).
   "calendar-view": {
     title: "Your calendar",
-    body: "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for a Google or Outlook account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
+    body: "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for an account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
   },
   "calendar-day-list": {
     title: "Everything on a day",
@@ -785,12 +789,12 @@ export const HELP: Record<string, HelpEntry> = {
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
     title: "Edit an event",
-    body: "A greyed field says why. Save sends only what you changed and never overwrites something changed in Google or Outlook meanwhile. PM asks before guests are emailed; Outlook always emails them. You can format the description with its buttons (hover them). Calendar moves the event to another you own; Duplicate makes a copy to change. Switching between all-day and timed resets its own notifications. After a save of one event or one occurrence, Undo (Ctrl+Z, ⌘Z on a Mac) works for a few seconds, unless you changed guests, what they may do, or how it repeats. On an invitation you can change your reply and your own settings; the rest is the organiser's unless they let guests change it.",
+    body: "A greyed field says why. Save sends only what you changed and never overwrites something changed elsewhere meanwhile. PM asks before guests are emailed; Outlook always emails them, and iCloud events with guests can't be changed in PM. You can format the description with its buttons (hover them). Calendar moves the event to another you own; Duplicate makes a copy to change. Switching between all-day and timed resets its own notifications. After a save of one event or one occurrence, Undo (Ctrl+Z, ⌘Z on a Mac) works for a few seconds, unless you changed guests, what they may do, or how it repeats. On an invitation you can change your reply and your own settings; the rest is the organiser's unless they let guests change it.",
   },
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google or Outlook, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
@@ -801,13 +805,13 @@ export const HELP: Record<string, HelpEntry> = {
   // A change to a repeating event and its delete both ask here.
   "calendar-choices": {
     title: "Which occurrences",
-    body: "Change a repeating event for this event only, this and the following events, or all of them; a delete offers the same choices. Changing this and the following events makes them a new repeating event in Google, and PM asks whether to move a linked milestone too. A choice that isn't possible says why. In Outlook, this and the following events isn't possible yet. PM asks before emailing guests. A delete can be undone for a few seconds (Ctrl+Z, ⌘Z on a Mac).",
+    body: "Change a repeating event for this event only, this and the following events, or all of them; a delete offers the same choices. Changing this and the following events makes them a new repeating event in Google, and PM asks whether to move a linked milestone too. A choice that isn't possible says why. In Outlook and iCloud, this and the following events isn't possible yet. PM asks before emailing guests. A delete can be undone for a few seconds (Ctrl+Z, ⌘Z on a Mac).",
   },
   // The delete of an event that doesn't repeat (a repeating one asks `calendar-choices`), and Remove
   // on an invitation, repeating or not.
   "calendar-delete": {
     title: "Delete an event",
-    body: "Deletes the event from its calendar in Google or Outlook, asking first whether to email any guests. Undo works for a few seconds (Ctrl+Z, ⌘Z on a Mac); if you quit PM in that time, nothing is deleted. Deleting a birthday here doesn't change Google Contacts or your Google Account. On an invitation it says Remove: that takes it off your calendar (a repeating one, all of it), and the organiser is told you declined.",
+    body: "Deletes the event from its calendar in Google, Outlook or iCloud, asking first whether to email any guests. Undo works for a few seconds (Ctrl+Z, ⌘Z on a Mac); if you quit PM in that time, nothing is deleted. Deleting a birthday here doesn't change Google Contacts or your Google Account. On an invitation it says Remove: that takes it off your calendar (a repeating one, all of it), and the organiser is told you declined.",
   },
   "calendar-filter": {
     title: "Which calendars show",
@@ -1052,6 +1056,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Calendar editing",
     body: "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars. Outlook always emails an event's guests about a change, so PM says who before you save. PM can't change calendars shared with you. 'Turn off editing' stops PM using it at once. Reconnecting the account turns editing off.",
   },
+  "settings-calendar-editing-apple": {
+    title: "Calendar editing",
+    body: "Lets PM create, change and delete events on this Apple Account's calendars. Off until you turn it on, and it needs no new password. PM checks with iCloud before each change and never overwrites something changed there meanwhile. Events with guests can't be changed in PM, because Apple may email the guests. Colours, visibility and guests stay as they are. 'Turn off editing' stops PM changing anything at once.",
+  },
   "settings-calendar-microsoft": {
     title: "Outlook Calendar",
     body: "Sign in to Microsoft with your own app registration, the same one OneDrive uses, then pick which calendars PM shows, answers questions from and uses for 'Due soon'. PM only reads them unless you turn on editing for an account. Tokens stay in your keychain.",
@@ -1225,6 +1233,10 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-sort": {
     title: "Sort your projects",
     body: "Smart, the default, puts due-soon projects first by date, then the rest by importance; ties go to one with a meeting today or tomorrow, then the one you worked on last. Or sort by Deadline, Importance, Size or Recent active. ↑/↓ reverses the order. Your choice is remembered on this computer.",
+  },
+  "focus-strip": {
+    title: "Line of the day",
+    body: "One line a day. While the assistant is on it is PM's pick: an entry of a document you watch, or a story you saved in News. On a day with much in it, PM picks a quote or a reminder, or leaves the place to your own quotes. The words are the entry's own, with what it says under Check and Source; PM hasn't checked them. Later sends it away for a week. A line that was shown isn't picked again for 30 days. Switch it off under Panels.",
   },
   "focus-briefing": {
     title: "Today's briefing",

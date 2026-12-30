@@ -24,13 +24,14 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Utc};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::bundle::{data_line, Gathered, Item, Kind};
 use super::cite::Target;
 use super::daily::At;
+use super::source::{self, row};
 use crate::db;
 use crate::error::{Error, Result};
 use crate::locations;
@@ -46,9 +47,6 @@ const HEADING_CHARS: usize = 40;
 const LABEL_CHARS: usize = 80;
 /// A log that is written every day is late after this.
 const LATE_HOURS: i64 = 48;
-/// How long the schedule waits after one read for the next. It reads at the source rather than waiting for
-/// the sync, so a PM opened in the morning has the night's text before it plans the day.
-const AGAIN_MINUTES: i64 = 60;
 /// How long a line is remembered after the last day it was there, and how many are.
 const REMEMBER_DAYS: i64 = 60;
 const REMEMBER_MOST: usize = 400;
@@ -148,25 +146,6 @@ fn keep(conn: &Connection, log: &Kept) -> Result<()> {
     db::set_setting(conn, KEY, &text)
 }
 
-/// The document's row in PM, while it is there.
-struct Row {
-    id: i64,
-    title: String,
-}
-
-fn row(conn: &Connection, file: &str) -> Result<Option<Row>> {
-    let Some(id) = locations::document_for_key(conn, file)? else {
-        return Ok(None);
-    };
-    let found = conn.query_row("SELECT id, title FROM documents WHERE id = ?1", [id], |r| {
-        Ok(Row {
-            id: r.get(0)?,
-            title: r.get(1)?,
-        })
-    });
-    Ok(found.optional()?)
-}
-
 /// The file a Google link opens: what follows `/d/`, or `id=`.
 fn file_of(link: &str) -> Option<String> {
     let link = link.trim();
@@ -253,9 +232,7 @@ pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Wanted>> {
         log.read_at = None;
         keep(conn, &log)?;
     }
-    let waited = log
-        .tried_at
-        .is_none_or(|at| now.signed_duration_since(at.0) >= TimeDelta::minutes(AGAIN_MINUTES));
+    let waited = source::waited(log.tried_at.map(|at| at.0), now);
     Ok(wanted.filter(|_| waited))
 }
 

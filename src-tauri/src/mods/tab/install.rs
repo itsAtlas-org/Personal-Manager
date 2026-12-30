@@ -129,6 +129,7 @@ pub struct ConsentScreen {
     pub secrets: Vec<ConsentSecret>,
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
+    pub focus_panel: Option<String>,
     /// What an update asks for that the installed version didn't (`permission:ai`,
     /// `host:example.com`, `secret:key`, `contribution:nav.tab`).
     pub widening: Vec<String>,
@@ -248,6 +249,7 @@ pub fn screen(
             .collect(),
         nav_tab: m.contributions.nav_tab.clone(),
         calendar_overlay: m.contributions.calendar_overlay.clone(),
+        focus_panel: m.contributions.focus_panel.clone(),
         widening: preview.widening.iter().map(widening_text).collect(),
         unsigned: None,
     }
@@ -524,6 +526,7 @@ mod tests {
             contributions: Contributions {
                 nav_tab: Some("Notes".into()),
                 calendar_overlay: None,
+                focus_panel: None,
                 help: vec![],
             },
             data: Default::default(),

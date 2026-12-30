@@ -6,7 +6,8 @@
 // them — so a view asks for the months around what it shows instead of for everything, and moves
 // that stretch only when what it shows nears an edge. Pure, so it's tested without a store.
 
-import type { CalendarOverview } from "./types";
+import { addDays, dayKey } from "./calendar-layout";
+import type { CalendarEvent, CalendarOverview } from "./types";
 
 /** A stretch of local months, `[start, end)`: both the first of a month, at local midnight. */
 export interface MonthWindow {
@@ -54,6 +55,19 @@ export function windowRead(w: MonthWindow): { from: string; to: string } {
     from: new Date(w.start.getTime() - day).toISOString(),
     to: new Date(w.end.getTime() + day).toISOString(),
   };
+}
+
+/** The events that may touch one of `days` (local midnights, in order), for a grid of a few days
+ *  over a list of years: told from the dates as they are written, which costs far less than reading
+ *  each as a time. Two days of slack either side cover any offset a time is written in, so a few
+ *  events beside the days come too, and none that touches them is left out. */
+export function eventsNear(events: CalendarEvent[], days: readonly Date[]): CalendarEvent[] {
+  if (days.length === 0) return [];
+  const from = dayKey(addDays(days[0], -2));
+  const until = dayKey(addDays(days[days.length - 1], 3));
+  return events.filter(
+    (e) => e.start < until && (e.start >= from || (e.end !== null && e.end >= from)),
+  );
 }
 
 /** A UTC month's key, `YYYY-MM`. */
