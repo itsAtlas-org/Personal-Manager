@@ -1,0 +1,227 @@
+{
+  "//": [
+    "The speech models PM can download to run on this computer, compiled into PM (src-tauri/src/speech/catalogue.rs).",
+    "Written by hand. A model joins the list only after it passes the test on issue #1334 as the ones here did: words",
+    "right, and no falling behind on an ordinary computer. PM ships none of them: the user's own PM fetches the files from",
+    "Hugging Face, at the pinned revision, and refuses any file whose size or SHA-256 is not the one below.",
+    "",
+    "`licence` is read by a person, from the publisher's own page, never from a converted copy's tag, and `just",
+    "model-licences` fails without it. `rough` languages are the ones the publisher lists as working less well.",
+    "Changing any file of a model means a new `id`: that is the name of its folder on people's computers."
+  ],
+  "version": 1,
+  "models": [
+    {
+      "id": "nemotron-3.5-560ms",
+      "name": "Nemotron 3.5",
+      "maker": "NVIDIA",
+      "about": "Words appear about half a second after you say them.",
+      "repo": "csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
+      "revision": "ab43d895f5985b1bbab8b6eac8607fcdc05343f3",
+      "page": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b",
+      "licence": {
+        "id": "OpenMDW-1.1",
+        "name": "OpenMDW 1.1",
+        "url": "https://openmdw.ai/license/1-1/",
+        "open": true,
+        "summary": "An open licence for models, from the Linux Foundation. Use, change and share the model freely, also at work, and keep its notices when you pass it on. Your rights end if you sue somebody over the model itself.",
+        "reviewed": "2026-12-30: the publisher's page (nvidia/nemotron-3.5-asr-streaming-0.6b, revision ea30d66d) says \"Use of the model is governed by the OpenMDW-1.1 license\" and \"ready for commercial use\"."
+      },
+      "memory_mb": 1050,
+      "threads": 2,
+      "files": [
+        {
+          "path": "encoder.int8.onnx",
+          "bytes": 657601403,
+          "sha256": "012e9321373af99021415e0b0eb3ec827b4be3153be6f30d9b448fe65e896e68"
+        },
+        {
+          "path": "decoder.int8.onnx",
+          "bytes": 14978075,
+          "sha256": "19f9c98fc6d0a2c33a65a43b36fdb2e914c26c0aa9764be3aebc502a1e982fb0"
+        },
+        {
+          "path": "joiner.int8.onnx",
+          "bytes": 9504438,
+          "sha256": "4101c7c679a0bc30483794b27a059e34e79232aa2068d78d51231a22c8b0d7ce"
+        },
+        {
+          "path": "tokens.txt",
+          "bytes": 131440,
+          "sha256": "729cc103155bafa785f9cd45746cd41cabe97eab7182fc04d594129587958f8a"
+        },
+        {
+          "path": "test_wavs/en.wav",
+          "bytes": 228908,
+          "sha256": "eb1eb008904465b74c304aad8342e8c7d3c6e61ffe9f66adcaca9cf0f76a93f4"
+        }
+      ],
+      "sample": {
+        "path": "test_wavs/en.wav",
+        "words": "The tribal chief then called for the boy and presented him with fifty pieces of gold"
+      },
+      "languages": [
+        {
+          "code": "ar-AR",
+          "name": "Arabic",
+          "rough": false
+        },
+        {
+          "code": "bg-BG",
+          "name": "Bulgarian",
+          "rough": true
+        },
+        {
+          "code": "zh-CN",
+          "name": "Chinese (Mandarin)",
+          "rough": true
+        },
+        {
+          "code": "hr-HR",
+          "name": "Croatian",
+          "rough": true
+        },
+        {
+          "code": "cs-CZ",
+          "name": "Czech",
+          "rough": true
+        },
+        {
+          "code": "da-DK",
+          "name": "Danish",
+          "rough": true
+        },
+        {
+          "code": "nl-NL",
+          "name": "Dutch",
+          "rough": false
+        },
+        {
+          "code": "en-GB",
+          "name": "English (UK)",
+          "rough": false
+        },
+        {
+          "code": "en-US",
+          "name": "English (US)",
+          "rough": false
+        },
+        {
+          "code": "et-EE",
+          "name": "Estonian",
+          "rough": true
+        },
+        {
+          "code": "fi-FI",
+          "name": "Finnish",
+          "rough": true
+        },
+        {
+          "code": "fr-CA",
+          "name": "French (Canada)",
+          "rough": false
+        },
+        {
+          "code": "fr-FR",
+          "name": "French (France)",
+          "rough": false
+        },
+        {
+          "code": "de-DE",
+          "name": "German",
+          "rough": false
+        },
+        {
+          "code": "hi-IN",
+          "name": "Hindi",
+          "rough": false
+        },
+        {
+          "code": "hu-HU",
+          "name": "Hungarian",
+          "rough": true
+        },
+        {
+          "code": "it-IT",
+          "name": "Italian",
+          "rough": false
+        },
+        {
+          "code": "ja-JP",
+          "name": "Japanese",
+          "rough": false
+        },
+        {
+          "code": "ko-KR",
+          "name": "Korean",
+          "rough": false
+        },
+        {
+          "code": "nb-NO",
+          "name": "Norwegian",
+          "rough": true
+        },
+        {
+          "code": "pl-PL",
+          "name": "Polish",
+          "rough": true
+        },
+        {
+          "code": "pt-BR",
+          "name": "Portuguese (Brazil)",
+          "rough": false
+        },
+        {
+          "code": "pt-PT",
+          "name": "Portuguese (Portugal)",
+          "rough": false
+        },
+        {
+          "code": "ro-RO",
+          "name": "Romanian",
+          "rough": true
+        },
+        {
+          "code": "ru-RU",
+          "name": "Russian",
+          "rough": false
+        },
+        {
+          "code": "sk-SK",
+          "name": "Slovak",
+          "rough": true
+        },
+        {
+          "code": "es-US",
+          "name": "Spanish (Americas)",
+          "rough": false
+        },
+        {
+          "code": "es-ES",
+          "name": "Spanish (Spain)",
+          "rough": false
+        },
+        {
+          "code": "sv-SE",
+          "name": "Swedish",
+          "rough": true
+        },
+        {
+          "code": "tr-TR",
+          "name": "Turkish",
+          "rough": false
+        },
+        {
+          "code": "uk-UA",
+          "name": "Ukrainian",
+          "rough": false
+        },
+        {
+          "code": "vi-VN",
+          "name": "Vietnamese",
+          "rough": false
+        }
+      ]
+    }
+  ]
+}

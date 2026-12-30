@@ -1027,11 +1027,11 @@ fn arm_full_uninstall(app: &AppHandle, report: &mut WipeReport) {
             );
         }
     }
-    // The Windows AppContainer PM creates to confine its document worker. Nothing has ever removed
-    // it, so a profile folder and a registry mapping outlive "remove PM completely". Must run after
-    // the worker is stopped — the API refuses while a process is still using the container.
+    // The Windows AppContainers PM creates to confine its document and speech workers. Nothing else
+    // removes them, so a profile folder and a registry mapping would outlive "remove PM completely".
+    // Must run after the workers are stopped — the API refuses while a process still uses a container.
     #[cfg(windows)]
-    crate::sidecar_sandbox::remove_container_profile();
+    crate::sidecar_sandbox::remove_container_profiles();
     report.full_purge = true;
 }
 

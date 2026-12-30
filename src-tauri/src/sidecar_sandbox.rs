@@ -51,10 +51,10 @@ use windows::Win32::System::Threading::{
 use crate::error::{Error, Result};
 use crate::sidecar::{sbx, SbxError};
 
-/// Stable AppContainer name. Derived deterministically to the same SID on every run, so the profile is
-/// created once and the (slow) filesystem grants are cached against it. Never rename — see the bundle-id
-/// rule; a rename orphans the grants.
-const CONTAINER_NAME: &str = "org.itsatlas.pm.sidecar.worker";
+/// Held while folders are granted. Each engine has a container of its own (its name is in
+/// [`crate::sidecar_engine`]) and both are granted the script folder and the base interpreter:
+/// `icacls` reads a folder's list, adds to it and writes it back, so two at once could lose one's line.
+static GRANTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn other<E: std::fmt::Display>(ctx: &str, e: E) -> Error {
     Error::Other(format!("sidecar sandbox: {ctx}: {e}"))
@@ -66,6 +66,9 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// The AppContainer identity plus the staging dir, set up once and reused for every worker spawn.
 pub struct Sandbox {
+    /// Stable AppContainer name. Derived deterministically to the same SID on every run, so the profile
+    /// is created once and the (slow) filesystem grants are cached against it.
+    container: &'static str,
     /// Where untrusted input files are copied before the confined worker reads them.
     staging_dir: PathBuf,
     /// The dirs whose ACL grants the container SID access (staging F, everything else RX). Retained
@@ -89,13 +92,15 @@ impl Sandbox {
     /// `runtime_dir` is the parent of the venv (`…/runtime`); the staging dir lives under it. The grant
     /// marker lives INSIDE the venv, so a venv rebuild deletes it and re-triggers the grant.
     pub fn ensure(
+        container: &'static str,
         venv_dir: &Path,
         base_python_dir: &Path,
         models_dir: &Path,
         script_dir: &Path,
         runtime_dir: &Path,
     ) -> std::result::Result<Sandbox, SbxError> {
-        let sid_string = ensure_profile_sid()
+        let _one_at_a_time = GRANTS.lock().unwrap_or_else(|p| p.into_inner());
+        let sid_string = ensure_profile_sid(container)
             .map_err(|e| SbxError::new(sbx::WIN_PROFILE, format!("profile: {e}")))?;
 
         let staging_dir = runtime_dir.join("sandbox-in");
@@ -153,6 +158,7 @@ impl Sandbox {
             staging_dir.clone(),
         ];
         Ok(Sandbox {
+            container,
             staging_dir,
             granted,
         })
@@ -164,7 +170,7 @@ impl Sandbox {
     }
 
     /// The confinement mechanism label, for the Developer-mode readout (parallels the Linux arm's
-    /// `mechanism()`). The specific AppContainer identity is [`CONTAINER_NAME`]; the readout shows the
+    /// `mechanism()`). The specific AppContainer identity is the engine's; the readout shows the
     /// human label plus the granted dirs.
     pub fn mechanism(&self) -> &'static str {
         "Windows AppContainer (no network)"
@@ -201,7 +207,7 @@ impl Sandbox {
         cwd: &Path,
     ) -> Result<ConfinedChild> {
         // Derive the container SID fresh for this launch (cheap); freed at the end of the call.
-        let name = HSTRING::from(CONTAINER_NAME);
+        let name = HSTRING::from(self.container);
         let sid: PSID = DeriveAppContainerSidFromAppContainerName(PCWSTR(name.as_ptr()))
             .map_err(|e| other("derive sid", e))?;
         let _sid_guard = SidGuard(sid);
@@ -358,12 +364,11 @@ impl Drop for ConfinedChild {
 
 /// Create the AppContainer profile if absent, and return its SID as a string. Deriving the SID from the
 /// name is deterministic, so this is safe to call every launch.
-fn ensure_profile_sid() -> Result<String> {
+fn ensure_profile_sid(container: &str) -> Result<String> {
     unsafe {
-        let name = HSTRING::from(CONTAINER_NAME);
+        let name = HSTRING::from(container);
         let display = HSTRING::from("PM document sidecar");
-        let desc =
-            HSTRING::from("Confines PM's file-parsing helper (no network, no vault access).");
+        let desc = HSTRING::from("Confines one of PM's helpers (no network, no vault access).");
         let sid: PSID = match CreateAppContainerProfile(
             PCWSTR(name.as_ptr()),
             PCWSTR(display.as_ptr()),
@@ -384,22 +389,25 @@ fn ensure_profile_sid() -> Result<String> {
     }
 }
 
-/// Delete the AppContainer profile, for "remove PM completely".
+/// Delete the AppContainer profiles, both engines', for "remove PM completely".
 ///
 /// Creating it leaves two things behind that nothing else ever collected: the profile folder at
-/// `%LOCALAPPDATA%\Packages\<CONTAINER_NAME>\` and a registry mapping under
+/// `%LOCALAPPDATA%\Packages\<container name>\` and a registry mapping under
 /// `HKCU\Software\Classes\Local Settings\...\AppContainer\Mappings\<SID>`. One API removes both.
 ///
 /// Best-effort and unconditional: it fails while a process is still using the container, so the
 /// caller must have stopped the worker first, and it fails harmlessly when there is no profile.
 ///
-/// **Only ever removes the CURRENT name**, which is why [`CONTAINER_NAME`] must never be renamed —
+/// **Only ever removes the CURRENT names**, which is why an engine's `container` must never be renamed —
 /// a machine that has run an older build carries the old profile forever, exactly as the bundle id
 /// rule warns. Verified on the author's machine, which still holds an orphan from a retired name.
-pub fn remove_container_profile() {
-    unsafe {
-        let name = HSTRING::from(CONTAINER_NAME);
-        let _ = DeleteAppContainerProfile(PCWSTR(name.as_ptr()));
+pub fn remove_container_profiles() {
+    use crate::sidecar_engine::{DOCUMENTS, SPEECH};
+    for engine in [&DOCUMENTS, &SPEECH] {
+        let name = HSTRING::from(engine.container);
+        unsafe {
+            let _ = DeleteAppContainerProfile(PCWSTR(name.as_ptr()));
+        }
     }
 }
 

@@ -210,6 +210,7 @@ mod sidecar;
 // else in `sidecar_sandbox_linux` compiles. Only the Linux sandbox consumes it, so it's dead code
 // elsewhere; same arrangement as `sidecar_seccomp` below.
 mod sidecar_allowset;
+mod sidecar_engine;
 #[cfg(windows)]
 mod sidecar_sandbox;
 #[cfg(all(

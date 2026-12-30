@@ -50,6 +50,8 @@ const SIDECAR_RS = "src-tauri/src/sidecar.rs";
 const BASE_INPUT = "sidecar/requirements.txt";
 const BASE_OVERRIDE = "sidecar/requirements-override.txt";
 const BASE_LOCK = "sidecar/requirements.lock";
+const VOICE_INPUT = "sidecar/requirements-voice.txt";
+const VOICE_LOCK = "sidecar/requirements-voice.lock";
 
 const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
 
@@ -102,6 +104,23 @@ function header(lines) {
     "# The base lock is also resolved with sidecar/requirements-override.txt, which lifts a declared",
     "# bound in one dependency's metadata (that file says which, and why), so every install of these",
     "# locks passes `--no-deps`: pip would otherwise re-apply the bound and refuse the lock.",
+    "#",
+    ...lines,
+    "",
+  ].join("\n");
+}
+
+/** The speech engine's lock says what it is itself: none of the text above is about it. */
+function voiceHeader(lines) {
+  return [
+    "# PM speech engine dependency lock - GENERATED, DO NOT EDIT BY HAND.",
+    "#",
+    "# Regenerate with `just lock-regen` (needs `uv` on PATH) and commit the result.",
+    "# `just requirements-lock` fails if this file drifts from the input stamped below.",
+    "#",
+    "# Installed with `--require-hashes` into a virtual environment of its own, so it is not resolved",
+    "# against the document engine's lock. One file covers Windows, macOS and Linux and every CPython",
+    "# from the MIN_PYTHON floor upwards.",
     "#",
     ...lines,
     "",
@@ -170,7 +189,7 @@ function uv(args, input) {
   return out.replace(/\r\n/g, "\n").replace(/^\n+/, "");
 }
 
-function compile({ label, args, age, floor, stdin, stamps, prefer }) {
+function compile({ label, args, age, floor, stdin, stamps, prefer, head = header }) {
   process.stderr.write(`lock-regen: resolving ${label} ...\n`);
   // uv reads preferences only from its `--output-file`, so keep mode hands it a scratch copy; the
   // result is still taken from stdout, and the copy is thrown away.
@@ -195,7 +214,7 @@ function compile({ label, args, age, floor, stdin, stamps, prefer }) {
     const only = ["--no-deps", "--no-annotate", "--python-version", floor, "-"];
     body = withHashesFrom(body, uv([...UV, ...only], pinned.join("")));
   }
-  return header(stamps) + body;
+  return head(stamps) + body;
 }
 
 function main() {
@@ -208,11 +227,16 @@ function main() {
   // Read before anything is rewritten: the base lock is about to change under the optional ones.
   const keep = process.env.PM_LOCK_KEEP === "1";
   const committed = Object.fromEntries(
-    [BASE_LOCK, ...optionalLocks].map((p) => [p, existsSync(join(ROOT, p)) ? read(p) : null]),
+    [BASE_LOCK, ...optionalLocks, VOICE_LOCK].map((p) => [
+      p,
+      existsSync(join(ROOT, p)) ? read(p) : null,
+    ]),
   );
   if (keep) process.stderr.write("lock-regen: keep mode, the committed locks are preferences\n");
   const prefer = (path) => (keep ? preferenceFor(path, committed) : null);
-  const exact = parseRequirements([read(BASE_INPUT), ...Object.values(pins).flat()].join("\n"));
+  const exact = parseRequirements(
+    [read(BASE_INPUT), read(VOICE_INPUT), ...Object.values(pins).flat()].join("\n"),
+  );
   const age = ageArgs(
     process.env.PM_LOCK_MIN_AGE_DAYS,
     exact.map((p) => p.name),
@@ -260,6 +284,23 @@ function main() {
     });
     writeFileSync(join(ROOT, out), body);
   }
+
+  // The speech engine has a venv of its own, so its lock takes no constraint from the base lock.
+  const voice = compile({
+    label: VOICE_LOCK,
+    args: [...UV, VOICE_INPUT, "--python-version", floor],
+    age,
+    floor,
+    stamps: [
+      "# pm-lock: 1",
+      `# pm-python-floor: ${floor}`,
+      `# pm-input: ${VOICE_INPUT}@sha256:${sha256(read(VOICE_INPUT))}`,
+    ],
+    // Its own committed text only: the base lock is no guide to an environment it has no part in.
+    prefer: keep ? committed[VOICE_LOCK] : null,
+    head: voiceHeader,
+  });
+  writeFileSync(join(ROOT, VOICE_LOCK), voice);
 
   process.stderr.write("lock-regen: done. Run `just requirements-lock` to verify.\n");
 }

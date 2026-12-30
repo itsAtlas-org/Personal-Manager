@@ -1,0 +1,12 @@
+# The speech engine's dependencies: the top-level pins a human edits. Like requirements.txt, this
+# is NOT what installs: `just lock-regen` resolves it into requirements-voice.lock, which pip
+# installs with `--require-hashes` into a virtual environment of its own (runtime/voice), only when
+# the user downloads the speech engine.
+#
+# Its own environment on purpose. sherpa-onnx carries its own copy of ONNX Runtime, so this lock
+# shares nothing with the document engine's and is not resolved against it.
+#
+#   sherpa-onnx — runs the streaming speech model (sidecar/pm_voice.py). Stay on 2.x: the 1.x wheels
+#     carry espeak-ng, which is GPL. On every bump read what the wheels carry on Windows, macOS and
+#     Linux again, and write it in licences.json: the wheels hold no licence file for it.
+sherpa-onnx==2.0.4
