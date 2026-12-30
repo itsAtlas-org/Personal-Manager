@@ -244,6 +244,9 @@ mod tests {
             )
             .unwrap();
         }
+        // The newest is read first, and these were all written within a moment.
+        conn.execute("UPDATE mod_kv SET updated_at = '2026-06-01'", [])
+            .unwrap();
         conn.execute("UPDATE mods SET state = 'paused' WHERE id = 'acme.off'", [])
             .unwrap();
         let said = stored(&conn, LINES_MOST).unwrap();
