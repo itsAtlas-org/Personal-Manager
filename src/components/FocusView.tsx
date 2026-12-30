@@ -38,6 +38,7 @@ import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
 import { FocusLead } from "./FocusLead";
 import { FocusModPanel } from "./FocusModPanel";
+import { EventReminders } from "./EventReminders";
 import { FocusStrip } from "./FocusStrip";
 import { FocusSection } from "./FocusSection";
 import { useFocusDrag } from "./useFocusDrag";
@@ -1041,6 +1042,7 @@ export function FocusView({
                 {error}
               </Callout>
             )}
+            <EventReminders onOpenPerson={onOpenPerson} />
             {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>

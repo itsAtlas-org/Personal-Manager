@@ -21,6 +21,10 @@ const ipc = vi.hoisted(() => ({
   eventProject: vi.fn(),
   setEventProject: vi.fn(),
   onEventProjectsChanged: vi.fn(),
+  // Who is on it in PM (PeopleOnEvent.test.tsx): no answer, so nothing shows.
+  eventKept: () => new Promise(() => {}),
+  onEventKeptChanged: async () => () => {},
+  onPeopleChanged: async () => () => {},
 }));
 vi.mock("../../../lib/ipc", () => ipc);
 

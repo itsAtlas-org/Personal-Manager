@@ -24,6 +24,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.331.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put people on a calendar event without inviting them. Nobody is emailed, and only PM knows: they are in the event's details, and each name opens that contact.",
+      "Type @ in an event's title or location to pick a contact. The calendar gets the plain name, and in PM it is a link.",
+      "Choose Reminder in an event's details and Focus tells you ahead of time, as in Concert with Sam, in a week. It can be on the day or up to a month before, and stays until the event is over or you press Got it.",
+    ],
+  },
+  {
+    version: "3.325.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "An app you connect to PM, such as Claude Code, can add and change tasks and milestones, if you tick that for it in Settings › Connected apps. Both ticks are off until you choose them.",
+      "PM makes the change right away. The Assistant tab lists each one with the app's name, and you can undo it there however much later.",
+      "An app can't delete anything or change your calendar, and it can make 200 changes a day at most.",
+    ],
+  },
+  {
     version: "3.323.0-alpha",
     date: "2026-12-30",
     highlights: [
