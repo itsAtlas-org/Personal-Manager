@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { describe, expect, it } from "vitest";
+import { SETTINGS_TABS } from "../components/settings/registry";
+import { HELP } from "./help";
+import { CORE_NAV } from "./nav";
+import { placeOfHelp, pmGuide, readPlace, wayTo } from "./pmGuide";
+
+describe("what the assistant is told about PM", () => {
+  // The assistant can only send somebody to what it knows the way to. If this fails for an entry you
+  // added, say where it is in PLACES (lib/pmGuide.ts).
+  it("knows where every help entry's subject is, and every place is one PM has", () => {
+    const lost = Object.keys(HELP).filter((id) => {
+      const place = placeOfHelp(id);
+      return place === null || (place !== "" && readPlace(place) === null);
+    });
+    expect(lost).toEqual([]);
+  });
+
+  it("has every tab and every section of Settings, each with the way there", () => {
+    const { parts } = pmGuide("power", true);
+    const places = new Set(parts.map((p) => p.place));
+    for (const tab of CORE_NAV) expect(places, tab.label).toContain(`tab/${tab.id}`);
+    for (const page of SETTINGS_TABS) {
+      for (const s of page.sections) {
+        const place = `settings/${page.id}/${s.id}`;
+        expect(places, s.label).toContain(place);
+        expect(wayTo(place)).toBe(`Settings → ${page.label} → ${s.label}`);
+      }
+    }
+    for (const part of parts) expect(part.way === null, part.name).toBe(part.place === null);
+  });
+
+  it("says which tabs are out of sight, and leaves out what only a tester sees", () => {
+    const small = pmGuide("min");
+    expect(small.tabs).toContain("Focus");
+    expect(small.hidden_tabs).toEqual(["Review", "Teach"]);
+    expect(small.parts.some((p) => p.place === "tab/dev")).toBe(false);
+    expect(pmGuide("min", true).tabs).toContain("Dev");
+  });
+
+  it("reads no address that isn't a place", () => {
+    for (const id of [
+      "",
+      "tab",
+      "tab/nowhere",
+      "tab/focus/x",
+      "settings/none",
+      "settings/ai/sec-none",
+      "settings/ai/sec-ai-keys/x",
+      "https://example.org",
+    ])
+      expect(readPlace(id), id).toBeNull();
+  });
+});

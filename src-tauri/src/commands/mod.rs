@@ -12,6 +12,7 @@
 
 mod archivist;
 mod assistant;
+mod assistant_about_pm;
 mod assistant_bundle;
 mod assistant_changes;
 mod assistant_focus;
@@ -33,6 +34,7 @@ mod export;
 mod icloud;
 mod keys;
 mod mail;
+mod mail_filing;
 mod mail_google;
 mod mail_outlook;
 mod map_data;
@@ -52,9 +54,11 @@ pub(crate) mod vault_writes;
 mod vaults;
 mod web_search;
 mod windows;
+mod work_log;
 
 pub use archivist::*;
 pub use assistant::*;
+pub use assistant_about_pm::*;
 pub use assistant_bundle::*;
 pub use assistant_changes::*;
 pub use assistant_focus::*;
@@ -74,6 +78,7 @@ pub use export::*;
 pub use icloud::*;
 pub use keys::*;
 pub use mail::*;
+pub use mail_filing::*;
 pub use mail_google::*;
 pub use mail_outlook::*;
 pub use map_data::*;
@@ -88,6 +93,7 @@ pub use tasks::*;
 pub use vaults::*;
 pub use web_search::*;
 pub use windows::*;
+pub use work_log::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as
 // `crate::commands::resolve_zone`, so `shared` is re-exported too — at `pub(crate)`, which is

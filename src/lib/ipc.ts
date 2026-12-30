@@ -29,7 +29,10 @@ import type {
   DayPlanState,
   MailAccount,
   MailAfter,
+  MailExpected,
+  MailFiled,
   MailPage,
+  MailReady,
   MailScope,
   OpenedMail,
 } from "./types";
@@ -242,6 +245,7 @@ import type {
   PersonOrder,
   PersonLabel,
   PersonRow,
+  PmGuide,
   PersonSaved,
   Task,
   TaskInput,
@@ -289,6 +293,7 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WorkLog,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -2003,7 +2008,7 @@ export const linkOutlookMail = (reconnect: string | null) =>
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
-// Mail. Read-only: none of these changes a mailbox. The main window's and the vault owner's.
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
 export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
@@ -2022,6 +2027,26 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>
   invoke<void>("mark_mail_opened", { id, opened });
+
+// Filing: each is a press of the person's.
+
+/** Move mails to folders of their account. A mail read in PM is marked read on the way. */
+export const fileMail = (mails: { id: number; folder: number }[]) =>
+  invoke<MailFiled>("file_mail", { mails });
+
+/** Put back what one press moved. */
+export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
+
+/** Make a folder in an account, or find the one that is called this. Gives back its id. */
+export const makeMailFolder = (sourceId: string, name: string) =>
+  invoke<number>("make_mail_folder", { sourceId, name });
+
+/** The folder PM expects each of these mails in, by id. Counted on this computer. */
+export const expectedMailFolders = (ids: number[]) =>
+  invoke<Record<number, MailExpected>>("expected_mail_folders", { ids });
+
+/** The mail in the inboxes that was read and has a folder PM expects, newest first. */
+export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
@@ -2980,6 +3005,11 @@ export function askInFocus(
   return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
 }
 
+/** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`
+ *  whether the line asks for something new. Null when it was stopped. */
+export const askAboutPm = (text: string, guide: PmGuide, idea: boolean) =>
+  invoke<FocusExchange | null>("ask_about_pm", { text, guide, idea });
+
 /** Stop the answer that is being written, whichever window asked for it. */
 export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
 
@@ -3653,6 +3683,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
+ *  while none is chosen. */
+export const workLogState = () => invoke<WorkLog | null>("work_log_state");
+/** Read the Google document at `link` from now on. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
+export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
+/** Stop reading it, and forget what was read. The document stays where it is. */
+export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

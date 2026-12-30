@@ -1903,6 +1903,11 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onOpenPlace={(place) => {
+                if (place.kind === "settings") return openSettings(place.tab, place.section);
+                setShowSettings(false);
+                setView(place.view);
+              }}
             />
 
             <HelpOverlay />

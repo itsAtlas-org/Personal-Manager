@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PM's copy of the mail: the only code that reads or writes the mail tables, but for the lines
-//! that take them out of a backup (`backup/strip.rs`). No network. Everything in these tables is
+//! PM's copy of the mail: the code that reads or writes the mail tables, with `filed.rs`, which moves rows
+//! from one folder to another, and the lines that take them out of a backup (`backup/strip.rs`). No network.
+//! Everything in these tables is
 //! somebody else's words, for the person to read: no model, mod or connected app gets any of it
 //! (INVARIANTS.md I-47).
 //!
@@ -265,7 +266,7 @@ impl Role {
         }
     }
 
-    fn read(word: &str) -> Role {
+    pub(super) fn read(word: &str) -> Role {
         Role::EVERY
             .into_iter()
             .find(|r| r.word() == word)
@@ -413,6 +414,15 @@ pub fn put_validity(conn: &Connection, folder: i64, validity: u64) -> Result<()>
             "UPDATE mail_folders SET uid_validity = ?2, seen_status = NULL WHERE id = ?1",
             params![folder, validity as i64],
         )?;
+        // And so do the numbers filed mail had and has.
+        tx.execute(
+            "UPDATE mail_filings SET from_uid = NULL WHERE from_folder_id = ?1",
+            [folder],
+        )?;
+        tx.execute(
+            "UPDATE mail_filings SET uid = NULL WHERE folder_id = ?1",
+            [folder],
+        )?;
     }
     tx.commit()?;
     Ok(())
@@ -427,6 +437,9 @@ pub struct Marks {
     pub unseen: HashSet<u32>,
     pub flagged: HashSet<u32>,
     pub answered: HashSet<u32>,
+    /// The number the next mail was going to get when PM began to ask. A mail with this one or a higher
+    /// came after the question, so its missing from the answer says nothing.
+    pub next: Option<u32>,
 }
 
 /// Bring what PM has of a folder to what is in it now: what left goes, and the marks are the server's.
@@ -442,6 +455,10 @@ pub fn reconcile(conn: &Connection, folder: i64, marks: &Marks) -> Result<(bool,
     let mut changed = false;
     let mut known = HashSet::with_capacity(had.len());
     for (id, uid, seen, flagged, answered) in had {
+        if !marks.all.contains(&uid) && marks.next.is_some_and(|next| uid >= next) {
+            // Filed here while PM was reading.
+            continue;
+        }
         if !marks.all.contains(&uid) {
             tx.execute("DELETE FROM mail_messages WHERE id = ?1", [id])?;
             changed = true;
@@ -495,6 +512,8 @@ fn json<T: Serialize>(value: &T) -> Result<String> {
         .map_err(|_| crate::error::Error::Other("PM couldn't save a mail.".into()))
 }
 
+/// One the person filed somewhere else while PM was reading it isn't brought back: the server never gives
+/// its number to another mail.
 pub fn put_messages(conn: &Connection, folder: i64, messages: Vec<NewMessage>) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     for m in messages {
@@ -508,7 +527,8 @@ fn insert(conn: &Connection, folder: i64, m: NewMessage) -> Result<()> {
     conn.prepare_cached(
         "INSERT INTO mail_messages(folder_id, uid, message_id, list_id, from_name, from_address, \
              recipients, subject, received_at, seen, flagged, answered, text_part, files, body, remote_id) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 \
+          WHERE NOT EXISTS (SELECT 1 FROM mail_filings WHERE from_folder_id = ?1 AND from_uid = ?2) \
          ON CONFLICT(folder_id, uid) DO NOTHING",
     )?
     .execute(params![

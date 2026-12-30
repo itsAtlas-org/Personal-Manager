@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calendarEvent, listTasks } from "../lib/ipc";
-import { dismissLinkFailure, showLinkFailure } from "../lib/linkFailure";
+import { dismissLinkFailure, openLink, showLinkFailure } from "../lib/linkFailure";
+import { readPlace, type Place } from "../lib/pmGuide";
 import { useReader } from "../lib/reader";
 import { readTarget, useTargetOpener, type Target } from "../lib/targets";
 import type { CalendarEvent, Task } from "../lib/types";
@@ -21,8 +22,10 @@ interface OpenTargetsProps {
   onOpenEvent: (event: CalendarEvent) => void;
   onOpenChat: (id: number) => void;
   onOpenPerson: (uid: string) => void;
+  onOpenPlace: (place: Place) => void;
 }
 
+const PUBLIC_LIST = "https://github.com/itsAtlas-org/Personal-Manager/issues";
 const GONE = "PM can't find that any more. It may have been deleted since this was written.";
 
 export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
@@ -34,7 +37,7 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
   const open = useCallback(
     async (target: Target) => {
       dismissLinkFailure();
-      const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson } = toRef.current;
+      const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson, onOpenPlace } = toRef.current;
       switch (target.kind) {
         case "project":
           return onOpenProject(target.name);
@@ -46,6 +49,13 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
           return onOpenChat(target.id);
         case "person":
           return onOpenPerson(target.uid);
+        case "place": {
+          const place = readPlace(target.at);
+          return place ? onOpenPlace(place) : showLinkFailure("This PM has no such page.");
+        }
+        case "public":
+          // GitHub sends a pull request's number on from here.
+          return openLink(`${PUBLIC_LIST}/${target.number}`);
       }
       try {
         if (target.kind === "event") {

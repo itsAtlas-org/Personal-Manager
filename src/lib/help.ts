@@ -62,7 +62,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. PM only reads it: nothing you do here changes your mailbox, and a mail you open here stays unread on your phone. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. In iCloud, PM moves a mail when you press a folder, and marks it read then; Gmail and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
@@ -71,6 +71,14 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-list": {
     title: "The mail list",
     body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-file": {
+    title: "Filing a mail",
+    body: "Move to puts the mail in the folder PM expects, in iCloud too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. A mail you read in PM is marked read when you file it. Undo puts it back.",
+  },
+  "mail-sort": {
+    title: "Sort what you've read",
+    body: "Everything in your inboxes that you've read and PM has a folder for, up to 200 at a time. Untick what should stay, change a folder where PM is wrong, then move the lot with one press. Mail PM isn't sure about isn't in the list. Undo puts all of it back.",
   },
   "mail-open": {
     title: "Reading a mail",
@@ -174,11 +182,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-mail": {
     title: "Apple (iCloud) Mail",
-    body: "Reads this account's iCloud Mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
+    body: "Reads this account's iCloud Mail into the Mail tab. PM moves a mail to a folder, or makes one, only when you press it in the Mail tab, and never deletes or sends anything. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
   },
   "settings-apple-link": {
     title: "Linking an Apple account",
-    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars and your mail, and changes contacts only if you turn on sending.",
+    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars, moves mail only when you press a folder, and changes contacts only if you turn on sending.",
   },
   "settings-apple-writing": {
     title: "Send my PM changes to iCloud",
@@ -1160,6 +1168,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Raw table browser",
     body: "Browse the database, newest first, without changing it. Only some columns show, and personal or long content is cut short or hidden.",
   },
+  "dev-work-log": {
+    title: "Work in other AI apps",
+    body: "A trial. Choose a Google document that Claude or another AI app writes its status into, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
+  },
   "dev-flights": {
     title: "Travel check: flights in your calendar",
     body: "Counts what your Google events say about flights, a year back and ahead, and lists flights found from 30 days ago to 30 days ahead. No titles, places or guests are shown. Older events only gain time zones when Google changes them, so trust recent counts.",
@@ -1208,7 +1220,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",

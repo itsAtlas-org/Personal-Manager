@@ -177,6 +177,7 @@ mod people_icloud;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
+mod pm_public;
 mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
 // the machine's power source in `power_source`. The watcher that joins them lives in `local_ai`.
@@ -2908,6 +2909,11 @@ pub fn run() {
             commands::turn_on_icloud_mail,
             commands::remove_icloud_mail,
             commands::mail_overview,
+            commands::file_mail,
+            commands::undo_mail_filing,
+            commands::make_mail_folder,
+            commands::expected_mail_folders,
+            commands::mail_ready_to_file,
             commands::link_google_mail,
             commands::unlink_google_mail,
             commands::link_outlook_mail,
@@ -3220,9 +3226,14 @@ pub fn run() {
             commands::set_assistant_plan,
             commands::plan_the_day,
             commands::compare_day_plans,
+            commands::work_log_state,
+            commands::choose_work_log,
+            commands::read_work_log,
+            commands::stop_work_log,
             commands::set_assistant_small,
             commands::focus_talk,
             commands::ask_in_focus,
+            commands::ask_about_pm,
             commands::stop_focus_answer,
             commands::put_focus_answer_away,
             commands::clear_focus_talk,

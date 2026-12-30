@@ -27,6 +27,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   folders: [],
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
+  can_file: false,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
