@@ -4,13 +4,14 @@
 // A folder to put mail in, found by typing a few letters of its name: the folders of mail like it come
 // first, Enter takes the one that is marked, and a name no folder has can be made one.
 
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { foldersFor } from "../../lib/mail";
 import type { MailFolder } from "../../lib/types";
 import { Button, Input, Popover, cn, type ButtonSize } from "../ui";
+import { FolderName } from "./FolderName";
 
-/** How many folders stand in the list at once; more letters find the rest. */
-const SHOWN = 8;
+/** How many folders are drawn at once, in a list that scrolls; more letters find the rest. */
+const SHOWN = 200;
 
 export interface PickedFolder {
   id: number;
@@ -39,6 +40,7 @@ export function FolderPick(p: Props) {
   const [making, setMaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listId = useId();
+  const list = useRef<HTMLUListElement>(null);
 
   const name = typed.trim();
   const hits = foldersFor(p.folders, typed, p.likely).slice(0, SHOWN);
@@ -82,7 +84,9 @@ export function FolderPick(p: Props) {
       if (count > 0) void choose(marked);
     } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && count > 0) {
       e.preventDefault();
-      setAt((marked + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
+      const next = (marked + (e.key === "ArrowDown" ? 1 : count - 1)) % count;
+      setAt(next);
+      list.current?.children[next]?.scrollIntoView?.({ block: "nearest" });
     }
   }
 
@@ -91,19 +95,20 @@ export function FolderPick(p: Props) {
       key={fresh ? "new" : hits[index].id}
       id={`${listId}-${index}`}
       role="option"
+      aria-label={label}
       aria-selected={index === marked}
       // The field keeps the focus, so typing goes on.
       onMouseDown={(e) => e.preventDefault()}
       onMouseMove={() => setAt(index)}
       onClick={() => void choose(index)}
       className={cn(
-        "cursor-pointer truncate rounded-[var(--radius-sm)] px-2 py-1.5 text-sm",
-        fresh ? "text-accent-text" : "text-ink2",
+        "cursor-pointer rounded-[var(--radius-sm)] px-2 py-1.5 text-sm",
+        // In sight under a long list.
+        fresh ? "sticky bottom-0 bg-panel text-accent-text" : "text-ink2",
         index === marked && "bg-accent-soft",
       )}
-      title={label}
     >
-      {label}
+      {fresh ? label : <FolderName name={label} />}
     </li>
   );
 
@@ -127,7 +132,7 @@ export function FolderPick(p: Props) {
         </Button>
       )}
     >
-      <div className="flex w-64 flex-col gap-1 p-1">
+      <div className="flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-1 p-1">
         <Input
           autoFocus
           role="combobox"
@@ -141,10 +146,17 @@ export function FolderPick(p: Props) {
             setTyped(e.target.value);
             setAt(0);
             setError(null);
+            list.current?.scrollTo?.({ top: 0 });
           }}
           onKeyDown={onKeyDown}
         />
-        <ul id={listId} role="listbox" aria-label="Folders" className="m-0 list-none p-0">
+        <ul
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label="Folders"
+          className="m-0 max-h-[min(24rem,50vh)] list-none overflow-y-auto p-0"
+        >
           {hits.map((f, i) => option(i, f.name))}
           {isNew && option(hits.length, making ? `Making ${name}…` : `New folder ${name}`, true)}
         </ul>
