@@ -216,6 +216,9 @@ struct State {
     /// How many those were when words last came. `None` while there were none, and always for a company:
     /// that gives them minutes later, so nobody can tell from them whether somebody speaks now.
     spoke: Option<usize>,
+    /// The microphone is there and has given nothing so far. Apart from `why`, because the words of the others
+    /// in a call come nevertheless, and mustn't take that away.
+    deaf: bool,
     why: Option<String>,
     /// Why it ended by itself. Unlike `why` it is still worth knowing when all went well.
     ended: Option<String>,
@@ -508,6 +511,7 @@ impl Meeting {
                 whole: false,
                 here: 0,
                 spoke: None,
+                deaf: false,
                 why,
                 ended: None,
                 sound: stage == Stage::Done,
@@ -544,7 +548,11 @@ impl Meeting {
             computer: state.computer.clone(),
             words: state.words[from..].iter().map(|p| p.text.clone()).collect(),
             saying: state.saying.clone(),
-            why: state.why.clone().or_else(|| state.ended.clone()),
+            why: if state.deaf {
+                Some(format!("Nothing comes from the microphone. {ALLOW}"))
+            } else {
+                state.why.clone().or_else(|| state.ended.clone())
+            },
             document: kept.document,
             sound: state.sound,
         }
@@ -584,6 +592,7 @@ impl Meeting {
         {
             let mut state = self.state.lock().unwrap();
             state.stage = Stage::Writing;
+            state.deaf = false;
             state.level = 0.0;
             state.computer = Computer::Off;
             state.ended = ended;
@@ -656,12 +665,10 @@ impl Meeting {
                 if let Some(so_far) = nothing.as_mut() {
                     if !silent {
                         nothing = None;
-                        state.why = None;
+                        state.deaf = false;
                     } else {
                         *so_far += sound.len();
-                        if *so_far >= NOTHING {
-                            state.why = Some(format!("Nothing comes from the microphone. {ALLOW}"));
-                        }
+                        state.deaf = *so_far >= NOTHING;
                     }
                 }
             }
