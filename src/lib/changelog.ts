@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.341.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Assistant tab moved into Settings, under AI: its switches, the daily plan, what waits for your yes, what it changed and what apps asked it. You still talk to it in the box on Focus.",
+    ],
+  },
+  {
     version: "3.340.0-alpha",
     date: "2026-12-30",
     highlights: [
