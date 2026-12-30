@@ -9,11 +9,12 @@
 // back. A reload or a quit does lose it, which is why both ask first (shown.ts). A page that has frozen
 // can't be asked: PM reloads it and what wasn't saved is gone (`mods::watchdog`).
 
-import type { EditorState } from "prosemirror-state";
+import type { EditorState, Transaction } from "prosemirror-state";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { announceWritten } from "../documentWrites";
 import {
+  allowConnectedEditing,
   createDocument,
   documentEditText,
   ensureSidecar,
@@ -30,9 +31,11 @@ import type {
   DocumentWrite,
 } from "../types";
 import { type Written, writeChecked } from "./check";
-import { editorState } from "./editing";
+import { withoutFile } from "./connectedPage";
+import { editorState, type PageKind } from "./editing";
 import { byteLength, hasHeavyBlock, MAX_TEXT_BYTES, openRich, tooLongFor } from "./open";
 import type { Source } from "./parse";
+import { docSchema as S } from "./schema";
 import { serializeMarkdown } from "./serialize";
 
 /** What the footer says after a write. */
@@ -74,17 +77,46 @@ export interface ElsewhereFile {
   row: Document;
   policy: DocumentEditPolicy;
   page: PMNode;
-  /** Write the page over the file. What it throws is said to the person as it is. */
-  save: (page: PMNode) => Promise<ElsewhereSaved>;
+  /** What its page can hold. */
+  kind?: PageKind;
+  /** Something to know about it while it is open. */
+  note?: string;
+  /** Write the page over the file. What it throws is said to the person as it is. `anyway` is the answer
+   *  to a `looks_different`. */
+  save: (page: PMNode, anyway: boolean) => Promise<ElsewhereSaved>;
   /** The file as it is now, for "Reload". */
   read: () => Promise<PMNode>;
 }
 
 export type ElsewhereSaved =
-  | { status: "saved"; document: Document }
+  | {
+      status: "saved";
+      document: Document;
+      /** What to say of it, when "Saved" isn't all. */
+      text?: string;
+      /** The file as it is after the save, and what makes the page on screen say the same. */
+      page?: PMNode;
+      adopt?: (state: EditorState) => Transaction | null;
+    }
   | { status: "refused"; because: DocumentRefusal; message: string };
 
+/** Where the text of a document goes that isn't in PM's own vault: a Markdown or a text file. */
+export interface TextStore {
+  /** It isn't Markdown, so nothing in it is formatting. */
+  onlyText: boolean;
+  save: (base: string, text: string, anyway: boolean) => Promise<DocumentWrite & { text?: string }>;
+  read: () => Promise<DocumentEdit>;
+}
+
 const FAILED = "Something went wrong, and PM can't say what. Your text is still here.";
+
+/** What PM knows of a file's dates is from the last sync, and the next one says who and when. Until then:
+ *  just now. */
+const justWritten = (row: Document): Document => ({
+  ...row,
+  source_modified_at: new Date().toISOString(),
+  source_last_modified_by: null,
+});
 
 const errorWords = (e: unknown): string =>
   typeof e === "string" ? e : e instanceof Error ? e.message : FAILED;
@@ -112,6 +144,7 @@ const PLAIN_ONLY = {
     "This document has more table rows than PM can lay out without freezing, so it's shown as Markdown.",
   paragraph:
     "One paragraph in this document has more formatting than PM can lay out without freezing, so it's shown as Markdown.",
+  onlyText: "This is a plain text file, so it has no formatting.",
   misread:
     "PM can't show this one with its formatting and keep it exactly as it is, so it's shown as Markdown.",
 };
@@ -149,6 +182,7 @@ export class DocumentSession {
 
   /** Where the text goes when it isn't PM's own to save. */
   private file: ElsewhereFile | null = null;
+  private store: TextStore | null = null;
   /** The page as it was when the Markdown switch was turned on, and the text it said. */
   private aside: { rich: RichText; text: string } | null = null;
   /** The project the document is filed in, as its box would show it. */
@@ -174,8 +208,14 @@ export class DocumentSession {
     return s;
   }
 
-  static of(edit: DocumentEdit, project: string, row: Document | null = null): DocumentSession {
+  static of(
+    edit: DocumentEdit,
+    project: string,
+    row: Document | null = null,
+    store: TextStore | null = null,
+  ): DocumentSession {
     const s = new DocumentSession();
+    s.store = store;
     s.project = s.filed = project;
     s.row = row;
     s.take(edit);
@@ -194,9 +234,24 @@ export class DocumentSession {
     return s;
   }
 
-  /** The file lives elsewhere: there is no Markdown of it, and its name is its own. */
+  /** The file lives elsewhere, and there is no Markdown of it. */
   get elsewhere(): boolean {
     return this.file != null;
+  }
+
+  /** The document is somebody's own file: what it is called is not PM's to change. */
+  get namedElsewhere(): boolean {
+    return this.file != null || this.store != null;
+  }
+
+  /** Plain text, which has no formatting to show. */
+  get onlyText(): boolean {
+    return !!this.store?.onlyText;
+  }
+
+  /** Something to know about the file while it is open. */
+  get note(): string | null {
+    return this.file?.note ?? null;
   }
 
   // --- for React ---
@@ -222,7 +277,8 @@ export class DocumentSession {
   }
 
   private showPage(page: PMNode): void {
-    this.rich = { state: editorState(page, { markdown: false }), source: null };
+    const kind = this.file?.kind ?? { markdown: false };
+    this.rich = { state: editorState(page, kind), source: null };
     this.savedDoc = page;
   }
 
@@ -240,6 +296,10 @@ export class DocumentSession {
 
   /** Put the text in the rich editor, if it can hold it. */
   private showRich(): void {
+    if (this.store?.onlyText) {
+      this.plainOnly = PLAIN_ONLY.onlyText;
+      return;
+    }
     const parsed = openRich(this.plain);
     if (!parsed) {
       this.plainOnly = PLAIN_ONLY[tooLongFor(this.plain) ?? "misread"];
@@ -272,7 +332,10 @@ export class DocumentSession {
     if (!page) return { text: this.plain, misread: null };
     const { doc, source } = page;
     // Only to copy it: a save hands over the page itself.
-    if (!source) return { text: serializeMarkdown(doc, null), misread: null };
+    if (!source) {
+      const words = S.nodes.doc.create(null, withoutFile(doc.content));
+      return { text: serializeMarkdown(words, null), misread: null };
+    }
     if (this.wrote?.doc !== doc || this.wrote.source !== source) {
       let written: Written;
       try {
@@ -437,7 +500,7 @@ export class DocumentSession {
   async save(anyway = false): Promise<void> {
     if (!this.canSave || this.saving || this.reloading) return;
     if (this.tooLong || this.nameTooLong) return;
-    if (this.file) return this.saveElsewhere(this.file);
+    if (this.file) return this.saveElsewhere(this.file, anyway);
     if (this.takesLong()) await this.sayFirst("save");
     const { id, project } = this;
     // What is saved already was said then.
@@ -457,6 +520,7 @@ export class DocumentSession {
     }
     const page = this.page();
     const { renamed, refiled } = this;
+    let said = "Saved";
     this.saving = "save";
     this.notice = null;
     this.changed();
@@ -464,23 +528,27 @@ export class DocumentSession {
       // The filing alone needs neither the document engine nor the text it was opened with.
       if (!refiled || renamed || this.textDirty()) {
         const title = this.typedTitle;
-        const done = await (renamed
-          ? saveDocumentText(id, this.base ?? "", text, title.trim())
-          : saveDocumentText(id, this.base ?? "", text));
+        const done: DocumentWrite & { text?: string } = await (this.store
+          ? this.store.save(this.base ?? "", text, anyway)
+          : renamed
+            ? saveDocumentText(id, this.base ?? "", text, title.trim())
+            : saveDocumentText(id, this.base ?? "", text));
         if (done.status === "refused") {
           this.notice = this.refusal(done);
           this.saving = null;
           this.changed();
           return;
         }
+        if (this.store) done.document = justWritten(done.document);
         this.keep(done, text, page);
+        said = done.text ?? said;
         if (this.typedTitle === title) this.typedTitle = this.title;
         // Not `keep`'s to do: a save says where the document is filed, not that it was filed there.
         this.filed = projectShown(done.document.project);
         if (!refiled) this.project = this.project === project ? this.filed : this.project;
       } else this.row = await getDocument(id);
       const failed = refiled ? await this.fileIn(project) : null;
-      this.notice = failed ?? { kind: "saved", text: "Saved" };
+      this.notice = failed ?? { kind: "saved", text: said };
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
@@ -488,8 +556,9 @@ export class DocumentSession {
     this.changed();
   }
 
-  private async saveElsewhere(file: ElsewhereFile): Promise<void> {
+  private async saveElsewhere(file: ElsewhereFile, anyway: boolean): Promise<void> {
     const { project, refiled } = this;
+    let said = "Saved";
     const page = this.rich!.state.doc;
     this.saving = "save";
     this.notice = null;
@@ -498,15 +567,37 @@ export class DocumentSession {
       let failed: EditorNotice | null = null;
       // Saved again with nothing changed, the file is left alone.
       if (this.textDirty()) {
-        const done = await file.save(page);
+        const done = await file.save(page, anyway);
         if (done.status === "saved") {
-          this.savedDoc = page;
-          this.row = done.document;
-          announceWritten(done.document);
+          this.savedDoc = done.page ?? page;
+          const { state } = this.rich!;
+          const tr = done.adopt?.(state);
+          if (tr) this.rich = { state: state.apply(tr), source: null };
+          said = done.text ?? said;
+          this.row = justWritten(done.document);
+          announceWritten(this.row);
         } else failed = { kind: "refused", because: done.because, text: done.message };
       }
       if (!failed && refiled) failed = await this.fileIn(project);
-      this.notice = failed ?? { kind: "saved", text: "Saved" };
+      this.notice = failed ?? { kind: "saved", text: said };
+    } catch (e) {
+      this.notice = { kind: "failed", text: errorWords(e) };
+    }
+    this.saving = null;
+    this.changed();
+  }
+
+  /** Ask Google or Microsoft to let PM change files, and save when they do: the answer to a
+   *  `needs_permission`. */
+  async allowAndSave(): Promise<void> {
+    if (this.id == null || this.saving || this.reloading) return;
+    this.saving = "save";
+    this.notice = null;
+    this.changed();
+    try {
+      this.policy = await allowConnectedEditing(this.id);
+      this.saving = null;
+      return await this.save();
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
@@ -559,7 +650,19 @@ export class DocumentSession {
       if (done.status === "saved") {
         this.id = done.document.id;
         this.policy = NEW_POLICY;
+        // From here on it is a document of PM's own, whose text is Markdown.
+        const wasFile = this.file != null || this.onlyText;
+        const now = wasFile ? this.text() : text;
+        this.file = this.store = null;
         this.keep(done, text, page, from?.id);
+        if (wasFile) {
+          this.load(text);
+          if (now !== text) {
+            // Typed while it was on its way.
+            this.plain = now;
+            this.showRich();
+          }
+        }
         this.filed = projectShown(done.document.project);
         if (from || this.typedTitle === typed.title) this.typedTitle = this.title;
         if (from || this.project === typed.project) this.project = this.filed;
@@ -595,7 +698,7 @@ export class DocumentSession {
 
   /** Asked as the editor opens, so nobody finds out at the first save. */
   async checkEngine(): Promise<void> {
-    if (this.file) return;
+    if (this.namedElsewhere) return;
     try {
       const now = await sidecarStatus();
       if (now.state === "installing") return await this.setUpEngine();
@@ -670,7 +773,7 @@ export class DocumentSession {
         this.changed();
         return;
       }
-      const edit = await documentEditText(this.id);
+      const edit = await (this.store ? this.store.read() : documentEditText(this.id));
       if (text() !== before) {
         // Typed meanwhile, which nobody said could go. What asked for the reload is still said.
       } else if (edit.body == null) this.notice = { kind: "failed", text: edit.policy.reason };

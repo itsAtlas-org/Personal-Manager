@@ -87,10 +87,31 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
-(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file has
+no text here to write (it is changed where it lives, below); the others can only be saved as a new document. A new title goes in the same write as the
 text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
+
+**A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
+file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Its home is
+the truth and PM keeps no copy that could win over it. The one path is `commands::connected_edit` →
+`connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
+place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
+API, the permissions to write, the document engine's three calls) is named only there, no module on a
+model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
+
+- It reads the file again first. If that isn't, to the letter, what was opened, nothing is written.
+  Google is told the revision the change was made on and OneDrive the version (`If-Match`), so an edit
+  that lands in between is refused there too. A file on disk is looked at once more right before it is
+  replaced, and the replacement is one step (`vault::replace_a_persons_file`): between those two, another
+  program's save can still be lost.
+- Only the change goes in. A Word file's other paragraphs and parts stay as they are, a Google Doc is sent
+  only the difference, a text file keeps its encoding and line ends.
+- What would lose formatting is said before anything is written, and what can't be carried over at all is
+  refused. After a save the file is read again, and the page takes over what is really there.
+- An account is asked for the permission to write on the first Edit, never at sign-in. The permission
+  isn't enough: the person's own yes is kept beside it (`document_editing_allowed`) and goes when the
+  account goes.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
 imported file is named by the hash of the text it arrived with and keeps that name through every edit.
@@ -1004,9 +1025,12 @@ still typing.
 
 ProseMirror, the document editor's view, does parse HTML when left to itself: the clipboard's, on a paste
 or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` takes `paste`, a `drop` from
-elsewhere and a `beforeinput` paste over before the library does and gives it text only
-(`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
-the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
+elsewhere and a `beforeinput` paste over before the library does, and hands it nodes that are ready
+(`lib/docEditor/clipboard.ts`). The formatting of a paste is read by `lib/docEditor/pastedHtml.ts`: the same
+tokenizer, and the document's own nodes made from the tags on its lists. No element is made, no attribute or
+style is carried over but a colour as `#rrggbb`, a side and a link `canOpenLink` takes, and what is too deep,
+too long or unknown comes in as its words. A new way in (another DOM event, `pasteHTML`) is taken over the
+same way; the "nothing but words and formatting" test in `DocumentEditor.test.tsx` holds the ones there are.
 
 The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
 colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter

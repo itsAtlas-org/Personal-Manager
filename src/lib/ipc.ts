@@ -147,6 +147,9 @@ import type {
   RouteStatusResult,
   Document,
   DocumentEdit,
+  ConnectedChange,
+  ConnectedOpen,
+  ConnectedWrite,
   DocumentEditPolicy,
   DocumentLocation,
   DocumentWrite,
@@ -1113,6 +1116,26 @@ export const ingestNote = (widgetId: string, title: string, text: string) =>
 /** Whether a document can be edited in place, only saved as a new one, or neither, and why. */
 export const documentEditPolicy = (docId: number) =>
   invoke<DocumentEditPolicy>("document_edit_policy", { docId });
+
+// A connected document is edited where it lives: in a watched folder, in Google Drive or in OneDrive.
+// Only the document editor calls these three (scripts/check-document-write-fence.mjs).
+
+/** Ask Google or Microsoft to let PM change files in the account this document is in. Answers with the
+ *  document's policy as it is afterwards. */
+export const allowConnectedEditing = (docId: number) =>
+  invoke<DocumentEditPolicy>("allow_connected_editing", { docId });
+
+export const openConnectedDocument = (docId: number) =>
+  invoke<ConnectedOpen>("open_connected_document", { docId });
+
+/** Save an edit into the document's own file. `mark` names what was opened. `anyway` is the person's yes
+ *  to a file that won't look everywhere as it does in the editor. */
+export const saveConnectedDocument = (
+  docId: number,
+  mark: string,
+  change: ConnectedChange,
+  anyway: boolean,
+) => invoke<ConnectedWrite>("save_connected_document", { docId, mark, change, anyway });
 
 /** What the editor opens with. */
 export const documentEditText = (docId: number) =>

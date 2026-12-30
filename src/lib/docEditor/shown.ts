@@ -10,13 +10,16 @@
 
 import { useSyncExternalStore } from "react";
 
-import { answerQuit, documentEditText } from "../ipc";
-import type { Document } from "../types";
-import type { DocumentSession, ElsewhereFile } from "./session";
+import { allowConnectedEditing, answerQuit, documentEditPolicy, documentEditText } from "../ipc";
+import type { Document, DocumentElsewhere } from "../types";
+import type { DocumentSession } from "./session";
 
 export type EditorShown =
   | { state: "closed" }
-  | { state: "opening"; title: string }
+  /** `waiting` says what for, when it is more than a moment. */
+  | { state: "opening"; title: string; waiting?: string }
+  /** PM may only read the account this one is in: the first Edit asks for more. */
+  | { state: "asking"; title: string; home: DocumentElsewhere["home"]; doc: Document }
   | { state: "failed"; title: string; message: string }
   | { state: "open"; session: DocumentSession };
 
@@ -44,10 +47,14 @@ export function useEditorShown(): EditorShown {
 }
 
 /** Open the editor. Does nothing while another document is open: it may hold unsaved text. */
-async function open(title: string, make: () => Promise<EditorShown>): Promise<void> {
+async function open(
+  title: string,
+  make: () => Promise<EditorShown>,
+  waiting?: string,
+): Promise<void> {
   if (shown.state === "open" || shown.state === "opening") return;
   const mine = ++asked;
-  show({ state: "opening", title });
+  show({ state: "opening", title, waiting });
   let next: EditorShown;
   try {
     next = await make();
@@ -62,7 +69,40 @@ async function open(title: string, make: () => Promise<EditorShown>): Promise<vo
 
 const place = (project: string) => (project === "Unsorted" ? "" : project);
 
+/** Who has to let PM change the file. */
+export const providerOf = (home: DocumentElsewhere["home"]): string =>
+  home === "one_drive" ? "Microsoft" : "Google";
+
+const openConnected = async (doc: Document): Promise<EditorShown> => {
+  const connected = await import("./connected");
+  return { state: "open", session: await connected.openConnected(doc) };
+};
+
+/** The yes to `asking`: the provider's own page opens in the browser, and the document after it. */
+export function allowEditing(): Promise<void> {
+  if (shown.state !== "asking") return Promise.resolve();
+  const { doc, home } = shown;
+  return open(
+    doc.title,
+    async () => {
+      await allowConnectedEditing(doc.id);
+      return openConnected(doc);
+    },
+    `Waiting for ${providerOf(home)}. Its page has opened in your browser.`,
+  );
+}
+
+function editThere(doc: Document): Promise<void> {
+  return open(doc.title, async () => {
+    const { elsewhere, reason } = await documentEditPolicy(doc.id);
+    if (!elsewhere) return { state: "failed", title: doc.title, message: reason };
+    if (elsewhere.allowed) return openConnected(doc);
+    return { state: "asking", title: doc.title, home: elsewhere.home, doc };
+  });
+}
+
 export function editDocument(doc: Document): Promise<void> {
+  if (doc.source_type === "index_only") return editThere(doc);
   return open(doc.title, async () => {
     const [edit, { DocumentSession }] = await Promise.all([
       documentEditText(doc.id),
@@ -71,14 +111,6 @@ export function editDocument(doc: Document): Promise<void> {
     return edit.body == null
       ? { state: "failed", title: edit.title, message: edit.policy.reason }
       : { state: "open", session: DocumentSession.of(edit, place(doc.project), doc) };
-  });
-}
-
-/** A file that lives elsewhere, once its reader has made a page of it. */
-export function editElsewhere(title: string, read: () => Promise<ElsewhereFile>): Promise<void> {
-  return open(title, async () => {
-    const [file, { DocumentSession }] = await Promise.all([read(), import("./session")]);
-    return { state: "open", session: DocumentSession.elsewhere(file) };
   });
 }
 

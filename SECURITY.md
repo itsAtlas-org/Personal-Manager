@@ -53,7 +53,9 @@ you press its button or shortcut and shows it while it is open, and doesn't save
 record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
 it is written down), what you say into
 PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
-cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
+cloud accounts you connect (Google Drive, Google Sheets, OneDrive), which PM changes in one case only:
+you open a document from there for editing, allow it for that account when PM asks, and press Save (Google's
+Docs API, `docs.googleapis.com`, joins the hosts then), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
 which stays when you stop using the folder and which you can delete once no PM backs up there,
@@ -84,7 +86,11 @@ Google account with that on holds a token that can change and permanently delete
 its address book, not only the ones PM made. Turning sending off or stopping syncing stops PM
 using it at once but doesn't narrow what Google granted, which is removed only when nothing else of
 PM's (Calendar, Google Drive, backups) uses that account, or when you remove PM at
-myaccount.google.com/permissions. At rest, the **SQLCipher store** (settings, search index) is encrypted with
+myaccount.google.com/permissions. **So does editing documents in Google Drive or OneDrive:** neither
+company offers a permission for the one file you edit, so an account you allowed it for holds a token that
+can change and delete every file it can reach. PM asks on your first Edit there and never at sign-in. It
+uses the token for the document you save and nothing else (`INVARIANTS.md` I-43), and disconnecting the
+account ends it in PM. At rest, the **SQLCipher store** (settings, search index) is encrypted with
 a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
 your content (project names, calendar ids, the cloud accounts you back up to, the Google account you

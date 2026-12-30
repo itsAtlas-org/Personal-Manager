@@ -756,14 +756,7 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
         AtSource::Local(path) => {
             // Opened or asked about, so it may be downloaded, whatever its folder says of the others. Before
             // the conversion, which one slow download would hold up for every other file.
-            if cloud_files::only_in_cloud(&path) {
-                cloud_files::download(&path).await.map_err(|_| {
-                    Error::Other(
-                        "This file is only in the cloud, and couldn't be downloaded just now."
-                            .into(),
-                    )
-                })?;
-            }
+            cloud_files::bring(&path).await?;
             let app2 = app.clone();
             let (markdown, _title) = spawn_blocking_result("local convert", move || {
                 app2.state::<AppState>().sidecar.convert(&path)

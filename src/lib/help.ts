@@ -575,7 +575,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-edit": {
     title: "Edit",
-    body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. Files in Google Drive, OneDrive or watched folders are edited there.",
+    body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. A Word file, Google Doc or text file in Google Drive, OneDrive or a watched folder is changed in that place itself, when you press Save. The first time, Google or Microsoft asks if PM may change your files.",
   },
   "document-view": {
     title: "How the document is shown",
@@ -587,7 +587,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor": {
     title: "The document",
-    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. What you don't touch is saved exactly as it was.",
   },
   "document-editor-title": {
     title: "Title, project and dates",
@@ -600,6 +600,10 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-find": {
     title: "Find and replace",
     body: "Shows every place the words are in this document. Enter goes to the next, Shift+Enter to the one before. Replace changes the one you are on, Replace all every one; Undo takes it back. Ctrl+F (⌘F) opens this, Escape closes it.",
+  },
+  "document-editor-zoom": {
+    title: "Zoom",
+    body: "Shows the text larger or smaller: − and +, Ctrl (⌘) with + or −, Ctrl (⌘) and scroll, or a pinch on a trackpad. Press the number, or Ctrl+0 (⌘0), for 100%. It changes only how you see the document, not the document.",
   },
   "document-editor-markdown": {
     title: "Markdown",
