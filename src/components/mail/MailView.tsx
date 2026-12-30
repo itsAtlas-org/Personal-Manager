@@ -308,14 +308,17 @@ export function MailView({
       .catch((e) => setOpenError(String(e)))
       .finally(() => onAsked?.());
   });
+  function leadTo(id: number) {
+    setWhom(null);
+    writing.show(null);
+    void open(id);
+  }
   const ledTo = useRef<number | null>(null);
   useEffect(() => {
     if (show === null) ledTo.current = null;
     if (show === null || !linked || ledTo.current === show) return;
     ledTo.current = show;
-    setWhom(null);
-    writing.show(null);
-    void open(show);
+    leadTo(show);
     onShown?.();
   });
   useEffect(() => {
