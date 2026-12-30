@@ -2111,9 +2111,10 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   Outlook account not yet.
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
-  that of the label the person has open, in one step; the mail stays in All mail. PM never puts a mail in the
-  bin or among the spam, nor takes it out, and never renames or deletes a label. If Google refuses a change,
-  filing is off until the person turns it on again.
+  that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take
+  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail in the bin or among the
+  spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
+  the person turns it on again.
 - **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
