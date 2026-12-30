@@ -203,7 +203,13 @@ describe("RsvpControl", () => {
     expect(status().textContent).toBe("Google is busy right now. Reply again in a moment.");
     expect(status().className).toContain("text-st-look");
     expect(pressed()).toEqual(["Yes"]);
-    expect(writes.noteReply).toHaveBeenCalledWith("Standup", busy, "no", null);
+    expect(writes.noteReply).toHaveBeenCalledWith(
+      "Standup",
+      busy,
+      "no",
+      null,
+      expect.any(Function),
+    );
     // A refusal's tone is an error's.
     cleanup();
     const refused: WriteOutcome = { outcome: "read_only", reason: "not_invited" };
@@ -266,7 +272,13 @@ describe("RsvpControl", () => {
     const failed: WriteOutcome = { outcome: "unconfirmed" };
     await act(async () => answers[0](failed));
     expect(writes.noteReply).toHaveBeenCalledTimes(1);
-    expect(writes.noteReply).toHaveBeenCalledWith("Standup", failed, "no", null);
+    expect(writes.noteReply).toHaveBeenCalledWith(
+      "Standup",
+      failed,
+      "no",
+      null,
+      expect.any(Function),
+    );
     // And one that went: said there too, since its line has gone.
     const second = later();
     const again = control({ current: "yes", repeating: true, onReply: second.onReply });
@@ -274,7 +286,13 @@ describe("RsvpControl", () => {
     fireEvent.click(button("All events"));
     again.view.unmount();
     await act(async () => second.answers[0](SAVED));
-    expect(writes.noteReply).toHaveBeenLastCalledWith("Standup", SAVED, "maybe", "all");
+    expect(writes.noteReply).toHaveBeenLastCalledWith(
+      "Standup",
+      SAVED,
+      "maybe",
+      "all",
+      expect.any(Function),
+    );
   });
 
   // C14 critique C1-L5: a reload with Google's copy, or a change made in Google, wins.

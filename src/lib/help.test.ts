@@ -147,7 +147,10 @@ describe("the Local AI tab's help", () => {
 
 /** The calendar's help entries (#884, C20b): the tab's, its editing switch's, and every part's. */
 const CALENDAR_HELP = Object.keys(HELP).filter(
-  (id) => id.startsWith("calendar-") || id === "nav-calendar" || id === "settings-calendar-editing",
+  (id) =>
+    id.startsWith("calendar-") ||
+    id === "nav-calendar" ||
+    id.startsWith("settings-calendar-editing"),
 );
 
 // The calendar's drag (#884, PR C): help and What's New say what it does, not more.
@@ -317,7 +320,7 @@ describe("the calendar's help", () => {
     // Remove, where the button is and where its question is, each saying who hears of it.
     for (const id of ["calendar-event", "calendar-delete"]) {
       expect(HELP[id].body, id).toMatch(/off your calendar \(a repeating one, all of it\)/);
-      expect(HELP[id].body, id).toMatch(/Google tells the organiser you declined/);
+      expect(HELP[id].body, id).toMatch(/organiser (you|is told you) declined/);
     }
     // Its buttons have their own help (`calendar-description-format`, on the toolbar).
     expect(HELP["calendar-editor"].body).toMatch(/format the description with its buttons \(hover/);
@@ -325,7 +328,7 @@ describe("the calendar's help", () => {
     expect(HELP["calendar-editor"].body).toMatch(/organiser's unless they let guests change it/);
     expect(HELP["calendar-new-event"].body).toMatch(/full editor.*quick box/);
     // A task made in the quick box: where it lives, and where its project and deadline are set.
-    expect(HELP["calendar-new-task"].body).toMatch(/never goes to Google/);
+    expect(HELP["calendar-new-task"].body).toMatch(/never goes to a calendar account/);
     expect(HELP["calendar-new-task"].body).toMatch(/More options opens the task editor/);
     // The top bar: the same five things in every view, with what differs inside Options and behind
     // the add button's arrow. Each entry names the control as it is labelled.

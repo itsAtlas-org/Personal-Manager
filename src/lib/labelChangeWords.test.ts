@@ -54,6 +54,15 @@ describe("alsoRenamedWords", () => {
     ]);
   });
 
+  it("says an Outlook category keeps its name for good, since PM only reads it", () => {
+    const accounts = [lists("microsoft", 2, false), lists("icloud", 1, false)];
+    expect(alsoRenamedWords(says({ labels: 2, accounts }), null)).toEqual([
+      "This also renames 1 label below it.",
+      "1 list in iCloud Contacts keeps its old name until PM sends changes there.",
+      "2 categories in Outlook Contacts keep their old names.",
+    ]);
+  });
+
   it("says what stays as it is while PM isn't sending", () => {
     const accounts = [lists("google", 2), lists("icloud", 2, false)];
     expect(alsoRenamedWords(says({ labels: 2, accounts }), both)).toEqual([

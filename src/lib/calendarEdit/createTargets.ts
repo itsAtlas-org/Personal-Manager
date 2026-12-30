@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Where a new event can go (#884, C10), as pure functions over the calendar overview. A calendar
-// takes one when it's a Google calendar PM syncs, its account has editing on, and its role lets you
+// takes one when it's a Google or Outlook calendar PM syncs, its account has editing on, and its role lets you
 // add events: the same rule the backend's gate applies before anything is sent, and the one the
 // calendar uses for Edit and Delete. Hidden calendars stay on offer (hiding is only what the
 // calendar shows); the editor says so before and after the save.
@@ -11,6 +11,7 @@ import type { Calendar, CalendarAccount, CalendarOverview, EditingStatus } from 
 import { DEFAULT_LENGTH_MS, type GuestDraft, WRITABLE_ROLES } from "./eventDraft";
 import type { CreatedWhere } from "./editReasons";
 import { changeNotice, sameAddress } from "./guests";
+import { isEditableProvider } from "./serviceWords";
 import { settingsPlace } from "./settingsPlace";
 
 /** A calendar a new event may go to, with its account. */
@@ -25,16 +26,16 @@ export interface CreateTargets {
   /** By account, in the overview's account order; each account's calendars primary first, then by
    *  name. Accounts with none to offer are left out. */
   groups: { account: CalendarAccount; targets: CreateTarget[] }[];
-  /** Google accounts whose calendars aren't offered because editing isn't on, with their status. */
+  /** Accounts whose calendars aren't offered because editing isn't on, with their status. */
   off: { account: CalendarAccount; status: EditingStatus }[];
 }
 
-/** Every calendar a new event may go to, and the Google accounts that have editing off. */
+/** Every calendar a new event may go to, and the accounts that have editing off. */
 export function createTargets(overview: CalendarOverview): CreateTargets {
   const groups: CreateTargets["groups"] = [];
   const off: CreateTargets["off"] = [];
   for (const account of overview.accounts) {
-    if (account.provider !== "google") continue;
+    if (!isEditableProvider(account.provider)) continue;
     const status = overview.editing[account.id] ?? "off";
     if (status !== "on") {
       off.push({ account, status });
@@ -44,7 +45,7 @@ export function createTargets(overview: CalendarOverview): CreateTargets {
       .filter(
         (c) =>
           c.source_id === account.id &&
-          c.provider === "google" &&
+          c.provider === account.provider &&
           c.selected &&
           c.access_role !== null &&
           WRITABLE_ROLES.includes(c.access_role),
@@ -60,17 +61,21 @@ export function createTargets(overview: CalendarOverview): CreateTargets {
   return { groups, off };
 }
 
-/** Why no new event can be made, for whatever offers one in the top bar (only once a Google account is
- *  connected), or null when a calendar can take one. With editing on somewhere, none of its
+/** Why no new event can be made, for whatever offers one in the top bar (only once an account PM can edit
+ *  is connected), or null when a calendar can take one. With editing on somewhere, none of its
  *  calendars can; with it on nowhere, the way out is the switch in Settings. */
 export function createReasonFor(overview: CalendarOverview, t: CreateTargets): string | null {
   if (t.groups.length > 0) return null;
   const editingOn = overview.accounts.some(
-    (a) => a.provider === "google" && overview.editing[a.id] === "on",
+    (a) => isEditableProvider(a.provider) && overview.editing[a.id] === "on",
   );
+  const google = overview.accounts.some((a) => a.provider === "google");
+  const outlook = overview.accounts.some((a) => a.provider === "microsoft");
+  const account =
+    google && outlook ? "an account" : outlook ? "an Outlook account" : "a Google account";
   return editingOn
     ? "None of your calendars can take new events."
-    : `Turn on editing for a Google account in ${settingsPlace("Connectors")} to create events.`;
+    : `Turn on editing for ${account} in ${settingsPlace("Connectors")} to create events.`;
 }
 
 /** Where a new event starts: the calendar last created in (`lastId`), while it can still take one;

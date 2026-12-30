@@ -697,6 +697,12 @@ pub enum SeriesRefusal {
     /// One year of a birthday, moved on its own in Google, put back on its day: "All events" has
     /// nothing to move and "This event" won't change one year, so only Google Calendar can.
     SpecialYearAlone,
+    /// "This and following" past an Outlook series' first occurrence.
+    FollowingOnOutlook,
+    /// A new time or repeat for an Outlook series with occurrences changed or removed on their own.
+    OwnChangesOnOutlook,
+    /// The same, where PM couldn't read whether there are any.
+    OwnChangesUnread,
     /// A birthday deleted for one year, or from one year on: it goes for every year at once (C20
     /// §5.4).
     SpecialDeleteEveryYear,
@@ -918,6 +924,21 @@ impl fmt::Display for SeriesRefusal {
                 f,
                 "This year was moved on its own, and PM can't put one year back on its day. Change \
                  it in Google Calendar."
+            ),
+            SeriesRefusal::FollowingOnOutlook => write!(
+                f,
+                "PM can't change an Outlook event from one occurrence on yet. Change this one or all \
+                 of them, or do it in Outlook."
+            ),
+            SeriesRefusal::OwnChangesOnOutlook => write!(
+                f,
+                "Some occurrences of this event were changed or removed on their own, and Outlook \
+                 could undo that. Change every occurrence's time or repeat in Outlook."
+            ),
+            SeriesRefusal::OwnChangesUnread => write!(
+                f,
+                "PM couldn't check whether occurrences of this event were changed on their own. Try \
+                 again in a moment."
             ),
             SeriesRefusal::SpecialDeleteEveryYear => write!(
                 f,

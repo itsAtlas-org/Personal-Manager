@@ -9,10 +9,16 @@
 // itself: the caller saves with the answer.
 
 import { useRef, useState } from "react";
-import { notifyOf, notifyQuestion, type NotifyKind } from "../../../lib/calendarEdit/guests";
+import {
+  notifyOf,
+  notifyQuestion,
+  outlookTells,
+  type NotifyKind,
+} from "../../../lib/calendarEdit/guests";
 import type { GuestNotice, Notify } from "../../../lib/types";
 import { Callout, ConfirmDialog } from "../../ui";
 import { NotifyChoice } from "./NotifyChoice";
+import { useService } from "./service";
 
 interface Props {
   notice: GuestNotice;
@@ -43,13 +49,14 @@ export function NotifyPrompt({
   onSend,
   onBack,
 }: Props) {
+  const { outlook, say } = useService();
   const [value, setValue] = useState<Notify | null>(null);
   // Once: a second press before the caller closes it sends nothing (C12 critique C1).
   const sent = useRef(false);
   return (
     <ConfirmDialog
       open
-      title={notifyQuestion(notice, kind)}
+      title={outlook ? outlookTells(notice, kind) : notifyQuestion(notice, kind)}
       cancelLabel="Back"
       confirmLabel={CONFIRM[kind]}
       danger={kind === "delete"}
@@ -67,10 +74,13 @@ export function NotifyPrompt({
           this can be the first question. */}
       {again && (
         <Callout tone="warning" size="md" className="mt-1">
-          {againText ?? "PM checked with Google before saving, and these are the numbers it found."}
+          {say(
+            againText ??
+              "PM checked with Google before saving, and these are the numbers it found.",
+          )}
         </Callout>
       )}
-      {note && <p className="mt-1 text-xs leading-relaxed text-ink3">{note}</p>}
+      {note && <p className="mt-1 text-xs leading-relaxed text-ink3">{say(note)}</p>}
       <NotifyChoice
         notice={notice}
         kind={kind}

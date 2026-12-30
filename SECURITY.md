@@ -30,7 +30,10 @@ app-specific password you made for PM, and, only if you turn on sending changes 
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
 what you press: a mail moved to a folder, a folder made),
+a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
+`graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
+the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -168,6 +171,14 @@ sign-in could read all of that account's mail, password-reset links included. It
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
 
+**Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
+mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
+signed in). PM only ever asks: it sends Microsoft Graph nothing but reads, and refuses to follow a link to any
+other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+`microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
+is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
+access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
+
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks
 Google's userinfo endpoint which account signed in before anything is saved (PM reads only the
@@ -252,6 +263,13 @@ restored or joined vault shows Reconnect. Contacts are third parties' personal d
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
 
+**Outlook contacts.** Linking a Microsoft account for People asks Microsoft for `Contacts.Read`, in a sign-in
+of its own apart from OneDrive's and Outlook Calendar's, so PM can read that account's contacts and can't change
+one. The sign-in is kept only in your keychain, as `microsoft_oauth_token_contacts::<email>`, never in the
+database, a backup or a log, and a reply's body never reaches an error message or a log. Microsoft has no call
+that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
+Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
+(INVARIANTS.md I-40).
 **Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
 and leaves a mail you read in PM unread at Apple. A Gmail mailbox PM can't
 change at all. An iCloud one changes only when you press it in the Mail tab: PM

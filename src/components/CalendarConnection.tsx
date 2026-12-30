@@ -9,7 +9,9 @@ import {
   disconnectGoogleCalendarAccount,
   disconnectOutlookCalendar,
   enableCalendarEditing,
+  enableOutlookEditing,
   setCalendarEditingPaused,
+  setOutlookEditingPaused,
   syncCalendar,
 } from "../lib/ipc";
 import { calendarApiDisabled } from "../lib/calendarApiDisabled";
@@ -26,6 +28,7 @@ import { editingTurnedOff } from "../lib/calendarEditing";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
+import { MICROSOFT_APPS } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
@@ -36,7 +39,6 @@ import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
 /** Microsoft's app-access management page. Microsoft has no programmatic token revocation (unlike
  *  Google's RFC-7009 revoke), so disconnecting can only forget the local token — fully removing PM's
  *  access is done by the user here (L-3). */
-const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 
 /** The two OAuth calendar providers. Apple's calendars come through the Apple account block
  *  ({@link "./AppleCalendarPart"}), or a public link ({@link "./IcsFeedSubscription"}). */
@@ -55,6 +57,14 @@ const PROVIDER_META: Record<
     disconnect: (email: string) => Promise<GoogleDisconnect | void>;
     /** What the disconnect confirmation says happens to the sign-in. */
     disconnectNote: string;
+    /** Who asks for the permission to change events. */
+    asks: string;
+    /** The switch's own help. */
+    editingHelp: string;
+    enable: (email: string) => Promise<EditingStatus>;
+    pause: (email: string, paused: boolean) => Promise<EditingStatus>;
+    /** Said when the sign-in came back without that permission. */
+    declined: (email: string) => string;
   }
 > = {
   google: {
@@ -66,24 +76,35 @@ const PROVIDER_META: Record<
     disconnect: disconnectGoogleCalendarAccount,
     disconnectNote:
       "If Google Drive or backups still use this account, PM keeps Google's permission for them (and the account's own sign-in client, if it has one) and tells you so; if you turned on editing, that permission still covers changing this calendar's events. Otherwise PM also asks Google to remove its access.",
+    asks: "Google",
+    editingHelp: "settings-calendar-editing",
+    enable: enableCalendarEditing,
+    pause: setCalendarEditingPaused,
+    declined: (email) =>
+      `Google didn't give PM permission to change events (that box was left unticked), so ${email} stays read-only.`,
   },
   microsoft: {
     label: "Outlook Calendar",
     sign_in: "Microsoft sign-in",
     blurb:
-      "Shows your Microsoft 365 or Outlook calendars in PM, read-only. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. You can connect more than one account, and each is independent.",
+      "Shows your Microsoft 365 or Outlook calendars in PM. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
     connect: connectOutlookCalendar,
     disconnect: disconnectOutlookCalendar,
     disconnectNote:
       "Your saved credentials are kept, so you can reconnect without re-entering them.",
+    asks: "Microsoft",
+    editingHelp: "settings-calendar-editing-microsoft",
+    enable: enableOutlookEditing,
+    pause: setOutlookEditingPaused,
+    declined: (email) =>
+      `Microsoft didn't give PM permission to change events, so ${email} stays read-only. A work or school account may need its administrator to allow it.`,
   },
 };
 
 /**
  * **Calendar connection** (OAuth) — the per-provider account + calendar manager under the
  * Connectors tab's Google / Microsoft groups. Google Calendar and Outlook are near-identical (the only
- * differences are the connect/disconnect commands, a few labels, and Google's per-account editing
- * switch), so one provider-parameterised component serves both rather than two duplicated files.
+ * differences are the commands and a few labels), so one provider-parameterised component serves both rather than two duplicated files.
  *
  * The shared, provider-level BYO OAuth client is set up once at the group level (see
  * {@link "./ConnectorsSettings"}). Once it's configured, this offers Connect → browser, a per-account
@@ -153,7 +174,7 @@ export function CalendarConnection({
     const editingBefore = overview?.editing ?? {};
     const fresh = await refresh();
     const n = await syncCalendar().catch(() => 0);
-    // Connecting again asks Google for reading only, which turns editing off on that account. Say so,
+    // Connecting again asks for reading only, which turns editing off on that account. Say so,
     // or editing would just quietly be gone.
     const turnedOff = editingTurnedOff(editingBefore, fresh?.editing ?? {})
       .map((id) => fresh?.accounts.find((a) => a.id === id)?.email)
@@ -161,7 +182,7 @@ export function CalendarConnection({
     setNote(
       `Connected. Synced ${n} event${n === 1 ? "" : "s"}.` +
         (turnedOff.length > 0
-          ? ` Editing is now off for ${turnedOff.join(", ")}, because connecting again only asks Google for reading. Turn it back on under the account.`
+          ? ` Editing is now off for ${turnedOff.join(", ")}, because connecting again only asks ${meta.asks} for reading. Turn it back on under the account.`
           : ""),
     );
     await refresh();
@@ -191,22 +212,18 @@ export function CalendarConnection({
     });
 
   // Google asks for both permissions; leaving "change events" unticked keeps the account read-only.
-  // The busy label names the account, so only its own button says "Waiting for Google…".
+  // The busy label names the account, so only its own button says it is waiting.
   const enableEditing = (email: string) =>
     run(`editing:${email}`, async () => {
-      const status = await enableCalendarEditing(email);
-      setNote(
-        status === "on"
-          ? `Editing is on for ${email}.`
-          : `Google didn't give PM permission to change events (that box was left unticked), so ${email} stays read-only.`,
-      );
+      const status = await meta.enable(email);
+      setNote(status === "on" ? `Editing is on for ${email}.` : meta.declined(email));
       await refresh();
     });
 
-  // Switching off is PM's alone: Google keeps the permission, so switching back needs no sign-in.
+  // Switching off is PM's alone: the service keeps the permission, so switching back needs no sign-in.
   const pauseEditing = (email: string, paused: boolean) =>
     run(`pause:${email}`, async () => {
-      await setCalendarEditingPaused(email, paused);
+      await meta.pause(email, paused);
       await refresh();
     });
 
@@ -234,7 +251,7 @@ export function CalendarConnection({
     accounts.some((a) => a.state === "unreachable") ? "A calendar account is unreachable" : null,
     accounts.some((a) => a.state === "error") ? "A calendar sync didn’t finish" : null,
     accounts.some((a) => overview?.editing[a.id] === "needs_consent")
-      ? "Calendar editing needs Google’s permission again"
+      ? `Calendar editing needs ${meta.asks}’s permission again`
       : null,
     error ? "Calendar has an error" : null,
   ].filter(Boolean);
@@ -318,9 +335,11 @@ export function CalendarConnection({
                     onSetKind={setKind}
                     onDisconnect={() => setConfirmEmail(a.email)}
                   />
-                  {provider === "google" && a.email != null && (
+                  {a.email != null && (
                     <EditingControl
                       email={a.email}
+                      asks={meta.asks}
+                      help={meta.editingHelp}
                       status={overview.editing[a.id] ?? "off"}
                       busy={busy}
                       onEnable={enableEditing}
@@ -377,7 +396,7 @@ export function CalendarConnection({
           Disconnecting only forgets PM&rsquo;s access on this device, because Microsoft
           doesn&rsquo;t let an app remove its own. To remove it fully, manage app access at{" "}
           <a
-            href={MICROSOFT_APPS_URL}
+            href={MICROSOFT_APPS.personal}
             target="_blank"
             rel="noreferrer"
             className="underline hover:text-ink2"
@@ -536,56 +555,62 @@ function AccountBlock({
   );
 }
 
-/** What each editing status says, and the one action it offers. */
-const EDITING_COPY: Record<
-  EditingStatus,
-  { text: string; action: string; enable: boolean; paused?: boolean }
-> = {
+/** What each editing status says, and the one action it offers. `asks`: Google or Microsoft. */
+const editingCopy = (
+  asks: string,
+): Record<EditingStatus, { text: string; action: string; enable: boolean; paused?: boolean }> => ({
   off: {
-    text: "Read-only. Turn on editing to create, change and delete this account’s events from PM. Google asks you to allow two things: leave both ticked.",
+    text: `Read-only. Turn on editing to create, change and delete this account’s events from PM. ${
+      asks === "Google"
+        ? "Google asks you to allow two things: leave both ticked."
+        : "Microsoft asks you to allow it, and a work or school account may need its administrator’s yes."
+    }`,
     action: "Turn on editing…",
     enable: true,
   },
   on: {
-    text: "Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.",
+    text: `Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.${
+      asks === "Google" ? "" : " Outlook emails guests about every change to a meeting."
+    }`,
     action: "Turn off editing",
     enable: false,
     paused: true,
   },
   paused: {
-    text: "Editing is off in PM. Google still allows it, so turning it back on doesn’t ask you to sign in.",
+    text: `Editing is off in PM. ${asks} still allows it, so turning it back on doesn’t ask you to sign in.`,
     action: "Turn editing back on",
     enable: false,
     paused: false,
   },
   needs_consent: {
-    text: "Editing is turned on, but Google no longer gives PM permission to change this account’s events.",
-    action: "Ask Google again…",
+    text: `Editing is turned on, but ${asks} no longer gives PM permission to change this account’s events.`,
+    action: `Ask ${asks} again…`,
     enable: true,
   },
-};
+});
 
-/** One Google account's editing switch (#884). Off until the user turns it on through Google's
- *  consent; once on, switching it off and back is PM's alone, with no sign-in. */
+/** One account's editing switch (#884). Off until the user turns it on through Google's or
+ *  Microsoft's consent; once on, switching it off and back is PM's alone, with no sign-in. */
 function EditingControl({
   email,
+  asks,
+  help,
   status,
   busy,
   onEnable,
   onPause,
 }: {
   email: string;
+  asks: string;
+  help: string;
   status: EditingStatus;
   busy: string | null;
   onEnable: (email: string) => void;
   onPause: (email: string, paused: boolean) => void;
 }) {
-  const copy = EDITING_COPY[status];
+  const copy = editingCopy(asks)[status];
   return (
-    <div
-      className="mt-1.5 flex items-start justify-between gap-2"
-      data-help="settings-calendar-editing"
-    >
+    <div className="mt-1.5 flex items-start justify-between gap-2" data-help={help}>
       <p className={`min-w-0 text-xs ${status === "on" ? "text-ink3" : "text-ink4"}`}>
         {copy.text}
       </p>
@@ -596,7 +621,7 @@ function EditingControl({
         className="shrink-0"
         onClick={() => (copy.enable ? onEnable(email) : onPause(email, copy.paused ?? false))}
       >
-        {busy === `editing:${email}` ? "Waiting for Google…" : copy.action}
+        {busy === `editing:${email}` ? `Waiting for ${asks}…` : copy.action}
       </Button>
     </div>
   );

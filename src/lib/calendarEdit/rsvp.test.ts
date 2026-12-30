@@ -233,23 +233,23 @@ describe("the copies a reply can come from (C14b)", () => {
     ]);
   });
 
-  it("leaves out a copy the list can't answer, a hidden one, one with editing off, and Outlook's", () => {
+  it("leaves out a copy the list can't answer, a hidden one, one with editing off, and a feed's", () => {
     const shown = row({});
     const rows = [
       shown,
       row({ id: "e2", calendar_id: "work", can_respond: false }),
       row({ id: "e3", calendar_id: "team" }),
-      row({ id: "e4", calendar_id: "outlook" }),
+      row({ id: "e4", calendar_id: "feed" }),
       row({ id: "e5", calendar_id: "gone" }),
     ];
-    const outlook = calendar("outlook", { provider: "microsoft" });
-    const offered = replyCopies(rows, shown, [...calendars, outlook], (c) => c.id !== "team");
+    const feed = calendar("feed", { provider: "other" });
+    const offered = replyCopies(rows, shown, [...calendars, feed], (c) => c.id !== "team");
     expect(ids(offered)).toEqual([["e1", null]]);
     // Nothing answerable, nothing offered.
     expect(replyCopies(rows, shown, calendars, () => false)).toEqual([]);
   });
 
-  it("says which account a reply goes out as only when there's more than one Google account", () => {
+  it("says which account a reply goes out as only when there's more than one account that can", () => {
     const account = (id: string, email: string | null, provider = "google"): CalendarAccount => ({
       id,
       provider,
@@ -259,9 +259,11 @@ describe("the copies a reply can come from (C14b)", () => {
       last_synced_at: null,
     });
     const home = account("gcal:me", "me@home.org");
-    const outlook = account("gcal:work", "me@work.org", "microsoft");
-    // One Google account (an Outlook one beside it doesn't count): nobody else it could be.
-    expect(replyingAs([home, outlook], me)).toBeNull();
+    // One account PM can reply from (a feed beside it doesn't count): nobody else it could be.
+    expect(replyingAs([home, account("ics:abc", null, "other")], me)).toBeNull();
+    expect(replyingAs([home, account("outlook:me@z.org", "me@z.org", "microsoft")], me)).toBe(
+      "me@home.org",
+    );
     const work = account("gcal:work", "me@work.org");
     expect(replyingAs([home, work], me)).toBe("me@home.org");
     expect(replyingAs([home, work], calendar("work"))).toBe("me@work.org");

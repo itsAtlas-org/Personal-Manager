@@ -299,7 +299,7 @@ describe("App's way in", () => {
     expect(app).toMatch(/onEditList=\{\(\) => openSettings\("ai", "sec-ai-route-chat"\)\}/);
     // People's way into Contacts unfolds the provider's group, then opens on the anchor given.
     expect(app).toMatch(
-      /onOpenContactsSettings=\{\(anchor\) => \{[\s\S]*?anchor === CONNECTOR_ANCHORS\.appleContacts \? "Apple" : "Google";\s*writeFold\(connectorFoldKey\(group\), true\);\s*openSettings\("connectors", anchor\);\s*\}\}/,
+      /onOpenContactsSettings=\{\(anchor\) => \{[\s\S]*?anchor === CONNECTOR_ANCHORS\.appleContacts\s*\? "Apple"\s*: anchor === CONNECTOR_ANCHORS\.outlookContacts \|\|\s*anchor === CONNECTOR_ANCHORS\.microsoft\s*\? "Microsoft"\s*: "Google";\s*writeFold\(connectorFoldKey\(group\), true\);\s*openSettings\("connectors", anchor\);\s*\}\}/,
     );
   });
 

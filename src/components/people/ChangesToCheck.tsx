@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Changes to check (N)": everything a linked address book (Google Contacts, iCloud) left for the
+// "Changes to check (N)": everything a linked address book (Google Contacts, iCloud, Outlook) left for the
 // user to decide (spec 7.3, 7.4, 7.5). On the People tab it lists them all; on a person's record,
 // that person's. Nothing resolves silently, however old: a field both sides changed (Keep PM's, use
 // theirs, and Keep both for a whole item), a contact deleted there (Keep in PM only, Move to Trash,
@@ -36,7 +36,7 @@ import {
   turnOnWords,
   type SendGate,
 } from "../../lib/contactsWords";
-import { contactsBookName, providerName } from "../../lib/contactsProvider";
+import { canSendTo, contactsBookName, providerName } from "../../lib/contactsProvider";
 import { formatDateFull } from "../../lib/format";
 import { errorWords } from "../../lib/people";
 import type {
@@ -550,15 +550,18 @@ export function DeletedRow({
         >
           Move to Trash
         </Button>
-        <Button
-          variant="secondary"
-          size="xs"
-          disabled={busy || gate !== "open"}
-          onClick={() => onAnswer("add_back")}
-        >
-          {`Add back to ${providerName(provider)}`}
-        </Button>
-        {gate !== "open" && (
+        {/* PM can't add anybody to an account it only reads. */}
+        {canSendTo(provider) && (
+          <Button
+            variant="secondary"
+            size="xs"
+            disabled={busy || gate !== "open"}
+            onClick={() => onAnswer("add_back")}
+          >
+            {`Add back to ${providerName(provider)}`}
+          </Button>
+        )}
+        {canSendTo(provider) && gate !== "open" && (
           <span className="text-xs text-ink3">{`${turnOnWords(gate)} to add back`}</span>
         )}
       </div>
