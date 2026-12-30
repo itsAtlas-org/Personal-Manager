@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { filingFolders, guessWords, partyName, subjectWords } from "../../lib/mail";
 import type { MailAccount, MailReady, MailToFile } from "../../lib/types";
 import { Button } from "../ui";
+import { FolderName } from "./FolderName";
 import { FolderPick, type PickedFolder } from "./FolderPick";
 import { AccountDot } from "./MailBoxes";
 
@@ -101,7 +102,9 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
                 }}
                 onChange={() => tick(ids, on === 0)}
               />
-              <span className="min-w-0 truncate text-sm font-semibold text-ink">{g.name}</span>
+              <span className="min-w-0 text-sm font-semibold text-ink">
+                <FolderName name={g.name} />
+              </span>
               <span className="text-xs text-ink3">{ids.length}</span>
               {accounts.length > 1 && (
                 <span className="ml-auto flex min-w-0 items-center gap-1.5 text-xs text-ink3">
