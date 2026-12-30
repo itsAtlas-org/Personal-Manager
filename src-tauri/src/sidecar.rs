@@ -3480,6 +3480,7 @@ const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 6
 /// slow disk; if it hasn't answered by now the confinement has almost certainly broken the worker, so
 /// we fall open.
 #[cfg(any(
+    windows,
     target_os = "macos",
     all(
         target_os = "linux",
