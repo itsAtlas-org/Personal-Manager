@@ -33,7 +33,7 @@ the §4.1 taxonomy), project triage (a `projects` table: deadline / size / block
 files beside a chat whose retrieval is confined to that project); **5b**: the
 **command palette** (global quick-jump to any project, file, or conversation, plus
 nav destinations — frontend-only, reusing the existing list commands; Ctrl/Cmd+K).
-**Step 6** is done — **read-only calendar** (spec §8.6; editing for Google accounts is epic #884): two ways to connect — a
+**Step 6** is done — **read-only calendar** (spec §8.6; editing for Google, Outlook and iCloud accounts is epic #884): two ways to connect — a
 private **iCal feed URL** (the default; no sign-in, works under Google Advanced
 Protection) and **Google OAuth** (advanced; BYO "Desktop app" creds, loopback PKCE,
 tokens in the keychain). Both mirror upcoming events, show an Upcoming agenda on the
@@ -157,9 +157,16 @@ release remain the open post-v1 work.
     reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
     Markdown.
     `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
-    the user's work there, a day at a time. `commands/work_log.rs` reads it at the source about once an hour
-    while the assistant is on, and before a plan is made; PM remembers its lines by their words. Nothing in it
-    is one app's own, and each line is a source of its own (`W1`).
+    the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's
+    own, and each line is a source of its own (`W1`).
+    `assistant/watch.rs` holds the documents and folders the user asked PM to watch (#1513): `entries.rs` splits a
+    document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
+    touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
+    of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
+    Both are read at the source by one schedule, `commands/read_at_source.rs`, about once an hour while the
+    assistant is on and before a plan is made. Another document to read again and again joins it there, named by
+    `assistant/source.rs`'s key; don't write a second reader.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
     `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
@@ -260,10 +267,10 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
-    `calendar_write/` + `commands/calendar_edit.rs` (Google and Outlook event writes, fenced off from
+    `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
-    and `calendar_write/outlook/` translates Outlook events to it and changes back);
-    `outlook_editing.rs` (each Outlook account's editing choice); `windows_zones.rs` (Windows' names
+    and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it
+    and changes back); `outlook_editing.rs` and `icloud_editing.rs` (each account's editing choice); `windows_zones.rs` (Windows' names
     for time zones, as Outlook gives them); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
@@ -390,7 +397,11 @@ release remain the open post-v1 work.
     (migration v62 asks for it, the restore's `autoinstall::rearm_pinboard` asks again; I-36), and
     `overlay.rs` is what the Calendar draws for every mod that declares `calendar.overlay`, read from
     its stored rows without running it, a paused mod left out (the page's half is
-    `src/lib/calendarOverlays.ts`);
+    `src/lib/calendarOverlays.ts`); `focus.rs` is the same for the panel of every mod that declares
+    `focus.panel` (`src/lib/focusModPanels.ts`, `FocusModPanel.tsx`), and opens the address of a pressed
+    line itself; `focus/strip.rs` picks the line a day of a mod whose panel has the shape `strip` (the
+    quotes in `mods/atlas.quotes/` are the first), which is on top of Focus (`FocusStrip.tsx`,
+    `commands/focus_line.rs`) when PM has no pick of its own;
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never

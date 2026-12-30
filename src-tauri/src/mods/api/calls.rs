@@ -71,6 +71,17 @@ pub(super) fn overlays_changed<T>(value: T) -> Wrote<T> {
     }
 }
 
+/// A write that tells Focus to re-read the mods' panels.
+pub(super) fn focus_changed<T>(value: T) -> Wrote<T> {
+    Wrote {
+        value,
+        aftermath: Aftermath {
+            focus: true,
+            ..Aftermath::default()
+        },
+    }
+}
+
 /// Run `work` as a read, under the guard, then ask once more whether the call is current.
 pub(super) async fn read<H: Host, T: Send + 'static>(
     host: &H,

@@ -111,6 +111,7 @@ import type { Picked } from "../../../lib/calendarEdit/saveChoices";
 import { sayFor, type Say } from "../../../lib/calendarEdit/serviceWords";
 import { milestoneOverlayId, occurrenceKey } from "../../../lib/calendar-layout";
 import { formatDateOnly } from "../../../lib/format";
+import { keepSame } from "../../../lib/keepSame";
 import {
   ghostEvent,
   prunePending,
@@ -1542,7 +1543,11 @@ export function useMilestones(): {
     try {
       const rows = await listAllMilestones();
       if (!alive.current || mine !== latest.current) return;
-      milestonesRead = { rows, mark };
+      // The same rows keep the list there was (`keepSame`), as the calendar's other reads do.
+      const kept = keepSame(milestonesRead.rows, rows);
+      if (kept !== milestonesRead.rows || mark !== milestonesRead.mark) {
+        milestonesRead = { rows: kept, mark };
+      }
       setRead(milestonesRead);
     } catch {
       // Kept as they were.

@@ -39,6 +39,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::calendar::{self, CalendarEvent, CalendarFacts};
 use crate::calendar_editing::{self, EditingStatus};
+use crate::calendar_icloud::CALENDAR_ID_PREFIX;
 use crate::calendar_recur::expand;
 use crate::calendar_recur::lines::{self, Applied};
 use crate::calendar_recur::spec::{day_phrase, describe_lines, spec_of};
@@ -78,13 +79,14 @@ use crate::calendar_write::series::{
     later_part, original_of, parts_overlap, text_only, Exceptions, FreshEvent, LaterPart, Listing,
     Master, Parts, SeriesRefusal,
 };
-use crate::calendar_write::{is_outlook, plan, time, Provider};
+use crate::calendar_write::{is_outlook, plan, provider_of, time, Provider};
 use crate::error::{Error, Result};
 use crate::{briefing, event_projects, milestones, secrets, AppState};
 
 use super::shared::{require_calendar_window, resolve_zone};
 use super::vaults::require_vault_owner;
 
+mod icloud_events;
 mod outlook_io;
 mod service;
 
@@ -228,8 +230,8 @@ struct Target {
     facts: CalendarFacts,
 }
 
-/// Where a PM calendar lives at its service, from the DB alone: an iCal feed or an iCloud calendar
-/// comes back as `NotGoogle`, never a target.
+/// Where a PM calendar lives at its service, from the DB alone: an iCal feed comes back as
+/// `NotGoogle`, never a target.
 #[derive(Clone, Debug, PartialEq)]
 struct CalendarTarget {
     calendar_id: String,
@@ -246,7 +248,7 @@ struct CalendarTarget {
     name: String,
 }
 
-/// Resolve PM's calendar `calendar_id` to its Google or Outlook calendar. `missing`: the words for a calendar
+/// Resolve PM's calendar `calendar_id` to its Google, Outlook or iCloud calendar. `missing`: the words for a calendar
 /// that isn't in PM any more, each caller its own (an event's calendar, or the one chosen).
 fn resolve_calendar(
     conn: &Connection,
@@ -265,6 +267,10 @@ fn resolve_calendar(
         Provider::Outlook => {
             let here = resolve_zone(conn);
             (Service::Outlook { here }, "microsoft")
+        }
+        Provider::Icloud => {
+            let here = resolve_zone(conn);
+            (Service::Icloud { here }, "icloud")
         }
     };
     let remote_calendar = cal.remote_id.clone().unwrap_or_else(|| cal.id.clone());
@@ -287,12 +293,15 @@ fn resolve_calendar(
 }
 
 /// The service and account of a calendar PM can change events on: one read through an account PM signs
-/// in to, by its source's own name. `None` for a feed, whichever service it is tagged with, and for an
-/// iCloud calendar.
+/// in to, by its source's own name. `None` for a feed, whichever service it is tagged with.
 fn editable_account(cal: &calendar::Calendar) -> Option<(Provider, &str)> {
     match cal.provider.as_str() {
         "google" => Some((Provider::Google, cal.source_id.strip_prefix("gcal:")?)),
         "microsoft" => Some((Provider::Outlook, cal.source_id.strip_prefix("outlook:")?)),
+        "icloud" => Some((
+            Provider::Icloud,
+            cal.source_id.strip_prefix(CALENDAR_ID_PREFIX)?,
+        )),
         _ => None,
     }
 }
@@ -337,8 +346,8 @@ fn resolve_target(
 
 impl Target {
     /// Where its requests go, under its account's sign-in.
-    fn wire(&self) -> service::AccountWire {
-        self.service.wire(&self.email, &self.token_key)
+    fn wire<'a>(&self, app: &'a AppHandle) -> service::AccountWire<'a> {
+        self.service.wire(app, &self.email, &self.token_key)
     }
 
     /// Its account's stored editing choice.
@@ -352,6 +361,14 @@ impl Target {
     }
 }
 
+/// Whether anyone but the user is on a fresh copy: a guest, or its organiser.
+fn someone_else(fresh: &Value) -> bool {
+    let is_me = |who: &Value| who.get("self").and_then(Value::as_bool) == Some(true);
+    let guests = fresh.get("attendees").and_then(Value::as_array);
+    guests.is_some_and(|list| !list.iter().all(is_me))
+        || fresh.get("organizer").is_some_and(|host| !is_me(host))
+}
+
 /// The gate's facts from Google's fresh copy and the calendar's facts.
 fn facts_from_fresh<'a>(
     fresh: &'a Value,
@@ -360,11 +377,8 @@ fn facts_from_fresh<'a>(
 ) -> EditFacts<'a> {
     let text = |key: &str| fresh.get(key).and_then(Value::as_str);
     EditFacts {
-        provider: Some(if is_outlook(fresh) {
-            Provider::Outlook
-        } else {
-            Provider::Google
-        }),
+        provider: Some(provider_of(fresh)),
+        others: someone_else(fresh),
         editing,
         access_role: calendar.access_role.as_deref(),
         event_type: text("eventType"),
@@ -425,6 +439,7 @@ fn turned_series(fresh: &Value) -> bool {
 fn facts_from_row<'a>(row: &'a CalendarEvent, calendar: &'a calendar::Calendar) -> EditFacts<'a> {
     EditFacts {
         provider: editable_account(calendar).map(|(provider, _)| provider),
+        others: !row.organizer_self || row.attendees.iter().any(|a| !a.is_self),
         editing: EditingStatus::On,
         access_role: calendar.facts.access_role.as_deref(),
         event_type: row.event_type.as_deref(),
@@ -810,7 +825,7 @@ pub async fn get_calendar_event_for_edit(
         }
     };
     let editing = target.editing(choice);
-    let wire = target.wire();
+    let wire = target.wire(&app);
     let fresh = match get(&wire, &target.remote_calendar, &target.remote_event).await {
         Fetched::Event(fresh) => fresh,
         Fetched::Gone => {
@@ -1027,7 +1042,7 @@ pub async fn update_calendar_event(
     if let Some(scope) = scope {
         // A repeating event goes to another calendar whole, after its field changes (C18e).
         let target = open.target.clone();
-        let wire = target.wire();
+        let wire = target.wire(&app);
         let ctx = SeriesWrite {
             wire: &wire,
             host: &app,
@@ -1049,7 +1064,7 @@ pub async fn update_calendar_event(
         .await;
         return Ok(service.say(saved));
     }
-    let wire = open.target.wire();
+    let wire = open.target.wire(&app);
     let answer = GuestAnswer { notify, asked };
     Ok(service.say(match &dest {
         Some(dest) => {
@@ -3045,7 +3060,7 @@ pub async fn create_calendar_event(
     service.settle_new(&mut draft);
     let notify = service.answer(notify);
     let ctx = CreateWrite {
-        wire: &service.wire(&target.email, &target.token_key),
+        wire: &service.wire(&app, &target.email, &target.token_key),
         host: &app,
         target: &target,
         editing,
@@ -3829,7 +3844,7 @@ pub async fn delete_calendar_event(
                 return;
             }
         }
-        let result = send_delete(&target.wire(), &task_app, &target, &seen, &answer).await;
+        let result = send_delete(&target.wire(&task_app), &task_app, &target, &seen, &answer).await;
         let result = target.service.say(result);
         // To every window; only the one holding the token shows a notice (`settle` in
         // useEventWrites.ts drops a token it doesn't hold).
@@ -4154,7 +4169,7 @@ pub async fn reschedule_calendar_event(
     let service = target.service;
     let notify = service.answer(notify);
     request.device_zone = request.device_zone.map(|zone| service.zone(&zone));
-    let wire = target.wire();
+    let wire = target.wire(&app);
     if let Some(scope) = scope {
         let ctx = SeriesWrite {
             wire: &wire,
@@ -4447,7 +4462,7 @@ pub async fn undo_calendar_change(
             });
         }
     }
-    let undone = undo_change(&target.wire(), &app, &undo_token).await;
+    let undone = undo_change(&target.wire(&app), &app, &undo_token).await;
     Ok(target.service.say(undone))
 }
 
@@ -4567,7 +4582,7 @@ pub async fn respond_to_calendar_event(
         scope,
     };
     let replied = reply(
-        &target.wire(),
+        &target.wire(&app),
         &app,
         &target,
         series.as_deref(),
@@ -5082,7 +5097,7 @@ pub async fn series_choices(
     };
     let editing = target.editing(choice);
     let offered = choices(
-        &target.wire(),
+        &target.wire(&app),
         &app,
         &target,
         editing,
@@ -5115,7 +5130,7 @@ pub async fn get_series_summary(
         summary_ask(&conn, &event_id)
     };
     let Some(ask) = ask else { return Ok(None) };
-    let wire = ask.service.wire(&ask.email, &ask.token_key);
+    let wire = ask.service.wire(&app, &ask.email, &ask.token_key);
     Ok(series_summary(&wire, &state.calendar_edit, &ask).await)
 }
 
@@ -5731,10 +5746,8 @@ fn plan_scope(
     if let Row::Refused(why) = offer {
         return Planned::NotOffered(why);
     }
-    if is_outlook(planning.series.master_fresh.json()) {
-        if let Some(why) = outlook_refuses(planning, scope) {
-            return Planned::Planned(Err(NotPlanned::Refused(why)));
-        }
+    if let Some(why) = service_refuses(planning, scope) {
+        return Planned::Planned(Err(NotPlanned::Refused(why)));
     }
     // A part split off earlier that still overlaps: refused past this occurrence, never undone
     // (scope-M4). Choices and the send plan here alike, so both refuse.
@@ -5763,15 +5776,27 @@ fn plan_scope(
     })
 }
 
-/// Why `scope` isn't one PM offers on an Outlook event, though it is on Google's. "This and following"
-/// is two writes that lean on what Google keeps for PM on each part, which Outlook doesn't; from the
+/// Why `scope` isn't one PM offers on an Outlook or iCloud event, though it is on Google's. "This and following"
+/// is two writes that lean on what Google keeps for PM on each part, which the others don't; from the
 /// first occurrence it is every occurrence, and goes as that. What becomes of occurrences changed or
-/// removed on their own when a series' time or repeat changes isn't documented, so then neither does.
-fn outlook_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
+/// removed on their own when a series' time or repeat changes isn't documented for Outlook, and in an
+/// iCloud file each is tied to the start it had: so then neither does.
+fn service_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
+    let (following, own_changes) = match provider_of(planning.series.master_fresh.json()) {
+        Provider::Google => return None,
+        Provider::Outlook => (
+            SeriesRefusal::FollowingOnOutlook,
+            SeriesRefusal::OwnChangesOnOutlook,
+        ),
+        Provider::Icloud => (
+            SeriesRefusal::FollowingOnIcloud,
+            SeriesRefusal::OwnChangesOnIcloud,
+        ),
+    };
     let first = is_first(&planning.series.master, &planning.instance);
     match scope {
         Scope::This => return None,
-        Scope::Following if !first => return Some(SeriesRefusal::FollowingOnOutlook),
+        Scope::Following if !first => return Some(following),
         Scope::Following | Scope::All => {}
     }
     let moves = planning.draft.time.is_some() || planning.draft.recurrence.is_some();
@@ -5785,7 +5810,7 @@ fn outlook_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
         .iter()
         .any(|item| item.get("recurringEventId").is_some());
     if own {
-        Some(SeriesRefusal::OwnChangesOnOutlook)
+        Some(own_changes)
     } else if !exceptions.complete {
         Some(SeriesRefusal::OwnChangesUnread)
     } else {
@@ -7243,7 +7268,7 @@ async fn start_series_delete(
     editing: EditingStatus,
     notify: Option<Notify>,
 ) -> Result<DeleteStart> {
-    let wire = target.wire();
+    let wire = target.wire(&app);
     let ctx = SeriesWrite {
         wire: &wire,
         host: &app,
@@ -7284,7 +7309,7 @@ async fn start_series_delete(
             _ = tokio::time::sleep(UNDO) => false,
             _ = undone => true,
         };
-        let wire = target.wire();
+        let wire = target.wire(&task_app);
         if let Some(result) =
             finish_held_series_delete(&wire, &task_app, &target, &held, undone).await
         {
@@ -7382,7 +7407,7 @@ pub async fn settle_series_split(
             message: SETTLING.into(),
         });
     };
-    let settled = settle_split(&target.wire(), &app, &token, action).await;
+    let settled = settle_split(&target.wire(&app), &app, &token, action).await;
     Ok(target.service.say(settled))
 }
 
@@ -9184,7 +9209,7 @@ mod dev_allow {
 
     use rusqlite::Connection;
 
-    use crate::calendar;
+    use crate::{calendar, calendar_icloud};
 
     pub(super) const REFUSED: &str =
         "This dev build may only change the calendars named in PM_CALENDAR_WRITE_ALLOW.";
@@ -9220,7 +9245,14 @@ mod dev_allow {
                 .filter(|c| super::editable_account(c).is_some() && c.name == name)
                 .map(|c| c.remote_id.clone().unwrap_or_else(|| c.id.clone()))
                 .collect();
-            if matched.len() != 1 {
+            // An iCloud calendar's own id ("home") may be another Apple Account's calendar too.
+            let two_apples = calendars
+                .iter()
+                .filter(|c| c.provider == calendar_icloud::PROVIDER)
+                .filter(|c| c.remote_id.as_ref().is_some_and(|id| matched.contains(id)))
+                .count()
+                > 1;
+            if matched.len() != 1 || two_apples {
                 return None;
             }
             ids.extend(matched);
@@ -9368,7 +9400,7 @@ pub async fn dev_series_report(
         let mirror = MirrorFacts::read(&conn, &target.calendar_id)?;
         (target, mirror)
     };
-    let wire = target.wire();
+    let wire = target.wire(&app);
     let failed = |outcome: WriteOutcome| Error::Other(format!("Google: {outcome:?}"));
     let fresh = get(&wire, &target.remote_calendar, &target.remote_event)
         .await
@@ -9717,8 +9749,7 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
     // for (`every_reason_reads_as_the_editor_says_it`, C20 §7).
     match reason {
         ReadOnlyReason::NotGoogle => {
-            "This event comes from a calendar PM can only read: a subscription or an iCloud \
-             calendar."
+            "This event comes from a calendar subscription, which PM can only read."
         }
         ReadOnlyReason::EditingOff => {
             "Editing isn't on for this Google account. Turn it on in Settings › Connectors › \
@@ -9798,6 +9829,13 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
         ReadOnlyReason::MeetingText => {
             "Outlook keeps this online meeting's joining details in its description, so PM leaves \
              it as it is."
+        }
+        ReadOnlyReason::GuestsOnIcloud => {
+            "PM doesn't change iCloud events that have guests yet, because Apple may email them. \
+             Change it in Apple's Calendar."
+        }
+        ReadOnlyReason::NotOnIcloud => {
+            "PM can't change an iCloud event's colour, visibility, guests, video call or calendar."
         }
     }
 }
@@ -10338,6 +10376,7 @@ mod google_io {
 
 #[cfg(test)]
 mod tests {
+    mod icloud;
     mod outlook;
 
     use super::*;
@@ -10994,6 +11033,7 @@ mod tests {
     fn a_draft_touching_a_closed_field_is_refused_with_the_reason() {
         let locked = gate::edit_rights(&EditFacts {
             provider: Some(Provider::Google),
+            others: false,
             editing: EditingStatus::On,
             access_role: Some("owner"),
             event_type: None,
@@ -11080,6 +11120,7 @@ mod tests {
     fn a_description_pm_cant_edit_is_refused_unless_replaced() {
         let perms = gate::edit_rights(&EditFacts {
             provider: Some(Provider::Google),
+            others: false,
             editing: EditingStatus::On,
             access_role: Some("owner"),
             event_type: None,
@@ -11137,6 +11178,7 @@ mod tests {
         let rights = |locked, labelled, reminders_readable| {
             gate::edit_rights(&EditFacts {
                 provider: Some(Provider::Google),
+                others: false,
                 editing: EditingStatus::On,
                 access_role: Some("owner"),
                 event_type: None,
@@ -22148,6 +22190,8 @@ mod tests {
             OtherCall,
             NotOnOutlook,
             MeetingText,
+            GuestsOnIcloud,
+            NotOnIcloud,
         ];
         for (i, reason) in list.iter().enumerate() {
             assert!(
@@ -22183,6 +22227,8 @@ mod tests {
             OtherCall => 17,
             NotOnOutlook => 18,
             MeetingText => 19,
+            GuestsOnIcloud => 20,
+            NotOnIcloud => 21,
         }
     }
 
@@ -22320,6 +22366,8 @@ mod tests {
                 SeriesRefusal::DeletedDayUnread(day),
                 SeriesRefusal::FollowingOnOutlook,
                 SeriesRefusal::OwnChangesOnOutlook,
+                SeriesRefusal::FollowingOnIcloud,
+                SeriesRefusal::OwnChangesOnIcloud,
                 SeriesRefusal::OwnChangesUnread,
                 // The guest refusals, which rows show now events with guests can change (C12).
                 SeriesRefusal::Guest(attendees::GuestError::NotAnAddress),
@@ -28118,6 +28166,7 @@ mod tests {
         let rights = |organizer_self: bool, guests_can_modify: bool, locked: bool| {
             gate::edit_rights(&EditFacts {
                 provider: Some(Provider::Google),
+                others: false,
                 editing: EditingStatus::On,
                 access_role: Some("owner"),
                 event_type: None,
@@ -28242,6 +28291,7 @@ mod tests {
     fn facts_of_mine_locked() -> EditFacts<'static> {
         EditFacts {
             provider: Some(Provider::Google),
+            others: false,
             editing: EditingStatus::On,
             access_role: Some("owner"),
             event_type: None,

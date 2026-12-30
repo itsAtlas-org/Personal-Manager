@@ -148,8 +148,22 @@ pub fn read_document_body(state: State<'_, AppState>, doc_id: i64) -> Result<Str
         // No local body — the reader shows the offline summary alongside an "Open source" affordance.
         return Ok(stored_summary.unwrap_or_default());
     }
+    body_at(&state, &vault_path)
+}
+
+/// The text of a document PM stores: its Markdown body.
+pub(super) fn stored_body(state: &AppState, doc_id: i64) -> Result<String> {
+    let vault_path: String = state.conn()?.query_row(
+        "SELECT vault_path FROM documents WHERE id = ?1 AND source_type <> ?2",
+        params![doc_id, ingest::SOURCE_TYPE_INDEX_ONLY],
+        |r| r.get(0),
+    )?;
+    body_at(state, &vault_path)
+}
+
+fn body_at(state: &AppState, vault_path: &str) -> Result<String> {
     let (vault, cipher) = state.markdown_io_to_read()?;
-    let raw = cipher.read(&vault.join(&vault_path))?;
+    let raw = cipher.read(&vault.join(vault_path))?;
     let (_fields, body) = ingest::parse_frontmatter(&raw)
         .ok_or_else(|| Error::Other("this document's vault file is missing front-matter".into()))?;
     Ok(body.to_string())

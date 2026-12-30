@@ -6,7 +6,9 @@
 //! left out (#1441). Once a day a model turns that into a plan: [`report`] is what it is asked and how its
 //! answer is read, [`daily`] when that happens and what it may cost (#1444). [`changes`] is the one way
 //! anything the assistant wants changed is changed: suggested, asked about, made, and undone (#1445). [`work_log`] is what the
-//! user's other AI apps say they are doing. Chat
+//! user's other AI apps say they are doing, and [`watch`] what was added to the documents and folders they asked
+//! PM to watch (#1513): both are read at their source, again and again, by one schedule ([`source`]). [`pick`] is
+//! the one line a day on top of Focus, chosen by the plan's one call or by PM (#1514). Chat
 //! asks a narrower thing of the same reads: [`for_chat`] works out what one question is about and looks up
 //! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
 //! in the Focus box, which the assistant answers from the same look-up (#1446), and [`about_pm`] one about PM
@@ -26,13 +28,17 @@ pub mod changes;
 pub mod cite;
 pub mod daily;
 pub mod drafts;
+mod entries;
 pub mod focus;
 pub mod for_chat;
 pub mod gather;
 pub mod lookup;
 mod mod_data;
+pub mod pick;
 pub mod question;
 pub mod report;
+mod source;
+pub mod watch;
 pub mod work_log;
 
 use rusqlite::Connection;
