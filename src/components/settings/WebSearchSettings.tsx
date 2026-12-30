@@ -124,7 +124,8 @@ export function WebSearchSettings() {
         </p>
         <p>
           If you let PM decide, search words taken from the last few messages you typed in a chat
-          can go instead.
+          can go instead. With the assistant on, a line in the Focus box that is about the world
+          goes too, without asking.
         </p>
         <p>Either way they go there even when your chat runs on a model on this computer.</p>
       </div>
@@ -238,6 +239,11 @@ export function WebSearchSettings() {
           typed: the message and up to three before it. Never your files, the answers or your
           profile. When PM searches, a line under the answer says what for. It doesn&apos;t search
           by itself when the words hold the name of somebody in your contacts. Press Web for that.
+        </p>
+        <p>
+          The Focus box can search as well, when the assistant is on. A chat that sees nothing in PM
+          does it, after you press Search the web. If the search needs something PM knows, you
+          always see the exact words first.
         </p>
         <p>
           PM doesn&apos;t tell Brave which language you write in or where you are. Brave then gives

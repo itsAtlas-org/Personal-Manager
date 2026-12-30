@@ -179,6 +179,11 @@ release remain the open post-v1 work.
     `assistant/focus.rs` (what is asked, and the table `assistant_exchanges`, which is not a conversation) and
     `commands/assistant_focus.rs` (the run: one at a time, for both windows). On screen it is
     `src/components/FocusAnswer.tsx` over the store `src/lib/focusTalk.ts`.
+    What needs the web a chat looks up (I-17): `assistant/lookup.rs` (what passes between the two) and
+    `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
+    A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
+    `changes::propose` (I-46).
+    Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
     list, which the page sends along (`src/lib/pmGuide.ts`: a new help entry needs its place there, and a
@@ -186,7 +191,7 @@ release remain the open post-v1 work.
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed
-    kinds only) and `commands/chat_access.rs`. `send_message` asks with an `ask_access` event before any
+    kinds only) and `commands/chat_access.rs`. A send asks with an `ask_access` event before any
     model call or web search, and the screen sends the message again once it is answered
     (`useChatStream`). A lookup that isn't a person's own chat passes an `Access` of its own.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const

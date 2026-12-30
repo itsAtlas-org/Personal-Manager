@@ -7,7 +7,7 @@
 use rusqlite::{params, OptionalExtension};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::assistant::{focus, Switches};
+use crate::assistant::{focus, orders, Switches};
 use crate::calendar;
 use crate::error::{Error, Result};
 use crate::ingest;
@@ -23,9 +23,12 @@ use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
 use super::assistant_focus::before_it;
+use super::assistant_lookup::goes_on_in;
+use super::assistant_orders::last_order;
 use super::assistant_report::{self, standing, Standing};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
+use super::web_search::{has_a_key, web_switches};
 
 // --- personal assistant: project milestones (multi-deadline — card 7) ---
 //
@@ -587,7 +590,9 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     }
     // A file, so before the store is taken. A computer that can't be named has no assistant.
     let device = crate::location::commands::this_device(&app).ok();
-    let (candidates, project_names, day, assistant, before) = {
+    // The keychain too.
+    let can_search = has_a_key();
+    let (candidates, project_names, day, assistant, before, changed, web, auto) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         let assistant = match &device {
@@ -596,14 +601,41 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         };
         // With the assistant off only a line about PM has an answer that another may go on from.
         let before = before_it(&conn)?.filter(|e| assistant || e.about_pm.is_some());
+        if assistant && orders::plainly_adds(&text) {
+            return Ok(flags::FocusRoute::change(&text));
+        }
+        // What was asked for last may be a change, and then the line goes on from that.
+        let changed = match assistant {
+            true => last_order(&conn, before.as_ref())?,
+            false => None,
+        };
+        let before = before.filter(|_| changed.is_none());
         let zone = resolve_zone(&conn);
         let today = clock::today_sql_in(zone);
         let candidates = flags::describe_active(&conn, &today, zone)?;
         let project_names = entities::canonical_project_names(&conn)?;
         // The person's own day, for "until Friday".
         let day = clock::today_in_at(zone, chrono::Utc::now());
-        (candidates, project_names, day, assistant, before)
+        let (on, auto) = web_switches(&conn, device.as_deref())?;
+        // Whether the box goes on in a chat is said by the words and the last exchange, whoever routes.
+        let goes_on = assistant && changed.is_none() && goes_on_in(&state, &conn, &text)?.is_some();
+        let web = match (on && can_search, goes_on) {
+            (false, _) => flags::Web::No,
+            (true, false) => flags::Web::Line,
+            (true, true) => flags::Web::GoesOn,
+        };
+        (
+            candidates,
+            project_names,
+            day,
+            assistant,
+            before,
+            changed,
+            web,
+            auto,
+        )
     };
+    let goes_on = web == flags::Web::GoesOn;
     let Some(plan) = llm_gateway::resolve_plan(&app, Role::Assistant)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
             &app,
@@ -612,7 +644,9 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     };
     let plan = plan.while_somebody_waits();
 
-    let line_before = before.as_ref().map(|e| e.question.as_str());
+    let line_before = changed
+        .as_deref()
+        .or(before.as_ref().map(|e| e.question.as_str()));
     let messages =
         flags::render_route_request(&text, &candidates, &project_names, day, line_before);
     let shape = flags::route_shape();
@@ -645,9 +679,21 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         Some(offer) => route.after_one_about_pm(&text, offer.wish),
         None => route,
     };
+    let route = if goes_on {
+        route.after_a_lookup(&text)
+    } else if changed.is_some() && focus::leans(&text, day) {
+        route.after_a_change(&text)
+    } else {
+        route
+    };
     // Small models call "what's on my calendar this week?" a question about the world. Where PM's own reading
     // of the words finds something of the person's, it is answered from PM, and no chat is offered for it.
     let route = match route {
+        flags::FocusRoute::Choose { .. } | flags::FocusRoute::Unclear
+            if assistant && orders::speaks_of_a_change(&text) =>
+        {
+            flags::FocusRoute::change(&text)
+        }
         flags::FocusRoute::Choose { .. } | flags::FocusRoute::Unclear if assistant => {
             let state = app.state::<AppState>();
             let conn = state.conn()?;
@@ -687,7 +733,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             return Ok(flags::FocusRoute::Prefer { draft });
         }
     }
-    Ok(route.with_assistant(assistant, &text))
+    Ok(route.with_assistant(assistant, &text).with_web(web, auto))
 }
 
 #[cfg(test)]
