@@ -138,7 +138,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-import": {
     title: "Importing people",
-    body: "Import from a vCard (.vcf) file, Google Contacts or Apple Contacts; the last two open Settings to link an account. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out.",
+    body: "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out.",
   },
   "people-export": {
     title: "Exporting people",
@@ -158,11 +158,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-changes": {
     title: "Changes to check",
-    body: "Things from Google or iCloud Contacts that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's or Use iCloud's, or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
+    body: "Things from Google, iCloud or Outlook Contacts that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's (or iCloud's or Outlook's), or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
   },
   "settings-contacts": {
     title: "Google Contacts",
     body: "Brings your Google contacts into People. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open, and when you open People or return. Paused stops reading and sending but keeps the sign-in; turning it back on asks first if changes are waiting to be sent. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Photos and a few rare fields stay in Google. Reconnect means Google signed PM out; your people are safe. Google's People API must be on in your Cloud project.",
+  },
+  "settings-outlook-contacts": {
+    title: "Outlook Contacts",
+    body: "Brings the contacts of a personal, work or school Microsoft account into People. PM only reads them: what you change in PM stays in PM. Copy once copies them and drops the sign-in. Keep in sync checks every 15 minutes while PM is open. Contacts in folders of your own come in too. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Reconnect means Microsoft signed PM out; your people are safe. A work or school may have to allow it first.",
   },
   "settings-gmail": {
     title: "Gmail",
@@ -1009,7 +1013,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-microsoft-client": {
     title: "Microsoft sign-in (one-time setup)",
-    body: "Your own Microsoft (Azure) app's client ID, pasted once and shared by OneDrive, Outlook Calendar and Outlook Mail. It stays in your keychain; there's no secret. It connects nothing by itself: add each account next.",
+    body: "Your own Microsoft (Azure) app's client ID, pasted once and shared by OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail. It stays in your keychain; there's no secret. It connects nothing by itself: add each account next.",
   },
   "connectors-ics": {
     title: "Calendar subscription (iCal)",

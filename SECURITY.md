@@ -30,6 +30,8 @@ app-specific password you made for PM, and, only if you turn on sending changes 
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
 what you press: a mail moved to a folder, a folder made),
+a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
+`graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
@@ -261,6 +263,13 @@ restored or joined vault shows Reconnect. Contacts are third parties' personal d
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
 
+**Outlook contacts.** Linking a Microsoft account for People asks Microsoft for `Contacts.Read`, in a sign-in
+of its own apart from OneDrive's and Outlook Calendar's, so PM can read that account's contacts and can't change
+one. The sign-in is kept only in your keychain, as `microsoft_oauth_token_contacts::<email>`, never in the
+database, a backup or a log, and a reply's body never reaches an error message or a log. Microsoft has no call
+that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
+Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
+(INVARIANTS.md I-40).
 **Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
 and leaves a mail you read in PM unread at Apple. A Gmail mailbox PM can't
 change at all. An iCloud one changes only when you press it in the Mail tab: PM

@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What one contacts account does with its lists (Google's groups, iCloud's lists), which are PM's
+// What one contacts account does with its lists (Google's groups, iCloud's lists, Outlook's categories), which are PM's
 // labels. A Keep in sync account has three choices; a Copy once account has two, applied by its next
 // copy.
 
 import {
-  COPY_LISTS_WORDS,
-  LISTS_SHORT,
+  copyListsWords,
   listsCopiedWords,
   listsIntro,
+  listsShort,
+  listsTitle,
   listsSentWords,
   listsWords,
 } from "../lib/contactsWords";
@@ -34,17 +35,18 @@ export function ContactsListsChoice({
   // lists with the contacts.
   const current = !live && mode === "once" ? "keep" : mode;
   const words = listsWords(a.provider);
+  const short = listsShort(a.provider);
   // Copying is last: an arrow key chooses the radio it lands on, so a choice that starts something
   // must not lie on the way between the other two.
   const values = live ? (["keep", "off", "once"] as const) : (["keep", "off"] as const);
   const wordsOf = (value: ContactsListsMode) =>
-    live ? words[value] : COPY_LISTS_WORDS[value === "off" ? "off" : "keep"];
+    live ? words[value] : copyListsWords(a.provider)[value === "off" ? "off" : "keep"];
   const cantCopy = busy || copied === null;
   return (
     <fieldset className="conn-group">
       <legend className="flex items-center gap-1 text-sm text-ink2">
-        Lists
-        <Explain title="What can PM do with my lists?">
+        {listsTitle(a.provider)}
+        <Explain title={`What can PM do with my ${listsTitle(a.provider).toLowerCase()}?`}>
           <p>{listsIntro(a.provider)}</p>
           {values.map((value) => {
             const said = wordsOf(value);
@@ -73,9 +75,7 @@ export function ContactsListsChoice({
             current={current}
             onSelect={onChoose}
             label={wordsOf(value).label}
-            detail={
-              live ? LISTS_SHORT.live[value] : LISTS_SHORT.once[value === "off" ? "off" : "keep"]
-            }
+            detail={live ? short.live[value] : short.once[value === "off" ? "off" : "keep"]}
             disabled={false}
             // Not `disabled`: the question about waiting changes gives focus back to the choice.
             busy={busy}
@@ -87,7 +87,7 @@ export function ContactsListsChoice({
       )}
       {live && mode === "once" && (
         <div className="flex flex-wrap items-center gap-2 px-2">
-          <p className="text-xs text-ink3">{listsCopiedWords(copied, paused)}</p>
+          <p className="text-xs text-ink3">{listsCopiedWords(copied, paused, a.provider)}</p>
           {/* Stays while the copy it asked for is on its way, aria-disabled with clicks ignored and
               not `disabled`: pressing it must not drop keyboard focus to the page. */}
           <Button

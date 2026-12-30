@@ -13,8 +13,9 @@
 //!    BOTH personal Microsoft accounts and work/school accounts work, and asks for `offline_access`
 //!    (rather than Google's `access_type=offline`) to get a refresh token.
 //!
-//! Scopes are **read-only** (`Files.Read`, `Mail.Read`); PM never writes to OneDrive (spec non-goal #4).
-//! Each service signs in for itself and keeps its own token.
+//! Scopes are **read-only** (`Files.Read`, `Calendars.Read`, `Contacts.Read`, `Mail.Read`); PM never writes
+//! to OneDrive (spec non-goal #4). Each service signs in for itself and keeps its own token, so allowing one
+//! never allows another.
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -50,6 +51,11 @@ pub const CALENDAR_SCOPE: &str = "Calendars.Read offline_access User.Read";
 /// Reading mail, for the Mail tab, and nothing that changes, sends or deletes one, + `offline_access`
 /// (refresh token) + `User.Read` (which account the token grants).
 pub const MAIL_SCOPE: &str = "Mail.Read offline_access User.Read";
+
+/// Read-only Outlook/Microsoft 365 contacts scope + `offline_access` (refresh token) + `User.Read`
+/// (to learn which account the token grants, via `/me`). It works for personal and for work or school
+/// accounts, and carries no permission to change a contact.
+pub const CONTACTS_SCOPE: &str = "Contacts.Read offline_access User.Read";
 
 /// The stored OAuth token blob (one keychain entry, JSON). `expiry` is Unix seconds. The
 /// bearer/refresh values are [`Secret`], so the derived `Debug` can never print them.
@@ -356,6 +362,12 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
     Ok(resp)
 }
 
+/// The scopes recorded with the sign-in under `token_key`, with no network. The outer `None` is no
+/// sign-in, or one PM can't read.
+pub fn stored_scope(token_key: &str) -> Option<Option<String>> {
+    load_token(token_key).ok().map(|token| token.scope)
+}
+
 /// Read a response body into bytes, but never buffer more than `max` — a huge OneDrive file must not
 /// be able to balloon memory.
 async fn read_capped_bytes(resp: reqwest::Response, max: usize) -> Result<Vec<u8>> {
@@ -610,6 +622,13 @@ mod tests {
         ] {
             assert!(!is_graph_url(bad), "should have been rejected: {bad}");
         }
+    }
+
+    /// Contacts asks to read and no more: a wider scope here would be a wider consent screen, and a
+    /// token that could change the user's address book.
+    #[test]
+    fn the_contacts_scope_only_reads() {
+        assert_eq!(CONTACTS_SCOPE, "Contacts.Read offline_access User.Read");
     }
 
     /// A refused refresh reads exactly as before, and is `Reauth` only when signing in again is the fix.

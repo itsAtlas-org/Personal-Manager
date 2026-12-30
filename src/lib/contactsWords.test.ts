@@ -21,7 +21,11 @@ import {
   labelGoesWords,
   labelStaysWords,
   labelUndoWords,
+  listsIntro,
+  listsWords,
   mergeDeletesWords,
+  modeWords,
+  notSendingWords,
   offerAddedWords,
   offerCount,
   offerReviewWords,
@@ -31,6 +35,11 @@ import {
   turnOnWords,
   needsReconnect,
   offersKeepBoth,
+  OUTLOOK_BLURB,
+  removeIntro,
+  signedOutNotice,
+  signedOutWords,
+  signsInAgainWords,
   sourceKind,
   sourceWords,
   statusLine,
@@ -566,6 +575,62 @@ describe("what sending to iCloud says", () => {
       paused_since: "2026-12-18T12:00:00Z",
     });
     expect(sendGate(paused)).toBe("sync");
+  });
+});
+
+describe("an Outlook account, which PM only reads", () => {
+  const outlook = (over: Partial<ContactsAccount> = {}) =>
+    account({ provider: "microsoft", ...over });
+  const linked: PersonSource = { ...source(), provider: "microsoft" };
+
+  it("reads as synced, copied or not syncing like the others, by Outlook's name", () => {
+    expect(sourceKind(linked, outlook())).toBe("synced");
+    expect(sourceKind(linked, outlook({ mode: "once", signed_in: false }))).toBe("copied");
+    expect(sourceWords(linked, "synced")).toBe(
+      `In Outlook Contacts (${ME}), synced ${formatClockIso(AT)}`,
+    );
+    expect(sourceWords(linked, "not_syncing")).toBe(`Not syncing with Outlook (${ME})`);
+  });
+
+  it("says a change stays in PM, and never what to turn on", () => {
+    expect(notSendingWords(outlook(), "sending", false)).toBe(
+      "PM only reads Outlook, so what you change here stays in PM.",
+    );
+    expect(notSendingWords(outlook({ mode: null }), "sending", true)).toBe(
+      "PM only reads Outlook, so what you change here stays in PM.",
+    );
+  });
+
+  it("names Microsoft for the sign-in and Outlook for the contacts", () => {
+    expect(signedOutWords(ME, "microsoft")).toMatch(/^Microsoft signed PM out of Contacts for/);
+    expect(signedOutNotice(ME, "microsoft")).toMatch(/^Microsoft signed PM out/);
+    expect(signsInAgainWords("microsoft")).toBe("Opens Microsoft to sign in again.");
+    expect(statusLine(outlook(), status({ provider: "microsoft", backing_off: true }))).toBe(
+      "Microsoft asked PM to slow down. PM tries again soon.",
+    );
+    expect(removeIntro("microsoft", ME, true)).toMatch(/Microsoft keeps PM on its list of apps/);
+    expect(removeIntro("microsoft", ME, true)).toMatch(/Outlook keeps its copy/);
+  });
+
+  it("never says a label or a change goes to Outlook", () => {
+    const words = listsWords("microsoft");
+    const all = [
+      OUTLOOK_BLURB,
+      modeWords("microsoft").once.detail,
+      modeWords("microsoft").live.detail,
+      listsIntro("microsoft"),
+      ...Object.values(words).flatMap((w) => [w.label, w.detail]),
+      labelStaysWords(ME, "microsoft"),
+    ].join(" ");
+    expect(all).not.toMatch(/Google|iCloud|sends? |sending|go to Outlook/);
+    expect(all).toMatch(/categor/);
+    expect(labelStaysWords(ME, "microsoft")).toBe(
+      `Its category stays in Outlook Contacts for ${ME}, and can come back as a label the next time PM reads all of its contacts.`,
+    );
+  });
+
+  it("has a help card that says PM only reads", () => {
+    expect(HELP["settings-outlook-contacts"].body).toMatch(/PM only reads them/);
   });
 });
 

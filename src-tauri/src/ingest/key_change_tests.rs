@@ -301,8 +301,8 @@ fn apply_under<'a>(
 
 /// `notes::save_as`, from where it has the engine.
 fn note(state: &AppState, key: &str, text: &str) -> Result<Document> {
-    let gateway = gateway(state);
     let hold = state.hold_vault(HeldFor::AMoment)?;
+    let gateway = gateway(state);
     let (whose, arrival) = (Namespace::Legacy, Arrival::Review);
     ingest_note_document(&hold, &gateway, &whose, arrival, key, "Note", text)
 }

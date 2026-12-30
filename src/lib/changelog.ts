@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.295.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "People can read your Outlook contacts, from a personal Microsoft account or a work or school one. Link an account in Settings › Connectors › Microsoft, to copy them once or keep them in sync.",
+      "PM only reads Outlook: what you change in PM stays in PM. If you and Outlook change the same detail, PM asks which to keep.",
+      "Outlook's categories come in as labels, if you want them. Contacts in folders of your own come in too, without the folders.",
+    ],
+  },
+  {
     version: "3.294.0-alpha",
     date: "2026-12-29",
     highlights: [

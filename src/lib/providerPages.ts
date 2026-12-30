@@ -30,3 +30,6 @@ export const MICROSOFT_APPS = {
 
 /** Where an Apple ID's app-specific passwords are made. */
 export const APPLE_ACCOUNT_URL = "https://account.apple.com";
+
+/** Where a personal Microsoft account removes an app it allowed (an app can't remove itself). */
+export const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";

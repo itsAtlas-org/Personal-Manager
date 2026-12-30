@@ -1,7 +1,7 @@
 {
   "name": "pm",
   "private": true,
-  "version": "3.294.0-alpha",
+  "version": "3.295.0-alpha",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {

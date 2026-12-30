@@ -15,6 +15,7 @@ import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
+import { OutlookContactsConnection } from "./OutlookContactsConnection";
 import { OutlookMailConnection } from "./OutlookMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
@@ -83,7 +84,7 @@ export function ConnectorsSettings({
 /** The blocks each row waits to hear from before the list is put in order. */
 const PARTS = {
   google: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
-  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-mail"],
+  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-contacts", "microsoft-mail"],
   apple: ["apple-accounts", "apple-links"],
   device: ["folders"],
   links: ["links"],
@@ -216,13 +217,20 @@ const GOOGLE_SERVICES: BoardService[] = [
 ];
 
 const MICROSOFT_SERVICES: BoardService[] = [
-  { key: "drive", name: "OneDrive", icon: <FilesGlyph />, helpId: "settings-onedrive" },
   {
     key: "calendar",
     name: "Calendar",
     icon: <CalendarGlyph />,
     helpId: "settings-calendar-microsoft",
   },
+  {
+    key: "contacts",
+    name: "Contacts",
+    icon: <PeopleGlyph />,
+    helpId: "settings-outlook-contacts",
+    anchor: CONNECTOR_ANCHORS.outlookContacts,
+  },
+  { key: "drive", name: "OneDrive", icon: <FilesGlyph />, helpId: "settings-onedrive" },
   {
     key: "mail",
     name: "Mail",
@@ -345,14 +353,15 @@ function MicrosoftProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Microsoft"
       id={CONNECTOR_ANCHORS.microsoft}
-      brings="OneDrive, Outlook Calendar and Outlook Mail"
+      brings="Calendar, Contacts, OneDrive and Mail"
       icon={<CloudGlyph />}
       state={state}
     >
       {!configured && <MicrosoftCredentialBlock configured={false} onChange={onClientChange} />}
       <AccountBoard company="Microsoft" services={MICROSOFT_SERVICES}>
-        <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
         <CalendarConnection provider="microsoft" refreshSignal={signal} />
+        <OutlookContactsConnection configured={configured} refreshSignal={signal} />
+        <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
         <OutlookMailConnection configured={configured} refreshSignal={signal} />
       </AccountBoard>
       {configured && (

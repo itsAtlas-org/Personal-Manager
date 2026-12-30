@@ -1627,7 +1627,7 @@ export type ContactsMode = "once" | "live";
  *  permission to change contacts. Sending belongs to Keep in sync: any other mode reads `off`. */
 export type ContactsSending = "off" | "on" | "paused" | "needs_consent";
 
-/** What an account does with its lists (Google's contact groups, iCloud's lists), which are PM's
+/** What an account does with its lists (Google's contact groups, iCloud's lists, Outlook's categories), which are PM's
  *  labels: keep them in step, copy them once, or leave them alone. */
 export type ContactsListsMode = "keep" | "once" | "off";
 
@@ -1640,7 +1640,7 @@ export interface ContactsLists {
 
 /** One account Contacts knows (`contacts_accounts::ContactsAccount`). */
 export interface ContactsAccount {
-  /** The provider's word (`google`): with the address, the account's identity, since two providers
+  /** The provider's word (`google`, `icloud`, `microsoft`): with the address, the account's identity, since two providers
    *  can hold one address. */
   provider: string;
   /** Lowercased. */
@@ -5127,11 +5127,11 @@ export interface LabelGained {
   people: number[];
 }
 
-/** One link from a person to a vCard file or a Google contact (`people::sources::SourceInfo`).
+/** One link from a person to a vCard file or an address book's contact (`people::sources::SourceInfo`).
  *  Never holds the contact's own copy. */
 export interface PersonSource {
   id: number;
-  provider: "vcard" | "google" | "icloud";
+  provider: "vcard" | "google" | "icloud" | "microsoft";
   /** The account the link belongs to (a lowercased address); empty for a file. */
   account: string;
   state: string;
