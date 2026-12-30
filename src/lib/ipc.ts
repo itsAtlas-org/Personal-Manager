@@ -292,6 +292,7 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceStatus,
   WebSearchState,
   WorkLog,
   WipeReport,
@@ -2709,6 +2710,28 @@ export const promoteIndexOnly = (docId: number) =>
 
 /** Whether the optional photo-OCR component (rapidocr + pi-heif) is installed. */
 export const optionalOcrStatus = () => invoke<OcrStatus>("optional_ocr_status");
+
+// ---- Settings → Voice: the speech engine on this computer. Each returns how things stand after it; what
+// takes long goes on by itself, and `voiceStatus` says how far it is. ----
+
+export const voiceStatus = () => invoke<VoiceStatus>("voice_status");
+
+/** Download the speech engine and this model, or what of them is missing. */
+export const installVoice = (model: string) => invoke<VoiceStatus>("install_voice", { model });
+
+/** Delete this model from this computer, and the engine with the last one. */
+export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
+
+/** Let the chosen model listen to its own recording and see whether this computer keeps up. */
+export const tryVoice = () => invoke<VoiceStatus>("try_voice");
+
+/** Stop the download or the try. */
+export const stopVoice = () => invoke<VoiceStatus>("stop_voice");
+
+export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_model", { model });
+
+export const setVoiceLanguage = (language: string) =>
+  invoke<VoiceStatus>("set_voice_language", { language });
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */

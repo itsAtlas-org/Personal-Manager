@@ -54,6 +54,16 @@ export function LookIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Voice — a microphone. */
+export function VoiceIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 2.5a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3z" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7" />
+    </Icon>
+  );
+}
+
 /** Connected apps — a plug. */
 export function AppsIcon(props: SVGProps<SVGSVGElement>) {
   return (

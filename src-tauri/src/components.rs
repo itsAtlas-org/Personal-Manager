@@ -390,6 +390,26 @@ fn ocr_row(present: bool, ready: bool, size: u64) -> Component {
     }
 }
 
+/// The speech engine and its models (`runtime/voice`), once any of it is here. It is downloaded and
+/// managed in Settings → Voice, and can also be removed here: this is where somebody looks for room.
+fn speech_row(size_bytes: u64) -> Option<Component> {
+    (size_bytes > 0).then(|| Component {
+        id: "voice",
+        label: "Speech engine and model".into(),
+        detail: "Turns what you say into words, on this computer.".into(),
+        size_bytes,
+        approximate: false,
+        child: false,
+        status: Status::Removable,
+        blockers: Vec::new(),
+        manage: Some(Manage {
+            label: "Manage under Voice".into(),
+            tab: "voice",
+        }),
+        note: None,
+    })
+}
+
 fn build_report(venv: &Path, embedder: &ModelEntry, ocr_ready: bool) -> StorageReport {
     let site = site_packages_dir(venv);
     // Optional photo-OCR stack. The top-level component bundles rapidocr + pi-heif (the two pins
@@ -574,6 +594,10 @@ fn do_remove(app: &AppHandle, id: &str, venv: &Path) -> Result<()> {
     let sidecar = &state.sidecar;
     match id {
         "ocr" => sidecar.uninstall_optional_ocr()?,
+        "voice" => app
+            .state::<crate::speech::Speech>()
+            .remove_all()
+            .map_err(|e| Error::Other(e.to_string()))?,
         // The row keeps its old id (the frontend keys on it), but what is installed changed name:
         // rapidocr 3.10 depends on `opencv-python-headless`, and a venv that had OCR before still
         // holds `opencv-python`. Both own the same `cv2/` folder, so removing only one leaves either
@@ -635,6 +659,9 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
             map.list_unread(),
         );
         report.total_bytes += report.map.as_ref().map_or(0, |map| map.size_bytes);
+        let speech = speech_row(dir_size(&app.state::<crate::speech::Speech>().dir()));
+        report.total_bytes += speech.as_ref().map_or(0, |row| row.size_bytes);
+        report.components.extend(speech);
         report
     })
     .await
@@ -670,6 +697,17 @@ mod tests {
         // rapidocr itself is never blocked, and the retired t-SNE rows are no ids here at all.
         assert_eq!(blocker_for("ocr", true), None);
         assert_eq!(blocker_for("scipy", true), None);
+    }
+
+    #[test]
+    fn the_speech_engine_has_a_row_only_while_it_takes_room() {
+        assert!(speech_row(0).is_none());
+        let row = speech_row(7).unwrap();
+        assert!(matches!(row.status, Status::Removable));
+        assert_eq!(
+            (row.id, row.size_bytes, row.approximate),
+            ("voice", 7, false)
+        );
     }
 
     #[test]

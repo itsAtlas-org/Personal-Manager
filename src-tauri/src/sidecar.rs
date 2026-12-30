@@ -1234,7 +1234,8 @@ impl Drop for Process {
 }
 
 /// A worker with no process behind it, for tests of what PM does around the engine: each request is
-/// answered by a closure, on the thread that asks.
+/// answered by a closure, on the thread that asks. What it returns is the result, or with an
+/// `error_kind` in it the failure.
 #[cfg(test)]
 mod scripted {
     use super::*;
@@ -1258,7 +1259,12 @@ mod scripted {
                 }
                 let req: Value = serde_json::from_slice(&std::mem::take(&mut self.line))?;
                 let result = (self.answer)(req["method"].as_str().unwrap(), &req["params"]);
-                let reply = json!({ "id": req["id"], "ok": true, "result": result });
+                let mut reply = json!({ "id": req["id"], "ok": true, "result": result });
+                if result.get("error_kind").is_some() {
+                    reply = result;
+                    reply["id"] = req["id"].clone();
+                    reply["ok"] = json!(false);
+                }
                 let mut replies = self.replies.lock().unwrap();
                 replies.extend(format!("{reply}\n").as_bytes());
             }
@@ -2654,6 +2660,17 @@ impl SidecarManager {
         no_window(&mut pip);
         run_command(&mut pip, "pip uninstall")?;
         Ok(())
+    }
+
+    /// [`Self::request`], for the engine whose methods aren't wrapped here (`crate::speech`).
+    pub(crate) fn call(&self, method: &str, params: Value) -> Result<Value> {
+        self.request(method, params)
+    }
+
+    /// Whether an engine was set up here before, current or not. One whose lock has moved on since is set
+    /// up again without asking: the user already said yes to it.
+    pub(crate) fn was_installed(&self) -> bool {
+        self.paths.ready_marker().exists()
     }
 
     /// Send one request to the child and read its reply. Spawns the child lazily.

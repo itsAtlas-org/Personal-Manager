@@ -38,7 +38,9 @@ nothing about you; the site and its network provider, Cloudflare, see your inter
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
 no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
 `download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
-addresses up in them on your computer and sends none), a read-only sync of the
+addresses up in them on your computer and sends none), the speech model you press Download for in
+Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
+you; what you say stays on your computer), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
@@ -336,7 +338,7 @@ What to expect:
 **In scope:**
 
 - The **PM desktop app** (Tauri/Rust backend + the web frontend).
-- The **Python sidecar** (document conversion, embeddings, on-device photo OCR).
+- The **Python sidecars** (document conversion, embeddings and on-device photo OCR; speech to words).
 - The **build / release / signing pipeline** (CI, the signed update feed, the updater).
 
 **Out of scope:**

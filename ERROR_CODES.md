@@ -33,6 +33,7 @@ Ranges: `1xxx` cross-platform · `2xxx` Windows · `3xxx` macOS · `4xxx` Linux.
 | `SBX-2103` | Windows: couldn't grant the worker access to the sidecar-script folder. |
 | `SBX-2104` | Windows: couldn't grant the worker access to the model-cache folder. |
 | `SBX-2105` | Windows: couldn't grant the worker access to the Python / virtual-environment folders. |
+| `SBX-2106` | Windows: the sandboxed speech engine couldn't load its libraries in the container, so it was re-run unconfined. |
 | `SBX-3101` | macOS: `sandbox-exec` isn't present, so the worker couldn't be confined (it runs unconfined). |
 | `SBX-3106` | macOS: the sandboxed worker couldn't load its libraries or read its model cache under the profile, so it was re-run unconfined. |
 | `SBX-4101` | Linux: couldn't build the Landlock filesystem ruleset on a kernel that supports it. |

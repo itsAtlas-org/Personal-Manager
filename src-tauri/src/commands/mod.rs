@@ -51,6 +51,7 @@ mod tasks;
 // `pub(crate)`: a save in the document editor (`crate::ingest::edit`) ends in the same tail.
 pub(crate) mod vault_writes;
 mod vaults;
+mod voice;
 mod web_search;
 mod windows;
 mod work_log;
@@ -89,6 +90,7 @@ pub use routes::*;
 pub use spend::*;
 pub use tasks::*;
 pub use vaults::*;
+pub use voice::*;
 pub use web_search::*;
 pub use windows::*;
 pub use work_log::*;

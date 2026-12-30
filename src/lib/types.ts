@@ -322,6 +322,70 @@ export interface WebSearchState {
   auto?: boolean;
 }
 
+/** A speech model PM can download (Rust `speech::ModelView`). */
+export interface VoiceModel {
+  id: string;
+  name: string;
+  maker: string;
+  about: string;
+  /** The publisher's own page. */
+  page: string;
+  licence: { name: string; url: string; open: boolean; summary: string };
+  memoryMb: number;
+  /** Whether it can tell by itself which language it hears (`"auto"`). */
+  detectsLanguage: boolean;
+  languages: { code: string; name: string; rough: boolean }[];
+  bytes: number;
+  /** How many of them are on this computer. */
+  here: number;
+  whole: boolean;
+}
+
+/** What the speech engine is busy with. One at a time. */
+export interface VoiceJob {
+  kind: "install" | "try" | "remove";
+  model: string;
+  phase: "engine" | "model" | "loading" | "listening";
+  /** How far the phase is, of how much: 0 of 0 for a phase that can't say. */
+  here: number;
+  of: number;
+  /** The words of a try so far. */
+  heard: string;
+  stopping: boolean;
+}
+
+/** What "Try it on this computer" came to (Rust `speech::trial::Trial`). */
+export interface VoiceTrial {
+  model: string;
+  /** YYYY-MM-DD. */
+  day: string;
+  verdict: "keeps_up" | "barely" | "too_slow" | "wrong_words";
+  loadMs: number;
+  firstWordMs: number | null;
+  delayMs: number;
+  longestDelayMs: number;
+  busyPercent: number;
+  coresTenths: number;
+  memoryBytes: number | null;
+  wordsWrong: number;
+  words: number;
+  rewrites: number;
+}
+
+/** Settings → Voice as it stands (Rust `speech::Status`). */
+export interface VoiceStatus {
+  models: VoiceModel[];
+  /** The chosen one's id. */
+  model: string;
+  language: string;
+  /** The chosen model and the engine are both on this computer. */
+  ready: boolean;
+  job: VoiceJob | null;
+  /** How the last job went wrong, until the next one begins. */
+  trouble: string | null;
+  trial: VoiceTrial | null;
+}
+
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
  *  Rust allows only while the setting says so. */
 export type WebChoice = "on" | "off" | "auto";

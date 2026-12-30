@@ -29,6 +29,7 @@
       },
       "memory_mb": 1050,
       "threads": 2,
+      "detects_language": true,
       "files": [
         {
           "path": "encoder.int8.onnx",

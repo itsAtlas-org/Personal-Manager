@@ -1758,6 +1758,11 @@ pub async fn wipe_pm_data(
     // --- 4. Regenerable components. Stop the sidecar (releases the interpreter's locks), then remove. ---
     if selection.regenerable {
         state.sidecar.prepare_for_runtime_removal();
+        {
+            // Waits for a download or a try that runs, so not on the async runtime.
+            let speech = app.state::<crate::speech::Speech>().inner().clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || speech.end_everything()).await;
+        }
         let runtime = paths::data_dir(&app)?.join("runtime");
         report.freed_bytes += dir_size(&runtime);
         remove_dir_all_retrying(&runtime);

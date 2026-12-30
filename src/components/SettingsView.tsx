@@ -17,6 +17,7 @@ import { LookSettings } from "./settings/LookSettings";
 import { GeneralSettings } from "./settings/GeneralSettings";
 import { AccessibilitySettings } from "./settings/AccessibilitySettings";
 import { SearchSettings } from "./settings/SearchSettings";
+import { VoiceSettings } from "./settings/VoiceSettings";
 import { ModNoticeStrips } from "./mods/ModNoticeStrips";
 import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
@@ -435,6 +436,8 @@ export function SettingsView({
                   )}
 
                   {tab === "search" && <SearchSettings />}
+
+                  {tab === "voice" && <VoiceSettings />}
 
                   {tab === "connectors" && (
                     <ConnectorsSettings
