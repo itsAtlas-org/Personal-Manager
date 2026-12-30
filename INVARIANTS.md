@@ -88,7 +88,8 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
 (`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. The file is written first and put back if the rows can't follow, under the DB guard and the
+never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
@@ -618,7 +619,8 @@ Speech goes the same way (`openrouter::transcribe`): the same two pins on every 
 models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
 can't be read, or names none, offers none.
 
-A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key) follows THAT provider's
+A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key, and an
+ElevenLabs key, which only turns speech into words: I-48) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
 provider and off by default; the warning is shown wherever the provider is chosen; a role's list of
 models (which can mix OpenRouter, a provider's own key and this computer, in the person's order) takes
@@ -1005,6 +1007,12 @@ or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` tak
 elsewhere and a `beforeinput` paste over before the library does and gives it text only
 (`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
 the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
+
+The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
+colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter
+for letter, on its list, and any other stays text the reader drops. A colour goes through the sanitizer as
+`data-colour`, whose value the schema pins to `#rrggbb`, and becomes a style only in React or by
+`style.setProperty`. A new tag is a new line on that list and in that schema, never a wider pattern.
 
 ### I-24 · A mod frame is `<iframe sandbox="allow-scripts" allow="">` in `ModFrame.tsx`, and no frame is anywhere else — **Enforced**
 
@@ -1669,7 +1677,7 @@ scope, so they are never in it, and the request says which kinds weren't ticked.
 combination of ticks and reads what the model was sent. The question is another program's text: it goes in
 the user message, starts no web search and no change, and no other model is shown it. An app's next question
 may go on from its own last ones, for an hour, and only from answers made while it was allowed no more than now.
-The person sees every question and answer in the Assistant tab. It asks as `Role::Assistant`, one question at a time and
+The person sees every question and answer in the Assistant page in Settings. It asks as `Role::Assistant`, one question at a time and
 60 an hour for all apps together, and the assistant's own switch turns it off.
 
 **An app's suggestion always waits** (`changes::left_by_app`, I-46): never made at once, whatever the
@@ -1917,15 +1925,15 @@ Apple has no sign-in a desktop app can use, so an Apple account is the Apple Acc
 app-specific password the user makes at account.apple.com. That password lives only in the keychain
 under `icloud_app_password::<apple id>` (one item per Apple ID, `{"v":1,"app_password":"…"}`, shared by
 every iCloud service of the account), is held in Rust as a `Secret` (never `Debug`-printed), goes only
-to `https://*.icloud.com:443` through the DAV client's hop rule and to `imap.mail.me.com:993`, always over
-TLS, through Mail's client (I-47), and never reaches the webview after the
+to `https://*.icloud.com:443` through the DAV client's hop rule and to `imap.mail.me.com:993` and
+`smtp.mail.me.com:587`, always over TLS, through Mail's two clients (I-47), and never reaches the webview after the
 link call, a log or an error. It crosses into Rust once, as the argument (`app_secret`) of the link and
 reconnect commands, and no command returns it. The rule that decides where it may go is
 `dav::href::credentials_allowed`, checked on every request and every redirect hop: a host outside it is
 refused, not followed without credentials. HTTP Basic is built in one place, the real transport in
 `dav/client.rs`; a source test in that file fails if any other Rust file names it. The mail sign-in is
-written in one place, `mail/imap/mod.rs`, which also makes mail's one connection, and a source test there
-fails if anything else in `mail/` does. A reply's body
+written in two places, `mail/imap/mod.rs` to read and `mail/smtp.rs` to send, which also make mail's only
+connections, and a source test fails if anything else in `mail/` does. A reply's body
 never reaches an error or a log: the DAV client's errors are fixed words, and an `Answer` keeps a body
 only for a 2xx, a 207 or a 404 and has no `Debug`. Linking asks Apple first, with no lock held, and
 saves nothing unless Apple accepts the password. Unlinking deletes PM's copy (the keychain item first,
@@ -1943,7 +1951,7 @@ body quoted in an error "to help", a command that echoes its argument back, a se
 **Co-signers.** A new iCloud service (Calendar, Mail) shares the one password and its refcount through
 `icloud_accounts::others_use_password` and the same `token_key_for` arm, and its network goes through
 `dav::Client`, never a client of its own. Mail is the one exception, made on purpose for #1450: iCloud Mail
-speaks IMAP and nothing else. A new command that signs in or out is main-window and vault
+speaks IMAP and SMTP and nothing else. A new command that signs in or out is main-window and vault
 owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
 of its own that changes this entry on purpose.
 
@@ -2117,7 +2125,7 @@ their own.
 `commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
-### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
+### I-47 · PM changes a mailbox and sends mail only on the person's press, and nobody but the person gets to read it — **Enforced**
 
 A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
@@ -2130,13 +2138,15 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
   writes. Only when the person turns filing on for an account is Google asked for two more: to change the labels
-  of mail and to make labels. Neither can delete or send. A test reads the folder and fails on any other verb,
-  and another names every permission.
+  of mail and to make labels. Neither can delete or send. When they turn sending on, it is asked for
+  `gmail.send`, which sends and does nothing else. A test reads the folder and fails on any verb that isn't a
+  read outside `change.rs` and `send.rs`, and another names every permission.
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
-  `Mail.Read`, which writes nothing. A test reads the folder and fails on any other verb or permission.
-- **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
+  `Mail.Read`, which writes nothing, and for `Mail.Send` once the person turned sending on. A test reads the
+  folder and fails on any other verb or permission outside `send.rs`.
+- **Only the person's press files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
   or connected app can. PM names the folder it expects and moves nothing by itself. `filed::can_file` says in one
@@ -2148,12 +2158,30 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   the inbox's off, and back to the inbox is a move like any other. PM never puts a mail in the bin or among the
   spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
   the person turns it on again.
-- **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
+- **A mail goes out only when the person presses Send on exactly what goes.** Each one is shown first: the
+  account it leaves from, everybody who gets it one by one, blind copies too, and every word, with a mark on
+  whoever wasn't on the mail it answers. What was shown has a seal (`outbox::Look`), and `outbox::claim`
+  refuses a mail that isn't the one with that seal. No setting skips this. `commands/mail_send.rs` alone calls
+  `mail/send.rs`, which alone hands a mail over; no sync, schedule, model, mod or connected app does either.
+- **Sending is turned on for each account**, when the person first wants to send and never when they link it.
+  They can take it back in Settings. A provider that refuses turns it off.
+- **No mail goes twice, and none goes later.** One step takes a draft to send it, and only one press can win.
+  If it surely didn't go it is a draft again and says why. If nobody can know, since the line went dead or PM
+  was closed on the way, PM says so and the person looks in Sent; PM never tries again by itself. Drafts
+  (`mail_drafts`, `mail/outbox.rs` alone) are in no backup, export or shared vault, so an old copy of PM can't
+  send one again either.
+- **A stranger's mail can't write the answer.** What they wrote stands under it as a quote. An answer goes to
+  the people its headers name, as everywhere, and PM says so where that isn't the address it came from. A name,
+  a subject or an address can't begin a header of its own (`mail/letter.rs`).
+- **iCloud's own way out** is `mail/smtp.rs`, to `smtp.mail.me.com` and nowhere else, and only once the line is
+  encrypted. Apple keeps no copy, so PM puts one in the account's Sent folder (`Keep`, the one thing it ever
+  adds to a mailbox), after it looked for the mail there.
+- **PM can't lose a mail.** No command deletes, empties or copies. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
   went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
-- **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch its four tables**, but for the line that takes them out of a
+- **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch the four tables of a mailbox's copy**, but for the line that takes them out of a
   backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
@@ -2180,15 +2208,16 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
-`commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
-`src/components/mail/MailPage.tsx`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a
+`commands/mail_send.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
+(`authorized_read`, `authorized_send_mail`), `backup/strip.rs`.
+Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending later) or lets a
 model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---
 
-### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
+### I-48 · PM listens, to a microphone or to what the computer plays, only while somebody asked it to, and shows it — **Enforced**
 
 - **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
   Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
@@ -2198,6 +2227,12 @@ yes) changes this entry on purpose, in the same pull request.
   recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
   (`package::permission_fault`).
+- **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
+  `voice.words`, which only an Atlas mod may ask for, can have PM listen for that box
+  (`mods/api/voice_calls.rs`). PM's page begins it only while a press or a key in that frame is fresh
+  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins). The words go to that one frame, and
+  for each of them PM asks again whether it still may have them (`events::emit_with`); when it may not, or it is
+  gone, the microphone closes.
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
@@ -2222,6 +2257,12 @@ yes) changes this entry on purpose, in the same pull request.
   sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
   (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
   (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
+- **What the computer plays is heard for a meeting, and for nothing else.** In an online call the others are in
+  there. A switch beside Record says so and can be turned off before each one; it is on, because a call without the
+  others is half a meeting. PM takes the whole of it, music and other programs too, while that recording runs, and
+  the page says whether it hears any (`speech/system_sound.rs`). It goes into the same sound as the microphone's
+  and is kept or deleted with it. `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same
+  test. No text box and no mod gets it.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2229,11 +2270,12 @@ yes) changes this entry on purpose, in the same pull request.
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `speech/line.rs`,
+`openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
-`mods/engine.rs`, `tray.rs`, `DictationHost.tsx`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
-Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
-this entry on purpose, in the same pull request.
+`mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
+Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
+the same pull request.
 
 ---
 

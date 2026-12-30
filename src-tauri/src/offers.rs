@@ -204,6 +204,7 @@ pub(crate) fn short_name(p: CloudProvider) -> &'static str {
         CloudProvider::OpenAi => "OpenAI",
         CloudProvider::Gemini => "Gemini",
         CloudProvider::Anthropic => "Anthropic",
+        CloudProvider::ElevenLabs => "ElevenLabs",
     }
 }
 
@@ -214,6 +215,7 @@ pub(crate) fn company(p: CloudProvider) -> &'static str {
         CloudProvider::OpenAi => "OpenAI",
         CloudProvider::Gemini => "Google",
         CloudProvider::Anthropic => "Anthropic",
+        CloudProvider::ElevenLabs => "ElevenLabs",
     }
 }
 
@@ -455,6 +457,8 @@ pub(crate) fn retention_line(p: CloudProvider, free_key: bool) -> &'static str {
             "Anthropic keeps requests for up to 30 days, or up to 2 years if it flags one for breaking its usage policy."
         }
         CloudProvider::OpenRouter => "OpenRouter asks for zero data retention on every request.",
+        // It gets speech and no replies, and Settings › Voice says what it does with that.
+        CloudProvider::ElevenLabs => "ElevenLabs keeps requests as your account there says.",
     }
 }
 

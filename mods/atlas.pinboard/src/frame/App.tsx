@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the frame draws: the Pinboard under the kit's providers (PM's theme, the task data its list
-// cards read through), the one right-click menu host a frame has, and the notice a link that did not
-// open leaves. Core mounts the same pieces around its own Pinboard (App.tsx, main.tsx).
+// cards read through), the one right-click menu host a frame has, the microphone on its text boxes, and
+// the notice a link that did not open leaves. Core mounts the same pieces around its own Pinboard (App.tsx,
+// main.tsx).
 
 import {
   Button,
   ContextMenuHost,
+  ModDictation,
   TaskDataProvider,
   ThemeProvider,
   type TaskData,
   type ThemeStore,
 } from "../../../../src/kit";
+import type { ModHost } from "../../../../src/kit/host";
 import { PinboardView } from "../components/PinboardView";
 import { dismissLinkFailure, openLink, useLinkFailure } from "../lib/linkFailure";
 
@@ -34,7 +37,7 @@ function LinkNotice() {
   );
 }
 
-export function App({ theme, tasks }: { theme: ThemeStore; tasks: TaskData }) {
+export function App({ host, theme, tasks }: { host: ModHost; theme: ThemeStore; tasks: TaskData }) {
   return (
     <ThemeProvider store={theme}>
       <TaskDataProvider data={tasks}>
@@ -42,6 +45,7 @@ export function App({ theme, tasks }: { theme: ThemeStore; tasks: TaskData }) {
           <PinboardView />
         </div>
         <ContextMenuHost openUrl={openLink} />
+        <ModDictation host={host} />
         <LinkNotice />
       </TaskDataProvider>
     </ThemeProvider>

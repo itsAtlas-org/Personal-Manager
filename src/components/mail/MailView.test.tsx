@@ -20,13 +20,21 @@ const ipc = vi.hoisted(() => ({
   syncMailIfDue: vi.fn(),
   setPref: vi.fn(),
   expectedMailFolders: vi.fn(async () => ({})),
+  mailDrafts: vi.fn(async (): Promise<unknown[]> => []),
+  startMailDraft: vi.fn(),
+  saveMailDraft: vi.fn(async () => ({})),
+  discardMailDraft: vi.fn(async () => {}),
+  peopleGuestMatches: vi.fn(async () => []),
+  mailPeople: vi.fn(async () => []),
   mailReadyToFile: vi.fn(async () => []),
 }));
 const mail = vi.hoisted(() => ({ changed: () => {} }));
 vi.mock("../../lib/ipc", () => ({
   ...ipc,
   onMailChanged: vi.fn(async (then: () => void) => {
-    mail.changed = then;
+    // Both the list and the drafts listen.
+    const others = mail.changed;
+    mail.changed = () => (others(), then());
     return () => {};
   }),
   getPref: vi.fn(async () => null),
@@ -54,6 +62,7 @@ const account = (address: string, first: number): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_send: false,
   live,
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
@@ -105,10 +114,12 @@ const boxes = () => within(screen.getByRole("navigation", { name: "Inboxes and f
 const list = () => within(screen.getByRole("list", { name: "Messages" }));
 
 beforeEach(async () => {
+  mail.changed = () => {};
   vi.clearAllMocks();
   __resetStoredPrefs();
   await hydrateStoredPrefs();
   ipc.setPref.mockResolvedValue(undefined);
+  ipc.mailDrafts.mockResolvedValue([]);
   ipc.syncMailIfDue.mockResolvedValue(undefined);
   ipc.syncMailNow.mockResolvedValue(undefined);
   ipc.markMailOpened.mockResolvedValue(undefined);
@@ -650,5 +661,80 @@ describe("with nothing to show", () => {
     expect(list().getByRole("button", { name: /Subject 1/ })).toBeTruthy();
     await press("Reconnect");
     expect(onLinkAccount).toHaveBeenCalledWith("icloud");
+  });
+});
+
+describe("writing", () => {
+  const draftOf = (over: object) => ({
+    id: 7,
+    source_id: `mail:${SAM}`,
+    kind: "reply",
+    about: 1,
+    from_name: "Sam",
+    to: [{ name: "Tom Reyes", address: "tom@pier4.example" }],
+    cc: [],
+    bcc: [],
+    subject: "Re: Subject 1",
+    text: "",
+    quote: null,
+    state: "draft",
+    said: null,
+    came_from: null,
+    files_left: 0,
+    changed_at: "2026-12-29T09:00:00Z",
+    ...over,
+  });
+
+  it("answers the open mail, above it, and offers everybody only where there are others", async () => {
+    ipc.startMailDraft.mockImplementation(async (o: object) => draftOf(o));
+    await show();
+    fireEvent.click(list().getByRole("button", { name: /Subject 1/ }));
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Reply to all" })).toBeNull();
+    await press("Reply");
+    expect(ipc.startMailDraft).toHaveBeenCalledWith({
+      kind: "reply",
+      about: 1,
+      sourceId: undefined,
+    });
+    expect(screen.getByRole("region", { name: "Reply" })).toBeTruthy();
+    expect(screen.getByText("Hello Sam.")).toBeTruthy();
+    const lee = { name: "Lee", address: "lee@pier4.example" };
+    ipc.openMail.mockResolvedValue(opened(row(2), { cc: [lee] }));
+    fireEvent.click(list().getByRole("button", { name: /Subject 2/ }));
+    await act(async () => {});
+    // Another mail: the answer waits in the list.
+    expect(screen.queryByRole("region", { name: "Reply" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reply to all" })).toBeTruthy();
+  });
+
+  it("starts a new mail from the inbox that is looked at", async () => {
+    ipc.startMailDraft.mockImplementation(async () => draftOf({ kind: "new", about: null }));
+    await show();
+    fireEvent.click(boxes().getByRole("button", { name: new RegExp(`^${WORK}`) }));
+    await act(async () => {});
+    await press("New mail");
+    expect(ipc.startMailDraft).toHaveBeenCalledWith({
+      kind: "new",
+      about: undefined,
+      sourceId: `mail:${WORK}`,
+    });
+    expect(screen.queryByText("Pick a mail to read it.")).toBeNull();
+  });
+
+  it("lists what isn't sent, and goes on with one over the mail it is about", async () => {
+    ipc.mailDrafts.mockResolvedValue([
+      draftOf({ text: "Yes" }),
+      draftOf({ id: 8, about: null, subject: "The boat", state: "unsure" }),
+    ]);
+    await show();
+    await press("Not sent (2), check 1");
+    await press(/Re: Subject 1/);
+    expect(ipc.openMail).toHaveBeenCalledWith(1);
+    expect((screen.getByLabelText("Your text") as HTMLTextAreaElement).value).toBe("Yes");
+    expect(screen.getByText("Hello Sam.")).toBeTruthy();
+    await press("Not sent (2), check 1");
+    await press(/The boat/);
+    expect(screen.getByText(/may have been sent. Look in Sent/)).toBeTruthy();
   });
 });

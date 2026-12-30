@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What PM watches for additions (#1513), for the places a watch is begun or ended: a document's
-// right-click menu and an open folder in Documents, and the Assistant tab, which lists them.
+// right-click menu and an open folder in Documents, and the Assistant page in Settings, which lists them.
 
 import { useEffect, useState } from "react";
 import type { MenuItem } from "../kit/lib/contextMenu";

@@ -30,7 +30,6 @@ import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
-import { AssistantView } from "./components/assistant/AssistantView";
 import { MeetingsView } from "./components/meetings/MeetingsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
@@ -117,6 +116,7 @@ import {
   type View,
 } from "./lib/nav";
 import { useModRows } from "./lib/modRows";
+import { useAddToMod } from "./lib/addToMod";
 import { useShowPlace } from "./lib/showPlace";
 import { usePilotHandover } from "./lib/pilotHandover";
 
@@ -394,6 +394,12 @@ export default function App() {
   const { loaded: modsLoaded } = useModRows();
   // "Show on map" on a record in People: the press waits here for the map's tab to open.
   const showPlace = useShowPlace({
+    view,
+    open: storeOpen && !locked,
+    onOpen: setView,
+  });
+  // "Add to" on a repeating event in the Calendar, the same way.
+  const addToMod = useAddToMod({
     view,
     open: storeOpen && !locked,
     onOpen: setView,
@@ -1512,6 +1518,7 @@ export default function App() {
                     <CalendarView
                       onOpenProject={openProject}
                       onOpenMod={setView}
+                      addToMod={addToMod.offer}
                       onPopOut={() => void openCalendarWindow().catch(() => {})}
                       reveal={calendarReveal}
                       onRevealTaken={() => setCalendarReveal(null)}
@@ -1521,12 +1528,6 @@ export default function App() {
                       onMoveTaken={() => setEventMove(null)}
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
-                    />
-                  </main>
-                ) : view === "assistant" ? (
-                  <main className="flex h-full min-w-0 flex-1 flex-col">
-                    <AssistantView
-                      onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
                     />
                   </main>
                 ) : view === "meetings" ? (
@@ -1747,8 +1748,8 @@ export default function App() {
                   view={view}
                   onOpenMods={() => setView("mods")}
                   onOpenSettings={(tab) => openSettings(tab)}
-                  held={showPlace.held}
-                  onPlaceTaken={showPlace.taken}
+                  held={showPlace.held ?? addToMod.held}
+                  onHeldTaken={showPlace.held ? showPlace.taken : addToMod.taken}
                 />
               </ModPageHooksHost>
 
@@ -1836,6 +1837,7 @@ export default function App() {
                     openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
                   }}
                   onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
+                  onOpenAssistant={() => openSettings("assistant")}
                   onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
                   actions={{
                     addTask: setNewTask,
@@ -1883,6 +1885,11 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onLeaveSettings={() => {
+                if (!showSettings) return;
+                setShowSettings(false);
+                refreshSettings();
+              }}
               onOpenPlace={(place) => {
                 if (place.kind === "settings") return openSettings(place.tab, place.section);
                 setShowSettings(false);

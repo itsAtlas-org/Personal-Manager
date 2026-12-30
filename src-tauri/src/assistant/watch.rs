@@ -736,6 +736,47 @@ pub fn entry(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<Option<Fo
     rows.next()?.map(|r| found(conn, r)).transpose()
 }
 
+/// An entry as a question in the Focus box looks through it ([`super::watch_lines`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub entry: Entry,
+    pub fresh: bool,
+    /// When it was found new; `None` for one that was there from the beginning.
+    pub found_at: Option<DateTime<Utc>>,
+    /// The name of its document, and of the watched folder that one is in.
+    pub place: String,
+    pub folder: Option<String>,
+    /// What [`document_of`] finds the document by.
+    pub document: String,
+}
+
+/// At most `most` entries of everything that is watched, the last found first, then by the day they give.
+pub fn last_found(conn: &Connection, now: DateTime<Utc>, most: usize) -> Result<Vec<Held>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.*, d.name AS stands_in, d.key AS document_key, coalesce(e.found_at >= ?1, 0) AS fresh, \
+                CASE w.kind WHEN 'folder' THEN w.name END AS folder \
+           FROM watched_entries e JOIN watched_documents d ON d.id = e.document_id \
+                                  JOIN watches w ON w.id = d.watch_id \
+          ORDER BY e.found_at IS NULL, e.found_at DESC, e.day IS NULL, e.day DESC, d.id, e.place LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![fresh_since(now), most as i64], |r| {
+        Ok(Held {
+            entry: entry_of(r)?,
+            fresh: r.get("fresh")?,
+            found_at: instant(r.get("found_at")?),
+            place: r.get("stands_in")?,
+            folder: r.get("folder")?,
+            document: r.get("document_key")?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The row of a watched document, while PM has it.
+pub fn document_of(conn: &Connection, key: &str) -> Result<Option<i64>> {
+    Ok(source::row(conn, key)?.map(|row| row.id))
+}
+
 /// Entries that `wanted` takes: at most `new` of those found in the last days, the last found first, and then
 /// at most `old` others of documents that are lists of entries, in an order that `seed` decides. Other
 /// documents have headings and paragraphs, and an old one of those says nothing by itself.

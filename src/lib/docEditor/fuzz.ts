@@ -23,6 +23,7 @@ import {
   linkTarget,
   openLinkPanel,
   removeLink,
+  setColour,
   setLink,
 } from "./editing";
 import { asRead } from "./inline";
@@ -94,6 +95,7 @@ function inline(r: Random, oneLine = false, depth = 0): string {
     if (k < 0.81) return "<https://example.org>";
     if (k < 0.83) return pick(r, DRAWN);
     if (k < 0.85) return pick(r, ["<b>b</b>", "<br>", "<!-- c -->"]);
+    if (r() < 0.12) return tagged(r, inner());
     if (oneLine) return words(r);
     if (k < 0.89) return `${words(r)}${pick(r, ["  ", "   ", "\\"])}\n${words(r)}`;
     if (k < 0.93) return `${words(r)}\n${pick(r, ["", "", "  "])}${words(r)}`;
@@ -101,6 +103,23 @@ function inline(r: Random, oneLine = false, depth = 0): string {
   };
   const line = Array.from({ length: 1 + upTo(r, 3) }, piece).join(r() < 0.85 ? " " : "");
   return oneLine ? line.replace(/\n/g, " ") : line;
+}
+
+/** Formatting written as tags, now and then with an end missing or two of them crossed. */
+function tagged(r: Random, words: string): string {
+  const [open, close] = pick(r, [
+    ["<u>", "</u>"],
+    ["<U>", "</U>"],
+    ["<mark>", "</mark>"],
+    ['<mark style="background: #ff0">', "</mark>"],
+    ['<span style="color:#c5221f">', "</span>"],
+    ["<sub>", "</sub>"],
+    ["<sup>", "</sup>"],
+  ]);
+  const k = r();
+  if (k < 0.05) return open + words;
+  if (k < 0.1) return `${open}a <sup>${words}${close} b</sup>`;
+  return open + words + close;
 }
 
 const under = (text: string, first: string, rest: string) =>
@@ -147,6 +166,11 @@ function tableText(r: Random): string {
 }
 
 function blockText(r: Random, depth: number): string {
+  if (r() < 0.05) {
+    const side = pick(r, ["center", "right", "justify", "left"]);
+    const block = r() < 0.7 ? inline(r) : `## ${inline(r, true)}`;
+    return `<div align="${side}">\n\n${block}${pick(r, ["\n\n", "\n\n", "\n\nmore\n\n"])}</div>`;
+  }
   const k = r();
   if (k < 0.34) return inline(r);
   if (k < 0.42) return `${"#".repeat(1 + upTo(r, 3))} ${inline(r, true)}${r() < 0.1 ? " ##" : ""}`;
@@ -218,6 +242,8 @@ const TYPED = [
   "|",
   "\\",
   "<b>raw</b>",
+  "<u>",
+  "</u>",
   "[x](y)",
   "**bold**",
   "*it*",
@@ -256,6 +282,15 @@ const PASTED = [
   "<div>\nhtml\n</div>",
   "[ref]: https://example.org/2",
   "[^1]: a note",
+  '<div align="center">\n\nmiddle\n\n</div>',
+  "<u>a</u> <mark>b</mark>",
+];
+const COLOURS = [
+  "colour #c5221f",
+  "colour none",
+  "highlight ",
+  "highlight #aecbfa",
+  "highlight none",
 ];
 const BUTTONS = Object.keys(COMMANDS).filter((k) => k !== "undo" && k !== "redo");
 
@@ -266,6 +301,7 @@ export function madeUpEdit(r: Random): Edit {
   if (k < 0.24) return { do: "type", arg: pick(r, TYPED), ...where };
   if (k < 0.5) return { do: "key", arg: pick(r, KEYS), ...where };
   if (k < 0.7) return { do: "button", arg: pick(r, BUTTONS), ...where, to: r() < 0.3 ? -1 : r() };
+  if (k < 0.715) return { do: "colour", arg: pick(r, COLOURS), ...where, to: r() };
   if (k < 0.73) return { do: "tick", ...where };
   if (k < 0.75) return { do: "close", ...where };
   if (k < 0.79) return { do: pick(r, ["link", "unlink"]), ...where, to: r() };
@@ -422,6 +458,10 @@ function perform(page: Page, edit: Edit): void {
     case "undo":
     case "redo":
       return page.run(COMMANDS[(edit.arg ?? edit.do) as FormatKey]);
+    case "colour": {
+      const [which, colour] = edit.arg!.split(" ");
+      return page.run(setColour(which as "colour" | "highlight", colour || null));
+    }
     case "tick": {
       const boxes: number[] = [];
       page.state.doc.descendants((n, pos) => void (n.attrs.checked != null && boxes.push(pos)));

@@ -19,8 +19,9 @@
 //! 1.5 the lines a mod has on Focus (`focus.panel.set`). API 1.6 adds the person's own pick of their
 //! calendar's repeating events (`ui.pickCalendarEvents`, and the event `calendar.picked`), and the list a mod
 //! keeps in their Google Calendar through PM (`calendar.sync.set`, `.get` and `.keep`,
-//! `ui.openCalendarSync`, and the event `calendar.syncChanged`). API 1.9 adds the answer that waited for
-//! its mod (`ai.kept`).
+//! `ui.openCalendarSync`, and the event `calendar.syncChanged`). API 1.9 adds the words the person speaks into
+//! a mod's own text box (`voice.status`, `voice.start` and `voice.stop`, and the events `voice.heard` and
+//! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -135,8 +136,9 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
-/// 1.4 one event more, 1.5 `focus.panel.set`, and 1.6 a call and an event for a pick from the calendar and
-/// five rows for a list kept in one, and 1.9 `ai.kept`, all experimental.
+/// 1.4 one event more, 1.5 `focus.panel.set`, 1.6 a call and an event for a pick from the calendar and
+/// five rows for a list kept in one, 1.9 three calls and two events for spoken words, and 1.10 `ai.kept`, all
+/// experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -165,7 +167,7 @@ pub const ROWS: &[Row] = &[
     // The answer of an `ai.complete` whose frame closed first. Asks no model, so it is only counted
     // among the general calls: a page asks now and then while the answer is still being written.
     since(
-        (1, 9),
+        (1, 10),
         experimental_call("ai.kept", "ai", Class::Money, Family::General),
     ),
     // Fetches an https URL on a host the manifest lists, through PM's pinned, screened client; the
@@ -325,6 +327,19 @@ pub const ROWS: &[Row] = &[
             Family::General,
         ),
     ),
+    // Words the person speaks into the mod's own text box. PM listens, the mod gets the text.
+    since(
+        (1, 9),
+        experimental_call("voice.status", "voice.words", Class::Local, Family::General),
+    ),
+    since(
+        (1, 9),
+        experimental_call("voice.start", "voice.words", Class::Local, Family::General),
+    ),
+    since(
+        (1, 9),
+        experimental_call("voice.stop", "voice.words", Class::Local, Family::General),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -378,6 +393,16 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 6),
         experimental_event("calendar.syncChanged", Some("calendar.sync"), Class::Write),
+    ),
+    // What came of the listening a frame asked for: the words, how loud it is, and that it is over.
+    since(
+        (1, 9),
+        experimental_event("voice.heard", Some("voice.words"), Class::Local),
+    ),
+    // What `voice.status` answers may have changed.
+    since(
+        (1, 9),
+        experimental_event("voice.changed", Some("voice.words"), Class::Local),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -617,8 +642,8 @@ mod tests {
 
     /// The only experimental rows the live table may ever carry are PR B's four calls and `ai.kept`, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
-    /// people on it, the call and the event of a pick from the calendar, and the four calls and the event of a
-    /// list kept in one, each under the family its limits are written for; every other row is
+    /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
+    /// list kept in one, and the three calls and two events of spoken words, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -649,18 +674,21 @@ mod tests {
                     | "calendar.sync.get"
                     | "calendar.sync.keep"
                     | "ui.openCalendarSync" => (Family::General, Kind::Call),
-                    other => panic!("{other} is experimental but isn't one of the twenty-five"),
+                    "voice.status" | "voice.start" | "voice.stop" => (Family::General, Kind::Call),
+                    "voice.heard" | "voice.changed" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the thirty"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6 and `ai.kept` with 1.9; the others were
-                // there from the first.
+                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9
+                // and `ai.kept` with 1.10; the others were there from the first.
                 let came = match (row.name, row.permission) {
-                    ("ai.kept", _) => (1, 9),
+                    ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
                     ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
                     (_, Some("people.places")) => (1, 3),
                     (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
+                    (_, Some("voice.words")) => (1, 9),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -675,7 +703,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these twenty-five, in table order (the Developer tab lists them so).
+        // Exactly these thirty, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -697,13 +725,18 @@ mod tests {
                 "calendar.sync.get",
                 "calendar.sync.keep",
                 "ui.openCalendarSync",
+                "voice.status",
+                "voice.start",
+                "voice.stop",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
                 "map.showPlace",
                 "focus.panel.set",
                 "calendar.picked",
-                "calendar.syncChanged"
+                "calendar.syncChanged",
+                "voice.heard",
+                "voice.changed"
             ]
         );
     }

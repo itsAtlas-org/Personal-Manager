@@ -127,6 +127,7 @@ pub fn set_daily_limit(app: AppHandle, provider: String, usd: Option<f64>) -> Re
         "openai" => CloudProvider::OpenAi,
         "gemini" => CloudProvider::Gemini,
         "anthropic" => CloudProvider::Anthropic,
+        "elevenlabs" => CloudProvider::ElevenLabs,
         _ => return Err(Error::Other("unknown provider".into())),
     };
     {

@@ -434,6 +434,7 @@ describe("uninstalling from a row", () => {
       voiceInput: false,
       voiceMeetings: false,
       showsPlaces: false,
+      takesEvents: false,
     },
     stays: { tasks: 0, milestones: 0, documents: 0 },
     removedBySafetyList: false,

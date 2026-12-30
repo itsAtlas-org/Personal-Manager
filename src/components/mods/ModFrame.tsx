@@ -87,6 +87,7 @@ import {
   modFrameFlushed,
   modFrameOpen,
   modPermissionDecide,
+  modHandEvents,
   modShowPlace,
   modThemeChanged,
 } from "../../lib/ipc";
@@ -95,7 +96,7 @@ import { failureText, type AiOwnKey, type ModHelpEntry } from "../../lib/modsTyp
 import { frameMounted } from "../../lib/modWatchdog";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
 import { useReader } from "../../lib/reader";
-import type { HeldPlace } from "../../lib/showPlace";
+import type { HeldPress } from "../../lib/heldPress";
 import { useTheme } from "../../theme";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
@@ -115,6 +116,7 @@ import {
 } from "./modPageHooks";
 import { ModPermissionPrompt } from "./ModPermissionPrompt";
 import { hasAbout } from "./modText";
+import { FrameVoice } from "./frameVoice";
 import { TierBadge } from "./TierBadge";
 import {
   EventPump,
@@ -154,9 +156,9 @@ export interface ModFrameProps {
   /** What the mod's maker wrote about it (the manifest's description and help). When there is
    *  something to show, the band offers "About this mod". */
   about?: { description: string; help: readonly ModHelpEntry[]; credit?: string };
-  /** A press of "Show on map" for this frame, until `onPlaceTaken` says it was handed over. */
-  held?: HeldPlace | null;
-  onPlaceTaken?: (press: HeldPlace) => void;
+  /** A press for this frame ("Show on map", "Add to"), until `onHeldTaken` says it was handed over. */
+  held?: HeldPress | null;
+  onHeldTaken?: (press: HeldPress) => void;
 }
 
 export function ModFrame(props: ModFrameProps) {
@@ -192,6 +194,8 @@ interface Live {
   flood: FloodGate;
   /** The backend's events for this session, held until the port exists and sent over it after. */
   events: EventPump;
+  /** What PM listens to for a text box of this frame's. */
+  voice: FrameVoice;
 }
 
 /** A new session's live state. Its events post to its port through [`reply`], which does nothing
@@ -206,6 +210,7 @@ function newLive(session: string): Live {
     over: false,
     flood: new FloodGate(performance.now()),
     events: new EventPump((event) => reply(live, event)),
+    voice: new FrameVoice(session),
   };
   return live;
 }
@@ -255,13 +260,13 @@ interface PageContext {
   onEngineMissing: () => void;
 }
 
-/** What the page answers for an action the backend authorised. The arguments are the backend's (it
- *  checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
+/** What the page answers for an action the backend authorised, or a promise of it. The arguments are the
+ *  backend's (it checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
 function performPageAction(
   action: PageAction,
   args: unknown,
   ctx: PageContext,
-  session: string,
+  { session, voice }: Live,
 ): unknown {
   switch (action) {
     case "theme.get":
@@ -353,6 +358,10 @@ function performPageAction(
       }
       return { opened: true };
     }
+    case "voice.start":
+      return voice.start(args);
+    case "voice.stop":
+      return voice.stop(args);
   }
 }
 
@@ -379,12 +388,10 @@ function answerCall(live: Live, id: number, backend: BackendReply, ctx: PageCont
       reply(live, callResult(id, { status: "ok", data: backend.data }), [backend.data]);
       return;
     case "page": {
-      let result: unknown;
-      try {
-        result = performPageAction(backend.action, backend.args, ctx, live.session);
-      } catch (e) {
-        // A refusal the page itself makes (an editor already open) is the frame's to read; anything
-        // else is PM's own failure.
+      const did = (result: unknown) => reply(live, callResult(id, result));
+      // A refusal the page itself makes (an editor already open) is the frame's to read; anything
+      // else is PM's own failure.
+      const refused = (e: unknown) =>
         reply(
           live,
           callError(
@@ -394,9 +401,13 @@ function answerCall(live: Live, id: number, backend: BackendReply, ctx: PageCont
               : refusal("internal", INTERNAL_MESSAGE),
           ),
         );
-        return;
+      try {
+        const result = performPageAction(backend.action, backend.args, ctx, live);
+        if (result instanceof Promise) result.then(did, refused);
+        else did(result);
+      } catch (e) {
+        refused(e);
       }
-      reply(live, callResult(id, result));
       return;
     }
   }
@@ -493,7 +504,7 @@ function SealedFrame({
   onClosed,
   about,
   held = null,
-  onPlaceTaken,
+  onHeldTaken,
 }: ModFrameProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "opening" });
   /** The session whose frame has its port: from then on it can be told things. */
@@ -586,6 +597,8 @@ function SealedFrame({
     waiting(accept ? "accept" : "decline");
   }
   // A MOD-5007 was answered: PM's own strip offers the way to the engine's setup.
+  /** A press of "Add to" came to nothing: said in PM's strip. */
+  const [notHanded, setNotHanded] = useState(false);
   const [engineMissing, setEngineMissing] = useState(false);
 
   /** The session is over (or the frame was stopped): every held call is released unanswered and the
@@ -831,16 +844,24 @@ function SealedFrame({
     return () => clearTimeout(timer);
   }, [session, mode, system, accent, colorblind, depth, reduceMotion]);
 
-  // `map.showPlace`: once this frame is there to hear it, and once only.
+  // `map.showPlace`, or a picked event (`calendar.picked`): once this frame is there to hear it, and once only.
   useEffect(() => {
     const live = liveRef.current;
     if (!held || !live || live.ended || live.over || connected !== live.session) return;
     // The button that was pressed went with its record, and the keyboard with it. A frame may not be able to
     // take the keyboard by itself, so it is given it, unless the person has it somewhere else by now.
     if (document.activeElement === document.body) frameRef.current?.focus();
-    modShowPlace(live.session, held.place).catch(() => {});
-    onPlaceTaken?.(held);
-  }, [held, connected, onPlaceTaken]);
+    if ("place" in held) modShowPlace(live.session, held.place).catch(() => {});
+    else {
+      const { calendarId, id } = held.event;
+      const refused = () => {
+        if (liveRef.current === live && !live.ended) setNotHanded(true);
+      };
+      setNotHanded(false);
+      modHandEvents(live.session, calendarId, [id]).then((told) => told || refused(), refused);
+    }
+    onHeldTaken?.(held);
+  }, [held, connected, onHeldTaken]);
 
   const onLoad = () => {
     const live = liveRef.current;
@@ -901,6 +922,17 @@ function SealedFrame({
             </Button>
           )}
           <Button variant="tertiary" size="sm" onClick={() => setEngineMissing(false)}>
+            Dismiss
+          </Button>
+        </Callout>
+      )}
+      {phase.kind === "open" && notHanded && (
+        <Callout variant="strip" size="md" live className="flex flex-none items-center gap-3">
+          <span className="min-w-0 flex-1">
+            PM couldn&apos;t add that event. It may have no days left to come, or be gone from the
+            calendar.
+          </span>
+          <Button variant="tertiary" size="sm" onClick={() => setNotHanded(false)}>
             Dismiss
           </Button>
         </Callout>

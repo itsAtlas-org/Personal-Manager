@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The title and project a new document is saved with: Save as, and the first Save of a new one.
+// The title and project Save as gives the new document. (One that is new to begin with has its own in the
+// editor's header.)
 
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -9,23 +10,20 @@ import {
   type DocumentSession,
   type EditorNotice,
   ENGINE_READY,
+  isUnsorted,
+  nameTooLong,
   noEngine,
+  PROJECT_TOO_LONG,
+  TITLE_TOO_LONG,
 } from "../../lib/docEditor/session";
-import { listEntities, listProjects } from "../../lib/ipc";
 import { readReviewAiEnabled } from "../../lib/reviewPrefs";
 import { Button, Callout, Dialog, Input, useFieldA11y } from "../ui";
 import { EngineNote } from "./EngineNote";
 import { IntoView } from "./IntoView";
-
-/** `ingest::edit::MAX_TITLE_CHARS` and `MAX_PROJECT_CHARS`, and what is said past each. */
-const MAX_NAME = 200;
-const TITLE_TOO_LONG = `That title is too long (the most is ${MAX_NAME} characters).`;
-const PROJECT_TOO_LONG = `That project name is too long (the most is ${MAX_NAME} characters).`;
-
-const over = (name: string) => [...name.trim()].length > MAX_NAME;
+import { useProjectPlace } from "./useProjectPlace";
 
 /** "Notes (copy)", or the title alone where that would be too long. */
-const copyTitle = (title: string) => (over(`${title} (copy)`) ? title : `${title} (copy)`);
+const copyTitle = (title: string) => (nameTooLong(`${title} (copy)`) ? title : `${title} (copy)`);
 
 interface Props {
   session: DocumentSession;
@@ -33,58 +31,27 @@ interface Props {
 }
 
 export function SaveAsDialog({ session, onClose }: Props) {
-  const isNew = session.id == null;
-  const [title, setTitle] = useState(isNew ? "" : copyTitle(session.title));
+  const [title, setTitle] = useState(copyTitle(session.title));
   const [project, setProject] = useState(session.project);
-  const [projects, setProjects] = useState<string[] | null>(null);
-  /** Other names a project goes by, taught or learned, each with the project's own. */
-  const [aliases, setAliases] = useState<ReadonlyMap<string, string> | null>(null);
   const [failed, setFailed] = useState<EditorNotice | null>(null);
   /** The engine came to be ready while this was open, and nothing has been pressed since. */
   const [nowReady, setNowReady] = useState(false);
   const saveButton = useRef<HTMLButtonElement>(null);
   const listId = useId();
 
-  useEffect(() => {
-    let gone = false;
-    // Each on its own, and without either a project can still be typed.
-    listProjects()
-      .then((all) => !gone && setProjects(all.filter((p) => p !== "Unsorted")))
-      .catch(() => {});
-    listEntities("project")
-      .then((all) => {
-        const named = all.flatMap((e) => e.aliases.map((a) => [a, e.canonical_name] as const));
-        if (!gone) setAliases(new Map(named));
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-    };
-  }, []);
-
-  const titleOver = over(title);
-  const projectOver = over(project);
+  const titleOver = nameTooLong(title);
+  const projectOver = nameTooLong(project);
   const tooLong = titleOver || projectOver;
   const name = project.trim();
-  const unsorted = name === "" || name.toLowerCase() === "unsorted";
-  // In the backend's order (`tasks::lookup_project`): the name itself, a name it also goes by, then the
-  // name in other capitals.
-  const known = projects?.includes(name)
-    ? name
-    : (aliases?.get(name) ?? projects?.find((p) => p.toLowerCase() === name.toLowerCase()));
-  const place = unsorted
-    ? readReviewAiEnabled()
+  const unsorted = isUnsorted(name);
+  const { projects, note } = useProjectPlace(project);
+  const place = !unsorted
+    ? (note ?? "Empty it to leave the document Unsorted.")
+    : readReviewAiEnabled()
       ? "Empty means Unsorted: it goes to Review, where PM suggests a project."
-      : "Empty means Unsorted: it waits in Review for you to file it."
-    : projects && aliases && !known
-      ? `PM makes a new project called “${name}”.`
-      : known && known.toLowerCase() !== name.toLowerCase()
-        ? `“${name}” is another name for “${known}”, so it goes there.`
-        : "Empty it to leave the document Unsorted.";
+      : "Empty means Unsorted: it waits in Review for you to file it.";
 
-  const titleHint = isNew ? "Leave it empty to use the first line." : undefined;
   const titleField = useFieldA11y({
-    description: titleHint,
     error: titleOver ? TITLE_TOO_LONG : undefined,
   });
   const projectField = useFieldA11y(
@@ -122,7 +89,7 @@ export function SaveAsDialog({ session, onClose }: Props) {
     <Dialog
       open
       onClose={busy ? () => {} : onClose}
-      title={isNew ? "Save the new document" : "Save as a new document"}
+      title="Save as a new document"
       helpId="document-editor-save"
       widthClassName="max-w-md"
       footer={
@@ -162,11 +129,6 @@ export function SaveAsDialog({ session, onClose }: Props) {
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setTitle(e.target.value)}
           />
-          {titleHint && (
-            <p {...titleField.descriptionProps} className="text-xs text-ink3">
-              {titleHint}
-            </p>
-          )}
           {titleOver && (
             <p {...titleField.errorProps} className="text-xs text-st-due">
               {TITLE_TOO_LONG}

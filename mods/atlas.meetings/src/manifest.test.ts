@@ -17,7 +17,8 @@ describe("the Meetings mod", () => {
     expect(manifest).not.toHaveProperty("data");
     expect(Object.keys(manifest.contributions).sort()).toEqual(["help", "voice.meetings"]);
     expect(manifest.contributions["voice.meetings"]).toEqual({});
-    expect(manifest.apiVersion.min).toBe("1.8");
+    // The recorder came with 1.8; the help speaks of the computer's own sound, which that PM couldn't take.
+    expect(manifest.apiVersion.min).toBe("1.9");
   });
 
   it("has a page that says one line, and no other code", () => {

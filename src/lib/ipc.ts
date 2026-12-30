@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
@@ -33,12 +34,18 @@ import type {
   DayPlanState,
   MailAccount,
   MailAfter,
+  MailDraft,
+  MailDraftEdit,
+  MailDraftKind,
   MailExpected,
   MailFiled,
   MailLook,
+  MailLookOver,
   MailPage,
+  MailParty,
   MailReady,
   MailScope,
+  MailSendOutcome,
   MailToFile,
   Meeting,
   OpenedMail,
@@ -121,6 +128,7 @@ import type {
   DevTableCount,
   DevTablePage,
   CloudProviderId,
+  PaidProviderId,
   DirectProvidersState,
   KeyCheckResult,
   LimitView,
@@ -311,6 +319,7 @@ import type {
   WebChoice,
   VoiceBy,
   VoiceCloudModel,
+  VoiceKeyState,
   VoiceStatus,
   WebSearchState,
   WatchedEntry,
@@ -560,7 +569,7 @@ export const setDirectDataSharing = (provider: CloudProviderId, shares: boolean)
 
 /** Set a provider's daily spend limit in dollars (OpenRouter included), or clear it with null. Off is
  *  null, never 0: an amount that isn't above zero is refused. The write lifts a pause at once. */
-export const setDailyLimit = (provider: CloudProviderId, usd: number | null) =>
+export const setDailyLimit = (provider: PaidProviderId, usd: number | null) =>
   invoke<void>("set_daily_limit", { provider, usd });
 
 /** OpenRouter's daily limit as its key block shows it. The three direct providers' ride in
@@ -1098,9 +1107,13 @@ export const documentEditText = (docId: number) =>
   invoke<DocumentEdit>("document_edit_text", { docId });
 
 /** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
- *  the last save answered with. */
-export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
-  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+ *  the last save answered with. `title` renames it; null leaves the title it has. */
+export const saveDocumentText = (
+  docId: number,
+  baseHash: string,
+  text: string,
+  title: string | null = null,
+) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
@@ -2049,13 +2062,14 @@ export const removeIcloudMail = (appleId: string) =>
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
- *  mail of `reconnect` too. Answers with the address. */
+ *  mail of `reconnect` too, and `sending` to let it send. Answers with the address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
   clientSecret?: string;
   projectOf?: string;
   filing?: boolean;
+  sending?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2063,14 +2077,16 @@ export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null) =>
-  invoke<string>("link_outlook_mail", { reconnect });
+ *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too.
+ *  Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null, sending = false) =>
+  invoke<string>("link_outlook_mail", { reconnect, sending });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
-// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox, and only
+// `sendMailDraft` sends a mail.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
 export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
@@ -2120,6 +2136,42 @@ export const expectedMailFolders = (ids: number[]) =>
 
 /** The mail in the inboxes that was read and has a folder PM expects, newest first. */
 export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
+
+// Writing and sending. A draft is in PM only. Sending takes two presses: `lookAtMailDraft` says exactly
+// what would go out, and `sendMailDraft` sends that and nothing else.
+
+/** Every mail being written, or that PM isn't sure went out. */
+export const mailDrafts = () => invoke<MailDraft[]>("mail_drafts");
+
+/** Start a mail: a new one from `sourceId`, or one about the mail `about`, from the account it came to. */
+export const startMailDraft = (o: { kind: MailDraftKind; sourceId?: string; about?: number }) =>
+  invoke<MailDraft>("start_mail_draft", o);
+
+/** Keep what was changed in a draft. */
+export const saveMailDraft = (id: number, edit: MailDraftEdit) =>
+  invoke<MailDraft>("save_mail_draft", { id, edit });
+
+/** Throw a draft away. */
+export const discardMailDraft = (id: number) => invoke<void>("discard_mail_draft", { id });
+
+/** What would go out now: from whom, to everybody by name, and every word. Sends nothing. */
+export const lookAtMailDraft = (id: number) => invoke<MailLookOver>("look_at_mail_draft", { id });
+
+/** Send a draft as the person was shown it. One that changed since isn't sent. */
+export const sendMailDraft = (id: number, seal: string) =>
+  invoke<MailSendOutcome>("send_mail_draft", { id, seal });
+
+/** Say whether a mail PM isn't sure of went out. */
+export const decideMailDraft = (id: number, went: boolean) =>
+  invoke<void>("decide_mail_draft", { id, went });
+
+/** Let PM send from an account, or not any more. Gmail and Outlook are turned on by their own sign-in
+ *  (`linkGoogleMail`, `linkOutlookMail`). */
+export const letMailSend = (sourceId: string, on: boolean) =>
+  invoke<void>("let_mail_send", { sourceId, on });
+
+/** People the person wrote to before whose name or address has these words, the most written to first. */
+export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
@@ -2915,6 +2967,13 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
 
+/** Whether PM has ElevenLabs' key, and the daily limit for it. */
+export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
+/** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
+export const saveVoiceKey = (key: string) => invoke<void>("save_voice_key", { key });
+/** Forgets it. Whoever had chosen ElevenLabs is back on this computer. */
+export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
+
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----
 
@@ -2935,6 +2994,10 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
+/** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
+export const startModDictation = (session: string, again: number | null) =>
+  invoke<DictationBegun>("start_mod_dictation", { session, again });
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
@@ -2949,9 +3012,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. */
-export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
-  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
+ *  is recorded too. */
+export const startMeeting = (
+  name: string,
+  keepSound: boolean,
+  summary: boolean,
+  computer: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -3011,6 +3079,17 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
+ *  No view when it has no file, or one PM only takes the text of. */
+export const viewDocument = (docId: number) => invoke<DocumentView>("view_document", { docId });
+
+/** Pages of the PDF that `viewDocument` opened, drawn `width` pixels wide. */
+export const viewDocumentPages = (docId: number, pages: number[], width: number) =>
+  invoke<{ pages: PageDrawn[] }>("view_document_pages", { docId, pages, width });
+
+/** Let go of the file `viewDocument` opened: the reader was closed. */
+export const closeDocumentView = () => invoke<void>("close_document_view");
 
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */

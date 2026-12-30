@@ -3,7 +3,8 @@
 
 //! The Meetings tab (#1271): a recording, and the document it becomes. The recording itself is
 //! [`crate::speech::recorder`]; here is what it needs from the rest of PM. [`start_meeting`] is the one
-//! command of these that opens the microphone, and only while the Meetings mod runs.
+//! command of these that opens the microphone, or listens to what the computer plays, and only while the
+//! Meetings mod runs.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use crate::openrouter::ChatMessage;
 use crate::speech::dictation::Dictation;
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Desk, Ears, Kept, Recorder, Stage, View};
+use crate::speech::system_sound::SystemSound;
 use crate::speech::{minutes, Passage, Trouble};
 use crate::{db, paths, AppState};
 
@@ -232,13 +234,15 @@ pub async fn meeting_status(app: AppHandle) -> Result<View> {
     .await
 }
 
-/// Open the microphone and record, until [`stop_meeting`].
+/// Open the microphone and record, until [`stop_meeting`]. With `computer` what this computer plays goes in
+/// too: the others in an online call.
 #[tauri::command]
 pub async fn start_meeting(
     app: AppHandle,
     name: String,
     keep_sound: bool,
     summary: bool,
+    computer: bool,
 ) -> Result<View> {
     // What an earlier one left has to be settled first.
     meeting_status(app.clone()).await?;
@@ -255,8 +259,9 @@ pub async fn start_meeting(
         };
         let kept = Kept::new(began, name, keep_sound, summary).map_err(other)?;
         app.state::<Dictation>().drop_any();
+        let computer = computer.then_some(SystemSound::open);
         recorder
-            .begin(&dir(app)?, kept, Arc::new(desk), Microphone::open)
+            .begin(&dir(app)?, kept, Arc::new(desk), Microphone::open, computer)
             .map_err(other)
     })
     .await

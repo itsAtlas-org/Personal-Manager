@@ -1112,17 +1112,23 @@ pub async fn document_edit_text(app: AppHandle, doc_id: i64) -> Result<DocumentE
 }
 
 /// Save the editor's text over the document's own vault file. `base_hash` is the one the text was
-/// opened with (or the last save answered with).
+/// opened with (or the last save answered with); `title` a new title for it, if it is given one.
 #[tauri::command]
 pub async fn save_document_text(
     app: AppHandle,
     doc_id: i64,
     base_hash: String,
     text: String,
+    title: Option<String>,
 ) -> Result<DocumentWrite> {
     spawn_blocking_result("document save", move || {
-        let done =
-            ingest::edit::save_document_text(&app.state::<AppState>(), doc_id, &base_hash, &text)?;
+        let done = ingest::edit::save_document_text(
+            &app.state::<AppState>(),
+            doc_id,
+            &base_hash,
+            &text,
+            title.as_deref(),
+        )?;
         if let DocumentWrite::Saved { changed: true, .. } = &done {
             // What the last check said about this document it said about the old text.
             crate::duplicates::forget_document(&app, doc_id);

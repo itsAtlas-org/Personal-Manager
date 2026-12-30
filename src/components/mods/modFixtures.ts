@@ -69,6 +69,7 @@ export function mod(extra: Partial<ModInfo> = {}): ModInfo {
     voiceInput: false,
     voiceMeetings: false,
     showsPlaces: false,
+    takesEvents: false,
     help: [],
     hasIcon: false,
     update: null,

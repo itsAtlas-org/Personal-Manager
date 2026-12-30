@@ -19,7 +19,7 @@ import {
   parseMarkdown,
 } from "./parse";
 import { sayable } from "./sayable";
-import { docSchema as S } from "./schema";
+import { docSchema as S, isTagged, markName, tagsOf } from "./schema";
 import { type Glyph, glyphs, isAllHtml, rawOf, sameGlyph } from "./shape";
 
 /** Where the text goes, which decides what has to be escaped in it. */
@@ -61,13 +61,13 @@ interface Token {
 const has = (marks: readonly Mark[], name: string) => marks.find((m) => m.type.name === name);
 
 /** The marks that wrap text in delimiters, and what makes two of them one. */
-const WRAPS = new Set(["link", "strong", "em", "strike"]);
+const isWrap = (m: Mark) => ["link", "strong", "em", "strike"].includes(m.type.name) || isTagged(m);
 const wrapKey = (m: Mark) =>
   m.type === S.marks.link
     ? `link ${m.attrs.href as string} ${m.attrs.title as string}`
-    : m.type.name;
+    : markName(m);
 const wrapsOf = (marks: readonly Mark[]) =>
-  marks.filter((m) => WRAPS.has(m.type.name) && !(m.type === S.marks.link && isLiteral(m)));
+  marks.filter((m) => isWrap(m) && !(m.type === S.marks.link && isLiteral(m)));
 const isLiteral = (m: Mark) => m.attrs.kind === "literal";
 
 /** A link's address as it goes between the brackets. */
@@ -302,7 +302,7 @@ function tokens(runs: Run[], opts: InlineOptions, style: Style): Token[] {
   };
   const close = () => {
     const m = open.pop()!;
-    const link = m.type === S.marks.link;
+    const link = m.type === S.marks.link || isTagged(m);
     // Where two marks overlap, one is closed and opened again in the middle of its text: any space
     // there goes outside the delimiter. A link may end in a space, but not in a line end: closed on the
     // next line of a list or a quote, it would be shown as Markdown.
@@ -310,6 +310,7 @@ function tokens(runs: Run[], opts: InlineOptions, style: Style): Token[] {
     while (z > 0 && out[z - 1].space && (!link || out[z - 1].out.includes("\n"))) z--;
     const after = out.splice(z);
     if (!link) out.push({ out: delim(m), at: null, closes: true });
+    else if (isTagged(m)) fixed(tagsOf(m)[1]);
     else if (m.attrs.kind === "angle") fixed(">");
     else fixed((m.attrs.tail as string | null) ?? linkTail(m.attrs.href, m.attrs.title));
     out.push(...after);
@@ -348,16 +349,20 @@ function tokens(runs: Run[], opts: InlineOptions, style: Style): Token[] {
     while (keep < open.length && wanted.some((m) => wrapKey(m) === wrapKey(open[keep]))) keep++;
     while (open.length > keep) close();
     const angle = (m: Mark) => Number(m.attrs.kind === "angle");
+    const tagged = (m: Mark) => Number(isTagged(m));
     wanted
       .filter((m) => !open.some((o) => wrapKey(o) === wrapKey(m)))
       .sort(
         (a, b) =>
           angle(a) - angle(b) ||
           reach(b, k) - reach(a, k) ||
+          // A tag goes round bold rather than into it: against a letter `**<` opens nothing.
+          (a.attrs.depth === 9 || b.attrs.depth === 9 ? tagged(b) - tagged(a) : 0) ||
           (a.attrs.depth as number) - (b.attrs.depth as number),
       )
       .forEach((m) => {
-        if (m.type !== S.marks.link) out.push({ out: delim(m), at: null, opens: true });
+        if (isTagged(m)) fixed(tagsOf(m)[0]);
+        else if (m.type !== S.marks.link) out.push({ out: delim(m), at: null, opens: true });
         else fixed(angle(m) ? "<" : "[");
         open.push(m);
       });

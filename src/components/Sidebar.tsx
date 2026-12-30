@@ -59,6 +59,7 @@ import { otherMods, useCalendarOverlays } from "../lib/calendarOverlays";
 import { CalendarSourceList } from "./calendar/CalendarSourceList";
 import { Button, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
 import { chatsFromFocus, globalChats, projectChats } from "../lib/chatNav";
+import { APP_SUGGESTED, useAppSuggested } from "../lib/appSuggestions";
 import { AttentionDot } from "./AttentionDot";
 import { Briefing } from "./Briefing";
 import { readBriefingInSidebar, subscribeBriefingPrefs } from "../lib/briefingPrefs";
@@ -391,6 +392,7 @@ export function Sidebar({
   // through App and back down — structurally the same shape as the `listProjects()` effect above, and
   // it keeps the calendar's state where it already lives. Only while the Calendar tab is open: the
   // sidebar never unmounts, so rendering it always would make it a permanent app-wide widget.
+  const appSuggested = useAppSuggested();
   const [calOverview, setCalOverview] = useState<CalendarOverview | null>(null);
   const [calHidden, setCalHidden] = useState<Set<string>>(readHidden);
   const [rosterOpen, setRosterOpen] = useState(readRosterOpen);
@@ -843,11 +845,14 @@ export function Sidebar({
           {/* A better-fitting local model is available (#437). A quiet dot, never a count or a
               badge — it points at somewhere worth looking, it doesn't demand anything. It clears
               the moment the suggestion is dismissed. */}
-          {betterFit && <AttentionDot label="A better-fitting local model is available" />}
-          {!betterFit && sheetsNudge && (
+          {appSuggested && <AttentionDot label={APP_SUGGESTED} />}
+          {!appSuggested && betterFit && (
+            <AttentionDot label="A better-fitting local model is available" />
+          )}
+          {!appSuggested && !betterFit && sheetsNudge && (
             <AttentionDot label="A Google account needs reconnecting to index Sheets" />
           )}
-          {!betterFit && !sheetsNudge && contactsNudge && (
+          {!appSuggested && !betterFit && !sheetsNudge && contactsNudge && (
             <AttentionDot label="A contacts account needs reconnecting" />
           )}
         </button>

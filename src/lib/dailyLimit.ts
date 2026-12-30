@@ -109,4 +109,5 @@ export const OWN_LIMIT_WHERE: Record<string, string> = {
   openai: "in your OpenAI account (platform.openai.com, Billing, Limits)",
   gemini: "on the key's project in Google AI Studio (billing)",
   anthropic: "in your Anthropic Console (Settings, Limits)",
+  elevenlabs: "for the key at elevenlabs.io (API keys)",
 };

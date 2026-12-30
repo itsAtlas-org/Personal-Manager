@@ -27,6 +27,7 @@ import {
   type AccountPart,
 } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog } from "./ui";
+import { StopSending } from "./mail/StopSending";
 
 const GmailApiLink = () => (
   <a
@@ -154,6 +155,7 @@ export function GoogleMailConnection({
                   </Button>
                 )}
                 <MailSync account={a} disabled={busy !== null} />
+                <StopSending account={a} />
                 <Button
                   variant="tertiary"
                   size="sm"
@@ -202,7 +204,8 @@ export function GoogleMailConnection({
               <p>
                 PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
                 it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It never deletes or sends anything.
+                It never deletes anything, and sends only what you write in the Mail tab and press
+                Send on, once you turned sending on there.
               </p>
               <p>
                 Google asks you to let PM view your messages and see your labels. Leave both ticked.
@@ -270,8 +273,8 @@ export function GoogleMailConnection({
         }}
         onClose={() => setRemoving(null)}
       >
-        PM deletes its copy of the mail of {removing} and its Gmail sign-in. Your mailbox stays as
-        it is, and you can link it again.
+        PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and
+        its Gmail sign-in. Your mailbox stays as it is, and you can link it again.
       </ConfirmDialog>
     </div>
   );

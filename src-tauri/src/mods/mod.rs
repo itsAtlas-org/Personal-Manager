@@ -611,7 +611,7 @@ pub fn handle_scheme_request(
 // ---- Commands ----------------------------------------------------------------------------------
 
 /// Mods live in the main window only (spec §1.5's first check).
-fn main_only(webview: &Webview) -> Result<()> {
+pub fn main_only(webview: &Webview) -> Result<()> {
     main_only_label(webview.label())
 }
 

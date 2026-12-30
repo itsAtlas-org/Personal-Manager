@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The "Daily plan" part of the Assistant tab: what the first one takes is said before the button that starts
+// The "Daily plan" part of the Assistant page in Settings: what the first one takes is said before the button that starts
 // it, a failure is said and the last plan stays, and the limit is only written when it is an amount.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";

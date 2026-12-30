@@ -48,6 +48,7 @@ const modPermissionDecide = vi.fn();
 const modAiPromptInfo = vi.fn();
 const modFrameFlushed = vi.fn();
 const modConfirm = vi.fn();
+const startModDictation = vi.fn();
 
 vi.mock("../../lib/ipc", () => ({
   modsHeartbeat: (visible: boolean) => modsHeartbeat(visible),
@@ -62,6 +63,7 @@ vi.mock("../../lib/ipc", () => ({
   modThemeChanged: (session: string, theme: unknown) => modThemeChanged(session, theme),
   modFrameFlushed: (session: string) => modFrameFlushed(session),
   modConfirm: (token: string, accept: boolean) => modConfirm(token, accept),
+  startModDictation: (session: string, again: number | null) => startModDictation(session, again),
 }));
 
 // The theme a `theme.get` is answered from: the same stub the other component tests use (the real
@@ -542,6 +544,27 @@ describe("ModFrame", () => {
       });
       expect(openTaskEditor).not.toHaveBeenCalled();
     });
+  });
+
+  it("answers a page action that takes time once it is done, or with why it couldn't be", async () => {
+    vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+    modCall.mockResolvedValue({ kind: "page", action: "voice.start", args: { again: null } });
+    startModDictation.mockResolvedValueOnce({ id: 3, company: null, live: true });
+    mount("first");
+    const { port } = connect(await theFrame());
+    expect(await ask(port, { id: 1, method: "voice.start", args: {} })).toEqual({
+      id: 1,
+      ok: true,
+      result: { id: 3, company: null, live: true },
+    });
+    expect(startModDictation).toHaveBeenCalledWith("session-1", null);
+    startModDictation.mockRejectedValueOnce("PM is locked.");
+    expect(await ask(port, { id: 2, method: "voice.start", args: {} })).toEqual({
+      id: 2,
+      ok: false,
+      error: { code: MOD_ERRORS.declined, message: "PM is locked." },
+    });
+    vi.unstubAllGlobals();
   });
 
   it("performs no page action for a session that ended while the backend was answering", async () => {

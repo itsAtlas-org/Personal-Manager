@@ -1444,6 +1444,7 @@ mod tests {
             "daily_limit_openai_usd",
             "daily_limit_gemini_usd",
             "daily_limit_anthropic_usd",
+            "daily_limit_elevenlabs_usd",
         ] {
             assert!(
                 !WEBVIEW_PREFS.contains(&sensitive),
@@ -1472,6 +1473,7 @@ mod tests {
             CloudProvider::OpenAi,
             CloudProvider::Gemini,
             CloudProvider::Anthropic,
+            CloudProvider::ElevenLabs,
         ] {
             let key = crate::daily_limit::limit_key(p);
             assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");

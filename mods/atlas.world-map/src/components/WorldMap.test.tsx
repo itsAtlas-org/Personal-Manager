@@ -5,7 +5,7 @@
 // The page a person sees, over a stand-in PM and a drawing that draws nothing: what is offered when, what
 // each button does, and that the credit is always there.
 
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeMapData } from "../../../../src/kit/fakeMapData";
 import { TOWN_BOUNDS } from "../../../../src/kit/fakeTown";
@@ -181,7 +181,14 @@ describe("with streaming off", () => {
 describe("the map", () => {
   it("moves by PM's own buttons, and offers to turn north up only when it is turned", async () => {
     const page = await open(STREAMING);
-    expect(buttons()).toEqual(["Map data", "Download this area", "Closer", "Further away"]);
+    expect(buttons()).toEqual([
+      "Map data",
+      "Download this area",
+      "PM's colours",
+      "Street map",
+      "Closer",
+      "Further away",
+    ]);
     await page.press("Closer");
     await page.press("Further away");
     act(() =>
@@ -264,11 +271,14 @@ describe("the map", () => {
     const page = await open(STREAMING);
     expect(page.drawing.now()?.streets).toBeNull();
     const plain = page.drawing.now()?.colors;
-    const choice = screen.getByRole("combobox", { name: "How the map looks" });
-    await act(async () => {
-      fireEvent.change(choice, { target: { value: "streets" } });
-      await page.pm.quiet();
-    });
+    const choice = screen.getByRole("group", { name: "How the map looks" });
+    const pressed = () =>
+      within(choice)
+        .getAllByRole("button", { pressed: true })
+        .map((b) => b.textContent);
+    expect(pressed()).toEqual(["PM's colours"]);
+    await page.press("Street map");
+    expect(pressed()).toEqual(["Street map"]);
     expect(page.drawing.now()?.streets).not.toBeNull();
     expect(page.drawing.now()?.colors).not.toEqual(plain);
     // The same map data, so nothing is asked for again.
@@ -278,7 +288,7 @@ describe("the map", () => {
 
   it("offers no look before there is a map to draw", async () => {
     await openFirst();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("group", { name: "How the map looks" })).toBeNull();
   });
 
   it("has no such switch while nothing is downloaded", async () => {

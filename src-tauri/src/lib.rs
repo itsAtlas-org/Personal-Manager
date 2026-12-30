@@ -175,6 +175,7 @@ mod onedrive;
 mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
+mod elevenlabs_speech;
 mod openai_direct;
 mod openai_speech;
 mod openrouter;
@@ -797,6 +798,9 @@ pub struct AppState {
     pub web_unanswered: websearch::Unanswered,
     /// The web pages under answers given since PM opened (`websearch::Links`).
     pub web_links: websearch::Links,
+    /// The PDF the document reader has open, whose pages are drawn as they are reached. In memory only,
+    /// bound to the store epoch, let go of when the reader closes.
+    pub shown_pdf: commands::ShownPdf,
     /// The model whose last filing vocabulary couldn't be used, so it isn't asked again (#684). In
     /// memory only, bound to the store epoch.
     pub seed_refusals: review::SeedRefusals,
@@ -1182,6 +1186,7 @@ impl AppState {
             people_import: Mutex::new(people::import::ImportHold::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
+            shown_pdf: commands::ShownPdf::default(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
@@ -1697,6 +1702,7 @@ impl AppState {
         self.web_links.vault_changed(self.store_epoch());
         // And the mails that were on screen.
         self.mail.pages.forget();
+        self.shown_pdf.forget();
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -2647,6 +2653,9 @@ pub fn run() {
             commands::set_voice_by,
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
+            commands::voice_key,
+            commands::save_voice_key,
+            commands::clear_voice_key,
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
@@ -2657,6 +2666,7 @@ pub fn run() {
             commands::save_meeting_sound,
             commands::delete_meeting_sound,
             commands::start_dictation,
+            commands::start_mod_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
@@ -2968,6 +2978,15 @@ pub fn run() {
             commands::turn_on_icloud_mail,
             commands::remove_icloud_mail,
             commands::mail_overview,
+            commands::mail_drafts,
+            commands::mail_people,
+            commands::start_mail_draft,
+            commands::save_mail_draft,
+            commands::discard_mail_draft,
+            commands::look_at_mail_draft,
+            commands::send_mail_draft,
+            commands::decide_mail_draft,
+            commands::let_mail_send,
             commands::file_mail,
             commands::undo_mail_filing,
             commands::make_mail_folder,
@@ -3109,6 +3128,9 @@ pub fn run() {
             commands::document_chunk_spans,
             commands::document_locations,
             commands::read_document_image,
+            commands::view_document,
+            commands::view_document_pages,
+            commands::close_document_view,
             commands::open_url,
             commands::cancel_sign_in,
             commands::get_tray_enabled,

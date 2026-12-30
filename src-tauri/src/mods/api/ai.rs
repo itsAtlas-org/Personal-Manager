@@ -236,7 +236,10 @@ pub(super) fn own_key_arm(plan: &RoutePlan) -> Option<&CloudArm> {
     let arm = cloud_arm(plan)?;
     match arm.provider {
         CloudProvider::OpenRouter => None,
-        CloudProvider::Anthropic | CloudProvider::Gemini | CloudProvider::OpenAi => Some(arm),
+        CloudProvider::Anthropic
+        | CloudProvider::Gemini
+        | CloudProvider::OpenAi
+        | CloudProvider::ElevenLabs => Some(arm),
     }
 }
 
