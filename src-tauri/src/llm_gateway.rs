@@ -2556,17 +2556,19 @@ async fn cloud_complete_via(
 /// (and still counts on a mod's outer mark, [`crate::wire_mark::WireMark::nested`]), so "did this
 /// attempt send anything?" is about this attempt alone. `Rejected` comes from the HTTP-error sites in
 /// the adapters, and everything else stays `MaybeBilled`.
-async fn attempt<T>(
-    arm: &CloudArm,
-    call: impl std::future::Future<Output = Result<T>>,
-) -> Result<T> {
+///
+/// A plain function: as an `async fn` it would hold the request twice (`future_size_tests`).
+fn attempt<'a, T: 'a>(
+    arm: &'a CloudArm,
+    call: impl std::future::Future<Output = Result<T>> + 'a,
+) -> impl std::future::Future<Output = Result<T>> + 'a {
     // With auto-switch on there are several models and the error doesn't say which one failed: naming
     // the first would put the wrong model in the headline, so none is named.
     let model = match arm.models.as_slice() {
         [only] => Some(only.as_str()),
         _ => None,
     };
-    attempt_on(arm.provider, model, call).await
+    attempt_on(arm.provider, model, call)
 }
 
 async fn attempt_on<T>(
