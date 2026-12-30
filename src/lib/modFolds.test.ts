@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readHidden } from "./calendarPrefs";
+import { readFocusArrangement, readFocusHiddenPanels, writeFocusHiddenPanels } from "./focusPrefs";
 import { pruneFolds, readFold, writeFold } from "./foldPrefs";
 import * as ipc from "./ipc";
 import { modFoldKey, pruneAfterUninstall } from "./modFolds";
@@ -70,6 +71,20 @@ describe("pruneAfterUninstall", () => {
     expect(readNavPlacement().hidden).toEqual(["mod:acme.tool", "mod:acme.other"]);
     expect(readFold("mods.mod.acme.other")).toBe(true);
     expect(readFold("mods.mod.acme.tool")).toBe(true);
+  });
+
+  it("forgets where its panel on Focus was, and that it was hidden", () => {
+    writeFocusHiddenPanels(new Set(["mod:acme.tool", "mod:acme.tools", "today"]));
+    localStorage.setItem(
+      "pm.focus.arrangement",
+      JSON.stringify({ left: ["lead", "mod:acme.tool"], right: ["mod:acme.tools"] }),
+    );
+    pruneAfterUninstall("acme.tool", prune);
+    expect([...readFocusHiddenPanels()]).toEqual(["mod:acme.tools", "today"]);
+    const kept = readFocusArrangement("day");
+    expect(kept?.left).not.toContain("mod:acme.tool");
+    expect(kept?.right).toContain("mod:acme.tools");
+    expect(localStorage.getItem("pm.focus.arrangement.table")).toBeNull();
   });
 
   // The store's copy is pruned by the uninstall; this page's own would write it back.

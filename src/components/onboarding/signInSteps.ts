@@ -65,7 +65,8 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   "google-mail": {
     provider: "google",
     name: "Gmail",
-    brings: "PM shows your mail in its Mail tab and only reads it.",
+    brings:
+      "PM shows your mail in its Mail tab and only reads it, unless you turn on filing there.",
   },
   "outlook-mail": {
     provider: "microsoft",
@@ -75,7 +76,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   "apple-mail": {
     provider: "apple",
     name: "iCloud Mail",
-    brings: "PM shows your mail in its Mail tab and only reads it.",
+    brings: "PM shows your mail in its Mail tab, and moves one only when you press a folder.",
   },
   "google-drive": {
     provider: "google",

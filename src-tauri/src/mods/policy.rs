@@ -19,9 +19,10 @@ use super::store;
 /// own version; its public name is 1.4. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
-/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`),
-/// 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and `calendar.picked`) and a list
-/// kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and `calendar.syncChanged`).
+/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
+/// Focus (`focus.panel.set`), 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and
+/// `calendar.picked`) and a list kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
+/// `calendar.syncChanged`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 6);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
@@ -740,6 +741,7 @@ mod tests {
             contributions: Contributions {
                 nav_tab: Some("Map".into()),
                 calendar_overlay: None,
+                focus_panel: None,
                 help: vec![HelpEntry {
                     id: "map".into(),
                     title: String::new(),
@@ -817,6 +819,11 @@ mod tests {
         assert_eq!(
             widening(OLD, &overlay, &none),
             vec![Widening::Contribution("calendar.overlay".into())]
+        );
+        let panel = manifest(|m| m.contributions.focus_panel = Some("Due".into()));
+        assert_eq!(
+            widening(OLD, &panel, &none),
+            vec![Widening::Contribution("focus.panel".into())]
         );
         let help = manifest(|m| {
             m.contributions.help.push(HelpEntry {
@@ -1216,6 +1223,10 @@ mod tests {
             (
                 Box::new(|m| m.contributions.calendar_overlay = Some("Cal".into())),
                 "contribution calendar.overlay",
+            ),
+            (
+                Box::new(|m| m.contributions.focus_panel = Some("Lines".into())),
+                "contribution focus.panel",
             ),
         ] {
             let e = reload("atlas.map", &manifest(change)).unwrap_err();

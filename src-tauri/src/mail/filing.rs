@@ -8,6 +8,7 @@
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
 //! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
 //! folders; PM doesn't try again by itself, it reads the account again and shows where things are.
+//! Gmail's folders are labels: there a move is one question that puts one on and takes one off.
 //!
 //! One press at a time. The connection is kept for a short while, so filing a whole inbox mail by mail
 //! doesn't sign in for each.
@@ -18,9 +19,12 @@ use chrono::{DateTime, Utc};
 use tauri::{AppHandle, Manager};
 
 use super::filed::{self, Group, Item, Wanted};
+use super::gmail;
+use super::gmail::change::{self, Change, NOT_ALLOWED, NO_LABEL};
 use super::imap::{parse, Client, Line, MailError, Wire, MOVE_AT_ONCE};
+use super::store::Provider;
 use super::sync::Store;
-use super::{announce, signed_in, store, AppStore};
+use super::{announce, gmail_client, signed_in, store, AppStore};
 use crate::error::{Error, Result};
 use crate::AppState;
 
@@ -98,6 +102,107 @@ pub(super) async fn move_group<S: Store, W: Wire>(
         store.with(|c| filed::settle(c, press, group, &here, told.as_ref()))?;
     }
     Ok(())
+}
+
+/// The same in a Gmail account, by changing labels.
+pub(super) async fn relabel_group<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    group: &Group,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    // What is asked of all mails of one question has to be the same.
+    for mark in [None, Some(true), Some(false)] {
+        for leaves in [true, false] {
+            let same: Vec<Item> = group
+                .items
+                .iter()
+                .filter(|i| i.mark == mark && i.leaves(group) == leaves)
+                .cloned()
+                .collect();
+            let mut labels = change::Labels::default();
+            if !group.to.path.is_empty() {
+                labels.on.push(&group.to.path);
+            }
+            if leaves {
+                labels.off.push(&group.from.path);
+            }
+            match mark {
+                Some(true) => labels.off.push("UNREAD"),
+                Some(false) => labels.on.push("UNREAD"),
+                None => {}
+            }
+            for items in same.chunks(change::MANY) {
+                relabel(store, client, group, items, &labels, press, done).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn relabel<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    group: &Group,
+    items: &[Item],
+    labels: &change::Labels<'_>,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    if items.len() > 1 {
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|i| i.remote_id.as_deref())
+            .collect();
+        match client.relabel_many(&ids, labels).await {
+            Ok(()) => return note_moved(store, group, items, press, done),
+            // One of them may be gone, which mustn't keep the others here.
+            Err(MailError::Gone | MailError::Odd(_) | NO_LABEL) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    for item in items {
+        let Some(id) = &item.remote_id else { continue };
+        match client.relabel(id, labels).await {
+            Ok(()) => note_moved(store, group, std::slice::from_ref(item), press, done)?,
+            Err(MailError::Gone) => {
+                done.missing += 1;
+                store.with(|c| filed::forget(c, &[item]))?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn note_moved<S: Store>(
+    store: &S,
+    group: &Group,
+    items: &[Item],
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    done.press = Some(press);
+    done.moved.extend(items.iter().filter_map(|i| i.mail));
+    store.with(|c| filed::relabelled(c, press, group, items))
+}
+
+/// Make a label, and give back its row.
+pub(super) async fn make_label<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    source_id: &str,
+    name: &str,
+) -> Step<i64> {
+    client.make_label(name).await?;
+    let listed = client.labels().await?;
+    store
+        .with(|c| {
+            store::put_labels(c, source_id, &listed)?;
+            filed::folder_called(c, source_id, name)
+        })?
+        .ok_or(change::NOT_A_NAME)
 }
 
 /// Make a folder, and give back its row.
@@ -184,13 +289,14 @@ pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
 pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
     let state = app.state::<AppState>();
     let mut kept = state.mail.filing.lock().await;
-    let (groups, stuck) = {
+    let back = {
         let conn = state.conn()?;
         filed::groups_back(&conn, press)?
     };
-    let mut done = move_all(app, &mut kept, &groups).await;
+    let mut done = move_all(app, &mut kept, &back.groups).await;
     done.press = None;
-    if stuck > 0 && done.stopped.is_none() {
+    done.missing += back.gone;
+    if back.stuck > 0 && done.stopped.is_none() {
         done.stopped = Some(
             "PM couldn't find all of them again. They are in the folder you moved them to.".into(),
         );
@@ -232,17 +338,40 @@ async fn move_in<'g>(
     done: &mut Filed,
 ) -> Step<()> {
     let (epoch, account) = account_of(app, source_id)?;
-    let mut line = line_for(kept, &account, epoch).await?;
     let store = AppStore {
         app,
         epoch,
         account: &account,
     };
+    if account.provider == Provider::Gmail {
+        let mut client = gmail_client(&account);
+        let mut end = Ok(());
+        for group in groups {
+            end = relabel_group(&store, &mut client, group, press, done).await;
+            if end.is_err() {
+                break;
+            }
+        }
+        // A pass that is running may have asked before this press and still save after it.
+        if app.state::<AppState>().mail.is_running() {
+            super::start(app, Some(source_id.to_string()));
+        }
+        return refused_there(&store, end);
+    }
+    let mut line = line_for(kept, &account, epoch).await?;
     for group in groups {
         move_group(&store, &mut line, group, press, done).await?;
     }
     keep(kept, source_id, epoch, line);
     Ok(())
+}
+
+/// When Google doesn't let PM change labels any more, filing is off, and the page offers to turn it on.
+fn refused_there<T>(store: &AppStore<'_>, end: Step<T>) -> Step<T> {
+    if matches!(end, Err(NOT_ALLOWED)) {
+        store.with(|c| store::stop_filing(c, &store.account.source_id))?;
+    }
+    end
 }
 
 fn keep(kept: &mut Option<Kept>, source_id: &str, epoch: u64, line: Line) {
@@ -275,23 +404,29 @@ fn folder_name(typed: &str) -> Result<String> {
 
 /// Make a folder in an account, or find the one that is called that already.
 pub async fn make_folder(app: &AppHandle, source_id: &str, typed: &str) -> Result<i64> {
-    filed::must_file(source_id)?;
     let name = folder_name(typed)?;
     let state = app.state::<AppState>();
     let mut kept = state.mail.filing.lock().await;
     {
         let conn = state.conn()?;
+        filed::must_file(&conn, source_id)?;
         if let Some(id) = filed::folder_called(&conn, source_id, &name)? {
             return Ok(id);
         }
     }
     let (epoch, account) = account_of(app, source_id)?;
-    let mut line = line_for(&mut kept, &account, epoch).await?;
     let store = AppStore {
         app,
         epoch,
         account: &account,
     };
+    if account.provider == Provider::Gmail {
+        let made = make_label(&store, &mut gmail_client(&account), source_id, &name).await;
+        let id = refused_there(&store, made)?;
+        announce(app);
+        return Ok(id);
+    }
+    let mut line = line_for(&mut kept, &account, epoch).await?;
     let id = make(&store, &mut line, source_id, &name).await?;
     keep(&mut kept, source_id, epoch, line);
     announce(app);
@@ -301,3 +436,7 @@ pub async fn make_folder(app: &AppHandle, source_id: &str, typed: &str) -> Resul
 #[cfg(test)]
 #[path = "filing_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "filing_gmail_tests.rs"]
+mod gmail_tests;

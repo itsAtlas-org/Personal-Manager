@@ -3,7 +3,8 @@
 
 //! The calendar mirror: Google, Outlook and iCal accounts, their calendars, and the shared sync
 //! pass over every provider. Read-only, except that a Google account can have editing turned on
-//! ([`enable_calendar_editing`], #884), and an Outlook one ([`enable_outlook_editing`], #1490).
+//! ([`enable_calendar_editing`], #884), an Outlook one ([`enable_outlook_editing`], #1490)
+//! and an Apple one ([`set_icloud_calendar_editing`], #1491).
 //!
 //! `set_google_client` / `clear_google_client` live here because that is where they sit in
 //! the Google Calendar flow and `clear_google_client` reads calendar rows — but the BYO
@@ -30,7 +31,8 @@ use crate::error::{Error, Result};
 use crate::event_projects::{self, EventProject, ProjectMeetings, Reach};
 use crate::google;
 use crate::{
-    briefing, drive, flags, microsoft, outlook_calendar, outlook_editing, secrets, AppState,
+    briefing, drive, flags, icloud_editing, microsoft, outlook_calendar, outlook_editing, secrets,
+    AppState,
 };
 
 use super::shared::own_client;
@@ -162,7 +164,7 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
         calendars,
         last_sync,
         (mirror_start, mirror_end),
-        (googles, outlooks),
+        (googles, outlooks, apples),
         lengths,
         meets,
     ) = {
@@ -175,6 +177,7 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
             (
                 calendar_editing::choices(&conn)?,
                 outlook_editing::choices(&conn)?,
+                icloud_editing::choices(&conn)?,
             ),
             calendar::default_lengths(&conn)?,
             calendar::auto_meets(&conn)?,
@@ -211,6 +214,7 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
                     calendar_editing::lookup(&outlooks, email),
                     &outlook_calendar::account_token_key(email),
                 ),
+                "icloud" => icloud_editing::status(calendar_editing::lookup(&apples, email)),
                 _ => return None,
             };
             Some((a.id.clone(), status))
@@ -845,6 +849,30 @@ pub fn set_outlook_editing_paused(
         Some(choice),
         &outlook_calendar::account_token_key(&email),
     ))
+}
+
+/// Turn editing on or off for an Apple account whose calendars PM has. Nothing is asked of Apple: the
+/// app-specific password PM holds can change calendars already, so the choice is all there is
+/// ([`icloud_editing`]).
+#[tauri::command]
+pub fn set_icloud_calendar_editing(
+    app: AppHandle,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    apple_id: String,
+    on: bool,
+) -> Result<EditingStatus> {
+    require_calendar_window(&window)?;
+    require_vault_owner(&app)?;
+    let conn = state.conn()?;
+    if !calendar_icloud::has_calendar(&conn, &apple_id)? {
+        return Err(Error::Other(
+            "Turn on Calendar for this Apple account first.".into(),
+        ));
+    }
+    let choice = if on { Choice::On } else { Choice::Paused };
+    icloud_editing::set_choice(&conn, &apple_id, Some(choice))?;
+    Ok(icloud_editing::status(Some(choice)))
 }
 
 /// Disconnect one Outlook calendar account, its editing with it.
@@ -2343,7 +2371,10 @@ async fn check_one_calendar(
 /// Each row says whether PM could edit it (`edit_block`), delete it (`can_delete`) and reply to it
 /// (`can_respond`), as far as the mirror can tell; the editor asks Google again when it opens, and
 /// every write checks again on Google's copy.
-#[tauri::command]
+///
+/// `command(async)`: it goes over every kept event, and waits its turn for the store, which would
+/// hold the window still while it does.
+#[tauri::command(async)]
 pub fn list_all_calendar_events(
     state: State<'_, AppState>,
     from: Option<String>,
@@ -2385,8 +2416,9 @@ const SEARCH_MAX_HITS: u32 = 50;
 /// `hidden` calendars' (the Calendar tab's hidden set, a per-device view pref the client holds), at
 /// most `limit` (20 by default), each with its editing rights as [`list_all_calendar_events`] gives
 /// them, so the event popover a hit opens can edit it. All-day events are judged by the user's own
-/// date, in their chosen zone.
-#[tauri::command]
+/// date, in their chosen zone. `command(async)`, as [`list_all_calendar_events`]: it goes over every
+/// kept event too, while the user types.
+#[tauri::command(async)]
 pub fn search_calendar_events(
     state: State<'_, AppState>,
     query: String,

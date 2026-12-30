@@ -13,10 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{
-    ai, calendar_calls, doc_storage, documents, embeddings, limits, link_calls, map_calls,
-    milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls, place_calls, project_calls,
-    search_calls, storage, surface, sync_calls, task_calls, Authorised, Host, ModError, PageAction,
-    Reply,
+    ai, calendar_calls, doc_storage, documents, embeddings, focus_calls, limits, link_calls,
+    map_calls, milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls, place_calls,
+    project_calls, search_calls, storage, surface, sync_calls, task_calls, Authorised, Host,
+    ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,8 @@ pub enum Method {
     PeoplePlaces,
     PeopleDone,
     UiOpenPerson,
+    // The panel on Focus, API 1.5.
+    FocusPanelSet,
     // The person's own pick of their calendar's repeating events, API 1.6.
     UiPickCalendarEvents,
     // A list for the person's Google Calendar, API 1.6 too.
@@ -117,6 +119,7 @@ impl Method {
         Self::PeoplePlaces,
         Self::PeopleDone,
         Self::UiOpenPerson,
+        Self::FocusPanelSet,
         Self::UiPickCalendarEvents,
         Self::CalendarSyncSet,
         Self::CalendarSyncGet,
@@ -157,6 +160,7 @@ impl Method {
             Self::UiOpenTaskEditor => "ui.openTaskEditor",
             Self::ShellOpenLink => "shell.openLink",
             Self::CalendarOverlaySet => "calendar.overlay.set",
+            Self::FocusPanelSet => "focus.panel.set",
             Self::DocumentsSearch => "documents.search",
             Self::CalendarAgenda => "calendar.agenda",
             Self::MapStatus => "map.status",
@@ -237,6 +241,7 @@ pub(super) async fn run<H: Host>(
         Method::PeoplePlaces => place_calls::places(host, auth, args).await,
         Method::PeopleDone => place_calls::done(host, auth, args).await,
         Method::UiOpenPerson => place_calls::open_person(args),
+        Method::FocusPanelSet => focus_calls::set(host, auth, args).await,
         Method::UiPickCalendarEvents => pick_calls::pick(args),
         Method::CalendarSyncSet => sync_calls::set(host, auth, args).await,
         Method::CalendarSyncGet => sync_calls::get(host, auth, args).await,

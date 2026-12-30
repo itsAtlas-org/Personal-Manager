@@ -16,6 +16,7 @@
 
 import { useSyncExternalStore } from "react";
 import { parseRangeBounds, type CalendarRange, type RangeBounds } from "./calendarPrefs";
+import { MOD_ID, type ModView } from "./nav";
 
 export type FocusLayout = "split" | "vertical";
 
@@ -262,11 +263,15 @@ export function writeFocusUpcomingDays(days: number): void {
 
 /** The Focus panels a user can switch off. The header is deliberately absent: it carries the control
  *  that brings a panel back, so hiding it would strand the user with no way to undo. */
-export type FocusPanel =
+export type CoreFocusPanel =
   "lead" | "briefing" | "today" | "meetings" | "actions" | "upcoming" | "projects";
 
+/** Any panel: one of PM's, or a mod's (#1309), known here as its tab is, `mod:<mod id>`. What is stored
+ *  about a mod's panel outlives a pause; `forgetFocusPanel` drops it with the mod. */
+export type FocusPanel = CoreFocusPanel | ModView;
+
 /** Display order + labels, shared by the Focus header control and any other lister. */
-export const FOCUS_PANELS: { id: FocusPanel; label: string }[] = [
+export const FOCUS_PANELS: { id: CoreFocusPanel; label: string }[] = [
   { id: "lead", label: "What needs you first" },
   { id: "briefing", label: "Today's briefing" },
   { id: "today", label: "Today's tasks" },
@@ -279,6 +284,13 @@ export const FOCUS_PANELS: { id: FocusPanel; label: string }[] = [
 const FOCUS_HIDDEN_KEY = "pm.focus.hidden";
 const PANEL_IDS = new Set<string>(FOCUS_PANELS.map((p) => p.id));
 
+/** One of PM's, or a well-formed mod's, installed or not: which mods have one isn't known here. */
+const isPanelId = (x: unknown): x is FocusPanel =>
+  typeof x === "string" &&
+  (PANEL_IDS.has(x) || (x.startsWith("mod:") && MOD_ID.test(x.slice("mod:".length))));
+
+export const isModPanel = (id: FocusPanel): id is ModView => id.startsWith("mod:");
+
 /** The set of panels the user has switched off. Unreadable or absent ⇒ nothing hidden. */
 export function readFocusHiddenPanels(): Set<FocusPanel> {
   try {
@@ -288,9 +300,7 @@ export function readFocusHiddenPanels(): Set<FocusPanel> {
       if (Array.isArray(arr)) {
         // Filtered against the known ids, so a stale id from an older build can't hide a panel that
         // no longer answers to that name.
-        return new Set(
-          arr.filter((x): x is FocusPanel => typeof x === "string" && PANEL_IDS.has(x)),
-        );
+        return new Set(arr.filter(isPanelId));
       }
     }
   } catch {
@@ -302,6 +312,29 @@ export function readFocusHiddenPanels(): Set<FocusPanel> {
 export function writeFocusHiddenPanels(hidden: Set<FocusPanel>): void {
   try {
     localStorage.setItem(FOCUS_HIDDEN_KEY, JSON.stringify([...hidden]));
+  } catch {
+    /* best-effort */
+  }
+  announce();
+}
+
+// --- the line along the top (#1272) ---------------------------------------------------------------
+// Not a panel: it has one place, so it can be switched off but not moved.
+
+const STRIP_KEY = "pm.focus.strip";
+
+export function readFocusStripOn(): boolean {
+  try {
+    return localStorage.getItem(STRIP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function writeFocusStripOn(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(STRIP_KEY);
+    else localStorage.setItem(STRIP_KEY, "off");
   } catch {
     /* best-effort */
   }
@@ -327,7 +360,9 @@ const arrangementKey = (page: FocusPage) =>
 /** PM's own. The day is on the left, under what needs you first; what is coming up heads the right, over the projects, so that a
  *  long briefing or task list can't push the calendar out of view. A table wants the wide side to
  *  itself. */
-export const FOCUS_ARRANGEMENTS: Readonly<Record<FocusPage, FocusArrangement>> = {
+export const FOCUS_ARRANGEMENTS: Readonly<
+  Record<FocusPage, Readonly<Record<FocusColumn, readonly CoreFocusPanel[]>>>
+> = {
   day: {
     left: ["lead", "briefing", "today", "meetings", "actions"],
     right: ["upcoming", "projects"],
@@ -348,8 +383,8 @@ export function readFocusArrangement(page: FocusPage): FocusArrangement | null {
       const list = (raw as Record<string, unknown>)[side];
       if (!Array.isArray(list)) return [];
       return list.filter((x): x is FocusPanel => {
-        if (typeof x !== "string" || !PANEL_IDS.has(x) || seen.has(x as FocusPanel)) return false;
-        seen.add(x as FocusPanel);
+        if (!isPanelId(x) || seen.has(x)) return false;
+        seen.add(x);
         return true;
       });
     };
@@ -377,6 +412,32 @@ export function writeFocusArrangement(page: FocusPage, next: FocusArrangement | 
     /* best-effort */
   }
   announce();
+}
+
+/** `a` with a place for each mod's panel that has none yet: last on the side the Focus box is on in
+ *  PM's own arrangement, which leaves the projects their column. */
+export function withModPanels(
+  page: FocusPage,
+  a: FocusArrangement,
+  mods: readonly ModView[],
+): FocusArrangement {
+  const fresh = mods.filter((id) => !a.left.includes(id) && !a.right.includes(id));
+  if (fresh.length === 0) return a;
+  const side: FocusColumn = page === "day" ? "left" : "right";
+  return { ...a, [side]: [...a[side], ...fresh] };
+}
+
+/** Forget a panel that is gone for good (its mod was uninstalled), so that one installed again starts
+ *  where a new one does. An arrangement of the person's stays theirs. */
+export function forgetFocusPanel(id: ModView): void {
+  const hidden = readFocusHiddenPanels();
+  if (hidden.delete(id)) writeFocusHiddenPanels(hidden);
+  for (const page of FOCUS_PAGES) {
+    const a = readFocusArrangement(page);
+    if (!a || !(a.left.includes(id) || a.right.includes(id))) continue;
+    const without = (list: readonly FocusPanel[]) => list.filter((x) => x !== id);
+    writeFocusArrangement(page, { left: without(a.left), right: without(a.right) });
+  }
 }
 
 export function focusColumnOf(a: FocusArrangement, id: FocusPanel): FocusColumn {
@@ -445,7 +506,7 @@ export function resetFocusPanels(): void {
 // the defaults they compare against, so the two can't drift.
 
 /** True when every Focus-tab view pref (layout, Upcoming mode / hour window / day count, which
- *  panels show and where) is untouched — drives whether Settings offers "Reset Focus". */
+ *  panels show and where, the line along the top) is untouched — drives whether Settings offers "Reset Focus". */
 export function focusViewPrefsAreDefault(): boolean {
   return (
     readFocusLayout() === "split" &&
@@ -456,6 +517,7 @@ export function focusViewPrefsAreDefault(): boolean {
     readFocusUpcomingDays() === FOCUS_UPCOMING_DEFAULT_DAYS &&
     Object.keys(readFocusUpcomingBounds()).length === 0 &&
     focusPanelsAreDefault() &&
+    readFocusStripOn() &&
     FOCUS_PAGES.every((page) => readFocusArrangement(page) === null)
   );
 }
@@ -470,5 +532,6 @@ export function resetFocusViewPrefs(): void {
   writeFocusUpcomingDays(FOCUS_UPCOMING_DEFAULT_DAYS);
   writeFocusUpcomingBounds({});
   resetFocusPanels();
+  writeFocusStripOn(true);
   FOCUS_PAGES.forEach((page) => writeFocusArrangement(page, null));
 }

@@ -79,6 +79,7 @@ beforeAll(async () => {
       "theme.get": { vars: {}, mode: "dark" },
       "net.fetch": feedsOfThree,
       "ai.complete": { text: "- Something happened. [1]" },
+      "focus.panel.set": { count: 6 },
       "shell.openLink": { opened: true },
     },
   });
@@ -110,9 +111,10 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these six", () => {
+  it("the calls the source names are the calls a run makes, and these seven", () => {
     expect(namedCalls).toEqual([
       "ai.complete",
+      "focus.panel.set",
       "net.fetch",
       "shell.openLink",
       "storage.get",
@@ -138,8 +140,8 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect([...declared].sort()).toEqual([...needed].sort());
   });
 
-  it("adds a tab and help to PM, and nothing else", () => {
-    expect(Object.keys(manifest.contributions).sort()).toEqual(["help", "nav.tab"]);
+  it("adds a tab, a panel on Focus and help to PM, and nothing else", () => {
+    expect(Object.keys(manifest.contributions).sort()).toEqual(["focus.panel", "help", "nav.tab"]);
   });
 });
 

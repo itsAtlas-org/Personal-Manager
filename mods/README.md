@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -103,7 +103,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
 it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
-`calendar.overlay`. Anything added later is refused beside it too, until it is put on those short lists.
+`calendar.overlay` or `focus.panel`. Anything added later is refused beside it too, until it is put on those short lists.
 They hold for later versions as well: an update of a mod that has had `people.places` may ask for
 nothing outside them, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
@@ -190,6 +190,8 @@ This PM serves mod API 1.6.
   lists of places need, and `ui.openMapData` opens on a country's list.
 - **1.4** added the way from a person's record to their pin (`map.showPlace`, below), again for PM's own
   mods. PM offers it only for a mod whose `target` is 1.4 or later.
+- **1.5** added a panel on Focus (`focus.panel` in the manifest and `focus.panel.set`, below), for any
+  mod. An older PM refuses a manifest that names `focus.panel`, so such a mod says `"min": "1.5"`.
 - **1.6** added the person's own pick of repeating calendar events (`ui.pickCalendarEvents` and
   `calendar.picked`, below), for any mod, with a permission of its own (`calendar.pick`).
   And, for PM's own mods, a list PM keeps in Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
@@ -232,6 +234,47 @@ What you get:
   gone from the Calendar. PM keeps what you sent, so they are back when the pause ends. An uninstall
   deletes them.
 
+### Putting lines on Focus
+
+A mod whose manifest declares `focus.panel` has a panel of its own on PM's home screen, and fills it with
+`focus.panel.set({ items: [{ id, text, detail, url }] })`. It needs the `storage` permission. The lines you
+send are the whole set, in the order you want them: they replace the ones you sent before, and an empty
+list leaves the panel empty. PM refuses the whole set when one line breaks a rule:
+
+- at most 10 lines, each with an `id` of your own (one plain line of at most 200 characters, used once);
+- `text`, one plain line of at most 200 characters;
+- `detail`, if you want it: a few small words beside the text, at most 80 characters;
+- `url`, if a press on the line should open a web page: `https` only, by the rules of `shell.openLink`,
+  and only from a mod whose manifest asks for `links`.
+
+What you get:
+
+- **PM draws the panel, as plain text.** Your mod doesn't run for it, so the lines are there before the
+  person opens your tab, and they are as old as your last call. The panel says when that was. Send them
+  again when they change, and when your page starts.
+- **A panel like PM's own.** It is named by the `label` in your manifest (at most 40 characters), with your
+  mod's name beside it. The person can move it, hide it and bring it back. You are not told which.
+- **A press opens the line's address** in the person's browser, or your tab when the line has none. While
+  `links` is off, no line opens an address. For a mod that isn't one of PM's own, PM shows the address and
+  asks first. PM doesn't tell you what was pressed.
+- **A pause hides it.** The panel is gone while your mod is paused and back afterwards, with the lines it
+  had. An uninstall deletes them.
+
+#### One line a day instead
+
+With `"shape": "strip"` beside the `label`, your lines are not a panel but a list that PM takes one line a
+day from, for the strip along the top of Focus. You send them with the same call and by the same rules, but
+up to 500 of them, all at once:
+
+- PM picks the line and keeps it all day. It goes through your list in the order you sent and starts again
+  after the last, and it carries on without your mod running. Keep a line's `id` when you change its words
+  or send the list again: PM finds its place by it.
+- With several such mods, they take turns by the day. PM can put a line of its own there, which comes first
+  on its day; your list then goes on the day after.
+- The person can switch the strip off, for all mods at once. You are not told which line was shown.
+
+`"shape": "panel"` is the same as leaving it out. A mod has one or the other.
+
 ### Saving before PM takes the page down
 
 PM can tell a frame it is about to be taken down (the `lifecycle.suspend` event). A mod that holds
@@ -241,7 +284,7 @@ at once.
 
 ## Experimental surfaces
 
-Eighteen surfaces are outside the API's stability promise. They may change in any minor version, and
+Twenty-four surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -263,6 +306,7 @@ lasting on them yet:
 | `ui.openPerson` | `people.places` | Show PM's own People tab on somebody. |
 | `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
 | `map.showPlace` (event) | `people.places` | The person pressed "Show on map" beside an address on somebody's record; open your map on it. |
+| `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |

@@ -2416,6 +2416,94 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_list ON mail_messages(list_id, received_at DESC, folder_id, subject)
         WHERE list_id IS NOT NULL;
     "#,
+    // v81: filing in Gmail (`mail/filed.rs`), where a press puts a label on a mail that stays where it is.
+    // `remote_id` finds the mail again to take the press back, and `had_it` says that it wore that label
+    // before, so taking it back leaves the label on. Two new columns, no backfill: every row there is is
+    // iCloud's.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`.
+    r#"
+    ALTER TABLE mail_filings ADD COLUMN remote_id TEXT;
+    ALTER TABLE mail_filings ADD COLUMN had_it INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // v82: the lines a mod puts on Focus (#1309), which PM draws without running the mod
+    // (`mods::focus`). The mod sends them all at once (`focus.panel.set`), so `updated_at` is the same on
+    // every row of one mod. One new table only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE mod_focus_lines (
+        mod_id     TEXT NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+        id         TEXT NOT NULL,                -- the mod's own, one use each
+        text       TEXT NOT NULL,
+        detail     TEXT,                         -- the small words beside it
+        url        TEXT,                         -- opened by PM, never handed to the page
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (mod_id, id)
+    );
+    "#,
+    // v83: the documents and folders the person asked PM to watch, and the entries of them it keeps
+    // (#1513, `assistant::watch`, the only code that touches these). Keeping them is what the person said yes
+    // to; they go when the watching stops. The names of what is watched (`key`) outlive the row a document has
+    // in PM, so nothing here refers to `documents`. Three new tables, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE watches (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind       TEXT NOT NULL CHECK (kind IN ('document', 'folder')),
+        key        TEXT NOT NULL,                -- source::key_of, or the folder's id at its source
+        name       TEXT NOT NULL,
+        began_at   TEXT,                         -- a folder: when what it held was noted, NULL = not yet
+        created_at TEXT NOT NULL,
+        UNIQUE (kind, key)
+    );
+    CREATE TABLE watched_documents (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        watch_id   INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+        key        TEXT NOT NULL UNIQUE,         -- source::key_of
+        name       TEXT NOT NULL,
+        came_later INTEGER NOT NULL DEFAULT 0,   -- it came into a folder that was watched already
+        layout     TEXT,                         -- how its entries were told apart at the last read
+        pointer    TEXT,                         -- what PM knew of its text then, NULL = never read
+        read_at    TEXT,
+        tried_at   TEXT,
+        error      TEXT                          -- why the last try failed
+    );
+    CREATE INDEX idx_watched_documents_watch ON watched_documents(watch_id);
+    CREATE TABLE watched_entries (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER NOT NULL REFERENCES watched_documents(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,               -- the same for the same entry (entries::compare)
+        place       INTEGER NOT NULL,            -- in the document, from the top
+        title       TEXT NOT NULL,
+        day         TEXT,
+        link        TEXT,
+        kind        TEXT NOT NULL,
+        says        TEXT NOT NULL,
+        why         TEXT NOT NULL,
+        checks      TEXT NOT NULL,               -- its "Check:" line
+        source      TEXT NOT NULL,
+        found_at    TEXT,                        -- when it was new, NULL = there from the beginning
+        UNIQUE (document_id, key)
+    );
+    CREATE INDEX idx_watched_entries_found ON watched_entries(found_at DESC) WHERE found_at IS NOT NULL;
+    "#,
+    // v84: which lines were on top of Focus, and which the person sent away (#1514, `focus_shown`, the only
+    // code that touches this). By a hash, so it says of no line what it said. One new table, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE focus_shown (
+        key      TEXT PRIMARY KEY,               -- focus_shown::key_of
+        shown_on TEXT,                           -- the last day it was PM's line of the day
+        again_on TEXT,                           -- "Later": the day it may be back, NULL = not sent away
+        never    INTEGER NOT NULL DEFAULT 0      -- "Don't show again"
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2536,6 +2624,11 @@ mod tests {
              DROP TABLE mod_doc_data;
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
+             DROP TABLE mod_focus_lines;
+             DROP TABLE focus_shown;
+             DROP TABLE watched_entries;
+             DROP TABLE watched_documents;
+             DROP TABLE watches;
              DROP TABLE ai_reservations;
              DROP TABLE mods;
              DROP TABLE mcp_clients;
@@ -2836,7 +2929,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 80,
+            version, 84,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2884,7 +2977,8 @@ mod tests {
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
-             which mail was filed where is v80)"
+             which mail was filed where is v80, the lines a mod puts on Focus are v82, \
+             what the person watches is v83, which lines Focus showed is v84)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -4674,6 +4768,8 @@ mod tests {
              INSERT INTO mod_secrets(mod_id, name, host, header, value)
                  VALUES ('atlas.pinboard', 'token', 'api.example.com', 'Authorization', 's');
              INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.pinboard', 'w1:i1', '2026-12-01', 'ship');
+             INSERT INTO mod_focus_lines(mod_id, id, text, updated_at)
+                 VALUES ('atlas.pinboard', 'l1', 'ship it', '2026-12-01T09:00:00Z');
              INSERT INTO ai_reservations(mod_id, reserved_usd) VALUES ('atlas.pinboard', 0.02);
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id) VALUES ('atlas.pinboard', 'Pinboard', 'first', 'Atlas', 'r', 1, '0123456789abcdef', (SELECT id FROM tasks));
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, milestone_id)
@@ -4690,6 +4786,7 @@ mod tests {
             "mod_doc_data",
             "mod_secrets",
             "mod_overlay",
+            "mod_focus_lines",
             "ai_reservations",
         ] {
             assert_eq!(
@@ -6154,6 +6251,64 @@ mod tests {
             .unwrap();
         for table in ["mail_folders", "mail_messages"] {
             assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), 0);
+        }
+    }
+
+    /// The mods' lines for Focus: one new table, and nothing else is touched.
+    #[test]
+    fn the_focus_lines_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mod_focus_lines"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What is watched: three new tables with their indexes, and nothing else is touched.
+    #[test]
+    fn the_watch_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE watches"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What Focus showed is one new table.
+    #[test]
+    fn the_focus_shown_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE focus_shown"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches(" TABLE ").count(), 1);
+        for forbidden in ["UPDATE ", "ALTER ", "DELETE ", "DROP ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
     }
 

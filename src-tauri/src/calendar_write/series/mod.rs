@@ -709,6 +709,10 @@ pub enum SeriesRefusal {
     FollowingOnOutlook,
     /// A new time or repeat for an Outlook series with occurrences changed or removed on their own.
     OwnChangesOnOutlook,
+    /// "This and following" past an iCloud series' first occurrence.
+    FollowingOnIcloud,
+    /// A new time or repeat for an iCloud series with occurrences changed or removed on their own.
+    OwnChangesOnIcloud,
     /// The same, where PM couldn't read whether there are any.
     OwnChangesUnread,
     /// A birthday deleted for one year, or from one year on: it goes for every year at once (C20
@@ -942,6 +946,16 @@ impl fmt::Display for SeriesRefusal {
                 f,
                 "Some occurrences of this event were changed or removed on their own, and Outlook \
                  could undo that. Change every occurrence's time or repeat in Outlook."
+            ),
+            SeriesRefusal::FollowingOnIcloud => write!(
+                f,
+                "PM can't change an iCloud event from one occurrence on yet. Change this one or all of \
+                 them, or do it in Apple's Calendar."
+            ),
+            SeriesRefusal::OwnChangesOnIcloud => write!(
+                f,
+                "Some occurrences of this event were changed or removed on their own, and would lose \
+                 their place in it. Change every occurrence's time or repeat in Apple's Calendar."
             ),
             SeriesRefusal::OwnChangesUnread => write!(
                 f,

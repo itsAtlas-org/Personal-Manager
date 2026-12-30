@@ -59,7 +59,7 @@ async fn read<T: Send + 'static>(
 }
 
 /// [`read`] for work that changes something: once the store is let go, every window hears of it.
-async fn write<T: Send + 'static>(
+pub(super) async fn write<T: Send + 'static>(
     window: tauri::Window,
     work: impl FnOnce(&Connection, Switches, &Now) -> Result<(T, Aftermath)> + Send + 'static,
 ) -> Result<T> {
@@ -78,7 +78,7 @@ async fn write<T: Send + 'static>(
     Ok(answer)
 }
 
-fn require_on(switches: Switches) -> Result<()> {
+pub(super) fn require_on(switches: Switches) -> Result<()> {
     if switches.on {
         Ok(())
     } else {

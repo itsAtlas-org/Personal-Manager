@@ -1563,9 +1563,9 @@ describe("an event's rights in the calendar", () => {
     );
   });
 
-  // C18c: any Google or Outlook event of the ordinary kind whose details the account can read, editing on or
+  // C18c: any account's event of the ordinary kind whose details the account can read, editing on or
   // not and whoever organises it.
-  it("duplicable: a Google or Outlook event PM can read, of the ordinary kind", () => {
+  it("duplicable: an account's event PM can read, of the ordinary kind", () => {
     const calendar = (provider: string, access_role: string | null) =>
       ({ id: CAL, provider, access_role }) as unknown as Calendar;
     const rows: [string, CalendarEvent, Calendar | undefined, boolean][] = [
@@ -1582,7 +1582,9 @@ describe("an event's rights in the calendar", () => {
       ["iCal", row({}), calendar("ical", "reader"), false],
       ["Outlook", row({}), calendar("microsoft", "owner"), true],
       ["shared Outlook", row({}), calendar("microsoft", "reader"), true],
-      ["iCloud", row({}), calendar("icloud", "owner"), false],
+      ["iCloud", row({}), calendar("icloud", "owner"), true],
+      ["shared iCloud", row({}), calendar("icloud", "reader"), true],
+      ["iCloud, not read again yet", row({}), calendar("icloud", null), false],
       ["no calendar", row({}), undefined, false],
     ];
     for (const [name, ev, cal, want] of rows) {

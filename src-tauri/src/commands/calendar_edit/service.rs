@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use chrono_tz::Tz;
 use rusqlite::Connection;
+use tauri::AppHandle;
 
+use super::icloud_events::IcloudWire;
 use super::outlook_io::{Account, OutlookWire};
 use super::{GoogleWire, Sent, Wire};
 use crate::calendar_editing::{self, Choice, EditingStatus};
@@ -19,8 +21,9 @@ use crate::calendar_write::dto::{
 };
 use crate::calendar_write::outlook::event::{settled_zone, Reader};
 use crate::calendar_write::plan::RequestPlan;
+use crate::dav::client::ReqwestTransport;
 use crate::error::Result;
-use crate::{google, outlook_editing};
+use crate::{google, icloud_editing, outlook_editing};
 
 /// An account's service, with what reading it takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,10 @@ pub(super) enum Service {
     Google,
     /// `here`: this computer's zone, which one of the many a Windows zone name covers is meant.
     Outlook {
+        here: Tz,
+    },
+    /// `here`: this computer's zone, which a time with no zone is read in.
+    Icloud {
         here: Tz,
     },
 }
@@ -38,6 +45,7 @@ impl Service {
         match self {
             Service::Google => calendar_editing::choice(conn, email),
             Service::Outlook { .. } => outlook_editing::choice(conn, email),
+            Service::Icloud { .. } => icloud_editing::choice(conn, email),
         }
     }
 
@@ -52,10 +60,11 @@ impl Service {
                 calendar_editing::status(choice, scope.as_deref())
             }
             Service::Outlook { .. } => outlook_editing::status_of(choice, token_key),
+            Service::Icloud { .. } => icloud_editing::status(choice),
         }
     }
 
-    pub fn wire(self, email: &str, token_key: &str) -> AccountWire {
+    pub fn wire<'a>(self, app: &'a AppHandle, email: &str, token_key: &str) -> AccountWire<'a> {
         match self {
             Service::Google => AccountWire::Google(token_key.to_string()),
             Service::Outlook { here } => AccountWire::Outlook(OutlookWire::new(
@@ -65,6 +74,9 @@ impl Service {
                     here,
                 },
             )),
+            Service::Icloud { here } => {
+                AccountWire::Icloud(IcloudWire::signed_in(app, email, here))
+            }
         }
     }
 
@@ -72,7 +84,7 @@ impl Service {
     /// whatever PM asks, so "don't" is no answer there: the user is asked again, and may cancel.
     pub fn answer(self, notify: Option<Notify>) -> Option<Notify> {
         match self {
-            Service::Google => notify,
+            Service::Google | Service::Icloud { .. } => notify,
             Service::Outlook { .. } => notify.filter(|n| *n != Notify::None),
         }
     }
@@ -81,7 +93,7 @@ impl Service {
     /// far fewer: saved under one it keeps, a time reads the same afterwards.
     pub fn zone(self, zone: &str) -> String {
         match self {
-            Service::Google => zone.to_string(),
+            Service::Google | Service::Icloud { .. } => zone.to_string(),
             Service::Outlook { here } => settled_zone(zone, here),
         }
     }
@@ -111,8 +123,10 @@ impl Service {
     /// What a command answers, in words that name the service it's about. The rules every service
     /// shares are worded for Google Calendar.
     pub fn say<T: Worded>(self, mut answer: T) -> T {
-        if self != Service::Google {
-            answer.words(&mut |text| *text = in_outlook(text));
+        match self {
+            Service::Google => {}
+            Service::Outlook { .. } => answer.words(&mut |text| *text = in_outlook(text)),
+            Service::Icloud { .. } => answer.words(&mut |text| *text = in_icloud(text)),
         }
         answer
     }
@@ -132,6 +146,21 @@ pub(super) fn in_outlook(text: &str) -> String {
     )
     .replace("Google Calendar", "Outlook")
     .replace("Google", "Outlook")
+}
+
+/// `text` with Google's name as iCloud's.
+pub(super) fn in_icloud(text: &str) -> String {
+    text.replace(
+        "Connectors › Google Calendar",
+        "Connectors › Apple (iCloud)",
+    )
+    .replace("Google Calendar's Trash", "Apple's Calendar")
+    .replace(
+        "Your notifications, colour and busy or free",
+        "Your notifications and busy or free",
+    )
+    .replace("Google Calendar", "iCloud")
+    .replace("Google", "iCloud")
 }
 
 /// An answer that carries text for the user. Never anything an event says.
@@ -194,17 +223,19 @@ impl Worded for SeriesChoices {
 }
 
 /// Where an account's requests go.
-pub(super) enum AccountWire {
+pub(super) enum AccountWire<'a> {
     /// The keychain key of its calendar token.
     Google(String),
     Outlook(OutlookWire<Account>),
+    Icloud(IcloudWire<'a, AppHandle, ReqwestTransport>),
 }
 
-impl Wire for AccountWire {
+impl Wire for AccountWire<'_> {
     async fn send(&self, plan: &RequestPlan) -> Sent {
         match self {
             AccountWire::Google(token_key) => GoogleWire(token_key).send(plan).await,
             AccountWire::Outlook(wire) => wire.send(plan).await,
+            AccountWire::Icloud(wire) => wire.send(plan).await,
         }
     }
 

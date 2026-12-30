@@ -15,10 +15,11 @@
 //! adds three (`documents.search`, `calendar.agenda`, and the event `calendar.synced`), and API 1.2 the
 //! map's four (`map.status`, `map.tile`, `ui.openMapData`, and the event `map.changed`), and API 1.3 the
 //! four of the people on it (`people.places`, `people.done`, `ui.openPerson`, and the event
-//! `people.changed`), and API 1.4 the event that says which of their places to show (`map.showPlace`).
-//! API 1.6 adds the person's own pick of their calendar's repeating events (`ui.pickCalendarEvents`, and the
-//! event `calendar.picked`), and the list a mod keeps in their Google Calendar through PM
-//! (`calendar.sync.set`, `.get` and `.keep`, `ui.openCalendarSync`, and the event `calendar.syncChanged`).
+//! `people.changed`), API 1.4 the event that says which of their places to show (`map.showPlace`), and API
+//! 1.5 the lines a mod has on Focus (`focus.panel.set`). API 1.6 adds the person's own pick of their
+//! calendar's repeating events (`ui.pickCalendarEvents`, and the event `calendar.picked`), and the list a mod
+//! keeps in their Google Calendar through PM (`calendar.sync.set`, `.get` and `.keep`,
+//! `ui.openCalendarSync`, and the event `calendar.syncChanged`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -133,8 +134,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
-/// 1.4 one event more, and 1.6 a call and an event for a pick from the calendar and five rows for a list kept in one,
-/// all experimental.
+/// 1.4 one event more, 1.5 `focus.panel.set`, and 1.6 a call and an event for a pick from the calendar and
+/// five rows for a list kept in one, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -355,6 +356,12 @@ pub const ROWS: &[Row] = &[
         (1, 4),
         experimental_event("map.showPlace", Some("people.places"), Class::Read),
     ),
+    // The caller's own panel on Focus, drawn by PM without running its code: `storage`, as the overlay's is,
+    // and the handler requires the manifest to declare `contributions['focus.panel']`.
+    since(
+        (1, 5),
+        experimental_call("focus.panel.set", "storage", Class::Local, Family::General),
+    ),
     // The repeating events the person ticked, to the frame that asked for the list.
     since(
         (1, 6),
@@ -473,7 +480,7 @@ mod tests {
     /// what it is given. Before a call is added here, ask where that is. `storage.*` keeps it in the
     /// mod's own rows on this computer; `calendar.overlay.set` would put it in PM's Calendar, and is
     /// answered only to a mod with a `calendar.overlay`, which such a mod may not have
-    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`). `map.tile` takes three whole numbers inside the
+    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`), and so it is with `focus.panel.set` and Focus. `map.tile` takes three whole numbers inside the
     /// world and asks one website for that square, so what it can carry is where on Earth, and no words;
     /// `ui.openMapData` opens PM's own window, and the name it is given of an area is dropped for a mod that
     /// shows people. `people.done` takes nothing. `ui.openPerson` hands PM a uid PM gave it, for PM's own tab.
@@ -493,6 +500,7 @@ mod tests {
             reachable,
             [
                 "calendar.overlay.set",
+                "focus.panel.set",
                 "map.status",
                 "map.tile",
                 "people.done",
@@ -626,18 +634,21 @@ mod tests {
                         (Family::General, Kind::Call)
                     }
                     "people.changed" | "map.showPlace" => (Family::General, Kind::Event),
+                    "focus.panel.set" => (Family::General, Kind::Call),
                     "ui.pickCalendarEvents" => (Family::General, Kind::Call),
                     "calendar.picked" | "calendar.syncChanged" => (Family::General, Kind::Event),
                     "calendar.sync.set"
                     | "calendar.sync.get"
                     | "calendar.sync.keep"
                     | "ui.openCalendarSync" => (Family::General, Kind::Call),
-                    other => panic!("{other} is experimental but isn't one of the twenty-three"),
+                    other => panic!("{other} is experimental but isn't one of the twenty-four"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4, the pick from the calendar with 1.6; the others were there from the first.
+                // 1.4, the panel on Focus with 1.5 and the pick from the calendar with 1.6; the others were
+                // there from the first.
                 let came = match (row.name, row.permission) {
                     ("map.showPlace", _) => (1, 4),
+                    ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
                     (_, Some("people.places")) => (1, 3),
                     (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
@@ -655,7 +666,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these twenty-three, in table order (the Developer tab lists them so).
+        // Exactly these twenty-four, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -680,6 +691,7 @@ mod tests {
                 "map.changed",
                 "people.changed",
                 "map.showPlace",
+                "focus.panel.set",
                 "calendar.picked",
                 "calendar.syncChanged"
             ]
