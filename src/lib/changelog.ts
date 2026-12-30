@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.347.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Meetings records an online call from both sides: what your computer plays is written down together with your microphone. “Record what this computer plays too” is on, and you can turn it off before you start.",
+      "While the others speak PM turns your microphone down, so a call you hear from the speakers isn't written down twice.",
+      "It works on Linux, on Windows, and on a Mac from macOS 14.2 on. A Mac asks you once.",
+    ],
+  },
+  {
     version: "3.339.0-alpha",
     date: "2026-12-30",
     highlights: [
