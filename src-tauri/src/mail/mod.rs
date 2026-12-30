@@ -147,6 +147,8 @@ pub fn refused() -> Error {
 /// What PM remembers of one account. In memory only: the next pass finds it all again.
 #[derive(Clone, Default)]
 struct AccountRun {
+    /// When the last pass that ended had begun.
+    began: Option<DateTime<Utc>>,
     failures: u32,
     not_before: Option<DateTime<Utc>>,
     next_due: Option<DateTime<Utc>>,
@@ -181,9 +183,11 @@ impl AccountRun {
     fn record(&mut self, end: std::result::Result<sync::Report, MailError>, now: DateTime<Utc>) {
         let after = |d: Duration| Some(now + chrono::Duration::from_std(d).unwrap_or_default());
         self.stopped = end.as_ref().err().copied();
+        self.began = Some(now);
         match end {
             Ok(report) => {
                 *self = AccountRun {
+                    began: self.began,
                     // More to read: on again at the next tick.
                     next_due: if report.more { None } else { after(CADENCE) },
                     more: report.more,
@@ -516,25 +520,49 @@ fn look(app: &AppHandle, trigger: Trigger) -> Option<()> {
 /// Where a pass reads it already, waits its turn.
 pub fn start(app: &AppHandle, only: Option<String>) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let Some((epoch, accounts)) = accounts_now(&app) else {
-            return;
-        };
-        let wanted = |a: &Account| only.as_ref().is_none_or(|only| *only == a.source_id);
-        let reads = accounts.into_iter().filter(wanted).map(|account| {
-            let app = &app;
-            async move {
-                for _ in 0..150 {
-                    let read = read_one(app, epoch, account.clone(), Trigger::Manual).await;
-                    if read == Read::Done {
-                        return;
-                    }
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+    tauri::async_runtime::spawn(async move { read_now(&app, only.as_deref()).await });
+}
+
+/// [`start`], and wait for the end of it. Gives up on an account after five minutes of waiting for its turn,
+/// and as soon as the vault it was asked in is no longer the one that is open.
+async fn read_now(app: &AppHandle, only: Option<&str>) {
+    let Some((epoch, accounts)) = accounts_now(app) else {
+        return;
+    };
+    let wanted = |a: &Account| only.is_none_or(|only| only == a.source_id);
+    let reads = accounts
+        .into_iter()
+        .filter(wanted)
+        .map(|account| async move {
+            for _ in 0..150 {
+                let read = read_one(app, epoch, account.clone(), Trigger::Manual).await;
+                if read == Read::Done {
+                    return;
                 }
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
         });
-        futures_util::future::join_all(reads).await;
-    });
+    futures_util::future::join_all(reads).await;
+}
+
+/// Look for new mail in one mailbox, and wait until that was done. The copying of old mail, which begins
+/// each pass with what is new, goes on after it.
+pub async fn look_now(app: &AppHandle, source_id: String) {
+    let state = app.state::<AppState>();
+    let (asked, epoch) = (Utc::now(), state.store_epoch());
+    let reads = {
+        let (app, only) = (app.clone(), source_id.clone());
+        tauri::async_runtime::spawn(async move { read_now(&app, Some(&only)).await })
+    };
+    let looked = async {
+        while state.mail.run_of(&source_id, epoch).began < Some(asked) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    tokio::select! {
+        _ = reads => {}
+        () = looked => {}
+    }
 }
 
 /// The Mail tab opened or the window came back: read what may be read, at most once a minute.

@@ -1049,7 +1049,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect accounts and folders so PM can find and use what's in them: Google, Microsoft, Apple, folders on this computer and calendar subscriptions, one row each. Each service connects and disconnects on its own. New calendars start ticked. Sign-in details stay in your keychain.",
+    body: "Connect accounts and folders so PM can find and use what's in them: Google, Microsoft, Apple, folders on this computer and calendar subscriptions. By company or By kind sorts the same things two ways. Sync everything reads calendars, contacts, email and files side by side, and each thing has its own sync button. Each service connects and disconnects on its own. New calendars start ticked. Sign-in details stay in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",

@@ -2124,6 +2124,9 @@ export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
 
+/** Look for new mail in one mailbox, and answer when that is done. How it went is in `mailOverview`. */
+export const syncMailbox = (sourceId: string) => invoke<void>("sync_mailbox", { sourceId });
+
 /** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
 export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
 
@@ -2196,8 +2199,8 @@ export const syncOutlookContactsNow = (email: string) =>
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
 export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
 
-/** Read from Google now (one account, or every one), and answer with the state it left. A pass
- *  already running isn't started twice. Main window only. */
+/** Read from Google now (one account, or every one), and answer with the state it left, after a
+ *  pass that is already running. Main window only. */
 export const syncContactsNow = (email?: string) =>
   invoke<ContactsSyncStatus[]>("sync_contacts_now", { email });
 
@@ -2346,8 +2349,10 @@ export const clearGoogleClient = () => invoke<void>("clear_google_client");
  *  Google service can connect them without the project being pasted again. Emails only. */
 export const googleSavedProjects = () => invoke<string[]>("google_saved_projects");
 
-/** Pull events from every selected calendar (all providers) into the local mirror; returns the count. */
-export const syncCalendar = () => invoke<number>("sync_calendar");
+/** Pull events from every selected calendar (all providers) into the local mirror; returns the count.
+ *  With `sources` (accounts and calendar links, by source id), only from those. */
+export const syncCalendar = (sources?: string[]) =>
+  invoke<number>("sync_calendar", { sources: sources ?? null });
 
 /** Ask Google which of PM's Google calendars changed since the last look, and fetch only those
  *  again: the cheap check run every ~30 s while PM is on screen. Skips (returns at once) while a

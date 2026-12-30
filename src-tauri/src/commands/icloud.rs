@@ -731,8 +731,8 @@ pub async fn switch_icloud_contacts_sending(
     .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
 }
 
-/// Read one Apple account's contacts now, and answer with the sync state it left. A pass already
-/// running is not started twice: the answer is the state as it stands.
+/// Read one Apple account's contacts now, and answer with the sync state it left. Waits its turn
+/// behind a pass that is already running.
 #[tauri::command]
 pub async fn sync_icloud_contacts_now(
     window: tauri::Window,
@@ -741,12 +741,7 @@ pub async fn sync_icloud_contacts_now(
 ) -> Result<Vec<AccountStatus>> {
     require_people_main_window(&window)?;
     let apple_id = contacts_accounts::key_of(&apple_id);
-    contacts_sync::run_accounts(
-        &app,
-        Some(icloud_accounts::acct(&apple_id)),
-        contacts_sync::Trigger::Manual,
-    )
-    .await;
+    contacts_sync::read_now(&app, Some(icloud_accounts::acct(&apple_id))).await;
     read_sync_status(&app)
 }
 

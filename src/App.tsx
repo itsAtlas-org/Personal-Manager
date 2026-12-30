@@ -64,6 +64,7 @@ import { SettingsView } from "./components/SettingsView";
 import { SetupFlow } from "./components/onboarding/SetupFlow";
 import { CONNECTOR_ANCHORS, type SettingsTab } from "./components/settings/registry";
 import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
+import { readConnectorGrouping } from "./lib/connectorGrouping";
 import { SettingsPendingProvider } from "./lib/settingsPending";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { VaultCurtain } from "./components/VaultCurtain";
@@ -1628,7 +1629,12 @@ export default function App() {
                         // Unfold its group first, or the link lands on a group folded to nothing.
                         const [group, anchor] = {
                           gmail: ["Google", CONNECTOR_ANCHORS.googleMail],
-                          icloud: ["Apple", CONNECTOR_ANCHORS.appleContacts],
+                          icloud: [
+                            "Apple",
+                            readConnectorGrouping() === "kind"
+                              ? CONNECTOR_ANCHORS.appleMail
+                              : CONNECTOR_ANCHORS.appleContacts,
+                          ],
                           outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
                         }[provider];
                         writeFold(connectorFoldKey(group), true);
