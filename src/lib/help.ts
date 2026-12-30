@@ -66,7 +66,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
   },
   "mail-list": {
     title: "The mail list",

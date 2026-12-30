@@ -158,7 +158,7 @@ async fn a_first_pass_brings_in_who_what_and_when_and_the_recent_text() {
         report,
         Report {
             changed: true,
-            more: false
+            ..Report::default()
         }
     );
     assert!(store.told.get() > 0);
