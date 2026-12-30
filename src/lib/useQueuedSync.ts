@@ -26,7 +26,10 @@ export function useQueuedSync<S extends DetachedSyncSnapshot>(
   const failure = useSyncFailure(service, targets);
   const mine = (id: string) => (id.startsWith(`${service}:`) ? [id.slice(service.length + 1)] : []);
   const running = queue.running.find((i) => i.id.startsWith(`${service}:`));
-  const waiting = queue.waiting.flatMap((i) => mine(i.id));
+  // The backend is busy with another run, its own look at everything for one: ours comes after it.
+  const behind =
+    running && ds.progress !== null && ds.target !== mine(running.id)[0] ? mine(running.id) : [];
+  const waiting = [...behind, ...queue.waiting.flatMap((i) => mine(i.id))];
   // Begun, and nothing heard of it yet: the backend lists a whole account before it counts.
   const begun = running && ds.progress === null ? running : null;
 

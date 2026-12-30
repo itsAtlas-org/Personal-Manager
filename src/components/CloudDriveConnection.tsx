@@ -242,7 +242,9 @@ export function CloudDriveConnection({
       onSettled: () => refreshRef.current(),
     },
   );
-  const { busy, error, setError, syncing, target: syncTarget, queued, report, progress } = ds;
+  const { busy, error, setError, target: syncTarget, queued, report, progress } = ds;
+  // PM looks at every Drive when it starts, also when there is none: nothing to show then.
+  const syncing = ds.syncing && status?.accounts.length !== 0;
   // Every action starts by clearing the group's grant note: a reconnect, a sync or a Sheets re-grant
   // makes "Disconnected …" stale.
   const runAction = (label: string, fn: () => Promise<void>) => {
