@@ -64,7 +64,7 @@ fn what_pm_asks_fits_beside_the_largest_bundle() {
     }
 }
 
-/// The lines to pick from take their room from the bundle's, and a small window has none for them.
+/// The lines to pick from take their room from the bundle's, and a small bundle has none for them.
 #[test]
 fn the_lines_to_pick_from_fit_beside_the_bundle() {
     let lines =
@@ -73,13 +73,13 @@ fn the_lines_to_pick_from_fit_beside_the_bundle() {
         |ask: Vec<ChatMessage>| -> i64 { ask.iter().map(|m| est_tokens_upper(&m.content)).sum() };
     let with = more(ask_for_the_day("x", Some(&lines))) - more(ask_for_the_day("x", None));
     assert!(with <= pick_tokens(&lines) + 1, "{with}");
-    let room = |window| Room::for_window(Some(window)).beside(pick_tokens(&lines));
-    assert!(room(4_096).is_none());
-    let left = room(32_768).unwrap().tokens();
-    assert_eq!(
-        left + pick_tokens(&lines),
-        Room::for_window(Some(32_768)).tokens()
-    );
+    let took = pick_tokens(&lines);
+    assert!(Room::of(took * 3).beside(took).is_none());
+    let left = Room::for_window(Some(32_768))
+        .beside(took)
+        .unwrap()
+        .tokens();
+    assert_eq!(left + took, Room::for_window(Some(32_768)).tokens());
 }
 
 #[test]

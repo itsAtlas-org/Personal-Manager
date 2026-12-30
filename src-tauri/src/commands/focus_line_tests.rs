@@ -98,5 +98,5 @@ fn a_task_of_it_waits_for_a_yes() {
         panic!("it is a task to add");
     };
     assert_eq!(title, "One");
-    assert_eq!(why.as_deref(), Some("What it is.\nhttps://example.org/a"));
+    assert_eq!(why.as_deref(), Some("What it is. https://example.org/a"));
 }

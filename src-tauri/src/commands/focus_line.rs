@@ -221,7 +221,7 @@ fn task_of(line: pick::Line) -> Draft {
     Draft {
         change: Change::AddTask {
             title: line.text,
-            why: (!why.is_empty()).then(|| why.join("\n")),
+            why: (!why.is_empty()).then(|| why.join(" ")),
             project: None,
             milestone_id: None,
             do_start: None,
