@@ -33,7 +33,7 @@ the §4.1 taxonomy), project triage (a `projects` table: deadline / size / block
 files beside a chat whose retrieval is confined to that project); **5b**: the
 **command palette** (global quick-jump to any project, file, or conversation, plus
 nav destinations — frontend-only, reusing the existing list commands; Ctrl/Cmd+K).
-**Step 6** is done — **read-only calendar** (spec §8.6; editing for Google accounts is epic #884): two ways to connect — a
+**Step 6** is done — **read-only calendar** (spec §8.6; editing for Google, Outlook and iCloud accounts is epic #884): two ways to connect — a
 private **iCal feed URL** (the default; no sign-in, works under Google Advanced
 Protection) and **Google OAuth** (advanced; BYO "Desktop app" creds, loopback PKCE,
 tokens in the keychain). Both mirror upcoming events, show an Upcoming agenda on the
@@ -257,10 +257,10 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
-    `calendar_write/` + `commands/calendar_edit.rs` (Google and Outlook event writes, fenced off from
+    `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
-    and `calendar_write/outlook/` translates Outlook events to it and changes back);
-    `outlook_editing.rs` (each Outlook account's editing choice); `windows_zones.rs` (Windows' names
+    and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it
+    and changes back); `outlook_editing.rs` and `icloud_editing.rs` (each account's editing choice); `windows_zones.rs` (Windows' names
     for time zones, as Outlook gives them); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a

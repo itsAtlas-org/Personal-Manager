@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.299.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change iCloud calendars too. It stays off until you turn it on for each Apple account, in Settings › Connectors › Apple (iCloud), and it needs no new password. Then create, change, drag, repeat and delete events, with the same Undo as before.",
+      "An iCloud event with guests stays read-only, because Apple may email them. Its colour, visibility and video call can't be changed from PM either, and its description is plain text.",
+      "Changing this and the following events isn't there for iCloud yet: change one event, or all of them. Calendars somebody shared with you to view stay read-only.",
+    ],
+  },
+  {
     version: "3.298.0-alpha",
     date: "2026-12-29",
     highlights: [

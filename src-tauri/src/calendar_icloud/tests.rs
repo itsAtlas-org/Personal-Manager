@@ -137,6 +137,7 @@ fn gets_and_multigets(log: &[(String, String, String)]) -> String {
 async fn discovery_lists_the_event_calendars_and_your_own_addresses() {
     let server = server();
     server.add_calendar("work", "Work", &[]);
+    server.knob(|k| k.read_only = vec!["work"]);
     let (account, listing) = discover_calendars(&server.client(), ID).await.unwrap();
     assert_eq!(
         account.home,
@@ -157,14 +158,17 @@ async fn discovery_lists_the_event_calendars_and_your_own_addresses() {
         "https://p07-caldav.icloud.com/1234/calendars/home/"
     );
 
-    // Linking writes the rows; the calendars start ticked, read-only and under the account.
+    let role = |at: usize| listing.calendars[at].input.facts.access_role.as_deref();
+    assert_eq!((role(0), role(1)), (Some("owner"), Some("reader")));
+
+    // Linking writes the rows; the calendars start ticked and under the account.
     let (_dir, conn) = store();
     icloud_accounts::record_calendar_link(&conn, ID, &account, &listing).unwrap();
     let cal = home_calendar(&conn);
     assert!(cal.selected);
     assert_eq!(cal.provider, "icloud");
     assert_eq!(cal.source_id, SOURCE);
-    assert_eq!(cal.facts.access_role, None);
+    assert_eq!(cal.facts.access_role.as_deref(), Some("owner"));
 }
 
 #[tokio::test]
