@@ -1,0 +1,487 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The Mail tab over a stubbed backend: made-up people and mail only.
+
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MailAccount, MailRow, OpenedMail } from "../../lib/types";
+
+const ipc = vi.hoisted(() => ({
+  mailOverview: vi.fn(),
+  listMail: vi.fn(),
+  openMail: vi.fn(),
+  markMailOpened: vi.fn(),
+  syncMailNow: vi.fn(),
+  syncMailIfDue: vi.fn(),
+  setPref: vi.fn(),
+  expectedMailFolders: vi.fn(async () => ({})),
+  mailReadyToFile: vi.fn(async () => []),
+}));
+const mail = vi.hoisted(() => ({ changed: () => {} }));
+vi.mock("../../lib/ipc", () => ({
+  ...ipc,
+  onMailChanged: vi.fn(async (then: () => void) => {
+    mail.changed = then;
+    return () => {};
+  }),
+  getPref: vi.fn(async () => null),
+  announceStoredPref: vi.fn(async () => {}),
+  onStoredPref: vi.fn(async () => () => {}),
+}));
+
+import { ContextMenuHost } from "../ui/ContextMenuHost";
+import { __resetStoredPrefs, hydrateStoredPrefs } from "../../lib/storedPrefs";
+import { ThemeProvider } from "../../theme";
+import { MailView } from "./MailView";
+
+const SAM = "sam@icloud.com";
+const WORK = "studio@me.com";
+const live = { reading: false, more: false, offline: false, error: null };
+const account = (address: string, first: number): MailAccount => ({
+  source_id: `mail:${address}`,
+  provider: "icloud",
+  owner: address,
+  address,
+  folders: [
+    { id: first, name: "Inbox", role: "inbox", unread: first === 1 ? 2 : 1 },
+    { id: first + 1, name: "Travel", role: "other", unread: 0 },
+  ],
+  last_synced_at: "2026-12-29T09:00:00Z",
+  needs_reconnect: false,
+  can_file: true,
+  live,
+});
+const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
+  id,
+  source_id: `mail:${SAM}`,
+  folder: "Inbox",
+  labels: [],
+  from: { name: "Tom Reyes", address: "tom@pier4.example" },
+  subject: `Subject ${id}`,
+  snippet: "The room is yours.",
+  received_at: "2026-12-29T08:00:00Z",
+  unread: true,
+  read_there: false,
+  flagged: false,
+  answered: false,
+  files: 0,
+  ...over,
+});
+const opened = (r: MailRow, over: Partial<OpenedMail["mail"]> = {}): OpenedMail => ({
+  mail: {
+    row: { ...r, unread: false },
+    to: [{ name: "", address: SAM }],
+    cc: [],
+    files: [],
+    text: "Hello Sam.",
+    links: [],
+    cut: false,
+    ...over,
+  },
+  no_text: null,
+});
+
+const onLinkAccount = vi.fn();
+async function show() {
+  const view = render(
+    <ThemeProvider>
+      <MailView onLinkAccount={onLinkAccount} />
+      <ContextMenuHost />
+    </ThemeProvider>,
+  );
+  await act(async () => {});
+  return view;
+}
+const press = async (name: string | RegExp, role = "button") => {
+  fireEvent.click(screen.getByRole(role, { name }));
+  await act(async () => {});
+};
+const boxes = () => within(screen.getByRole("navigation", { name: "Inboxes and folders" }));
+const list = () => within(screen.getByRole("list", { name: "Messages" }));
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  __resetStoredPrefs();
+  await hydrateStoredPrefs();
+  ipc.setPref.mockResolvedValue(undefined);
+  ipc.syncMailIfDue.mockResolvedValue(undefined);
+  ipc.syncMailNow.mockResolvedValue(undefined);
+  ipc.markMailOpened.mockResolvedValue(undefined);
+  ipc.mailOverview.mockResolvedValue([account(SAM, 1), account(WORK, 11)]);
+  ipc.listMail.mockResolvedValue({
+    rows: [row(1), row(2, { source_id: `mail:${WORK}`, unread: false })],
+    next: null,
+  });
+  ipc.openMail.mockImplementation(async (id: number) => opened(row(id)));
+});
+afterEach(cleanup);
+
+describe("the inboxes", () => {
+  it("open on all of them, each mail saying which inbox it came to", async () => {
+    await show();
+    expect(ipc.listMail).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" }, words: "" }),
+    );
+    const all = boxes().getByRole("button", { name: /All inboxes/ });
+    expect(all.getAttribute("aria-current")).toBe("true");
+    expect(all.textContent).toContain("3");
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(SAM);
+    expect(list().getByRole("button", { name: /Subject 2/ }).textContent).toContain(WORK);
+  });
+
+  it("fold away beside All inboxes, and stay so", async () => {
+    const view = await show();
+    await press("Separate inboxes");
+    expect(boxes().queryByRole("button", { name: new RegExp(`^${SAM}`) })).toBeNull();
+    // Only the inboxes: the folders have their own part.
+    expect(boxes().getAllByRole("button", { name: "Travel" })).toHaveLength(2);
+    expect(boxes().getByRole("button", { name: /All inboxes/ })).toBeTruthy();
+    expect(ipc.setPref).toHaveBeenCalledWith("mail_ui", JSON.stringify({ accountsClosed: true }));
+    view.unmount();
+    await show();
+    expect(
+      boxes().getByRole("button", { name: "Separate inboxes" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(boxes().queryByRole("button", { name: new RegExp(`^${SAM}`) })).toBeNull();
+  });
+
+  it("go back to All inboxes when the open one is folded away", async () => {
+    await show();
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /^studio@me/ })));
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "folder", id: 11 } }),
+    );
+    // One inbox: the address would only repeat what the list is.
+    expect(list().getByRole("button", { name: /Subject 2/ }).textContent).not.toContain(WORK);
+    await press("Separate inboxes");
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+  });
+
+  it("hide on a right-click, without their folders, and come back from the empty space", async () => {
+    await show();
+    fireEvent.contextMenu(boxes().getByRole("button", { name: /^studio@me/ }));
+    await press(`Hide ${WORK}`, "menuitem");
+    expect(boxes().queryByRole("button", { name: /^studio@me/ })).toBeNull();
+    expect(boxes().getAllByRole("button", { name: "Travel" })).toHaveLength(2);
+    expect(ipc.setPref).toHaveBeenLastCalledWith(
+      "mail_ui",
+      JSON.stringify({ hidden: [`inbox:${WORK}`] }),
+    );
+    // Hiding an entry hides no mail.
+    expect(list().getByRole("button", { name: /Subject 2/ })).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByRole("navigation", { name: "Inboxes and folders" }));
+    const menu = within(screen.getByRole("menu", { name: "Shown in this column" }));
+    const ticked = (name: string) =>
+      menu.getByText(name).closest("[aria-checked]")?.getAttribute("aria-checked");
+    expect(ticked(SAM)).toBe("true");
+    expect(ticked(WORK)).toBe("false");
+    // The menu stays open, so that several can be ticked, and shows what each tick did.
+    fireEvent.click(menu.getByText(WORK));
+    await act(async () => {});
+    expect(ticked(WORK)).toBe("true");
+    expect(boxes().getByRole("button", { name: /^studio@me/ })).toBeTruthy();
+    fireEvent.click(menu.getByText(SAM));
+    await act(async () => {});
+    expect(ticked(SAM)).toBe("false");
+    expect(boxes().queryByRole("button", { name: /^sam@/ })).toBeNull();
+    expect(boxes().getByRole("button", { name: /^studio@me/ })).toBeTruthy();
+  });
+
+  it("offer the list of entries on All inboxes, which can't be hidden itself", async () => {
+    await show();
+    fireEvent.contextMenu(boxes().getByRole("button", { name: /All inboxes/ }));
+    expect(screen.getByRole("menu", { name: "Shown in this column" })).toBeTruthy();
+    expect(screen.queryByText(/^Hide/)).toBeNull();
+  });
+});
+
+describe("the folders", () => {
+  const folders = (address: string) =>
+    boxes().queryByRole("list", { name: `Folders of ${address}` });
+
+  it("are those of the one inbox being looked at, or of all", async () => {
+    await show();
+    expect(folders(SAM) && folders(WORK)).toBeTruthy();
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /^studio@me/ })));
+    expect(folders(SAM)).toBeNull();
+    // A folder of it leaves the column as it is.
+    await press("Travel");
+    expect(folders(SAM)).toBeNull();
+    expect(boxes().getByRole("button", { name: "Travel" }).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /All inboxes/ })));
+    expect(folders(SAM) && folders(WORK)).toBeTruthy();
+  });
+
+  it("fold away one account at a time, and stay so", async () => {
+    const view = await show();
+    await press(`Folders of ${WORK}`);
+    expect(folders(WORK)).toBeNull();
+    expect(folders(SAM)).toBeTruthy();
+    view.unmount();
+    await show();
+    expect(folders(WORK)).toBeNull();
+    // Looked at alone, its folders are what one came for.
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: /^studio@me/ })));
+    expect(folders(WORK)).toBeTruthy();
+  });
+
+  it("keep the open one when the inboxes are folded away", async () => {
+    await show();
+    const travel = within(folders(WORK)!).getByRole("button", { name: "Travel" });
+    await act(async () => fireEvent.click(travel));
+    const open = ipc.listMail.mock.lastCall;
+    await press("Separate inboxes");
+    expect(ipc.listMail.mock.lastCall).toEqual(open);
+    expect(travel.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("hide all together, and the open one goes back to All inboxes", async () => {
+    await show();
+    await act(async () =>
+      fireEvent.click(within(folders(WORK)!).getByRole("button", { name: "Travel" })),
+    );
+    fireEvent.contextMenu(boxes().getByRole("button", { name: `Folders of ${WORK}` }));
+    await press(`Hide Folders of ${WORK}`, "menuitem");
+    expect(folders(WORK)).toBeNull();
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+  });
+});
+
+describe("mail PM can't read", () => {
+  it("is said with a code, until it is put away", async () => {
+    const some = account(SAM, 1);
+    const left = (mails: number) => ({
+      ...some,
+      live: { ...some.live, left_out: { mails, code: "mail-400" } },
+    });
+    ipc.mailOverview.mockResolvedValue([left(3)]);
+    const view = await show();
+    expect(screen.getByText(/couldn’t read 3 mails \(code mail-400\)/).textContent).toContain(SAM);
+    await press("Got it");
+    expect(screen.queryByText(/mail-400/)).toBeNull();
+    view.unmount();
+    ipc.mailOverview.mockResolvedValue([left(4)]);
+    await show();
+    expect(screen.getByText(/couldn’t read 4 mails/)).toBeTruthy();
+  });
+});
+
+describe("reading", () => {
+  it("opens a mail as words, marks it read and never as a page", async () => {
+    ipc.openMail.mockResolvedValue(
+      opened(row(1), {
+        text: '<img src="https://track.example/x.gif"> Sign at https://pier4.example/sign.',
+        links: [{ words: "your bank", url: "https://not-a-bank.example/login" }],
+        files: [{ name: "contract.pdf", size: 2048 }],
+      }),
+    );
+    const { container } = await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    const pane = screen.getByRole("region", { name: "Message" });
+    expect(container.querySelector("img")).toBeNull();
+    expect(pane.textContent).toContain('<img src="https://track.example/x.gif">');
+    const sign = within(pane).getByRole("link", { name: "https://pier4.example/sign" });
+    expect(sign.getAttribute("href")).toBe("https://pier4.example/sign");
+    expect(sign.getAttribute("rel")).toBe("noreferrer");
+    // The words a link hid behind, and where it goes.
+    expect(pane.textContent).toContain("your bank");
+    expect(pane.textContent).toContain("https://not-a-bank.example/login");
+    expect(pane.textContent).toContain("contract.pdf");
+    expect(pane.textContent).toContain("tom@pier4.example");
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).not.toContain("Unread");
+  });
+
+  it("marks a mail unread again, but not one that was read in iCloud", async () => {
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    await press("Mark unread");
+    expect(ipc.markMailOpened).toHaveBeenCalledWith(1, false);
+    expect(screen.getByText("Pick a mail to read it.")).toBeTruthy();
+
+    ipc.openMail.mockResolvedValue(opened(row(2, { read_there: true })));
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 2/ })));
+    expect(screen.queryByRole("button", { name: "Mark unread" })).toBeNull();
+  });
+
+  it("shows the rest of a mail when its text can't be fetched, with why", async () => {
+    ipc.openMail.mockResolvedValue({
+      ...opened(row(1), { text: null }),
+      no_text: "PM couldn't reach iCloud Mail.",
+    });
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    const pane = within(screen.getByRole("region", { name: "Message" }));
+    expect(pane.getByText(/PM couldn't reach iCloud Mail/)).toBeTruthy();
+    expect(pane.getByRole("heading", { name: "Subject 1" })).toBeTruthy();
+    ipc.openMail.mockResolvedValue(opened(row(1)));
+    await press("Try again");
+    expect(pane.getByText("Hello Sam.")).toBeTruthy();
+  });
+
+  it("drops the answer for a mail that is no longer the one asked for", async () => {
+    let slow: (m: OpenedMail) => void = () => {};
+    ipc.openMail.mockReturnValueOnce(new Promise((r) => (slow = r)));
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 2/ })));
+    await act(async () => slow(opened(row(1))));
+    const pane = within(screen.getByRole("region", { name: "Message" }));
+    expect(pane.getByRole("heading", { name: "Subject 2" })).toBeTruthy();
+  });
+});
+
+describe("finding and keeping up", () => {
+  it("searches every folder, saying the folder of each, and comes back when emptied", async () => {
+    vi.useFakeTimers();
+    try {
+      await show();
+      const box = screen.getByRole("searchbox", { name: "Search all mail" });
+      ipc.listMail.mockResolvedValue({ rows: [row(9, { folder: "Travel" })], next: null });
+      fireEvent.change(box, { target: { value: "train " } });
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      expect(ipc.listMail).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scope: { kind: "everything" }, words: "train" }),
+      );
+      expect(list().getByRole("button", { name: /Subject 9/ }).textContent).toContain(
+        `${SAM}, Travel`,
+      );
+      fireEvent.change(box, { target: { value: "" } });
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(ipc.listMail).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scope: { kind: "inboxes" }, words: "" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes further down, and reads as far again when the mail changes", async () => {
+    const next = { received_at: "2026-12-28T08:00:00Z", id: 1 };
+    ipc.listMail.mockImplementation(async (w: { after: unknown }) =>
+      w.after ? { rows: [row(3)], next: null } : { rows: [row(1)], next },
+    );
+    await show();
+    await press("Show older mail");
+    expect(list().getAllByRole("button", { name: /Subject/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Show older mail" })).toBeNull();
+    vi.useFakeTimers();
+    try {
+      mail.changed();
+      mail.changed();
+      ipc.listMail.mockClear();
+      await act(async () => vi.advanceTimersByTimeAsync(400));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(ipc.listMail).toHaveBeenCalledTimes(2);
+    expect(list().getAllByRole("button", { name: /Subject/ })).toHaveLength(2);
+  });
+
+  it("looks for new mail on opening and on coming back to the window", async () => {
+    await show();
+    expect(ipc.syncMailIfDue).toHaveBeenCalledTimes(1);
+    fireEvent.focus(window);
+    expect(ipc.syncMailIfDue).toHaveBeenCalledTimes(2);
+    await press("Check now");
+    expect(ipc.syncMailNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a Gmail account", () => {
+  const GMAIL = "sam@gmail.example";
+  const gmail = (over: Partial<MailAccount> = {}): MailAccount => ({
+    ...account(GMAIL, 21),
+    source_id: `gmail:${GMAIL}`,
+    provider: "gmail",
+    folders: [
+      { id: 21, name: "Inbox", role: "inbox", unread: 1 },
+      { id: 22, name: "Boat", role: "other", unread: 0 },
+      { id: 23, name: "All mail", role: "all", unread: 7 },
+    ],
+    ...over,
+  });
+  const labelled = row(5, { source_id: `gmail:${GMAIL}`, labels: ["Boat", "Bills"] });
+
+  it("says each mail's labels, but not the one that is open", async () => {
+    ipc.mailOverview.mockResolvedValue([account(SAM, 1), gmail()]);
+    ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
+    await show();
+    const mail = () => list().getByRole("button", { name: /Subject 5/ }).textContent;
+    expect(mail()).toContain("Boat, Bills");
+    await act(async () => fireEvent.click(boxes().getByRole("button", { name: "Boat" })));
+    expect(mail()).not.toContain("Boat");
+    expect(mail()).toContain("Bills");
+    // All mail has the inbox's unread mail in it again, so it counts none.
+    expect(boxes().getByRole("button", { name: "All mail" }).textContent).toBe("All mail");
+  });
+
+  it("names Gmail as the place for what PM can't show", async () => {
+    ipc.mailOverview.mockResolvedValue([gmail()]);
+    ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
+    ipc.openMail.mockResolvedValue(
+      opened(labelled, { files: [{ name: "a.pdf", size: 10 }], cut: true }),
+    );
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 5/ })));
+    const pane = screen.getByRole("region", { name: "Message" });
+    expect(pane.textContent).toContain("Open them in Gmail for now.");
+    expect(pane.textContent).toContain("The rest is in Gmail.");
+    expect(pane.textContent).toContain("Bills");
+  });
+
+  it("leads to the Google account when it is signed out, and to the API when that is off", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      gmail({ needs_reconnect: true }),
+      gmail({
+        source_id: "gmail:work",
+        address: "work@gmail.example",
+        live: { ...live, error: "The Gmail API isn't turned on in your Google Cloud project." },
+      }),
+    ]);
+    await show();
+    expect(screen.getByText(/signed out of Gmail/).textContent).toContain(GMAIL);
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("gmail");
+    expect(screen.getByRole("link", { name: "Open the Gmail API" }).getAttribute("href")).toContain(
+      "gmail.googleapis.com",
+    );
+  });
+});
+
+describe("with nothing to show", () => {
+  it("leads to each kind of account where no mailbox is linked", async () => {
+    ipc.mailOverview.mockResolvedValue([]);
+    await show();
+    await press("Link iCloud Mail");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("icloud");
+    await press("Link Gmail");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("gmail");
+  });
+
+  it("says why it can't be opened", async () => {
+    ipc.mailOverview.mockRejectedValue("Mail in a shared vault is only for the vault's owner.");
+    await show();
+    expect(screen.getByText(/only for the vault's owner/)).toBeTruthy();
+  });
+
+  it("keeps the mail and asks for a password when Apple refuses the old one", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      { ...account(SAM, 1), needs_reconnect: true },
+      account(WORK, 11),
+    ]);
+    await show();
+    expect(screen.getByText(/Apple needs a new app-specific password/).textContent).toContain(SAM);
+    expect(list().getByRole("button", { name: /Subject 1/ })).toBeTruthy();
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("icloud");
+  });
+});

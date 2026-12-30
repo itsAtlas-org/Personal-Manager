@@ -22,7 +22,7 @@ use crate::{clock, flags, milestones, tasks, AppState};
 use super::shared::{main_window_ok, resolve_zone};
 
 /// Emitted (with `()`) after anything here changed what waits or what the log says.
-const ASSISTANT_CHANGED: &str = "assistant://changed";
+pub(super) const ASSISTANT_CHANGED: &str = "assistant://changed";
 
 /// The most rows of the log one read gives.
 const LOG_MOST: i64 = 100;
@@ -168,7 +168,7 @@ pub async fn undo_last_assistant_change(window: tauri::Window) -> Result<Vec<Out
     write(window, |conn, _, _| changes::undo_last(conn)).await
 }
 
-/// Developer mode's way to see all this work before the Focus box and the daily plan suggest anything: a
+/// Developer mode's way to see all this work before the Focus box suggests anything: a
 /// `task` as if the person had asked for it, or, with none, changes to what is really in PM as if a run had
 /// thought of them. Both go the way everything goes, so nothing happens without the usual yes.
 #[tauri::command]

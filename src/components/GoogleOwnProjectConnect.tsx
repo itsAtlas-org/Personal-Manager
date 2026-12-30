@@ -2,8 +2,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useState } from "react";
-import { connectDrive, connectGoogleCalendarAccount, googleSavedProjects } from "../lib/ipc";
+import {
+  connectDrive,
+  connectGoogleCalendarAccount,
+  googleSavedProjects,
+  linkGoogleMail,
+} from "../lib/ipc";
 import { Button, Callout, Input } from "./ui";
+
+type Service = "drive" | "calendar" | "mail";
+
+/** Each service's sign-in through a pasted project, or through the one saved for `projectOf`. */
+const CONNECT: Record<
+  Service,
+  (clientId?: string, clientSecret?: string, projectOf?: string) => Promise<unknown>
+> = {
+  drive: (...of) => connectDrive(...of),
+  calendar: (...of) => connectGoogleCalendarAccount(...of),
+  mail: (clientId, clientSecret, projectOf) =>
+    linkGoogleMail({ clientId, clientSecret, projectOf }),
+};
 
 /**
  * **Connect a Google account with its OWN Cloud project** — the Advanced-Protection path.
@@ -13,20 +31,19 @@ import { Button, Callout, Input } from "./ui";
  * only sign in with a client from a project the account itself owns. And two such accounts can't share
  * one project, so each needs its own. This disclosure lets the user paste a per-account Client ID +
  * secret for that account's sign-in; the backend remembers it (keyed by the account's email) so every
- * later token refresh reuses it. Sits under the normal "Add another account" button in both the Drive
- * and Calendar connectors — same Google account identity, so a project entered for one service also
- * covers the other: an account whose project is already saved is offered as a one-click "use its
+ * later token refresh reuses it. Sits under the normal "Add another account" button in the Drive,
+ * Calendar and Gmail connectors — same Google account identity, so a project entered for one service also
+ * covers the others: an account whose project is already saved is offered as a one-click "use its
  * saved project" sign-in, with no pasting.
  *
- * Self-contained: it runs the connect itself (`connectDrive` / `connectGoogleCalendarAccount` with the
- * creds) and calls `onConnected` so the host refreshes its account list (and, for Calendar, syncs).
+ * Self-contained: it runs the connect itself (`CONNECT`, with the creds) and calls `onConnected` so the host refreshes its account list (and, for Calendar, syncs).
  */
 export function GoogleOwnProjectConnect({
   service,
   disabled = false,
   onConnected,
 }: {
-  service: "drive" | "calendar";
+  service: Service;
   disabled?: boolean;
   onConnected: () => void | Promise<void>;
 }) {
@@ -75,17 +92,11 @@ export function GoogleOwnProjectConnect({
   const submit = () => {
     const id = clientId.trim();
     const secret = clientSecret.trim();
-    return connectWith("paste", () =>
-      service === "drive" ? connectDrive(id, secret) : connectGoogleCalendarAccount(id, secret),
-    );
+    return connectWith("paste", () => CONNECT[service](id, secret));
   };
 
   const connectSaved = (email: string) =>
-    connectWith(email, () =>
-      service === "drive"
-        ? connectDrive(undefined, undefined, email)
-        : connectGoogleCalendarAccount(undefined, undefined, email),
-    );
+    connectWith(email, () => CONNECT[service](undefined, undefined, email));
 
   return (
     <div className="mt-2">
@@ -100,7 +111,8 @@ export function GoogleOwnProjectConnect({
         <div className="mt-2 space-y-2 rounded-[var(--radius)] border border-border p-3">
           <p className="text-xs text-ink4">
             An account with <span className="text-ink2">Advanced Protection</span> must sign in with
-            a Cloud project it owns, and two such accounts can’t share one. Paste that project’s{" "}
+            a Cloud project it owns, and two such accounts can’t share one. The same goes for a
+            project you made as <span className="text-ink2">Personal</span>. Paste that project’s{" "}
             <span className="text-ink2">Desktop app</span> Client ID + secret; PM remembers it for
             this account only.
           </p>

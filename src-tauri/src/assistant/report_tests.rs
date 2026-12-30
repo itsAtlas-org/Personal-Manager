@@ -24,8 +24,17 @@ fn refs() -> Vec<Cited> {
     ]
 }
 
+fn today() -> NaiveDate {
+    "2026-12-29".parse().unwrap()
+}
+
+fn plan(reply: &str) -> Lists {
+    read(reply, &refs(), today()).unwrap().0
+}
+
 const GOOD: &str = r#"{"focus":[{"about":["T1"],"action":"Send the budget","why":"It was due yesterday."}],
 "findings":[{"about":["E1","E2"],"kind":"clash","text":"The dentist and the site visit are at the same time.","check":"no"}],
+"changes":[{"about":["T1","E1"],"kind":"plan","title":"","date":"2026-12-30","why":"The dentist is today."}],
 "questions":[{"about":[],"text":"Is the trip still on?"}]}"#;
 
 #[test]
@@ -58,7 +67,7 @@ fn a_good_reply_becomes_rows_about_things_pm_has() {
         GOOD.to_owned(),
         format!("Here it is:\n```json\n{GOOD}\n```"),
     ] {
-        let lists = read(&dressed, &refs()).unwrap();
+        let lists = plan(&dressed);
         let first = &lists.focus[0];
         assert_eq!(first.text, "Send the budget");
         assert_eq!(first.why.as_deref(), Some("It was due yesterday."));
@@ -72,12 +81,24 @@ fn a_good_reply_becomes_rows_about_things_pm_has() {
     }
 }
 
+/// What it would change comes beside the plan, and an odd one takes nothing with it. Changes alone are no plan.
+#[test]
+fn the_changes_come_beside_the_plan() {
+    let changes = |reply: &str| read(reply, &refs(), today()).map(|(_, c)| c.len());
+    assert_eq!(changes(GOOD).unwrap(), 1);
+    let odd = GOOD.replace(r#""changes":["#, r#""changes":["plan it",7,null,"#);
+    assert_eq!(changes(&odd).unwrap(), 1);
+    assert_eq!(changes(&GOOD.replace("changes", "more")).unwrap(), 0);
+    let alone = r#"{"focus":[],"changes":[{"about":["T1"],"kind":"done"}]}"#;
+    assert!(changes(alone).is_err());
+}
+
 /// A small model often writes the names and leaves the ids out. A whole name counts, part of a word doesn't.
 #[test]
 fn a_row_without_ids_is_about_what_it_names() {
     let reply = r#"{"focus":[{"about":[],"action":"Send the budgets","why":""}],"findings":[
         {"about":["T99"],"kind":"clash","text":"Your site visit is on during Dentist.","check":"no"}]}"#;
-    let lists = read(reply, &refs()).unwrap();
+    let lists = plan(reply);
     assert!(lists.focus.is_empty());
     let named: Vec<&str> = lists.findings[0].about.iter().map(|a| &*a.label).collect();
     assert_eq!(named, ["Site visit", "Dentist"]);
@@ -89,7 +110,7 @@ fn a_made_up_id_is_nothing() {
     let reply = r#"{"focus":[{"about":["T9"],"action":"Pay a stranger","why":"x"},
         {"about":["T9","[t1]"],"action":"Send the budget","why":""}],
         "findings":[{"about":[],"kind":"gap","text":"Something","check":"no"}],"questions":[]}"#;
-    let lists = read(reply, &refs()).unwrap();
+    let lists = plan(reply);
     assert_eq!(lists.focus.len(), 1);
     assert_eq!(lists.focus[0].about.len(), 1);
     assert_eq!(lists.focus[0].why, None);
@@ -109,7 +130,7 @@ fn a_reply_that_is_not_a_whole_plan_is_refused() {
         r#"{"focus":[],"findings":[],"questions":[]}"#,
         r#"{"focus":[{"about":["T9"],"action":"x","why":"y"}]}"#,
     ] {
-        assert!(read(bad, &refs()).is_err(), "{bad}");
+        assert!(read(bad, &refs(), today()).is_err(), "{bad}");
     }
 }
 
@@ -117,7 +138,7 @@ fn a_reply_that_is_not_a_whole_plan_is_refused() {
 fn ids_in_the_words_become_names_or_go() {
     let reply = r#"{"focus":[{"about":["T1"],"action":"Finish T1 [T1] before E2","why":"[E1] is at 2"}],
         "findings":[],"questions":[]}"#;
-    let lists = read(reply, &refs()).unwrap();
+    let lists = plan(reply);
     // `E2` isn't one of this row's own, so it may be a word of the user's.
     assert_eq!(lists.focus[0].text, "Finish Send the budget before E2");
     assert_eq!(lists.focus[0].why.as_deref(), Some("is at 2"));
@@ -129,7 +150,7 @@ fn odd_values_are_left_out_and_not_fatal() {
         "findings":[{"about":["E1"],"kind":"surprise","text":"Odd","check":true},
                     {"about":["E1"],"kind":"gap","text":"Odd again","check":"no"},
                     {"about":[3],"text":4}]}"#;
-    let lists = read(reply, &refs()).unwrap();
+    let lists = plan(reply);
     assert_eq!(lists.focus[0].about.len(), 2);
     // The second is the same kind of point about the same thing.
     assert_eq!(lists.findings.len(), 1);
@@ -144,7 +165,7 @@ fn a_row_is_one_short_line_whatever_was_written() {
         {"about": ["T1"], "action": format!("one\ntwo\u{1f} {long}"), "why": ""}
     ]})
     .to_string();
-    let text = read(&reply, &refs()).unwrap().focus.remove(0).text;
+    let text = plan(&reply).focus.remove(0).text;
     assert!(text.starts_with("one two"));
     assert!(text.chars().count() <= TEXT_CHARS);
     assert!(!text.chars().any(char::is_control));
@@ -157,7 +178,7 @@ fn a_key_outlives_the_words() {
         let reply = format!(
             r#"{{"focus":[],"findings":[{{"about":[{ids}],"kind":"clash","text":"{text}"}}]}}"#
         );
-        read(&reply, &refs()).unwrap().findings.remove(0).key
+        plan(&reply).findings.remove(0).key
     };
     let first = of(r#""E1","E2""#, "They overlap.");
     assert_eq!(first.len(), 10);

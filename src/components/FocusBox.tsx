@@ -6,31 +6,67 @@
 // app, so this file may only bring along what the window has already (PM's own commands and the shared
 // controls). It opens nothing itself. Where a question or a project goes is its host's to say.
 
-import { useEffect, useState, type ReactNode } from "react";
-import { addPreference, resolveFlag, routeFocusInput } from "../lib/ipc";
+import { useSyncExternalStore } from "react";
+import { addPreference, askAboutPm, devModeState, resolveFlag, routeFocusInput } from "../lib/ipc";
+import { ask, useFocusTalk } from "../lib/focusTalk";
+import { useFocusReplies } from "../lib/focusPrefs";
 import type { FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
+import { useTheme } from "../theme";
+import { ConfirmRow } from "./ConfirmRow";
+import { FocusAnswer } from "./FocusAnswer";
 import { Button, Input } from "./ui";
 
 interface Draft {
   text: string;
+  /** What PM asks before it goes on. */
   pending: FocusRoute | null;
   note: string | null;
+  /** PM is placing the line, or doing what was confirmed. */
+  busy: boolean;
 }
 
-const EMPTY: Draft = { text: "", pending: null, note: null };
+const EMPTY: Draft = { text: "", pending: null, note: null, busy: false };
 
-// The in-progress text and any staged suggestion (a pending confirm / a note) must outlive a tab switch:
-// the whole Focus view unmounts, so component-local state would be dropped. Remembered until the window
-// reloads, so a suggestion you haven't acted on is still there when you come back. Each window has its
-// own: two half-typed lines are two lines.
-let cachedFocusBox: Draft = EMPTY;
+// The line and what is staged for it (a pending confirm / a note) must outlive a tab switch, and so must
+// what PM makes of a line it is still reading: the whole Focus view unmounts, so component-local state would
+// be dropped. Remembered until the window reloads. Each window has its own: two half-typed lines are two
+// lines.
+let draft = EMPTY;
+const readers = new Set<() => void>();
+
+function set(next: Partial<Draft>) {
+  draft = { ...draft, ...next };
+  readers.forEach((r) => r());
+}
+
+const subscribe = (reader: () => void) => {
+  readers.add(reader);
+  return () => void readers.delete(reader);
+};
+
+/** Have the assistant answer under the box. The line comes back where there is no answer. */
+async function answer(line: string, send?: Parameters<typeof ask>[1]) {
+  set(EMPTY);
+  const back = (note: string) => set({ note, text: draft.text || line });
+  try {
+    if (!(await ask(line, send))) back("Stopped.");
+  } catch (e) {
+    back(String(e));
+  }
+}
 
 /** The polymorphic focus box (board card 9, decisions 6–7). One typed line is classified by a
  *  background router and placed: mark a visible flag done (a deliberate user assertion — confirmed here
  *  before it commits, so nothing is ever crossed off without a vouch), capture a durable preference,
- *  ask a flag-grounded question (routed to a fresh chat), or edit a project. No pre-scoping click —
- *  natural language picks the target from the visible flag set.
+ *  ask a question, or edit a project. No pre-scoping click — natural language picks the target from the
+ *  visible flag set.
+ *
+ *  A question goes to a fresh chat. With the assistant on (#1446) one about the user's own things is
+ *  answered under the box, and where PM can't tell, or the question is about the world, it asks: nothing
+ *  goes to a chat, which can search the web, before a press.
+ *
+ *  A line about PM itself (#1478) is answered under the box too, from what the page knows of PM.
  *
  *  `onAsk` and `onOpenProject` may say how it went: the box waits for a promise, keeps the line when it
  *  is refused and shows why. */
@@ -48,98 +84,117 @@ export function FocusBox({
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
 }) {
-  // Seed from the module cache so a suggestion survives leaving and returning to the tab (see
-  // cachedFocusBox). `busy` is transient and deliberately not cached.
-  const [text, setText] = useState(cachedFocusBox.text);
-  const [busy, setBusy] = useState(false);
-  // A proposed write awaiting the user's one-tap confirm. Resolve/prefer are the only writes, and both
-  // pass through here — so a flag only leaves the set on an explicit vouch (HITL-confirm, decision 5).
-  const [pending, setPending] = useState<FocusRoute | null>(cachedFocusBox.pending);
-  const [note, setNote] = useState<string | null>(cachedFocusBox.note);
+  const { text, pending, note, busy } = useSyncExternalStore(subscribe, () => draft);
+  const talk = useFocusTalk();
+  const answering = talk.running !== null;
+  const texting = useFocusReplies() === "texting";
+  const { depth } = useTheme();
 
-  // Mirror the staged suggestion into the module cache on every change, so it's restored on remount.
-  useEffect(() => {
-    cachedFocusBox = { text, pending, note };
-  }, [text, pending, note]);
-
-  /** The line has gone where it was meant to. The cache by hand as well: on the Focus tab, handing it
-   *  over takes this box off the page, and the effect above never runs again to empty it. */
-  function clear() {
-    setText("");
-    cachedFocusBox = EMPTY;
+  /** Do something with the line, and say what went wrong where it did. */
+  async function run(work: () => Promise<void>) {
+    set({ busy: true });
+    try {
+      await work();
+    } catch (e) {
+      set({ note: String(e) });
+    } finally {
+      set({ busy: false });
+    }
   }
 
   async function submit() {
-    const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    setNote(null);
-    setPending(null);
-    try {
-      const route = await routeFocusInput(trimmed);
+    const line = text.trim();
+    if (!line || busy || answering) return;
+    set({ note: null, pending: null });
+    let mine: (() => Promise<void>) | null = null;
+    await run(async () => {
+      const route = await routeFocusInput(line);
       switch (route.kind) {
         case "resolve":
         case "prefer":
-          setPending(route); // stage it — the confirm strip below commits it
+        case "choose":
+          set({ pending: route }); // stage it — the strip below goes on with it
+          break;
+        case "answer":
+          mine = () => answer(route.text);
+          break;
+        case "about_pm":
+          mine = () =>
+            answer(route.text, async () => {
+              // Every help text of the app, which the small briefing window otherwise does without.
+              const { pmGuide } = await import("../lib/pmGuide");
+              const devMode = await devModeState().then(
+                (s) => s.on,
+                () => false,
+              );
+              return askAboutPm(route.text, pmGuide(depth, devMode), route.idea);
+            });
           break;
         case "ask":
           await onAsk(route.text); // a fresh, flag-grounded chat
-          clear();
+          set({ text: "" });
           break;
         case "edit":
           if (route.project) {
             await onOpenProject(route.project); // the project's view
-            clear();
+            set({ text: "" });
           } else {
-            setNote("Open the project to edit its milestones.");
+            set({ note: "Open the project to edit its milestones." });
           }
           break;
+        case "change":
+          set({ note: "PM can't add or change things from this box yet." });
+          break;
         case "unclear":
-          setNote("Not sure what to do with that — try rephrasing, or ask it as a question.");
+          set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
           break;
       }
-    } catch (e) {
-      setNote(String(e));
-    } finally {
-      setBusy(false);
-    }
+    });
+    await (mine as (() => Promise<void>) | null)?.();
   }
 
-  async function confirmPending() {
-    if (!pending) return;
-    setBusy(true);
-    try {
-      if (pending.kind === "resolve") {
+  const confirmPending = () =>
+    run(async () => {
+      if (pending?.kind === "resolve") {
         await resolveFlag(pending.flag_id);
-        setNote(`Marked done: ${pending.label}`);
+        set({ note: `Marked done: ${pending.label}` });
         onResolved(); // regenerate the briefing so the resolved flag drops out of it
-      } else if (pending.kind === "prefer") {
+      } else if (pending?.kind === "prefer") {
         const { scope, entity_id, condition, value, ends_on } = pending.draft;
         await addPreference(scope, entity_id, condition, value, ends_on);
-        setNote("Saved — PM will keep that in mind.");
+        set({ note: "Saved — PM will keep that in mind." });
       }
-      setPending(null);
-      setText("");
-    } catch (e) {
-      setNote(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+      set({ pending: null, text: "" });
+    });
 
+  const askInChat = (line: string) =>
+    run(async () => {
+      await onAsk(line);
+      set({ pending: null, text: "" });
+    });
+
+  const answers = <FocusAnswer talk={talk} compact={compact} texting={texting} />;
   return (
     <div className={`pm-box ${className}`} data-help="focus-box">
+      {texting && answers}
       <div className="pm-box-field flex items-center gap-2">
         <Input
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) =>
+            set({
+              text: e.target.value,
+              // Where to look was asked about the line as it was.
+              ...(pending?.kind === "choose" && { pending: null }),
+            })
+          }
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void submit();
             }
           }}
-          disabled={busy}
+          // Not `disabled`, which would take the keyboard out of the box between a question and the next.
+          readOnly={busy}
           aria-label="Tell PM what changed, or ask"
           placeholder={
             compact
@@ -148,7 +203,11 @@ export function FocusBox({
           }
           data-help="focus-box-input"
         />
-        <Button variant="secondary" onClick={submit} disabled={busy || !text.trim()}>
+        <Button
+          variant="secondary"
+          onClick={() => void submit()}
+          disabled={busy || answering || !text.trim()}
+        >
           {busy ? "…" : "Go"}
         </Button>
       </div>
@@ -160,9 +219,9 @@ export function FocusBox({
               Mark <span className="font-medium text-ink2">{pending.label}</span> as done?
             </>
           }
-          confirmLabel="Mark done"
-          onConfirm={confirmPending}
-          onCancel={() => setPending(null)}
+          yes={{ label: "Mark done" }}
+          onYes={() => void confirmPending()}
+          onNo={() => set({ pending: null })}
           busy={busy}
           compact={compact}
         />
@@ -177,10 +236,25 @@ export function FocusBox({
               {pending.draft.ends_on ? ` · until ${formatDateOnly(pending.draft.ends_on)}` : ""}
             </>
           }
-          confirmLabel="Save"
-          onConfirm={confirmPending}
-          onCancel={() => setPending(null)}
+          yes={{ label: "Save" }}
+          onYes={() => void confirmPending()}
+          onNo={() => set({ pending: null })}
           busy={busy}
+          compact={compact}
+        />
+      )}
+      {pending?.kind === "choose" && (
+        <ConfirmRow
+          prompt={
+            pending.world
+              ? "This looks like one for the web. A chat gets exactly this line."
+              : "Where should PM look? A chat gets exactly this line."
+          }
+          yes={{ label: "Ask in Chat" }}
+          no={{ label: "Answer from PM", equal: true }}
+          onYes={() => void askInChat(pending.text)}
+          onNo={() => void answer(pending.text)}
+          busy={busy || answering}
           compact={compact}
         />
       )}
@@ -189,48 +263,7 @@ export function FocusBox({
           {note}
         </p>
       )}
-    </div>
-  );
-}
-
-/** A one-tap confirm strip for a proposed write (resolve/prefer) staged by the focus box. */
-function ConfirmRow({
-  prompt,
-  confirmLabel,
-  onConfirm,
-  onCancel,
-  busy,
-  compact,
-}: {
-  prompt: ReactNode;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  busy: boolean;
-  compact: boolean;
-}) {
-  return (
-    <div
-      className={`mt-2 flex text-sm text-ink3 ${
-        compact ? "flex-col gap-2" : "items-center justify-between gap-3"
-      }`}
-    >
-      <span
-        // In the briefing window at its smallest, a long title gives way to the two answers under it.
-        className={`min-w-0 [overflow-wrap:anywhere] ${
-          compact ? "[@media(max-height:16rem)]:line-clamp-2" : ""
-        }`}
-      >
-        {prompt}
-      </span>
-      <span className="flex shrink-0 gap-2">
-        <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy}>
-          {confirmLabel}
-        </Button>
-        <Button variant="tertiary" size="sm" onClick={onCancel} disabled={busy}>
-          Cancel
-        </Button>
-      </span>
+      {!texting && answers}
     </div>
   );
 }

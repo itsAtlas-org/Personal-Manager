@@ -1,0 +1,715 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Mail: PM's own encrypted copy of the mailboxes a person links, for the Mail tab (#1450): iCloud Mail,
+//! with the app-specific password PM already holds for the Apple account, and Gmail, with a Google
+//! sign-in of its own.
+//!
+//! - [`imap`]: iCloud's client. It talks to Apple's mail server and nothing else.
+//! - [`gmail`]: Gmail's client and its pass. It can only read, and only through Gmail's API.
+//! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
+//! - [`store`]: the tables, and the only code that touches them.
+//! - [`sync`]: one iCloud account's pass.
+//! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
+//!   iCloud's only, for now ([`filed::can_file`]).
+//! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
+//! - Here: when a pass runs, and what PM remembers of an account between two.
+//!
+//! **What it never does** (INVARIANTS.md I-47). By itself it changes nothing in a mailbox: a mail opened in
+//! PM is still unread at its provider until the person files it, and PM remembers for itself that it was
+//! opened. It never deletes or sends. It loads no picture and no
+//! page. It gives no model, mod, connected app, backup or export any of it. No address, subject or word
+//! of a mail reaches an error or a log.
+//!
+//! **When it runs.** Every five minutes while PM is open, when the Mail tab opens or the window comes
+//! back (at most once a minute), and when the person asks. One pass at a time; no store guard is held
+//! while a server answers, and nothing is written once the vault has changed.
+
+pub mod filed;
+pub mod filing;
+pub mod gmail;
+pub mod imap;
+pub mod learn;
+pub mod shape;
+pub mod store;
+pub mod sync;
+pub mod text;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Utc};
+use rusqlite::Connection;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::calendar_fresh::backoff;
+use crate::error::{Error, Result};
+use crate::icloud_accounts;
+use crate::secret::Secret;
+use crate::AppState;
+use imap::MailError;
+use store::{Account, Provider, SignIn};
+
+/// How many days of mail PM keeps the text of. Who, what and when stays for all of it.
+pub const KEEP_TEXT_DAYS: i64 = 90;
+
+/// Told to the page when there is something new to show.
+pub const CHANGED: &str = "mail://changed";
+
+const CADENCE: Duration = Duration::from_secs(5 * 60);
+const TICK: Duration = Duration::from_secs(60);
+const FIRST_LOOK: Duration = Duration::from_secs(8);
+const POKE_EVERY: Duration = Duration::from_secs(60);
+
+// --- signing in ---------------------------------------------------------------------------------------
+
+/// The endings Apple gives a mail address of its own.
+const APPLE_MAIL: [&str; 3] = ["icloud.com", "me.com", "mac.com"];
+
+/// The iCloud Mail address to read: the one typed, or the Apple ID when it is one itself. `None` when PM
+/// has to ask: many Apple IDs are somebody's Gmail address, whose mail isn't at Apple.
+pub fn mail_address(apple_id: &str, typed: Option<&str>) -> Result<Option<String>> {
+    let is_apples = |address: &str| {
+        address
+            .split_once('@')
+            .is_some_and(|(_, domain)| APPLE_MAIL.contains(&domain))
+    };
+    match typed.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(typed) => icloud_accounts::parse_apple_id(typed)
+            .ok()
+            .filter(|a| is_apples(a) && a.is_ascii())
+            .map(Some)
+            .ok_or_else(|| {
+                Error::Other(
+                    "Type your iCloud Mail address. It ends in @icloud.com, @me.com or @mac.com."
+                        .into(),
+                )
+            }),
+        None => Ok(Some(apple_id.to_string()).filter(|a| is_apples(a) && a.is_ascii())),
+    }
+}
+
+/// [`mail_address`] where one is needed now.
+pub fn address_or_ask(apple_id: &str, typed: Option<&str>) -> Result<String> {
+    mail_address(apple_id, typed)?.ok_or_else(|| {
+        Error::Other(
+            "Type your iCloud Mail address too: this Apple Account uses another one.".into(),
+        )
+    })
+}
+
+/// Ask Apple's mail server whether `password` opens `address`, before anything is saved, and learn which
+/// name it signs in with: Apple says it is the part before the `@`, or else the whole address. `None`
+/// when Apple refused both. Network, so no lock may be held.
+pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignIn>> {
+    let short = address.split('@').next().unwrap_or(address);
+    for login in [short, address] {
+        let mut client = imap::connect().await?;
+        match client.login(login, password).await {
+            Ok(()) => {
+                client.logout().await;
+                return Ok(Some(SignIn {
+                    address: address.to_string(),
+                    login: login.to_string(),
+                }));
+            }
+            Err(MailError::SignedOut) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(None)
+}
+
+/// The mail half of a refused password: what most often causes it here.
+pub fn refused() -> Error {
+    Error::Other(
+        "Apple didn't open iCloud Mail with this password. Check the iCloud Mail address, and that Mail \
+         is turned on for this Apple Account at icloud.com. If both are right, make a new app-specific \
+         password at account.apple.com."
+            .into(),
+    )
+}
+
+// --- what PM remembers between passes -------------------------------------------------------------------
+
+/// What PM remembers of one account. In memory only: the next pass finds it all again.
+#[derive(Clone, Default)]
+struct AccountRun {
+    failures: u32,
+    not_before: Option<DateTime<Utc>>,
+    next_due: Option<DateTime<Utc>>,
+    /// Why the last pass stopped, in fixed words.
+    stopped: Option<MailError>,
+    /// PM is still reading an account for the first time, or a large one.
+    more: bool,
+    left_out: sync::LeftOut,
+}
+
+/// Why a pass is being run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    /// The scheduler's tick: on its cadence.
+    Tick,
+    /// The Mail tab opened or the window came back: ahead of the cadence, never through a wait.
+    Poke,
+    /// The person asked: through a wait too.
+    Manual,
+}
+
+impl AccountRun {
+    fn may_run(&self, now: DateTime<Utc>, trigger: Trigger) -> bool {
+        let waits = |t: Option<DateTime<Utc>>| t.is_some_and(|t| now < t);
+        match trigger {
+            Trigger::Manual => true,
+            Trigger::Poke => !waits(self.not_before),
+            Trigger::Tick => !waits(self.not_before) && !waits(self.next_due),
+        }
+    }
+
+    fn record(&mut self, end: std::result::Result<sync::Report, MailError>, now: DateTime<Utc>) {
+        let after = |d: Duration| Some(now + chrono::Duration::from_std(d).unwrap_or_default());
+        self.stopped = end.as_ref().err().copied();
+        match end {
+            Ok(report) => {
+                *self = AccountRun {
+                    // More to read: on again at the next tick.
+                    next_due: if report.more { None } else { after(CADENCE) },
+                    more: report.more,
+                    left_out: report.left_out,
+                    ..AccountRun::default()
+                };
+            }
+            // Not a refusal: tried again at the next tick.
+            Err(MailError::Offline) => self.next_due = None,
+            Err(MailError::Busy | MailError::Failed(_) | MailError::Odd(_) | MailError::Gone) => {
+                self.failures += 1;
+                self.not_before = after(backoff(self.failures));
+            }
+            // Only the person's own Check now asks again.
+            Err(MailError::NoMailbox) => self.not_before = Some(DateTime::<Utc>::MAX_UTC),
+            Err(MailError::SignedOut | MailError::StoreChanged) => {}
+        }
+    }
+}
+
+/// The runtime's state, one per app (in `AppState`).
+#[derive(Default)]
+pub struct Runtime {
+    /// A pass is running: one at a time, whoever asked.
+    running: AtomicBool,
+    /// The account being read right now.
+    reading: Mutex<Option<String>>,
+    poked: Mutex<Option<Instant>>,
+    /// Each account's state by its row's id, with the store epoch it was learned in.
+    accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
+    /// Filing goes one press at a time, over a connection that is kept between two.
+    filing: tokio::sync::Mutex<Option<filing::Kept>>,
+}
+
+/// What the Mail tab says of an account's reading.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Live {
+    pub reading: bool,
+    /// PM hasn't all of the account yet.
+    pub more: bool,
+    pub offline: bool,
+    pub error: Option<String>,
+    /// Only where there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<sync::LeftOut>,
+}
+
+impl Runtime {
+    fn claim(&self) -> Option<Claim<'_>> {
+        self.running
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Claim(self))
+    }
+
+    fn run_of(&self, source_id: &str, epoch: u64) -> AccountRun {
+        self.accounts
+            .lock()
+            .ok()
+            .and_then(|m| m.get(source_id).filter(|(e, _)| *e == epoch).cloned())
+            .map(|(_, run)| run)
+            .unwrap_or_default()
+    }
+
+    fn put_run(&self, source_id: &str, epoch: u64, run: AccountRun) {
+        if let Ok(mut all) = self.accounts.lock() {
+            // Whatever was learned in another store is gone with it.
+            all.retain(|_, (e, _)| *e == epoch);
+            all.insert(source_id.to_string(), (epoch, run));
+        }
+    }
+
+    /// Forget what is known of an account: it was linked again, or taken out.
+    pub fn forget(&self, source_id: &str) {
+        if let Ok(mut all) = self.accounts.lock() {
+            all.remove(source_id);
+        }
+    }
+
+    pub fn live(&self, source_id: &str, epoch: u64) -> Live {
+        let run = self.run_of(source_id, epoch);
+        Live {
+            reading: self
+                .reading
+                .lock()
+                .is_ok_and(|r| r.as_deref() == Some(source_id)),
+            more: run.more,
+            offline: run.stopped == Some(MailError::Offline),
+            error: run
+                .stopped
+                .filter(|e| !matches!(e, MailError::Offline | MailError::SignedOut))
+                .map(|e| e.words().to_string()),
+            left_out: Some(run.left_out).filter(|l| l.mails > 0),
+        }
+    }
+
+    fn poke_allowed(&self) -> bool {
+        let Ok(mut last) = self.poked.lock() else {
+            return false;
+        };
+        if last.is_some_and(|t| t.elapsed() < POKE_EVERY) {
+            return false;
+        }
+        *last = Some(Instant::now());
+        true
+    }
+}
+
+/// Holds [`Runtime`]'s one-pass-at-a-time claim; released on drop.
+struct Claim<'a>(&'a Runtime);
+
+impl Claim<'_> {
+    fn reads(&self, source_id: Option<&str>) {
+        if let Ok(mut reading) = self.0.reading.lock() {
+            *reading = source_id.map(str::to_string);
+        }
+    }
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.reads(None);
+        self.0.running.store(false, Ordering::SeqCst);
+    }
+}
+
+// --- in the app -----------------------------------------------------------------------------------------
+
+/// The open store of the epoch a pass began in, and the mailbox it reads: it writes nothing after a vault
+/// switch, nor once the account was taken out or became another mailbox.
+struct AppStore<'a> {
+    app: &'a AppHandle,
+    epoch: u64,
+    account: &'a Account,
+}
+
+impl sync::Store for AppStore<'_> {
+    fn with<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T>,
+    ) -> std::result::Result<T, MailError> {
+        let state = self.app.state::<AppState>();
+        let conn = state.conn().map_err(|_| MailError::StoreChanged)?;
+        if state.store_epoch() != self.epoch {
+            return Err(MailError::StoreChanged);
+        }
+        let write = || -> Result<Option<T>> {
+            let now = store::account(&conn, &self.account.source_id)?;
+            if now.is_none_or(|a| a.sign_in != self.account.sign_in) {
+                return Ok(None);
+            }
+            f(&conn).map(Some)
+        };
+        write()
+            .map_err(|_| MailError::Failed("PM couldn't save what it read."))?
+            .ok_or(MailError::StoreChanged)
+    }
+
+    fn announce(&self) {
+        announce(self.app);
+    }
+}
+
+/// Tell PM's main window that there is something new to read from the store. It says nothing of what.
+pub fn announce(app: &AppHandle) {
+    let _ = app.emit_to("main", CHANGED, ());
+}
+
+/// Whether PM holds what opens the account's mailbox. The keychain, so no store guard may be held: it can
+/// wait on an unlock prompt.
+pub fn may_sign_in(account: &Account) -> bool {
+    match account.provider {
+        Provider::Icloud => icloud_accounts::may_have_password(&account.owner),
+        Provider::Gmail => gmail::may_read(&account.owner),
+    }
+}
+
+fn gmail_client(account: &Account) -> gmail::Client<gmail::Google> {
+    gmail::Client::new(gmail::Google {
+        token_key: gmail::token_key(&account.owner),
+    })
+}
+
+/// Sign in to an iCloud mailbox with the password the keychain has.
+async fn signed_in(account: &Account) -> std::result::Result<imap::Line, MailError> {
+    let password = icloud_accounts::read_password(&account.owner)
+        .map_err(|_| MailError::Failed("PM couldn't read the app-specific password."))?
+        .ok_or(MailError::SignedOut)?;
+    let mut client = imap::connect().await?;
+    client.login(&account.sign_in.login, &password).await?;
+    Ok(client)
+}
+
+async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report, MailError> {
+    let (source, now) = (&store.account.source_id, Utc::now());
+    match store.account.provider {
+        Provider::Gmail => {
+            gmail::sync::pass(store, &mut gmail_client(store.account), source, now).await
+        }
+        Provider::Icloud => {
+            let mut client = signed_in(store.account).await?;
+            let report = sync::pass(store, &mut client, source, now).await?;
+            client.logout().await;
+            Ok(report)
+        }
+    }
+}
+
+/// Read the accounts that are due (or the one asked for), one after another. `None` when it couldn't
+/// start: no store is open, or a pass is running.
+pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger) -> Option<()> {
+    let state = app.state::<AppState>();
+    let runtime = &state.mail;
+    let claim = runtime.claim()?;
+    let (epoch, accounts) = {
+        let conn = state.conn().ok()?;
+        (state.store_epoch(), store::accounts(&conn).ok()?)
+    };
+    for account in accounts {
+        if state.store_epoch() != epoch {
+            break;
+        }
+        if account.refused || only.is_some_and(|o| o != account.source_id) {
+            continue;
+        }
+        let now = Utc::now();
+        let mut run = runtime.run_of(&account.source_id, epoch);
+        // With no sign-in here (a restored vault, or one that somebody else shares) there is nothing to
+        // ask: the page says to reconnect.
+        if !run.may_run(now, trigger) || !may_sign_in(&account) {
+            continue;
+        }
+        let store = AppStore {
+            app,
+            epoch,
+            account: &account,
+        };
+        claim.reads(Some(&account.source_id));
+        announce(app);
+        let end = read_account(&store).await;
+        claim.reads(None);
+        run.record(end.clone(), now);
+        if let Err(e) = end {
+            // Fixed words, no address.
+            eprintln!("mail: a pass stopped: {}", e.words());
+        }
+        let settled = {
+            use sync::Store as _;
+            store.with(|c| match end {
+                Ok(_) => store::mark_synced(c, &account.source_id),
+                Err(MailError::SignedOut) => store::mark_refused(c, &account.source_id),
+                Err(_) => Ok(()),
+            })
+        };
+        if settled != Err(MailError::StoreChanged) {
+            runtime.put_run(&account.source_id, epoch, run);
+        }
+        announce(app);
+    }
+    Some(())
+}
+
+/// Read one account now, in the background: after it was linked, or because the person asked. Waits its
+/// turn while another pass runs.
+pub fn start(app: &AppHandle, source_id: Option<String>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..150 {
+            if run_accounts(&app, source_id.as_deref(), Trigger::Manual)
+                .await
+                .is_some()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    });
+}
+
+/// The Mail tab opened or the window came back: read what may be read, at most once a minute.
+pub fn poke(app: &AppHandle) {
+    if app.state::<AppState>().mail.poke_allowed() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            run_accounts(&app, None, Trigger::Poke).await;
+        });
+    }
+}
+
+pub fn spawn_scheduler(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut wait = FIRST_LOOK;
+        loop {
+            tokio::time::sleep(wait).await;
+            filing::let_go(&app).await;
+            // With no store open yet, look again soon.
+            if run_accounts(&app, None, Trigger::Tick).await.is_some() {
+                wait = TICK;
+            }
+        }
+    });
+}
+
+/// What the server gave of a mail that PM hadn't.
+pub struct Fetched {
+    pub text: text::Text,
+    /// The files with it, where PM didn't know them either.
+    pub files: Option<Vec<shape::MailFile>>,
+}
+
+/// The text of a mail PM hasn't got, from the server. Kept only when it is new enough to be kept.
+pub async fn fetch_text(
+    app: &AppHandle,
+    at: &store::AtServer,
+    received_at: &str,
+) -> std::result::Result<Fetched, MailError> {
+    use sync::Store as _;
+    let state = app.state::<AppState>();
+    let (epoch, account) = {
+        let conn = state.conn().map_err(|_| MailError::StoreChanged)?;
+        let account = store::account(&conn, &at.source_id).ok().flatten();
+        (state.store_epoch(), account.ok_or(MailError::Gone)?)
+    };
+    if account.refused {
+        return Err(MailError::SignedOut);
+    }
+    let kept_since = Utc::now() - chrono::Duration::days(KEEP_TEXT_DAYS);
+    let keep = DateTime::parse_from_rfc3339(received_at).is_ok_and(|t| t >= kept_since);
+    let store = AppStore {
+        app,
+        epoch,
+        account: &account,
+    };
+    match (account.provider, &at.remote_id) {
+        (Provider::Gmail, Some(id)) => {
+            let mail = gmail_client(&account).mail(id, gmail::Much::Whole).await?;
+            let (shape, text) = (mail.shape(), mail.text());
+            store.with(|c| store::put_opened_gmail(c, at.id, &shape, keep.then_some(&text)))?;
+            Ok(Fetched {
+                text,
+                files: Some(shape.files),
+            })
+        }
+        (Provider::Gmail, None) => Err(MailError::Gone),
+        (Provider::Icloud, _) => {
+            let mut client = signed_in(&account).await?;
+            let text = sync::one_text(&mut client, at).await?;
+            client.logout().await;
+            if keep {
+                store.with(|c| store::put_text(c, at.folder_id, at.uid, &text))?;
+            }
+            Ok(Fetched { text, files: None })
+        }
+    }
+}
+
+/// The shipped source of every file here, for the tests that read it.
+#[cfg(test)]
+pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
+    let shipped = |s: &'static str| s.split("#[cfg(test)]\nmod tests {").next().unwrap_or(s);
+    vec![
+        ("mod.rs", shipped(include_str!("mod.rs"))),
+        ("filed.rs", shipped(include_str!("filed.rs"))),
+        ("filing.rs", shipped(include_str!("filing.rs"))),
+        ("learn.rs", shipped(include_str!("learn.rs"))),
+        ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
+        ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
+        ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
+        ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
+        ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
+        ("shape.rs", shipped(include_str!("shape.rs"))),
+        ("store.rs", shipped(include_str!("store.rs"))),
+        ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
+        ("sync.rs", shipped(include_str!("sync.rs"))),
+        ("text.rs", shipped(include_str!("text.rs"))),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mail_address_is_asked_for_only_when_the_apple_id_is_none() {
+        let own = |id: &str| mail_address(id, None).unwrap();
+        assert_eq!(own("mia@icloud.com").as_deref(), Some("mia@icloud.com"));
+        assert_eq!(own("mia@me.com").as_deref(), Some("mia@me.com"));
+        assert_eq!(own("mia@example.org"), None);
+        assert_eq!(
+            mail_address("mia@example.org", Some(" Mia@iCloud.com ")).unwrap(),
+            Some("mia@icloud.com".into())
+        );
+        for bad in [
+            "mia@example.org",
+            "mia",
+            "mia@icloud.com.example",
+            "r\u{e9}@me.com",
+        ] {
+            let said = mail_address("mia@icloud.com", Some(bad))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                said.contains("@icloud.com") && !said.contains("mia"),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pass_waits_its_turn_and_backs_off() {
+        let now = Utc::now();
+        let soon = now + chrono::Duration::seconds(1);
+        let done = sync::Report::default();
+        let mut run = AccountRun::default();
+        assert!(run.may_run(now, Trigger::Tick));
+        run.record(Ok(done.clone()), now);
+        assert!(!run.may_run(soon, Trigger::Tick) && run.may_run(soon, Trigger::Poke));
+        // More to read, or offline: the next tick goes on.
+        run.record(
+            Ok(sync::Report {
+                more: true,
+                ..done.clone()
+            }),
+            now,
+        );
+        assert!(run.more && run.may_run(soon, Trigger::Tick));
+        run.record(Err(MailError::Offline), now);
+        assert!(run.may_run(soon, Trigger::Tick));
+        // Busy: only the person's own press goes through.
+        run.record(Err(MailError::Busy), now);
+        assert!(!run.may_run(soon, Trigger::Tick) && !run.may_run(soon, Trigger::Poke));
+        assert!(run.may_run(soon, Trigger::Manual));
+        let first = run.not_before;
+        run.record(Err(MailError::Busy), now);
+        assert!(run.not_before > first);
+        run.record(Ok(done.clone()), now);
+        assert!(run.may_run(soon, Trigger::Poke) && run.stopped.is_none());
+        // An account without a mailbox: never again, but for the person's own press.
+        run.record(Err(MailError::NoMailbox), now);
+        let much_later = now + chrono::Duration::days(400);
+        assert!(!run.may_run(much_later, Trigger::Tick) && !run.may_run(much_later, Trigger::Poke));
+        assert!(run.may_run(soon, Trigger::Manual));
+    }
+
+    #[test]
+    fn what_was_learned_in_another_vault_is_not_said_in_this_one() {
+        let runtime = Runtime::default();
+        let failed = AccountRun {
+            stopped: Some(MailError::Busy),
+            ..AccountRun::default()
+        };
+        runtime.put_run("icloudmail:a", 1, failed);
+        assert!(runtime.live("icloudmail:a", 1).error.is_some());
+        assert_eq!(runtime.live("icloudmail:a", 2), Live::default());
+        let claim = runtime.claim().unwrap();
+        assert!(runtime.claim().is_none());
+        claim.reads(Some("icloudmail:a"));
+        assert!(runtime.live("icloudmail:a", 2).reading);
+        drop(claim);
+        assert!(!runtime.live("icloudmail:a", 2).reading && runtime.claim().is_some());
+    }
+
+    /// Mail is for the person who reads it (I-47): the only files that name it are the ones that store it,
+    /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
+    #[test]
+    fn nothing_else_in_pm_can_reach_the_mail() {
+        const MAY: [&str; 10] = [
+            "mail/",
+            "commands/calendars.rs",
+            "commands/mail.rs",
+            "commands/mail_filing.rs",
+            "commands/mail_google.rs",
+            "commands/icloud.rs",
+            "commands/mod.rs",
+            "backup/strip.rs",
+            "db/migrations.rs",
+            "lib.rs",
+        ];
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        assert!(files.len() > 200, "the tree was read");
+        let names = regex::Regex::new(
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_google\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+        )
+        .unwrap();
+        let mut seen = 0;
+        for path in files {
+            let name = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let mut source = std::fs::read_to_string(&path).unwrap();
+            if name == "db/mod.rs" {
+                // Its tests take a store back to before mail, which is all it may say of it.
+                source = source.replace("DROP TABLE mail_labels;", "");
+                source = source.replace("DROP TABLE mail_messages;", "");
+                source = source.replace("DROP TABLE mail_folders;", "");
+                source = source.replace("DROP TABLE mail_filings;", "");
+            }
+            if names.is_match(&source) {
+                seen += 1;
+                assert!(
+                    MAY.iter()
+                        .any(|m| name == *m || (m.ends_with('/') && name.starts_with(m))),
+                    "{name} names the mail"
+                );
+            }
+        }
+        assert!(
+            seen >= MAY.len(),
+            "the names it looks for are still the names"
+        );
+        // And mail names no model, no mod and nothing that indexes.
+        for (name, source) in sources() {
+            for other in [
+                "llm_gateway",
+                "openrouter",
+                "model_gateway",
+                "crate::mods",
+                "crate::ingest",
+                "crate::assistant",
+            ] {
+                assert!(!source.contains(other), "{name} names {other}");
+            }
+        }
+    }
+}

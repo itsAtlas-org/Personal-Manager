@@ -8,8 +8,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { calendarApiDisabled } from "../../lib/calendarApiDisabled";
 import { contactsApiDisabled } from "../../lib/contactsApiDisabled";
-import { modeWords } from "../../lib/contactsWords";
-import { APPLE_ACCOUNT_URL, GOOGLE_PAGES, MICROSOFT_REGISTER_URL } from "../../lib/providerPages";
+import { isIcloudAddress, modeWords } from "../../lib/contactsWords";
+import { gmailApiOff } from "../../lib/mail";
+import {
+  APPLE_ACCOUNT_URL,
+  AZURE_FREE_URL,
+  GOOGLE_PAGES,
+  MICROSOFT_REGISTER_URL,
+} from "../../lib/providerPages";
 import { SharedDrivesManager } from "../DriveSharedDrives";
 import { OneDriveFolders } from "../OneDriveFolders";
 import {
@@ -85,16 +91,26 @@ function Labelled({
 const GOOGLE_APIS: Partial<Record<Service, { name: string; url: string }[]>> = {
   "google-calendar": [{ name: "Google Calendar API", url: GOOGLE_PAGES.calendarApi }],
   "google-contacts": [{ name: "Google People API", url: GOOGLE_PAGES.peopleApi }],
+  "google-mail": [{ name: "Gmail API", url: GOOGLE_PAGES.gmailApi }],
   "google-drive": [
     { name: "Google Drive API", url: GOOGLE_PAGES.driveApi },
     { name: "Google Sheets API", url: GOOGLE_PAGES.sheetsApi },
   ],
 };
 
+/** How a service of Microsoft's comes into PM with no app registered, where there is a way. */
+const MICROSOFT_WITHOUT: Partial<Record<Service, string>> = {
+  "outlook-calendar":
+    "Publish your calendar on Outlook’s website and give PM its link: go back to the list and pick A calendar link. PM then reads that calendar only, and anyone who has the link can too.",
+  onedrive:
+    "Let the OneDrive app keep your files on this computer, then add that folder to PM: go back to the list and pick A folder.",
+};
+
 /** The page that turns on the API a failed sign-in or read was missing, or null for any other error. */
 function apiPage(service: Service, message: string | null | undefined) {
   const own = GOOGLE_APIS[service]?.[0];
   if (!own || !message) return null;
+  if (gmailApiOff(message)) return own;
   const off = calendarApiDisabled(message) ?? contactsApiDisabled(message);
   if (!off) return null;
   return { name: own.name, url: /https?:\/\//.test(message) ? off.enableUrl : own.url };
@@ -136,20 +152,31 @@ export function SignInGuide({
   const company = COMPANY[provider];
   const linked = state.linked[service];
   const [settled] = useState(() => ({
+    state,
     steps: guideSteps(service, state, askApple),
     short: isShort(service, state) && !askApple,
   }));
-  // Except that a password Apple refuses adds the step that asks for a new one.
-  const steps = askApple && provider === "apple" ? guideSteps(service, state, true) : settled.steps;
+  // Except that a password Apple refuses adds the step that asks for a new one, and that how many Google
+  // accounts there will be decides what comes after that question.
+  const { googleAccounts } = state;
+  const steps =
+    provider === "google"
+      ? guideSteps(service, { ...settled.state, googleAccounts })
+      : askApple && provider === "apple"
+        ? guideSteps(service, state, true)
+        : settled.steps;
   const short = settled.short && !(askApple && provider === "apple");
 
   const keyOf = (id: StepId) => (id === "api" ? `${service}:api` : `${provider}:${id}`);
   // PM can see a saved ID, and that it was made; the rest is the person's word.
   const isDone = (id: StepId): boolean => {
     switch (id) {
+      case "accounts":
+        return state.googleReady || googleAccounts !== null;
       case "project":
       case "audience":
         return state.googleReady || ticked.has(keyOf(id));
+      case "personal":
       case "client":
         return state.googleReady;
       case "register":
@@ -178,6 +205,7 @@ export function SignInGuide({
 
   const words = modeWords(provider === "apple" ? "icloud" : "google");
   const contacts = service.endsWith("-contacts");
+  const mail = service.endsWith("-mail");
   const held = askApple ? null : heldFor(service, state);
   const linking = busy === service;
   const failed = error?.from === service ? error.message : null;
@@ -212,14 +240,106 @@ export function SignInGuide({
     </fieldset>
   );
 
+  const howMany = (n: "one" | "several", label: string) => (
+    <Button
+      variant={googleAccounts === n ? "primary" : "secondary"}
+      aria-pressed={googleAccounts === n}
+      onClick={() => {
+        signIns.setGoogleAccounts(n);
+        setOpened(null);
+      }}
+    >
+      {label}
+    </Button>
+  );
+
+  const pasteGoogle = (
+    <>
+      <Labelled
+        label="Client ID"
+        value={typed.googleId}
+        onChange={(googleId) => type({ googleId })}
+        placeholder="…apps.googleusercontent.com"
+      />
+      <Labelled
+        label="Client secret"
+        type="password"
+        value={typed.googleSecret}
+        onChange={(googleSecret) => type({ googleSecret })}
+      />
+      <p className="text-ink3">PM keeps both in this computer&rsquo;s keychain.</p>
+      {error?.from === "google-client" && (
+        <Callout as="p" size="md">
+          {error.message}
+        </Callout>
+      )}
+      <div>
+        <Button
+          disabled={busy !== null || !typed.googleId.trim() || !typed.googleSecret.trim()}
+          onClick={() => {
+            setOpened(null);
+            void signIns.saveGoogle();
+          }}
+        >
+          {busy === "google-client" ? "Saving…" : "Save"}
+        </Button>
+      </div>
+    </>
+  );
+
+  // An Apple Account that isn't an iCloud address doesn't say what its mailbox is called.
+  const asksMailbox = (appleId: string) =>
+    mail && appleId.trim() !== "" && !isIcloudAddress(appleId);
+  const mailboxField = (
+    <Labelled
+      label="Your iCloud Mail address"
+      type="email"
+      value={typed.mailAddress}
+      onChange={(mailAddress) => type({ mailAddress })}
+      placeholder="name@icloud.com"
+    />
+  );
+
   const step: Record<StepId, () => { title: string; body: ReactNode }> = {
+    accounts: () => ({
+      title: "How many Google accounts will you link?",
+      body: (
+        <>
+          <p>
+            Count them for everything: calendar, contacts, mail and files. Google has a shorter way
+            for one, but it can&rsquo;t be changed later: a second account would need a project of
+            its own.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {howMany("one", "One")}
+            {howMany("several", "More than one")}
+          </div>
+          <p className="text-ink3">Not sure, or a work or school account? Choose More than one.</p>
+        </>
+      ),
+    }),
+    personal: () => ({
+      title: "Make your own Google sign-in and paste it here",
+      body: (
+        <>
+          <p>
+            Sign in with the Google account you want to link. Make a new project there, named
+            anything, such as PM. Check that the type is <span className={strong}>Desktop app</span>{" "}
+            and press <span className={strong}>Create</span>. It is free.
+          </p>
+          <PageLink href={GOOGLE_PAGES.personal}>Open Google Cloud</PageLink>
+          <p>Copy both before you close that window: Google shows the whole secret only once.</p>
+          {pasteGoogle}
+        </>
+      ),
+    }),
     project: () => ({
       title: "Make a Google project",
       body: (
         <>
           <p>
-            Sign in with the Google account you want to link. Name the project anything, such as PM,
-            and press <span className={strong}>Create</span>. It is free.
+            Sign in with any of your Google accounts. Name the project anything, such as PM, and
+            press <span className={strong}>Create</span>. It is free.
           </p>
           <PageLink href={GOOGLE_PAGES.project}>Open Google Cloud</PageLink>
           <div>{did("project")}</div>
@@ -252,16 +372,16 @@ export function SignInGuide({
         <>
           <p>
             If Google shows <span className={strong}>Get started</span>, press it: give a name and
-            your email, and choose <span className={strong}>External</span>. Then, under{" "}
-            <span className={strong}>Audience → Test users</span>, add the Google address
-            you&rsquo;ll link.
+            your email, and choose <span className={strong}>External</span>. Then press{" "}
+            <span className={strong}>Audience → Publish app</span>, so that all your accounts can
+            sign in and stay signed in.
           </p>
           <PageLink href={GOOGLE_PAGES.audience}>Open Audience</PageLink>
-          <SectionInfo title="Staying signed in for longer than 7 days">
+          <SectionInfo title="What does publishing do?">
             <p>
-              While your project is in Testing, Google signs PM out every 7 days.{" "}
-              <span className={strong}>Publish app</span>, on the same page, stops that. It makes
-              the consent screen public, but only your saved secret can use it.
+              It makes the consent screen public, but only your saved secret can use it. If you
+              would rather not, leave it in Testing and add each Google address under{" "}
+              <span className={strong}>Test users</span>. Google then signs PM out every 7 days.
             </p>
           </SectionInfo>
           <div>{did("audience")}</div>
@@ -279,35 +399,7 @@ export function SignInGuide({
             shows the whole secret only once.
           </p>
           <PageLink href={GOOGLE_PAGES.clients}>Open Clients</PageLink>
-          <Labelled
-            label="Client ID"
-            value={typed.googleId}
-            onChange={(googleId) => type({ googleId })}
-            placeholder="…apps.googleusercontent.com"
-          />
-          <Labelled
-            label="Client secret"
-            type="password"
-            value={typed.googleSecret}
-            onChange={(googleSecret) => type({ googleSecret })}
-          />
-          <p className="text-ink3">PM keeps both in this computer&rsquo;s keychain.</p>
-          {error?.from === "google-client" && (
-            <Callout as="p" size="md">
-              {error.message}
-            </Callout>
-          )}
-          <div>
-            <Button
-              disabled={busy !== null || !typed.googleId.trim() || !typed.googleSecret.trim()}
-              onClick={() => {
-                setOpened(null);
-                void signIns.saveGoogle();
-              }}
-            >
-              {busy === "google-client" ? "Saving…" : "Save"}
-            </Button>
-          </div>
+          {pasteGoogle}
         </>
       ),
     }),
@@ -316,7 +408,20 @@ export function SignInGuide({
       body: (
         <>
           <p>
-            Press <span className={strong}>New registration</span> and name it anything, such as PM.
+            With a personal Microsoft account, make a free Azure account first: Microsoft no longer
+            lets you register an app without one. Azure asks for a phone number and a bank card to
+            check who you are. A work or school account doesn&rsquo;t need this, but its admin may
+            have to let you register apps.
+          </p>
+          <PageLink href={AZURE_FREE_URL}>Open Azure free account</PageLink>
+          {MICROSOFT_WITHOUT[service] && (
+            <SectionInfo title="Rather not make an Azure account?">
+              <p>{MICROSOFT_WITHOUT[service]}</p>
+            </SectionInfo>
+          )}
+          <p>
+            On Microsoft&rsquo;s App registrations page, press{" "}
+            <span className={strong}>New registration</span> and name it anything, such as PM.
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
@@ -398,12 +503,20 @@ export function SignInGuide({
               {modeChoice}
               <p>
                 Your browser opens.{" "}
-                {provider === "google"
-                  ? "Google says it hasn’t verified the app. That is your own project, so continue past it."
-                  : "Microsoft may call the app unverified. That is the one you registered, so continue past it."}
+                {provider !== "google"
+                  ? "Microsoft may call the app unverified. That is the one you registered, so continue past it."
+                  : googleAccounts === "one"
+                    ? "Pick the account that made the project: no other can sign in."
+                    : "Google says it hasn’t verified the app. That is your own project, so continue past it."}
               </p>
-              {provider === "google" && short && (
-                <p>Use an account you added under Test users, unless you published the app.</p>
+              {provider === "google" && short && googleAccounts === null && (
+                <p>
+                  A Personal project only lets in the account that made it, and one in Testing only
+                  its test users. Give another account its own project in Settings → Connectors.
+                </p>
+              )}
+              {service === "google-mail" && (
+                <p>Leave both boxes ticked: they let PM see your messages and your labels.</p>
               )}
               <div>
                 <Button
@@ -422,23 +535,44 @@ export function SignInGuide({
         };
       if (held !== null)
         return {
-          title: contacts ? "Add your contacts" : "Turn on your calendars",
+          title: contacts
+            ? "Add your contacts"
+            : mail
+              ? "Turn on your mail"
+              : "Turn on your calendars",
           body: (
             <>
               {modeChoice}
-              <p>PM uses the password it already has for {held}, so there is nothing to type.</p>
+              {asksMailbox(held) ? (
+                <>
+                  <p>PM uses the password it already has for {held}.</p>
+                  {mailboxField}
+                </>
+              ) : (
+                <p>PM uses the password it already has for {held}, so there is nothing to type.</p>
+              )}
               <div>
                 <Button
                   variant="primary"
-                  disabled={busy !== null}
+                  disabled={busy !== null || (asksMailbox(held) && !typed.mailAddress.trim())}
                   onClick={() => void signIns.link(service)}
                 >
-                  {linking ? "Asking Apple…" : contacts ? "Add contacts" : "Turn on calendars"}
+                  {linking
+                    ? "Asking Apple…"
+                    : contacts
+                      ? "Add contacts"
+                      : mail
+                        ? "Turn on mail"
+                        : "Turn on calendars"}
                 </Button>
               </div>
             </>
           ),
         };
+      const ready =
+        typed.appleId.trim() !== "" &&
+        typed.appleSecret.trim() !== "" &&
+        (!asksMailbox(typed.appleId) || typed.mailAddress.trim() !== "");
       return {
         title: "Link your Apple account",
         body: (
@@ -446,8 +580,7 @@ export function SignInGuide({
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (busy === null && typed.appleId.trim() && typed.appleSecret.trim())
-                void signIns.link(service);
+              if (busy === null && ready) void signIns.link(service);
             }}
           >
             <Labelled
@@ -462,6 +595,7 @@ export function SignInGuide({
               value={typed.appleSecret}
               onChange={(appleSecret) => type({ appleSecret })}
             />
+            {asksMailbox(typed.appleId) && mailboxField}
             {modeChoice}
             <p className="text-ink3">
               PM keeps the password in this computer&rsquo;s keychain and sends it only to
@@ -469,11 +603,7 @@ export function SignInGuide({
               and change your iCloud mail, calendars and contacts. PM changes none of them unless
               you turn on sending for contacts, later, in Settings.
             </p>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={busy !== null || !typed.appleId.trim() || !typed.appleSecret.trim()}
-            >
+            <Button type="submit" variant="primary" disabled={busy !== null || !ready}>
               {linking ? "Asking Apple…" : "Link"}
             </Button>
           </form>
@@ -534,7 +664,9 @@ export function SignInGuide({
             <p>{failed}</p>
             {provider === "google" && (
               <p className="mt-1">
-                If Google said access is blocked, add the address under Audience → Test users.
+                {googleAccounts === "one"
+                  ? "If Google said access is blocked, sign in with the account that made the project."
+                  : "If Google said access is blocked, press Publish app under Audience, or add the address under Test users there."}
               </p>
             )}
             {provider === "microsoft" && (
@@ -568,16 +700,21 @@ function Linked({
   again: boolean;
   onOpen: (next: Service) => void;
 }) {
-  const { state, contactStatuses } = signIns;
-  const { provider } = SERVICES[service];
+  const { state, contactStatuses, mailboxes, busy, error } = signIns;
+  const { provider, name } = SERVICES[service];
   const more = siblings(service, state);
   const files = service === "google-drive" || service === "onedrive";
-  const email = state.linked[service][0].name;
-  const status =
+  const emails = state.linked[service].map((a) => a.name);
+  const reading =
     service === "google-contacts"
-      ? contactStatuses.find((s) => s.provider === "google" && s.account === email)
-      : undefined;
-  const off = apiPage(service, status?.error);
+      ? contactStatuses.find((s) => s.provider === "google" && emails.includes(s.account))?.error
+      : service === "google-mail"
+        ? mailboxes.find((m) => m.provider === "gmail" && m.live.error)?.live.error
+        : undefined;
+  const failed = error?.from === service ? error.message : null;
+  const off = apiPage(service, failed ?? reading);
+  // Nothing here was linked before this run, so signing in as one of these again takes nothing away.
+  const another = provider === "google" && state.googleAccounts !== "one";
 
   // The page the steps were on has gone, and the button with it.
   const said = useRef<HTMLDivElement>(null);
@@ -585,8 +722,10 @@ function Linked({
 
   return (
     <div className="space-y-5">
-      <div ref={said} tabIndex={-1}>
-        <p className="text-sm text-ink">✓ {email} is linked.</p>
+      <div ref={said} tabIndex={-1} role="status">
+        <p className="break-words text-sm text-ink">
+          ✓ {emails.join(", ")} {emails.length === 1 ? "is" : "are"} linked.
+        </p>
         <p className="mt-1 text-sm text-ink3">
           {files
             ? again
@@ -594,25 +733,51 @@ function Linked({
               : "PM starts reading it when you finish setup."
             : service.endsWith("-contacts")
               ? "PM is reading your contacts now. You can go on."
-              : "PM is reading your events now. You can go on."}{" "}
+              : service.endsWith("-mail")
+                ? "PM is copying your mail now, the newest first. You can go on."
+                : "PM is reading your events now. You can go on."}{" "}
           The rest of its choices are in Settings → Connectors.
         </p>
       </div>
-      {off && <ApiOff page={off} after="press Sync now in Settings → Connectors" />}
-      {files && (
-        <Collapsible
-          defaultOpen={false}
-          title={`Choose what PM reads (all of your ${service === "onedrive" ? "OneDrive" : "My Drive"} unless you do)`}
-        >
-          <div className="pt-3">
-            {service === "onedrive" ? (
-              <OneDriveFolders email={email} onSaved={() => {}} />
-            ) : (
-              <SharedDrivesManager email={email} onSaved={() => {}} />
-            )}
-          </div>
-        </Collapsible>
+      {another && (
+        <Button disabled={busy !== null} onClick={() => void signIns.link(service)}>
+          {busy === service ? "Waiting for Google…" : `Link another account's ${name}`}
+        </Button>
       )}
+      {off ? (
+        <ApiOff
+          page={off}
+          after={
+            failed
+              ? "try again"
+              : service === "google-mail"
+                ? "press Check now in the Mail tab"
+                : "press Sync now in Settings → Connectors"
+          }
+        />
+      ) : (
+        failed && (
+          <Callout as="p" size="md">
+            {failed}
+          </Callout>
+        )
+      )}
+      {files &&
+        emails.map((email) => (
+          <Collapsible
+            key={email}
+            defaultOpen={false}
+            title={`Choose what PM reads${emails.length > 1 ? ` of ${email}` : ""} (all of your ${service === "onedrive" ? "OneDrive" : "My Drive"} unless you do)`}
+          >
+            <div className="pt-3">
+              {service === "onedrive" ? (
+                <OneDriveFolders email={email} onSaved={() => {}} />
+              ) : (
+                <SharedDrivesManager email={email} onSaved={() => {}} />
+              )}
+            </div>
+          </Collapsible>
+        ))}
       {more.length > 0 && (
         <section>
           <h2 className="pm-h2">Also from {provider === "apple" ? "iCloud" : COMPANY[provider]}</h2>

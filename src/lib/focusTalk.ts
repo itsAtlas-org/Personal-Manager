@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the Focus box shows under it (#1446): the last answer, the ones before it, and the one being
+// written. Kept outside the component, because the Focus tab leaves the page when another tab opens and an
+// answer must go on being written. Each window has its own copy and reads it again when PM says that
+// something changed, so the Focus tab and the small briefing window show the same.
+
+import { useEffect, useSyncExternalStore } from "react";
+import {
+  askInFocus,
+  clearFocusTalk,
+  focusTalk,
+  onFocusTalk,
+  putFocusAnswerAway,
+  stopFocusAnswer,
+} from "./ipc";
+import { formatDateOnly } from "./format";
+import type { FocusExchange, FocusTalk } from "./types";
+
+export interface TalkState extends FocusTalk {
+  /** The words so far, when this window asked. */
+  words: string;
+}
+
+const NOTHING: TalkState = { exchanges: [], running: null, words: "" };
+
+let state = NOTHING;
+const readers = new Set<() => void>();
+/** Counts the reads, so that a slow one can't put back what a later one replaced. */
+let asked = 0;
+
+function set(next: Partial<TalkState>) {
+  state = { ...state, ...next };
+  readers.forEach((r) => r());
+}
+
+function take(talk: FocusTalk) {
+  asked += 1;
+  set(talk.running === null ? { ...talk, words: "" } : talk);
+}
+
+async function load() {
+  const mine = ++asked;
+  try {
+    const talk = await focusTalk();
+    if (mine === asked) take(talk);
+  } catch {
+    // A locked vault has nothing to show, and what was read before it was locked has to go.
+    if (mine === asked) set(NOTHING);
+  }
+}
+
+const subscribe = (reader: () => void) => {
+  readers.add(reader);
+  return () => void readers.delete(reader);
+};
+
+/** The state, read again when a box comes on the page and at each change in any window. */
+export function useFocusTalk(): TalkState {
+  useEffect(() => {
+    void load();
+    const listening = onFocusTalk(() => void load());
+    return () => {
+      void listening.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
+  return useSyncExternalStore(subscribe, () => state);
+}
+
+/** Ask, and show the words as they come. False when it was stopped. `send` is how the line is asked, when it
+ *  isn't the assistant's to answer from what PM holds. */
+export async function ask(
+  text: string,
+  send: (onWords: (words: string) => void) => Promise<FocusExchange | null> = (onWords) =>
+    askInFocus(text, onWords),
+): Promise<boolean> {
+  set({ running: text, words: "" });
+  try {
+    const exchange = await send((words) => set({ words: state.words + words }));
+    if (exchange) {
+      const others = state.exchanges.filter((e) => e.id !== exchange.id);
+      take({ exchanges: [exchange, ...others], running: null });
+    }
+    return exchange !== null;
+  } finally {
+    // Whatever happened, what PM says is on is what is on: another window may be asking.
+    set({ running: null, words: "" });
+    void load();
+  }
+}
+
+export const stop = () => stopFocusAnswer();
+export const putAway = async () => take(await putFocusAnswerAway());
+export const clearAll = async () => take(await clearFocusTalk());
+
+/** The words of an answer that is still being written, without the ids PM turns into links at the end, and
+ *  without the start of one. */
+export function soFar(words: string): string {
+  const id = "[A-Z]\\d{1,5}";
+  return words
+    .replace(new RegExp(`[ \\t]*\\[${id}(?:\\s*[,;]\\s*${id})*\\]`, "gi"), "")
+    .replace(/[ \t]*\[[A-Z]?[\d,;\sA-Z]*$/i, "");
+}
+
+/** An answer with its days as PM writes them everywhere (DD-MM, with the year when it isn't this one). The
+ *  model is given them the other way round, and writes them so. An address keeps its own. */
+export function withOurDates(markdown: string): string {
+  return markdown
+    .split(/(\]\([^)]*\))/)
+    .map((part, i) =>
+      i % 2 === 1 ? part : part.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDateOnly(d)),
+    )
+    .join("");
+}

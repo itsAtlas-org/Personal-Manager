@@ -260,6 +260,15 @@ async fn change_vault(
     Ok(VaultOpOutcome { warnings })
 }
 
+/// Whether this account is the open vault's owner, as [`require_vault_owner`] reads it.
+pub(super) fn owns_vault(app: &AppHandle) -> bool {
+    vault::resolve(app)
+        .ok()
+        .and_then(|r| vault::load_meta(&r.vault_root).ok().flatten())
+        .map(|m| vault::is_vault_owner(&m))
+        .unwrap_or(true)
+}
+
 /// Reject a connector setup or removal when the current account doesn't own the (shared) vault.
 /// Owner-only connectors: OAuth tokens live in the per-Windows-account keychain, so a joiner literally
 /// cannot sync an account they connect — gating the setup replaces the opaque "connection fails" with
@@ -268,12 +277,7 @@ async fn change_vault(
 /// so removal is gated too. Fails OPEN on a device / legacy vault (no owner recorded) and if the meta
 /// can't be read, so it never blocks the real owner. Windows-only ownership; a no-op everywhere else.
 pub(super) fn require_vault_owner(app: &AppHandle) -> Result<()> {
-    let is_owner = vault::resolve(app)
-        .ok()
-        .and_then(|r| vault::load_meta(&r.vault_root).ok().flatten())
-        .map(|m| vault::is_vault_owner(&m))
-        .unwrap_or(true);
-    if is_owner {
+    if owns_vault(app) {
         Ok(())
     } else {
         Err(Error::Other(

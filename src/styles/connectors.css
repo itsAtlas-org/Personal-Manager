@@ -1,0 +1,253 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* Settings → Connectors: a card for each account, a tile for each thing PM gets from it, and the settings
+ * of the tile that is open. Colours and corners from the tokens only, as everywhere. */
+
+.conn-cards {
+  display: grid;
+  gap: 0.75rem;
+  container: conn-cards / inline-size;
+}
+.conn-card {
+  min-width: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+}
+.conn-card-name {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.conn-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+/* Four go two and two, or in one row: never three and one left over. */
+@container conn-cards (min-width: 24rem) and (max-width: 46rem) {
+  .conn-tiles:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container conn-cards (min-width: 27rem) {
+  .conn-tiles:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.conn-tile {
+  display: flex;
+  min-width: 0;
+  min-height: 3.25rem;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  text-align: left;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s;
+}
+.conn-tile:hover {
+  border-color: var(--ink4);
+}
+.conn-tile[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.conn-tile[data-tone="none"] {
+  border: 1px dashed var(--ink4);
+  background: none;
+}
+.conn-tile[data-tone="none"][aria-expanded="true"] {
+  border: 1px solid var(--accent);
+}
+.conn-tile-icon {
+  flex: none;
+  color: var(--ink2);
+}
+.conn-tile[data-tone="none"] .conn-tile-icon {
+  color: var(--ink4);
+}
+.conn-tile-status {
+  display: block;
+  color: var(--ink3);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+.conn-tile-status.text-st-due {
+  color: var(--st-due);
+}
+.conn-tile-mark {
+  flex: none;
+  color: var(--ink3);
+  font-size: 0.875rem;
+  line-height: 1;
+}
+.conn-tile[data-tone="ok"] .conn-tile-mark {
+  color: var(--st-quick);
+}
+.conn-tile[data-tone="attention"] .conn-tile-mark {
+  color: var(--st-due);
+  font-weight: 700;
+}
+
+.conn-panel:not([hidden]) {
+  max-width: 52rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.125rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* One setting: what it is on the left, its control on the right, under each other when it is narrow. */
+.conn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem 1rem;
+  margin-top: 0.875rem;
+}
+.conn-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.875rem;
+}
+.conn-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.25rem 0.5rem;
+  margin-inline: -0.5rem;
+}
+.conn-add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+.conn-add > .conn-group {
+  margin-top: 0;
+}
+.conn-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem 0.75rem;
+  margin-top: 0.75rem;
+}
+.conn-hint {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--st-look) 14%, transparent);
+  color: var(--ink3);
+  font-size: 0.75rem;
+}
+
+/* An account's calendars, in columns with a heading each. */
+.conn-cals {
+  margin-top: 0.5rem;
+}
+.conn-cals-head,
+.conn-cal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem 4.5rem;
+  align-items: center;
+  column-gap: 0.75rem;
+}
+.conn-cals-head {
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink3);
+  font-size: 0.75rem;
+}
+.conn-cal {
+  min-height: 2.25rem;
+  padding-block: 0.1875rem;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+.conn-cal-name {
+  display: flex;
+  min-width: 0;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.5rem;
+}
+.conn-cals-quiet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root[data-system="sky"] .conn-card {
+  border-color: transparent;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
+}
+:root[data-system="sky"] .conn-tile:not([data-tone="none"]) {
+  background: var(--glass-drop);
+}
+
+/* The provider's sign-in and what else belongs to no one account. */
+.conn-below {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+.conn-below > :first-child {
+  margin-top: 0;
+}
+.conn-below .conn-row {
+  margin-top: 0.5rem;
+}
+.conn-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.conn-fields > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.conn-steps {
+  display: grid;
+  gap: 0.75rem;
+  counter-reset: conn-step;
+}
+.conn-steps > li {
+  position: relative;
+  padding-left: 2.25rem;
+  counter-increment: conn-step;
+}
+.conn-steps > li::before {
+  content: counter(conn-step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink2);
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+.conn-card + .conn-cards,
+[data-help]:has(> .conn-card) + div .conn-cards {
+  margin-top: 0.75rem;
+}

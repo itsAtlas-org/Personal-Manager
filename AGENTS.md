@@ -82,7 +82,7 @@ release remain the open post-v1 work.
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
   - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
-    Calendar / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
+    Calendar / Mail / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
@@ -95,6 +95,7 @@ release remain the open post-v1 work.
     `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
+    `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -149,11 +150,16 @@ release remain the open post-v1 work.
     `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
     `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
     The day's plan (#1444) is `assistant/report.rs` (what is asked, and the reply read into rows whose ids PM
-    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`)
-    and `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
+    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`),
+    `assistant/drafts.rs` (the changes a model wrote, made into drafts for `changes::propose`) and
+    `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
     the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
     reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
     Markdown.
+    `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
+    the user's work there, a day at a time. `commands/work_log.rs` reads it at the source about once an hour
+    while the assistant is on, and before a plan is made; PM remembers its lines by their words. Nothing in it
+    is one app's own, and each line is a source of its own (`W1`).
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
     `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
@@ -161,6 +167,15 @@ release remain the open post-v1 work.
     things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
     small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
     goes there, not in Settings; it is talked to in the Focus box.
+    A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
+    own things are answered under the box, the world or an unclear one asks first) and answered by
+    `assistant/focus.rs` (what is asked, and the table `assistant_exchanges`, which is not a conversation) and
+    `commands/assistant_focus.rs` (the run: one at a time, for both windows). On screen it is
+    `src/components/FocusAnswer.tsx` over the store `src/lib/focusTalk.ts`.
+    A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
+    `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
+    list, which the page sends along (`src/lib/pmGuide.ts`: a new help entry needs its place there, and a
+    test says so). For a wish it also reads PM's public list on GitHub (`pm_public.rs`, two fixed requests).
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed
@@ -203,6 +218,16 @@ release remain the open post-v1 work.
     `outbound_icloud.rs` (sending) and `icloud_io.rs`, the only code that changes a card
     (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
+  - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
+    `gmail/` (Google's side: a client that can only ask, and its own pass, by history), `shape.rs` and
+    `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with `store/gmail.rs` (the
+    mail, its folders and labels), `sync.rs` (one iCloud account's pass) and the scheduler in `mod.rs`. Filing,
+    iCloud only for now (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
+    `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
+    belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`) or a Google
+    one's (`commands/mail_google.rs`). Nothing of it may reach a model, a
+    mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
+    run against made-up servers, `imap/fake.rs` and `gmail/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's

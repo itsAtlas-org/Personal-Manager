@@ -81,6 +81,7 @@ describe("a subscription to a linked iCloud calendar", () => {
     ipc.listDuplicateFeeds.mockResolvedValueOnce([]);
     ipc.addIcsFeed.mockResolvedValue(undefined);
     await show();
+    fireEvent.click(screen.getByRole("button", { name: "Add another calendar link" }));
     fireEvent.change(screen.getByPlaceholderText(/iCal\/ICS URL/), {
       target: { value: "https://p42-caldav.icloud.com/published/2/made-up" },
     });

@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.285.2-alpha"
+version = "3.293.4-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -178,6 +178,14 @@ futures-util = "0.3"
 # turns away malformed namespace declarations that 0.42 let through. MIT, which both deny.toml and
 # about.toml allow. Default features only: no serde, no encoding, no DTD or entity expansion.
 quick-xml = "0.43"
+# Mail (`mail/`, INVARIANTS.md I-47). `mail-parser` decodes what a mail server sends: names and subjects in
+# any alphabet, a text's own encoding, a page as text. `full_encoding` brings `encoding_rs`, for the Chinese,
+# Japanese and Korean alphabets older mail is written in. Both MIT or Apache-2.0 (encoding_rs's tables
+# BSD-3-Clause), which deny.toml and about.toml allow. The two below are already in Cargo.lock at these versions, through
+# reqwest: the TLS under PM's own IMAP client, on the same roots and the same crypto as every other request.
+mail-parser = { version = "1.1", features = ["full_encoding"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
 tauri-plugin-single-instance = "2"
 
 # Mods (spec §1.2): the `.pmmod` verifier checks a package's minisign signature (prehashed only) and
