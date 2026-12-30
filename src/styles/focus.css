@@ -6,6 +6,16 @@
 /* Focus and the project page, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
  * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
 
+/* ── The line of the day, over everything else ──────────────────────────────── */
+.pm-focus-strip {
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+
 /* ── The lead: the one thing that needs you ─────────────────────────────────── */
 .pm-lead {
   display: grid;

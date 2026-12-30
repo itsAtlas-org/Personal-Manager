@@ -1,0 +1,39 @@
+{
+  "id": "atlas.quotes",
+  "name": "Daily quote",
+  "description": "One of your own quotes a day at the top of Focus. Add them by hand or paste a list.",
+  "version": "1.0.0",
+  "apiVersion": { "min": "1.5", "target": "1.5" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    { "id": "storage", "why": "Keeps your quotes." },
+    { "id": "ui.tab", "why": "Shows your list in its own tab." }
+  ],
+  "contributions": {
+    "nav.tab": { "label": "Daily quote" },
+    "focus.panel": { "label": "Daily quote", "shape": "strip" },
+    "help": [
+      {
+        "id": "quotes-add",
+        "title": "Add quotes",
+        "body": "Type a quote, or paste many at once, one on each line. Put the author after a dash, or on the next line starting with a long dash.\nA quote can be 200 characters long and the list can hold 500. A line that is too long stays in the box so that you can shorten it."
+      },
+      {
+        "id": "quotes-day",
+        "title": "The quote of the day",
+        "body": "PM shows one quote a day at the top of Focus, and goes through the whole list before one comes back. It keeps going when this tab is closed.\nTo hide the line, switch off Line of the day under Panels at the top of Focus. Your quotes are part of your vault, so they travel with a backup."
+      }
+    ]
+  },
+  "data": { "keys": [{ "key": "quotes", "class": "content" }] },
+  "entry": { "page": "app/index.html" },
+  "answersSuspend": true,
+  "engines": { "frame": true }
+}

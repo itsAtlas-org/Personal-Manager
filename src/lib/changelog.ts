@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.301.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Focus can show one line a day along the top. A new mod, Daily quote, fills it from your own list: add quotes by hand or paste many at once, and PM shows each of them before one comes back.",
+      "Switch the line off, or on again, under Panels at the top of Focus.",
+    ],
+  },
+  {
     version: "3.300.0-alpha",
     date: "2026-12-30",
     highlights: [

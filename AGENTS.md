@@ -375,7 +375,9 @@ release remain the open post-v1 work.
     its stored rows without running it, a paused mod left out (the page's half is
     `src/lib/calendarOverlays.ts`); `focus.rs` is the same for the panel of every mod that declares
     `focus.panel` (`src/lib/focusModPanels.ts`, `FocusModPanel.tsx`), and opens the address of a pressed
-    line itself;
+    line itself; `focus/strip.rs` picks the one line a day along the top of Focus, PM's own first
+    (`put_own`) and then a line of a mod whose panel has the shape `strip` (`FocusStrip.tsx`; the
+    quotes in `mods/atlas.quotes/` are the first);
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never

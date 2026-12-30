@@ -5,20 +5,15 @@
 // running for it, so the panel says when they came. A press on a line opens its address, through the
 // backend and by PM's rules for a mod's links, or the mod's tab when the line has none.
 
-import { useEffect, useRef, useState } from "react";
-import { openFocusLine } from "../lib/ipc";
 import { formatClockIso, formatDate, formatWhen } from "../lib/format";
 import { useModRows } from "../lib/modRows";
-import { modsErrorOf } from "../lib/modsTypes";
 import type { ModView } from "../lib/nav";
-import type { FocusLineOpened, FocusModPanel as Panel } from "../lib/types";
+import type { FocusModPanel as Panel } from "../lib/types";
 import { useNowTick } from "../lib/useNowTick";
-import { ModConfirmDialog } from "./mods/ModConfirmDialog";
 import { ModName } from "./mods/ModName";
 import { modText } from "./mods/modText";
 import { Button, Callout } from "./ui";
-
-const FAILED = "Couldn't open that.";
+import { useOpenFocusLine } from "./useOpenFocusLine";
 
 /** When the lines came: the time alone on the day itself. */
 function since(at: string, now: Date): string {
@@ -37,34 +32,7 @@ export function FocusModPanel({
 }) {
   const row = useModRows().rows.find((r) => r.id === panel.mod_id);
   const now = useNowTick();
-  const [error, setError] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ line: string; ask: NonNullable<FocusLineOpened["ask"]> }>();
-  const [working, setWorking] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => void (alive.current = false);
-  }, []);
-
-  const openTab =
-    panel.tab !== null && onOpenMod ? () => onOpenMod(`mod:${panel.mod_id}`) : undefined;
-
-  async function open(line: string, agreed: string | null) {
-    setWorking(true);
-    setError(null);
-    let next: typeof ask;
-    try {
-      const got = await openFocusLine(panel.mod_id, line, agreed);
-      if (!alive.current) return;
-      if (got.ask) next = { line, ask: got.ask };
-      else if (!got.opened) setError(FAILED);
-    } catch (e) {
-      if (!alive.current) return;
-      setError(modsErrorOf(e)?.message ?? FAILED);
-    }
-    setAsk(next);
-    setWorking(false);
-  }
+  const line = useOpenFocusLine(panel.mod_id, panel.tab, onOpenMod);
 
   const name = row?.name ?? panel.mod_id;
   // Whose words these are, as a mod may call its panel anything. Atlas's own needn't say it twice.
@@ -89,39 +57,39 @@ export function FocusModPanel({
             )}
           </span>
         </div>
-        {openTab && (
-          <Button variant="tertiary" size="sm" onClick={openTab} title={`Open ${panel.tab}`}>
+        {line.openTab && (
+          <Button variant="tertiary" size="sm" onClick={line.openTab} title={`Open ${panel.tab}`}>
             Open
           </Button>
         )}
       </div>
-      {error && (
+      {line.error && (
         <Callout as="p" className="mb-2">
-          {error}
+          {line.error}
         </Callout>
       )}
       {panel.lines.length === 0 ? (
         <p className="text-sm text-ink3">Nothing here yet.</p>
       ) : (
         <ul className="pm-rows pm-ruled flex flex-col gap-1">
-          {panel.lines.map((line) => {
-            const press = line.site ? () => void open(line.id, null) : openTab;
+          {panel.lines.map((l) => {
+            const press = line.press(l);
             const words = (
               <>
-                {line.text}
-                {line.detail && (
-                  <span className="ml-2 inline-block text-xs text-ink3">{line.detail}</span>
+                {l.text}
+                {l.detail && (
+                  <span className="ml-2 inline-block text-xs text-ink3">{l.detail}</span>
                 )}
               </>
             );
             return (
-              <li key={line.id} className="py-0.5">
+              <li key={l.id} className="py-0.5">
                 {press ? (
                   <button
                     type="button"
-                    onClick={press}
-                    disabled={working}
-                    title={line.site ? `Open on ${line.site}` : `Open ${panel.tab}`}
+                    onClick={press.act}
+                    disabled={line.working}
+                    title={press.title}
                     className="w-full min-w-0 break-words text-left text-sm text-ink hover:text-accent-text"
                   >
                     {words}
@@ -134,17 +102,7 @@ export function FocusModPanel({
           })}
         </ul>
       )}
-      {ask && (
-        <ModConfirmDialog
-          // A second question (the mod put another address under the line) waits its half second too.
-          key={ask.ask.address}
-          name={name}
-          tier={row?.tier ?? "third"}
-          summary={ask.ask.summary}
-          working={working}
-          onAnswer={(yes) => (yes ? void open(ask.line, ask.ask.address) : setAsk(undefined))}
-        />
-      )}
+      {line.question}
     </section>
   );
 }

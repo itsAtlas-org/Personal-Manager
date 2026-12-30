@@ -210,6 +210,8 @@ pub const OVERLAY_ID_MAX_CHARS: usize = 200;
 pub const OVERLAY_LABEL_MAX_CHARS: usize = 140;
 /// Lines one `focus.panel.set` publishes: the whole panel of the mod.
 pub const FOCUS_MAX_LINES: usize = 10;
+/// The same for a mod whose lines are the strip along the top, where PM shows one of them a day.
+pub const FOCUS_STRIP_MAX_LINES: usize = 500;
 /// A line's id, in characters.
 pub const FOCUS_ID_MAX_CHARS: usize = 200;
 /// A line's text, in characters.

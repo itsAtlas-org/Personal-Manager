@@ -91,6 +91,7 @@ import type {
   CalendarOverlay,
   FocusLineOpened,
   FocusModPanel,
+  FocusStripLine,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -1457,7 +1458,10 @@ export const onCalendarOverlaysChanged = (handler: () => void): Promise<Unlisten
 /** The panels mods put on Focus. Read-only, and no mod runs for it. */
 export const focusPanels = () => invoke<FocusModPanel[]>("focus_panels");
 
-/** Fires in the main window when {@link focusPanels} may answer differently: a mod sent its lines, or was
+/** The one line along the top of Focus today, a mod's or PM's own, or null. */
+export const focusStrip = () => invoke<FocusStripLine | null>("focus_strip");
+
+/** Fires in the main window when {@link focusPanels} or {@link focusStrip} may answer differently: a mod sent its lines, or was
  *  installed, removed, paused or resumed. */
 export const onFocusPanelsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("focus://panels-changed", () => handler());
