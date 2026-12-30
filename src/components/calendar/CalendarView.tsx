@@ -43,7 +43,15 @@ import {
   requestCalendarAccess,
   syncCalendar,
 } from "../../lib/ipc";
-import type { CalendarEvent, CalendarOverview, Task, TaskInput, TaskStack } from "../../lib/types";
+import type {
+  CalendarEvent,
+  CalendarOverview,
+  EventAt,
+  Task,
+  TaskInput,
+  TaskStack,
+} from "../../lib/types";
+import { movedTo, newAt } from "../../lib/calendarAsk";
 import {
   laterToLoad,
   nextWindow,
@@ -74,7 +82,7 @@ import {
 } from "../../lib/calendarFilters";
 import { askOwnerFor, copyRank, duplicable, eventRights } from "../../lib/calendarEdit/editReasons";
 import { guestSuggestions, type GuestSuggestion } from "../../lib/calendarEdit/guests";
-import { applyPending, DEFAULT_LENGTH_MIN, dragCapability } from "../../lib/calendarDrag";
+import { applyPending, DEFAULT_LENGTH_MIN, dragCapability, timingOf } from "../../lib/calendarDrag";
 import {
   markDeclined,
   myReply,
@@ -393,8 +401,12 @@ interface CalendarViewProps {
   onRevealTaken?: () => void;
   /** A new event to open in the full editor under this title, from the palette's Add an event: as
    *  `reveal`, taken once and a new `nonce` asks again. */
-  add?: { title: string; nonce: number } | null;
+  add?: { title: string; at?: EventAt; nonce: number } | null;
   onAddTaken?: () => void;
+  /** An event to put at another time, after the person's yes in the Focus box (#1447): done here as a drop
+   *  is, with what a drop asks. Taken once, as `add`. */
+  move?: { event: CalendarEvent; at: EventAt; nonce: number } | null;
+  onMoveTaken?: () => void;
   /** Open a person in the People tab, from a name on the "Log who you met" card: the main window
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
@@ -407,6 +419,9 @@ interface CalendarViewProps {
 /** How long a revealed event may take to be drawn before its details open over the grid instead
  *  (its months still loading, or a view that draws no piece of it, like the Year view). */
 const REVEAL_WAIT_MS = 1500;
+
+/** How long an event the Focus box asked to move may take to be read. */
+const ASKED_MOVE_WAIT_MS = 8000;
 
 /** How long the cursor holds still before what's keyed on where it has got to (the months read, the
  *  later months loaded, the range hint) follows it: a fling or a held key makes one load, not one per
@@ -423,6 +438,8 @@ export function CalendarView({
   onRevealTaken,
   add,
   onAddTaken,
+  move,
+  onMoveTaken,
   onOpenPerson,
   onOpenTimeZoneSettings,
 }: CalendarViewProps) {
@@ -1075,7 +1092,7 @@ export function CalendarView({
   // default length. Times are this computer's; without its zone, the calendar's (and then nothing can
   // be saved, which they say).
   const startCreate = useCallback(
-    (mode: "quick" | "full", title = "") => {
+    (mode: "quick" | "full", title = "", at?: EventAt) => {
       // Says whether an editor is open now, for the palette's request below.
       if (creating) {
         focusCreateRef.current?.();
@@ -1094,7 +1111,13 @@ export function CalendarView({
       setLandedTask(null);
       setCreating({
         seed: {
-          ...newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target)),
+          ...(at && zone
+            ? slotSeed(
+                newAt(at, dayKey(startOfDay(now)), lengthFor(overview, target) / 60_000),
+                now,
+                zone,
+              )
+            : newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target))),
           summary: title,
         },
         calendarId: target.calendar.id,
@@ -1116,7 +1139,7 @@ export function CalendarView({
   useEffect(() => {
     const { add: asked, onAddTaken: taken } = addRef.current;
     if (!asked || addDone.current === asked.nonce) return;
-    if (!startCreate("full", asked.title)) {
+    if (!startCreate("full", asked.title, asked.at)) {
       if (!overviewRead) return;
       const why = overview && targets ? createReasonFor(overview, targets) : null;
       if (why) noteSeriesNotice(why);
@@ -1882,6 +1905,55 @@ export function CalendarView({
     focus: focusEvent,
   });
   const moveAsk = drops.ask;
+
+  // An event the Focus box asked to move (#1447), after the yes there. It is moved as a drop moves it, from
+  // the row the Calendar holds, so the same rights, questions and Undo apply. The yes was for a move from the
+  // time the box showed: where the event has another by now, nothing is moved.
+  const [askedMove, setAskedMove] = useState<{ event: CalendarEvent; at: EventAt } | null>(null);
+  const moveNonce = move?.nonce;
+  const moveTakenRef = useRef(onMoveTaken);
+  moveTakenRef.current = onMoveTaken;
+  useEffect(() => {
+    if (!move) return;
+    const day = parseLocal(move.event.start, move.event.all_day);
+    if (day) setCursor(view === "week" ? startOfWeek(day) : day);
+    setAskedMove({ event: move.event, at: move.at });
+    moveTakenRef.current?.();
+    // Only a new ask moves anything, as `reveal`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moveNonce]);
+  useEffect(() => {
+    if (!askedMove) return;
+    const { event, at } = askedMove;
+    const say = (text: string) => {
+      setAskedMove(null);
+      noteSeriesNotice(text);
+    };
+    const row = events.find((e) => e.id === event.id);
+    if (!row || !overviewRead) {
+      const wait = window.setTimeout(
+        () => say("PM couldn't find that event in your calendar, so nothing was moved."),
+        ASKED_MOVE_WAIT_MS,
+      );
+      return () => window.clearTimeout(wait);
+    }
+    if (row.start !== event.start || row.end !== event.end) {
+      say(`"${row.summary}" has another time by now, so nothing was moved. Ask again on Focus.`);
+      return;
+    }
+    const can = capability(row);
+    const from = timingOf(row);
+    const to = movedTo(row, at);
+    if (!can.move || !from || !to) {
+      say(can.reason ?? "PM can't move this event.");
+      return;
+    }
+    setAskedMove(null);
+    drops.drop({ effect: "commit", row, from, to, resize: false });
+    const day = parseLocal(to.kind === "all_day" ? to.first : to.start.day, true);
+    if (day) setCursor(view === "week" ? startOfWeek(day) : day);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedMove, events, overviewRead, capability]);
 
   // Where a click or drag on empty space creates (C17): the calendar New event would start on,
   // and only with this computer's zone, since the slot is its wall time (C16 critique C1-L17).

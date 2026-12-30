@@ -36,6 +36,8 @@ mod chat_prefs;
 mod chat_summary;
 mod chat_title;
 mod clock;
+// Files a sync program lists without keeping them here, and where iCloud Drive's folder is.
+mod cloud_files;
 mod cloud_openai;
 // The Google Drive + OneDrive sync engines, lifted out of `commands` so the IPC layer keeps only the
 // thin command wrappers. Two engines still (unifying them behind one driver is the next step); the
@@ -3081,6 +3083,8 @@ pub fn run() {
             commands::add_local_folder,
             commands::remove_local_folder,
             commands::list_local_folders,
+            commands::icloud_drive,
+            commands::set_local_download,
             commands::list_local_subfolders,
             commands::set_local_excludes,
             commands::sync_local_folder,

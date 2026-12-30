@@ -183,7 +183,8 @@ release remain the open post-v1 work.
     What needs the web a chat looks up (I-17): `assistant/lookup.rs` (what passes between the two) and
     `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
     A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
-    `changes::propose` (I-46).
+    `changes::propose` (I-46). One about the calendar is read by `assistant/events.rs`, shown by
+    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22).
     Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
@@ -260,7 +261,9 @@ release remain the open post-v1 work.
     join the answer's sources after their own files, behind the same fences (`send_message` is its only
     caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
-    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
+    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
+    too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
+    computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
