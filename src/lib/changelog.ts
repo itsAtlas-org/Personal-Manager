@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
+    ],
+  },
+  {
     version: "3.293.1-alpha",
     date: "2026-12-30",
     highlights: [
