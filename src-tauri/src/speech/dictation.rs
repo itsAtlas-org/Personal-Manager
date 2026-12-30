@@ -104,11 +104,13 @@ impl Dictation {
         let this = self.clone();
         std::thread::spawn(move || {
             let why = run(open, listen, &tell, &asked).err();
-            tell(Event::Over { why });
-            let mut running = this.0.lock().unwrap();
-            if running.now.as_ref().is_some_and(|(now, _)| *now == id) {
-                running.now = None;
+            {
+                let mut running = this.0.lock().unwrap();
+                if running.now.as_ref().is_some_and(|(now, _)| *now == id) {
+                    running.now = None;
+                }
             }
+            tell(Event::Over { why });
         });
         id
     }

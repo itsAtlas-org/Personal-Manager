@@ -301,3 +301,48 @@ fn the_real_engine_installs_runs_confined_and_keeps_to_itself() {
     assert_ne!(trial.verdict, trial::Verdict::WrongWords);
     speech.end_everything();
 }
+
+/// From a microphone to words, as a text box gets them: speak for some seconds once it says "Open". By hand,
+/// on a data folder that has the engine and the model (`the_real_engine…` above makes one):
+///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … spoken_into_a_microphone -- --ignored --nocapture
+#[test]
+#[ignore = "needs a microphone, somebody who speaks, and the real engine"]
+fn spoken_into_a_microphone_becomes_words() {
+    use super::dictation::{Dictation, Event};
+    let data =
+        PathBuf::from(std::env::var("PM_SPEECH_SMOKE_DATA").expect("set PM_SPEECH_SMOKE_DATA"));
+    let sidecar = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sidecar");
+    let speech = Speech::new(sidecar.canonicalize().unwrap(), data);
+    let dictation = Dictation::default();
+    let (tell, told) = std::sync::mpsc::channel();
+    let began = Instant::now();
+    let listener = speech.clone();
+    let id = dictation.begin(
+        super::microphone::Microphone::open,
+        move || listener.listen(),
+        move |event| tell.send((began.elapsed(), event)).is_ok(),
+    );
+    let mut words = Vec::new();
+    let mut stopped = false;
+    for (at, event) in told {
+        if !matches!(event, Event::Level { .. }) {
+            println!("{:>6} ms {event:?}", at.as_millis());
+        }
+        match event {
+            Event::Words { done, .. } => words.extend(done),
+            Event::Over { why } => {
+                assert_eq!(why, None);
+                break;
+            }
+            _ => {}
+        }
+        if !stopped && began.elapsed() > Duration::from_secs(20) {
+            stopped = true;
+            dictation.stop(id);
+        }
+    }
+    println!("{}", words.join(" "));
+    assert!(!words.is_empty());
+    assert!(!dictation.is_on());
+    speech.end_everything();
+}
