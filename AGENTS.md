@@ -87,7 +87,9 @@ release remain the open post-v1 work.
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
     cards + triage + milestones + the calendar agenda + the daily briefing), `FocusBox` (the line you type in, on Focus
-    and in the always-on-top briefing window), `ProjectView`
+    and in the small always-on-top window, `PopoverRoot.tsx`: the briefing, `panel/`'s tasks and upcoming, and the
+    assistant, whichever were asked for; the words for them are in `src/lib/panelParts.ts` and
+    `open_anywhere/panel.rs`, held together by a Rust test), `ProjectView`
     (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,

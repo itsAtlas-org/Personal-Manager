@@ -125,7 +125,11 @@ function Pieces({ parts }: Pick<Panel, "parts">) {
         // The body only — the drag strip above stays outside, so a throw in the briefing can never take
         // this frameless window's only way to be moved or closed.
         <ErrorBoundary what="The briefing">
-          <Briefing variant="panel" fill />
+          {/* Alone it fills the window. With more under it, the plain box around it has no height of its
+              own to fill, so it is as tall as its words and the rest follows straight after. */}
+          <div className={several ? "" : "h-full"}>
+            <Briefing variant="panel" fill />
+          </div>
         </ErrorBoundary>
       )}
       {parts.has("tasks") && (

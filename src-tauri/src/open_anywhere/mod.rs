@@ -289,7 +289,7 @@ async fn answer(app: &AppHandle, target: Target, at: Moment, token: Option<Strin
         }
     }
     // The main window, on whatever screen it is: PM itself, its lock, the vault's passphrase.
-    raise(app, "main", go, token).await;
+    raise(app, "main", go, token, None).await;
     let _ = app.emit_to("main", PENDING_EVENT, ());
 }
 
@@ -309,7 +309,7 @@ fn window_of(target: &Target) -> Option<OwnWindow> {
 }
 
 async fn open_window(app: &AppHandle, window: OwnWindow, go: Go, token: Option<String>) {
-    let label = match window {
+    let (label, resized) = match window {
         OwnWindow::Calendar => {
             if app.get_webview_window(popout::CALENDAR_LABEL).is_none() {
                 // It comes up in front, being new. `popout::open` asks about the locks for itself as well.
@@ -318,14 +318,14 @@ async fn open_window(app: &AppHandle, window: OwnWindow, go: Go, token: Option<S
                     return;
                 }
             }
-            popout::CALENDAR_LABEL
+            (popout::CALENDAR_LABEL, None)
         }
         OwnWindow::Small(panel) => {
-            show_in_panel(app, panel);
-            tray::BRIEFING_LABEL
+            let resized = show_in_panel(app, panel);
+            (tray::BRIEFING_LABEL, resized)
         }
     };
-    raise(app, label, go, token).await;
+    raise(app, label, go, token, resized).await;
 }
 
 /// What the small window shows.
@@ -334,23 +334,23 @@ pub fn panel(app: &AppHandle) -> Panel {
 }
 
 /// Have the small window show `panel`. When that is something else than it was showing, it gets the name
-/// and the size that go with it; otherwise it stays as big as the person made it.
-pub fn show_in_panel(app: &AppHandle, wanted: Panel) {
+/// and the size that go with it (answered, when it is another one); otherwise it stays as big as the person
+/// made it.
+pub fn show_in_panel(app: &AppHandle, wanted: Panel) -> Option<(f64, f64)> {
     let was = lock(&app.state::<OpenAnywhere>().panel)
         .replace(wanted)
         .unwrap_or(Panel::USUAL);
-    let Some(win) = app.get_webview_window(tray::BRIEFING_LABEL) else {
-        return;
-    };
+    let win = app.get_webview_window(tray::BRIEFING_LABEL)?;
     if was == wanted {
-        return;
+        return None;
     }
     let _ = win.set_title(wanted.title());
-    if was.size() != wanted.size() {
-        let (width, height) = wanted.size();
+    let resized = (was.size() != wanted.size()).then(|| wanted.size());
+    if let Some((width, height)) = resized {
         let _ = win.set_size(LogicalSize::new(width, height));
     }
     let _ = app.emit_to(tray::BRIEFING_LABEL, PANEL_EVENT, ());
+    resized
 }
 
 /// Whether the store is open and the app lock is down. "No" while the store doesn't answer.
@@ -364,7 +364,13 @@ async fn unlocked(app: &AppHandle) -> bool {
 
 /// Bring a window to the front, where `go` says. The pointer is for the small window: a big one has no
 /// room to follow it, and comes to the desktop in front.
-async fn raise(app: &AppHandle, label: &str, go: Go, token: Option<String>) {
+async fn raise(
+    app: &AppHandle,
+    label: &str,
+    go: Go,
+    token: Option<String>,
+    resized: Option<(f64, f64)>,
+) {
     let Some(win) = app.get_webview_window(label) else {
         return;
     };
@@ -375,16 +381,23 @@ async fn raise(app: &AppHandle, label: &str, go: Go, token: Option<String>) {
     #[cfg(target_os = "linux")]
     {
         let title = win.title().unwrap_or_default();
-        if go == Go::Pointer {
-            if let Some(ready) = kwin::ready(&title, kwin::Place::Pointer, false).await {
+        // KWin can bring the small window over as it is. Hiding and showing it, as for the others, would
+        // lose the place it was dragged to.
+        let place = match go {
+            Go::Pointer => Some(kwin::Place::Pointer),
+            Go::Here if label == tray::BRIEFING_LABEL => Some(kwin::Place::Stay),
+            _ => None,
+        };
+        if let Some(place) = place {
+            if let Some(ready) = kwin::ready(&title, place, false).await {
                 show(&win);
                 ready.kept().await;
                 let _ = kwin::activate(&title, Go::There).await;
                 return;
             }
-            if on_x11() {
-                return show_at_pointer(&win);
-            }
+        }
+        if go == Go::Pointer && on_x11() {
+            return show_at_pointer(&win, resized);
         }
         bring_forward(&win, &title, go, token).await;
         if label == tray::BRIEFING_LABEL {
@@ -395,7 +408,7 @@ async fn raise(app: &AppHandle, label: &str, go: Go, token: Option<String>) {
     {
         let _ = token;
         if go == Go::Pointer {
-            return show_at_pointer(&win);
+            return show_at_pointer(&win, resized);
         }
         // Windows and macOS go to the window's desktop or Space by their own settings.
         show(&win);
@@ -449,23 +462,31 @@ pub fn shown_on_top(win: tauri::WebviewWindow) {
 }
 
 /// Show the window under the mouse pointer. Hidden first, as a window that is shown afresh comes up on the
-/// desktop (or Space) in front. Not for Wayland, where an app can't place its own window.
-fn show_at_pointer(win: &tauri::WebviewWindow) {
+/// desktop (or Space) in front. `resized` is the size it was only just given. Not for Wayland, where an app
+/// can't place its own window.
+fn show_at_pointer(win: &tauri::WebviewWindow, resized: Option<(f64, f64)>) {
     let _ = win.hide();
-    if let Some(at) = spot_at_pointer(win) {
+    if let Some(at) = spot_at_pointer(win, resized) {
         let _ = win.set_position(at);
     }
     show(win);
 }
 
-fn spot_at_pointer(win: &tauri::WebviewWindow) -> Option<PhysicalPosition<i32>> {
+fn spot_at_pointer(
+    win: &tauri::WebviewWindow,
+    resized: Option<(f64, f64)>,
+) -> Option<PhysicalPosition<i32>> {
     let pointer = win.cursor_position().ok()?;
     let screen = win.monitor_from_point(pointer.x, pointer.y).ok()??;
     // As big as it will be on that screen, whose scale can be another one.
-    let size = win
+    // On X11 a window that isn't on screen still tells the size it had before, or none at all.
+    let told = win
         .outer_size()
         .ok()?
-        .to_logical::<f64>(win.scale_factor().ok()?)
+        .to_logical::<f64>(win.scale_factor().ok()?);
+    let size = resized
+        .or((told.width < 1.0).then(|| panel(win.app_handle()).size()))
+        .map_or(told, LogicalSize::from)
         .to_physical::<f64>(screen.scale_factor());
     let area = screen.work_area();
     let along = |pointer: f64, offset: f64, size: f64, from: i32, length: u32| {
