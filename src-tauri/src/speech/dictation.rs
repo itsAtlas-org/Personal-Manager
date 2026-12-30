@@ -423,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn going_on_by_hand_ends_it_without_a_word_more() {
+    fn going_on_typing_ends_it_without_a_word_more() {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
