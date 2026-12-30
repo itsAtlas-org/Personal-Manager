@@ -506,10 +506,13 @@ export function MailView({
             />
           ) : opened ? (
             <MailReader
+              key={opened.mail.row.id}
               opened={opened}
               account={accounts.find((a) => a.source_id === opened.mail.row.source_id)}
               color={colors.get(opened.mail.row.source_id) ?? "currentColor"}
               actions={filingButtons(opened.mail.row)}
+              wordsOnly={prefs.wordsOnly}
+              onWordsOnly={prefs.setWordsOnly}
               onUnread={() => void markUnread(opened.mail.row)}
               onRetry={() => void open(opened.mail.row.id)}
             />

@@ -2060,17 +2060,30 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   list names the mail.
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
-- **It is only words.** PM keeps a mail's text, never its page: no picture is loaded, so a sender can't see that
-  a mail was read, and what the page hides from its reader is dropped. A link shows the address it goes to.
-  Files are named and not fetched.
+- **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
+  reader is dropped from it. Files are named and not fetched.
+- **How it looks is drawn by PM, never handed to a browser.** Opening a mail asks the mailbox for its page.
+  `mail/page.rs` reads it letter by letter and makes a tree of its own from lists of elements, attributes and
+  styles; what isn't on a list isn't in the tree: no script, form or frame, nothing that gets out of its place, no
+  address but a link's. `MailPage.tsx` draws the tree element by element (I-23) by lists of its own, in a shadow
+  root and a box that cuts off what hangs over its edge. A link opens in the browser and nowhere else, and PM says
+  where it goes when it is pointed at. The pages of the last few mails are in memory while PM is unlocked, and
+  nowhere else.
+- **No picture is fetched from the web before the person asks**, since fetching one can tell the sender that the
+  mail was opened. They ask by a press for one mail, or once for a sender (`mail_pictures_from`, in the encrypted
+  store and in no backup); for Spam, not at all. The window names a mail and the number of a picture, never an
+  address, and `web_picture.rs` fetches it over https from the public internet with nothing about the person.
+  Pictures of a pixel or two are left out altogether. The window's own CSP lets it load nothing from the web.
 
 **Why.** Mail is other people's letters and the key to everything else a person has: a reset link is in there.
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
-`commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
-that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
+`commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`src/components/mail/MailPage.tsx`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`.
+Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a
+model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---

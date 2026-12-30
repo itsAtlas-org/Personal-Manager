@@ -1922,6 +1922,29 @@ export interface OpenedMail {
   no_text: string | null;
 }
 
+/** One element of a mail as its sender made it (`mail::page::Element`): only what is on Rust's lists. */
+export interface MailElement {
+  tag: string;
+  attrs?: [string, string][];
+  style?: [string, string][];
+  /** The number of the picture it shows. */
+  picture?: number;
+  inside?: MailNode[];
+}
+export type MailNode = string | MailElement;
+
+/** How a mail looks (`commands::MailPage`). */
+export interface MailLook {
+  nodes: MailNode[];
+  sheet: string;
+  /** The pictures that came with it, by number, as `data:` addresses. */
+  pictures: Record<string, string>;
+  /** The numbers of those on the web. */
+  on_the_web: number[];
+  /** "ask": when the person presses it; "always": they said so for this sender; "never": it is Spam. */
+  web_pictures: "ask" | "always" | "never";
+}
+
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
 export interface ContactsSyncStatus {
   /** The provider's word, as on the account. */

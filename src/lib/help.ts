@@ -90,7 +90,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. Words only shows just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+  },
+  "mail-pictures": {
+    title: "Pictures in a mail",
+    body: "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on, and you can take it back. In Spam they stay off. Tiny pictures that only report back are left out.",
   },
   "nav-people": {
     title: "People",

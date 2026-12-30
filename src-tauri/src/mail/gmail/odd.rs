@@ -17,6 +17,7 @@ pub enum Asked {
     Mail,
     Headers,
     LongText,
+    Picture,
     /// Changing the labels of one mail or several, and making a label.
     Change,
     NewLabel,
@@ -55,6 +56,7 @@ impl Asked {
             Asked::Mail => "a mail",
             Asked::Headers => "a mail's headers",
             Asked::LongText => "a long text",
+            Asked::Picture => "a picture of a mail",
             Asked::Change => "a change of labels",
             Asked::NewLabel => "a new label",
         };
@@ -136,6 +138,7 @@ impl Odd {
             Asked::Mail => "mail",
             Asked::Headers => "headers",
             Asked::LongText => "longtext",
+            Asked::Picture => "picture",
             Asked::Change => "change",
             Asked::NewLabel => "newlabel",
         };

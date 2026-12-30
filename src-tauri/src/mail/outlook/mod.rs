@@ -361,6 +361,28 @@ impl<A: Ask> Client<A> {
         Ok(mail)
     }
 
+    /// One mail with its page, when it is opened.
+    pub async fn page(&self, id: &str) -> Answer<RawMail> {
+        self.mail(id, "id,body").await
+    }
+
+    /// The pictures attached to a mail, those that belong to its page first.
+    pub async fn pictures(&self, id: &str) -> Answer<Vec<parse::Listed>> {
+        let url = address(
+            &["messages", id, "attachments"],
+            &[("$select", "id,size,contentType,isInline")],
+        )?;
+        let mut all: Vec<parse::Listed> = self.all(url, &[LASTING]).await?;
+        all.retain(parse::Listed::is_picture);
+        all.sort_by_key(|a| !a.is_inline());
+        Ok(all)
+    }
+
+    pub async fn attached(&self, id: &str, attachment: &str) -> Answer<parse::Attached> {
+        let url = address(&["messages", id, "attachments", attachment], &[])?;
+        self.get(&url, &[LASTING]).await
+    }
+
     async fn mail(&self, id: &str, what: &str) -> Answer<RawMail> {
         let url = address(&["messages", id], &[("$select", what)])?;
         let mail: RawMail = self.get(&url, &[LASTING]).await?;

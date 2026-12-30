@@ -86,11 +86,41 @@ pub(super) fn file(name: Option<&str>, size: u64) -> MailFile {
     }
 }
 
+/// A picture sent along for the mail's page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    /// What the page calls it.
+    pub name: String,
+    pub part: String,
+    pub encoding: String,
+    pub size: u64,
+}
+
+/// The mail's page and the pictures that came with it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub page: Option<TextPart>,
+    pub pictures: Vec<Sent>,
+}
+
+/// How a mail looks, out of its body structure.
+pub fn look(structure: &Value) -> Look {
+    let mut found = Found::default();
+    if let Some(items) = structure.list() {
+        walk(items, "", 0, &mut found);
+    }
+    Look {
+        page: found.html,
+        pictures: found.pictures,
+    }
+}
+
 #[derive(Default)]
 struct Found {
     plain: Option<TextPart>,
     html: Option<TextPart>,
     files: Vec<MailFile>,
+    pictures: Vec<Sent>,
 }
 
 fn walk(items: &[Value], at: &str, depth: usize, found: &mut Found) {
@@ -158,6 +188,15 @@ fn walk(items: &[Value], at: &str, depth: usize, found: &mut Found) {
         }
         return;
     }
+    let called = items.get(3).and_then(Value::text).unwrap_or_default();
+    if kind == "image" && !called.is_empty() && found.pictures.len() < MAX_FILES {
+        found.pictures.push(Sent {
+            name: sent_name(&called),
+            part: if at.is_empty() { "1".into() } else { at.into() },
+            encoding: word(5),
+            size,
+        });
+    }
     // A picture that belongs to the page, not to the reader, has no name and is not "attached".
     if (attached || name.is_some()) && found.files.len() < MAX_FILES {
         // Written as text, a file is a third larger than it is.
@@ -184,6 +223,12 @@ fn param(params: &Value, name: &str) -> Option<String> {
             percent_decoded(raw.splitn(3, '\'').last().unwrap_or_default())
         })
     })
+}
+
+/// The name a picture was sent under, however it is written: `<a1@example.org>`, `a1%40example.org`.
+pub(super) fn sent_name(raw: &str) -> String {
+    let raw = raw.trim().trim_start_matches('<').trim_end_matches('>');
+    percent_decoded(raw).to_lowercase()
 }
 
 fn percent_decoded(text: &str) -> String {
