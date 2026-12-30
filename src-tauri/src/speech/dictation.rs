@@ -1046,7 +1046,7 @@ mod tests {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
-        let id = dictation.begin(|| Ok(mic), echo, tell);
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         say(&speak, 2);
         assert_eq!(next(&told), said("word word"));
@@ -1060,7 +1060,7 @@ mod tests {
 
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
-        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), None, tell);
         assert!(!dictation.was_left(id));
         assert_eq!(next(&told), Event::Open);
         say(&speak, 3);
@@ -1068,7 +1068,7 @@ mod tests {
         assert!(matches!(next(&told), Event::Over { again: Some(_), .. }));
         assert!(!dictation.leave(id));
         assert!(!dictation.was_left(id));
-        assert!(dictation.again(id, echo, |_| true).is_none());
+        assert!(dictation.again(id, echo, None, |_| true).is_none());
     }
 
     #[test]

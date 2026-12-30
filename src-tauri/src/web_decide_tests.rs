@@ -406,7 +406,7 @@ async fn a_question_may_ask_for_a_longer_answer() {
     rt.set_local_ai_on(false);
     let first = FirstAsked::Local(&arm);
     let why = first.ask(&rt, &question(), PATIENCE, 200).await;
-    assert!(why.unwrap_err().to_string().contains("Local AI is off"));
+    assert!(why.err().unwrap().to_string().contains("Local AI is off"));
     assert!(first.can_be_given_up() && first.held_back().is_none());
 }
 

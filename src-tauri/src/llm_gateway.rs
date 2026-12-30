@@ -2085,7 +2085,7 @@ fn for_a_small_question(arm: &CloudArm) -> CloudArm {
     }
 }
 
-fn too_long(_: tokio::time::error::Elapsed) -> Error {
+fn out_of_time(_: tokio::time::error::Elapsed) -> Error {
     Error::Other("It took too long to answer.".into())
 }
 
@@ -2099,7 +2099,7 @@ async fn ask_cloud(
     let call = cloud_complete_via(&arm, messages, false, None);
     let mut completion = tokio::time::timeout(deadline, call)
         .await
-        .map_err(too_long)??;
+        .map_err(out_of_time)??;
     served_on(&mut completion, arm.models.first());
     Ok(LlmOutcome {
         completion,
@@ -2126,7 +2126,7 @@ async fn ask_local(
         deadline,
         crate::local_ai::endpoint_refused_now(&local.base_url),
     );
-    if refused.await.map_err(too_long)? {
+    if refused.await.map_err(out_of_time)? {
         return Err(Error::Other(crate::local_ai::CALL_TIME_REFUSAL.into()));
     }
     let failed = |failure: &LocalFailure| local_failure_to_error(failure, &local.model);
@@ -2154,7 +2154,7 @@ async fn ask_local(
     let mut completion = tokio::select! {
         // The wait for the slot counts too.
         answered = tokio::time::timeout(left, rt.slot.run_foreground(call)) => {
-            answered.map_err(too_long)?.map_err(|failure| failed(&failure))?
+            answered.map_err(out_of_time)?.map_err(|failure| failed(&failure))?
         }
         _ = rt.wait_local_ai_off() => return Err(local_ai_off()),
     };
