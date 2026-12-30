@@ -16,6 +16,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{Ask, Change, Client, Next};
+use crate::mail::copying::Progress;
 use crate::mail::imap::MailError;
 use crate::mail::store::{self, Folder, Role};
 use crate::mail::sync::{stamp, Report, Step, Store, PASS_TIME};
@@ -32,6 +33,8 @@ const MOST_ODD: usize = 5;
 pub struct Standing {
     /// What to ask next, as Graph gave it. None: from the start.
     pub next: Option<String>,
+    /// PM has had all of the folder: what comes now is news.
+    pub whole: bool,
 }
 
 pub async fn pass<S: Store, A: Ask>(
@@ -64,7 +67,13 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
         opened: HashMap::new(),
         odd: HashSet::new(),
         report: Report::default(),
+        copying: None,
     };
+    if folders.iter().any(|f| !standing(f).whole) {
+        let have = store.with(|c| store::how_many(c, source_id))?;
+        run.copying = Some((have, listed.iter().map(|l| l.mails).sum()));
+        run.copied(0);
+    }
     for folder in &folders {
         match run.folder(folder).await {
             // One that went away while PM was reading is dropped at the next list.
@@ -78,6 +87,12 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
     Ok(run.report)
 }
 
+fn standing(folder: &Folder) -> Standing {
+    let kept = folder.seen_status.as_deref();
+    kept.and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default()
+}
+
 struct Run<'a, S, A> {
     store: &'a S,
     client: &'a Client<A>,
@@ -88,6 +103,8 @@ struct Run<'a, S, A> {
     /// Mails whose text couldn't be read. Asked for again in the next pass.
     odd: HashSet<i64>,
     report: Report,
+    /// The mails PM has and all there are, while it hasn't had every folder once.
+    copying: Option<(usize, usize)>,
 }
 
 impl<S: Store, A: Ask> Run<'_, S, A> {
@@ -101,13 +118,19 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         self.store.announce();
     }
 
+    fn copied(&mut self, more: usize) {
+        if let Some((have, of)) = &mut self.copying {
+            *have += more;
+            self.store.copied(Progress {
+                have: *have,
+                of: *of,
+                work: of.saturating_sub(*have),
+            });
+        }
+    }
+
     async fn folder(&mut self, folder: &Folder) -> Step<()> {
-        let standing: Standing = folder
-            .seen_status
-            .as_deref()
-            .and_then(|s| serde_json::from_str(s).ok())
-            .unwrap_or_default();
-        match self.follow(folder, standing).await {
+        match self.follow(folder, standing(folder)).await {
             // Graph forgot where PM stood, or the folder is gone, which the second try then says.
             Err(MailError::Gone) => self.follow(folder, Standing::default()).await?,
             other => other?,
@@ -141,10 +164,15 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 Next::Since(link) => (link, true),
             };
             standing.next = Some(link);
+            let first = !standing.whole;
+            standing.whole |= done;
             let opened = &mut self.opened;
             let changed = self
                 .store
                 .with(|c| store::take_changes(c, folder, &changes, &standing, opened))?;
+            if first {
+                self.copied(changes.len());
+            }
             if changed {
                 self.changed();
             }

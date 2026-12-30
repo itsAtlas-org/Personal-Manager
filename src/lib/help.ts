@@ -84,9 +84,13 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Mail",
     body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
+  "mail-refresh": {
+    title: "Refresh your mail",
+    body: "Looks for new mail in every account now. PM also looks by itself every few minutes, when you open the tab and when you come back to the window. Point at it to see when it last did.",
+  },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. Under All emails you find what every inbox has, such as Starred, Drafts, Sent and Spam, for all of them together. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
   "mail-list": {
     title: "The mail list",
@@ -914,7 +918,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-indexing-speed": {
     title: "Indexing speed",
-    body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars always sync at full speed. Changes apply at once, even mid-sync, and never change what gets indexed.",
+    body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars and mail don't wait for it: a first copy of a mailbox goes as fast as Google, Microsoft or Apple allow. Changes apply at once, even mid-sync, and never change what gets indexed.",
   },
   "settings-appearance": {
     title: "Look and colours",

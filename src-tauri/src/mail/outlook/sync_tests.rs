@@ -24,6 +24,7 @@ const GRAPH: &str = "https://graph.microsoft.com/v1.0/me/";
 struct TestStore {
     conn: Connection,
     told: Cell<u32>,
+    copied: RefCell<Vec<Progress>>,
     _dir: tempfile::TempDir,
 }
 
@@ -34,6 +35,9 @@ impl Store for TestStore {
     fn announce(&self) {
         self.told.set(self.told.get() + 1);
     }
+    fn copied(&self, now: Progress) {
+        self.copied.borrow_mut().push(now);
+    }
 }
 
 fn a_store() -> TestStore {
@@ -43,6 +47,7 @@ fn a_store() -> TestStore {
     TestStore {
         conn,
         told: Cell::new(0),
+        copied: RefCell::default(),
         _dir: dir,
     }
 }
@@ -263,7 +268,10 @@ impl Outlook {
                     .iter()
                     .filter(|(_, _, up)| up.as_deref() == Some(id.as_str()))
                     .count();
-                json!({"id": id, "displayName": name, "childFolderCount": children})
+                let mails = self.letters.borrow();
+                let mails = mails.values().filter(|l| l.folder == *id).count();
+                json!({"id": id, "displayName": name, "childFolderCount": children,
+                       "totalItemCount": mails})
             })
             .collect();
         if inside.is_none() {
@@ -600,6 +608,11 @@ async fn a_pass_without_time_goes_on_where_it_stopped() {
         .await
         .unwrap();
     assert!(report.more);
+    let coming = || -> usize {
+        let rows = &store::folder_rows(&store.conn).unwrap()[SOURCE];
+        rows.iter().filter(|f| f.coming).count()
+    };
+    assert_eq!(coming(), 8);
     // Stopped after the first page: the next pass begins with the second.
     *o.refuse.borrow_mut() = Some(("skiptoken".into(), 1, 500, None));
     assert_eq!(read(&store, &o).await, Err(MailError::Busy));
@@ -607,6 +620,16 @@ async fn a_pass_without_time_goes_on_where_it_stopped() {
     read(&store, &o).await.unwrap();
     assert_eq!(o.asked_for("mailFolders/in/messages/delta?%24select"), 0);
     assert_eq!(subjects(&store, Scope::Inboxes).len(), 8);
+    assert_eq!(coming(), 0);
+    let all = o.letters.borrow().len();
+    let said = store.copied.borrow().clone();
+    assert_eq!((said[0].have, said[0].of), (0, all));
+    assert_eq!(said.last().map(|p| (p.have, p.work)), Some((all, 0)));
+    // After that, a look for new mail is no copying.
+    store.copied.borrow_mut().clear();
+    o.letter("m8", "in", "2026-12-28", "Letter 8");
+    read(&store, &o).await.unwrap();
+    assert!(store.copied.borrow().is_empty());
 }
 
 #[tokio::test]
