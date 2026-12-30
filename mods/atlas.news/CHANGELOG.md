@@ -2,6 +2,11 @@
 
 News's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.4.0
+
+- You can leave News while a briefing is being written. PM keeps the answer, and it is there when you
+  open News again, unless PM was closed or locked in between. Needs PM 3.334.0 or later.
+
 ## 1.3.0
 
 - The latest six headlines are on PM's Focus too, from each of your sources in turn. They are the ones
