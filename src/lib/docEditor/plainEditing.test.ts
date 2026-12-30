@@ -252,7 +252,7 @@ describe("links", () => {
   });
 
   it("keeps brackets in the words and the address from ending it", () => {
-    const out = link("|", "a [b]", "https://example.org/a_(b)").replace("|", "");
+    const out = link("|", "a [b]", "https://example.org/a_(b)").replaceAll("|", "");
     expect(out).toBe("[a \\[b\\]](<https://example.org/a_(b)>)");
     const [, ...words] = page(out);
     expect(words.map((w) => w.replace(/:link$/, "")).join("")).toBe("a [b]");
