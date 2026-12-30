@@ -22,6 +22,7 @@ use crate::calendar::{self, CalendarEvent, IcsFeedInfo};
 use crate::calendar_ask::{self, AskOwner};
 use crate::calendar_editing::{self, Choice, ConsentVerdict, EditingStatus};
 use crate::calendar_fresh::{Freshness, Plan, Verdict};
+use crate::calendar_history::RowVersions;
 use crate::calendar_icloud;
 use crate::calendar_write::dto::ListRights;
 use crate::calendar_write::reconcile::Stamp;
@@ -1183,6 +1184,44 @@ fn feed_listing(events: &[CalendarEvent]) -> impl Iterator<Item = (&str, Option<
         .map(|e| (e.start.as_str(), e.end.as_deref(), e.recurring))
 }
 
+/// What a download of one band of a calendar listed, not yet written anywhere.
+struct Listing {
+    events: Vec<CalendarEvent>,
+    /// The fetch's own verdict on whether it saw the whole band.
+    complete: bool,
+    /// Google's clock when it answered the first page (Google only).
+    server_time: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Download one band of a Google or Outlook calendar: the network half alone, with nothing locked and
+/// nothing written.
+async fn fetch_listing(
+    cal: &calendar::Calendar,
+    band: &calendar::Band,
+    max_pages: usize,
+) -> Result<Listing> {
+    let email = calendar::account_email_of(&cal.source_id)
+        .ok_or_else(|| Error::Other(format!("bad calendar source id: {}", cal.source_id)))?;
+    let remote = cal.remote_id.as_deref().unwrap_or(&cal.id);
+    if cal.provider == "google" {
+        let key = google_calendar_token_key(&email);
+        let fetched = calendar::fetch_events(&key, &cal.id, remote, band, max_pages).await?;
+        return Ok(Listing {
+            events: fetched.events,
+            complete: fetched.complete,
+            server_time: fetched.server_time,
+        });
+    }
+    let key = outlook_calendar::account_token_key(&email);
+    let (events, complete) =
+        outlook_calendar::fetch_events(&key, &cal.id, remote, band, max_pages).await?;
+    Ok(Listing {
+        events,
+        complete,
+        server_time: None,
+    })
+}
+
 /// Pull one band of a single selected calendar's events (provider-dispatched) and write them to the
 /// mirror, comparing them with what it holds there ([`calendar::replace_band`]). At most `max_pages`
 /// pages for Google and Outlook ([`calendar::MAX_PAGES`], [`calendar::HISTORY_PAGES`]). Never holds
@@ -1197,38 +1236,12 @@ async fn sync_one_calendar(
 ) -> Result<SyncedOne> {
     // Taken before the fetch: only a fetch that began after a save may settle it (rule R4).
     let fetch_started = std::time::Instant::now();
-    let mut server_time = None;
-    let (events, complete) = match fetch_of(cal)? {
-        Fetch::Google => {
-            let email = calendar::account_email_of(&cal.source_id).ok_or_else(|| {
-                Error::Other(format!("bad calendar source id: {}", cal.source_id))
-            })?;
-            let remote = cal.remote_id.as_deref().unwrap_or(&cal.id);
-            let fetched = calendar::fetch_events(
-                &google_calendar_token_key(&email),
-                &cal.id,
-                remote,
-                band,
-                max_pages,
-            )
-            .await?;
-            server_time = fetched.server_time;
-            (fetched.events, fetched.complete)
-        }
-        Fetch::Microsoft => {
-            let email = calendar::account_email_of(&cal.source_id).ok_or_else(|| {
-                Error::Other(format!("bad calendar source id: {}", cal.source_id))
-            })?;
-            let remote = cal.remote_id.as_deref().unwrap_or(&cal.id);
-            outlook_calendar::fetch_events(
-                &outlook_calendar::account_token_key(&email),
-                &cal.id,
-                remote,
-                band,
-                max_pages,
-            )
-            .await?
-        }
+    let Listing {
+        events,
+        complete,
+        server_time,
+    } = match fetch_of(cal)? {
+        Fetch::Google | Fetch::Microsoft => fetch_listing(cal, band, max_pages).await?,
         // An iCal subscription: its source id is the feed id.
         Fetch::Feed => {
             let feed = feed_by_id.get(&cal.source_id).ok_or_else(|| {
@@ -1237,7 +1250,12 @@ async fn sync_one_calendar(
                     cal.source_id
                 ))
             })?;
-            calendar::sync_feed(feed, band, tz).await?
+            let (events, complete) = calendar::sync_feed(feed, band, tz).await?;
+            Listing {
+                events,
+                complete,
+                server_time: None,
+            }
         }
         // iCloud: the months further ahead come from PM's copy alone, with no download. (A sync goes
         // by account: `icloud_turn`.)
@@ -1250,7 +1268,7 @@ async fn sync_one_calendar(
             return Ok(SyncedOne {
                 count,
                 complete,
-                server_time,
+                server_time: None,
             });
         }
     };
@@ -1409,8 +1427,8 @@ pub async fn check_icloud_calendars(app: AppHandle) -> Result<CalendarCheck> {
 /// fetch that began before a save can't put the old version back (rule R4). The caller holds the DB
 /// lock, and the recent writes are locked inside it (lock order: the DB, then the recent writes).
 ///
-/// Every fetch takes the sync lock, so they run one at a time. A save is settled only by a fetch of
-/// a band that holds it (seen there, or missing from a complete listing of it): a live fetch that
+/// Every fetch but history's takes the sync lock, so they run one at a time (history's is written by
+/// [`write_slow_listing`]). A save is settled only by a fetch of a band that holds it (seen there, or missing from a complete listing of it): a live fetch that
 /// rightly doesn't list last year's saved event leaves the save's protection in place for history's
 /// fetch, which may lag behind it. A deleted row's start isn't kept, so its entry settles only by
 /// being seen restored, or expires.
@@ -1423,14 +1441,55 @@ fn write_fetched_events(
     complete: bool,
     fetch_started: std::time::Instant,
 ) -> Result<()> {
+    let (rows, deletes) = lay_saves_over(edit, cal, band, events, complete, fetch_started)?;
+    calendar::replace_band(conn, &cal.id, band, &rows, complete)?;
+    if !deletes.is_empty() {
+        calendar::apply_write_effect(conn, &cal.id, &[], &deletes)?;
+    }
+    Ok(())
+}
+
+/// Write what a history download listed. Unlike every other fetch it ran without the sync lock, for
+/// minutes at a time, so the mirror may have moved on since it began: `before` is what the mirror held
+/// then, and what changed there since is newer than the listing and stays
+/// ([`crate::calendar_write::reconcile::keep_newer`]). The caller holds the sync lock, and the DB lock.
+#[allow(clippy::too_many_arguments)]
+fn write_slow_listing(
+    conn: &rusqlite::Connection,
+    edit: &super::CalendarEditState,
+    cal: &calendar::Calendar,
+    band: &calendar::Band,
+    before: &RowVersions,
+    events: Vec<CalendarEvent>,
+    complete: bool,
+    fetch_started: std::time::Instant,
+) -> Result<()> {
+    // The saves first: a save laid over the listing may itself be older than what the mirror holds.
+    let (rows, deletes) = lay_saves_over(edit, cal, band, events, complete, fetch_started)?;
+    let now = calendar::row_versions(conn, &cal.id)?;
+    let (rows, keep) = crate::calendar_write::reconcile::keep_newer(band, before, &now, rows);
+    calendar::replace_band_keeping(conn, &cal.id, band, &rows, complete, &keep)?;
+    if !deletes.is_empty() {
+        calendar::apply_write_effect(conn, &cal.id, &[], &deletes)?;
+    }
+    Ok(())
+}
+
+/// A fetch's rows with the recent saves laid over them, and the rows to delete by name.
+fn lay_saves_over(
+    edit: &super::CalendarEditState,
+    cal: &calendar::Calendar,
+    band: &calendar::Band,
+    events: Vec<CalendarEvent>,
+    complete: bool,
+    fetch_started: std::time::Instant,
+) -> Result<(Vec<CalendarEvent>, Vec<String>)> {
     let mut recent = edit
         .recent
         .lock()
         .map_err(|_| Error::Other("recent writes lock poisoned".into()))?;
     if recent.is_empty() {
-        drop(recent);
-        calendar::replace_band(conn, &cal.id, band, &events, complete)?;
-        return Ok(());
+        return Ok((events, Vec::new()));
     }
     let holds = |start: Option<&str>| match start {
         Some(start) => band.holds(start),
@@ -1444,12 +1503,7 @@ fn write_fetched_events(
         Stamp::now(),
         holds,
     );
-    drop(recent);
-    calendar::replace_band(conn, &cal.id, band, &merged.rows, complete)?;
-    if !merged.deletes.is_empty() {
-        calendar::apply_write_effect(conn, &cal.id, &[], &merged.deletes)?;
-    }
-    Ok(())
+    Ok((merged.rows, merged.deletes))
 }
 
 /// What a history pass did for one calendar.
@@ -1461,20 +1515,90 @@ enum HistoryPass {
     Fetched,
 }
 
+/// Whether what Google says changed reaches a calendar's history, so that it must be fetched again. More
+/// than a page changed (`more`): rather than read every page, yes.
+fn changes_reach_history(
+    conn: &rusqlite::Connection,
+    cal: &calendar::Calendar,
+    live_from: chrono::DateTime<chrono::Utc>,
+    changes: &[calendar::Changed],
+    more: bool,
+) -> bool {
+    use crate::calendar_history as history;
+    more || history::reaches_history(changes, |c| {
+        calendar::held_of(conn, &cal.id, live_from, c).unwrap_or(history::Held {
+            before: true,
+            ..Default::default()
+        })
+    })
+}
+
+/// Download one band of a calendar's history and write it: the download with nothing locked, the
+/// writing under the sync lock ([`write_slow_listing`]). `None` when the calendar was unticked or
+/// removed meanwhile (also when it was ticked again since: `had_marker` says whether PM knew this
+/// history when the pass began, and unticking forgets it). Nothing is written then, and the next sync
+/// starts from what is there.
+async fn write_history_band(
+    app: &AppHandle,
+    cal: &calendar::Calendar,
+    band: &calendar::Band,
+    had_marker: bool,
+) -> Result<Option<SyncedOne>> {
+    let state = app.state::<AppState>();
+    let before = calendar::row_versions(&*state.conn()?, &cal.id)?;
+    // After the rows were read: a save landing in between shows as a change to them.
+    let fetch_started = Instant::now();
+    let listing = fetch_listing(cal, band, calendar::HISTORY_PAGES).await?;
+    let _single = state.calendar_edit.sync_lock.lock().await;
+    let conn = state.conn()?;
+    if !history_still_wanted(&conn, &cal.id, had_marker)? {
+        return Ok(None);
+    }
+    let done = SyncedOne {
+        count: listing.events.len(),
+        complete: listing.complete,
+        server_time: listing.server_time,
+    };
+    write_slow_listing(
+        &conn,
+        &state.calendar_edit,
+        cal,
+        band,
+        &before,
+        listing.events,
+        listing.complete,
+        fetch_started,
+    )?;
+    Ok(Some(done))
+}
+
+/// Whether a history download may still be written: the calendar is ticked, and wasn't unticked since
+/// the pass began (which forgets a history PM knew).
+fn history_still_wanted(
+    conn: &rusqlite::Connection,
+    calendar_id: &str,
+    had_marker: bool,
+) -> Result<bool> {
+    let ticked = calendar::selected_calendars(conn)?
+        .iter()
+        .any(|c| c.id == calendar_id);
+    Ok(ticked && (!had_marker || calendar::history_state(conn, calendar_id)?.is_some()))
+}
+
 /// Bring one calendar's history (everything before the live band) up to date, after its live band
 /// has been fetched: download it whole the first time and when a save of PM's own left it behind;
 /// for Google, otherwise ask Google what changed since it was last known whole and fetch it again only
 /// when a change reaches it ([`crate::calendar_history::reaches_history`]); for Outlook, which has no
 /// cheap check, fetch it again once a day, in slices ([`crate::calendar_history::outlook_slices`]).
-/// `changes` is a listing the caller already has (the change check's first page, and whether more
-/// pages followed), read instead of asking again; it is only ever handed over for a Google calendar
-/// whose history has been downloaded. Runs under the sync lock, like every fetch.
+///
+/// The download can take minutes, so it runs without the sync lock, and changes from Google, a Refresh
+/// and the months further ahead go on arriving meanwhile. Only writing what it listed takes the lock
+/// ([`write_history_band`]). Runs under the history lock ([`sync_histories`]), so two downloads of one
+/// history never meet; never called with the sync lock held.
 async fn sync_history(
     app: &AppHandle,
     cal: &calendar::Calendar,
     live: &calendar::Band,
-    tz: chrono_tz::Tz,
-    changes: Option<(&[calendar::Changed], bool)>,
 ) -> Result<HistoryPass> {
     use crate::calendar_history::{self as history, Next};
     let Some(live_from) = live.from else {
@@ -1524,20 +1648,9 @@ async fn sync_history(
         // Owed, but tried within the day: only a save of PM's own (stale) asks again before then.
         state_now.as_ref().is_some_and(|s| s.stale)
     } else if google {
-        match (history::next_step(state_now.as_ref()), changes) {
-            (Next::Fetch, _) => true,
-            (Next::Check(_), Some((items, more))) => {
-                let state = app.state::<AppState>();
-                let conn = state.conn()?;
-                // More than a page changed: rather than read every page, fetch history.
-                more || history::reaches_history(items, |c| {
-                    calendar::held_of(&conn, &cal.id, live_from, c).unwrap_or(history::Held {
-                        before: true,
-                        ..Default::default()
-                    })
-                })
-            }
-            (Next::Check(since), None) => {
+        match history::next_step(state_now.as_ref()) {
+            Next::Fetch => true,
+            Next::Check(since) => {
                 let Some(email) = calendar::account_email_of(&cal.source_id) else {
                     return Ok(HistoryPass::Unchanged);
                 };
@@ -1553,18 +1666,8 @@ async fn sync_history(
                     } => {
                         let state = app.state::<AppState>();
                         let conn = state.conn()?;
-                        // More than a page changed: rather than read every page, fetch history.
-                        let reaches = more
-                            || history::reaches_history(&items, |c| {
-                                calendar::held_of(&conn, &cal.id, live_from, c).unwrap_or(
-                                    history::Held {
-                                        before: true,
-                                        ..Default::default()
-                                    },
-                                )
-                            });
                         checked_at = server_time;
-                        reaches
+                        changes_reach_history(&conn, cal, live_from, &items, more)
                     }
                 }
             }
@@ -1588,7 +1691,6 @@ async fn sync_history(
     } else {
         history::outlook_slices(live_from)
     };
-    let no_feeds = std::collections::HashMap::new();
     let mut server_time = None;
     if owed.hollow_marker() {
         // Noted before the first slice: a slice that fails below leaves the rest for the next day.
@@ -1597,7 +1699,9 @@ async fn sync_history(
         calendar::note_history_attempt(&conn, &cal.id, chrono::Utc::now())?;
     }
     for band in &bands {
-        let one = sync_one_calendar(app, cal, &no_feeds, band, calendar::HISTORY_PAGES, tz).await?;
+        let Some(one) = write_history_band(app, cal, band, state_now.is_some()).await? else {
+            return Ok(HistoryPass::Unchanged);
+        };
         server_time = server_time.or(one.server_time);
         if !one.complete {
             eprintln!(
@@ -1946,23 +2050,8 @@ async fn sync_every_calendar(app: AppHandle) -> Result<usize> {
     announce_synced(&app, written);
 
     // History, once the live band is on screen, and after this sync has answered: the first sync of
-    // a calendar downloads every event it has ever had, which can take minutes, and neither Refresh
-    // nor anything time-sensitive waits on it. It takes the sync lock again, so it still runs alone;
-    // a sync asked for meanwhile waits behind it.
-    let due: Vec<calendar::Calendar> = history_due.into_iter().cloned().collect();
-    if !due.is_empty() {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let state = app.state::<AppState>();
-            state
-                .in_one_vault(async {
-                    let _single = state.calendar_edit.sync_lock.lock().await;
-                    let due: Vec<&calendar::Calendar> = due.iter().collect();
-                    sync_histories(&app, &due, &live, tz).await;
-                })
-                .await;
-        });
-    }
+    // a calendar downloads every event it has ever had, which can take minutes, and nothing waits on it.
+    bring_histories_up_to_date(&app, history_due.into_iter().cloned().collect(), live);
 
     if let Some(e) = last_err {
         return Err(e);
@@ -1983,20 +2072,94 @@ fn icloud_failed_state(current: &str, signed_out: bool) -> Option<&'static str> 
     }
 }
 
+/// Note that these calendars' histories are due, and bring them up to date in the background.
+///
+/// One pass at a time, by a lock of its own: what falls due meanwhile is noted once per calendar and
+/// waits for the next pass, however often it's asked for (the change check asks every half minute while
+/// a save has left a history behind). A pass takes only what was noted for its own vault.
+fn bring_histories_up_to_date(app: &AppHandle, due: Vec<calendar::Calendar>, live: calendar::Band) {
+    if due.is_empty() {
+        return;
+    }
+    let epoch = {
+        let state = app.state::<AppState>();
+        // The sync or check that found them may have outlived its vault.
+        if state.check_begun_here().is_err() {
+            return;
+        }
+        let epoch = state.store_epoch();
+        let Ok(mut noted) = state.calendar_edit.history_due.lock() else {
+            return;
+        };
+        note_history_due(&mut noted, epoch, due, live);
+        epoch
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let pass = async {
+            let _one_pass = state.calendar_edit.history_lock.lock().await;
+            let due = match state.calendar_edit.history_due.lock() {
+                Ok(mut noted) => take_history_due(&mut noted, epoch),
+                Err(_) => return,
+            };
+            if !due.is_empty() && state.store_epoch() == epoch {
+                sync_histories(&app, &due).await;
+            }
+        };
+        state.in_one_vault(pass).await;
+    });
+}
+
+/// Add `due` to what is noted, each calendar once, with the newest live band.
+fn note_history_due(
+    noted: &mut Vec<HistoryDue>,
+    epoch: u64,
+    due: Vec<calendar::Calendar>,
+    live: calendar::Band,
+) {
+    for calendar in due {
+        noted.retain(|d| d.calendar.id != calendar.id);
+        noted.push(HistoryDue {
+            epoch,
+            calendar,
+            live,
+        });
+    }
+}
+
+/// Take what is noted for the vault opened as `epoch`, and drop what was noted before it was.
+fn take_history_due(noted: &mut Vec<HistoryDue>, epoch: u64) -> Vec<HistoryDue> {
+    let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(noted)
+        .into_iter()
+        .filter(|d| d.epoch >= epoch)
+        .partition(|d| d.epoch == epoch);
+    *noted = rest;
+    mine
+}
+
+/// A calendar whose history is to be brought up to date.
+pub(crate) struct HistoryDue {
+    /// The vault it was noted in ([`AppState::store_epoch`]).
+    epoch: u64,
+    calendar: calendar::Calendar,
+    /// The live band its history ends at.
+    live: calendar::Band,
+}
+
 /// Bring each calendar's history up to date ([`sync_history`]), a few at a time, then pack what has
 /// aged past a year and tell the views. A failure is only logged: the live band is what the
-/// account's state reports on, and history is tried again at the next sync. Runs under the sync lock.
-async fn sync_histories(
-    app: &AppHandle,
-    calendars: &[&calendar::Calendar],
-    live: &calendar::Band,
-    tz: chrono_tz::Tz,
-) {
+/// account's state reports on, and history is tried again at the next sync.
+///
+/// Runs under the history lock ([`bring_histories_up_to_date`]). The sync lock is only taken to write,
+/// so nothing else waits on a download. Lock order: history, then sync, then the DB.
+async fn sync_histories(app: &AppHandle, due: &[HistoryDue]) {
+    let state = app.state::<AppState>();
     use futures_util::stream::StreamExt;
     const HISTORY_CONCURRENCY: usize = 3;
-    let passes: Vec<_> = calendars
+    let passes: Vec<_> = due
         .iter()
-        .map(|cal| async move { (*cal, sync_history(app, cal, live, tz, None).await) })
+        .map(|d| async move { (&d.calendar, sync_history(app, &d.calendar, &d.live).await) })
         .collect();
     let mut results = futures_util::stream::iter(passes).buffered(HISTORY_CONCURRENCY);
     let mut written: Vec<String> = Vec::new();
@@ -2007,7 +2170,6 @@ async fn sync_histories(
             Err(e) => eprintln!("{}", history_failure_line(&failure_category(&e))),
         }
     }
-    let state = app.state::<AppState>();
     if let Ok(conn) = state.conn() {
         // As after the live pass: a calendar unticked while its history downloaded keeps none of it.
         if let Ok(active) = calendar::selected_calendars(&conn) {
@@ -2159,9 +2321,27 @@ pub struct CalendarCheck {
 
 /// One calendar's part in a change check.
 enum CheckOutcome {
+    /// Nothing new in the live band.
     Unchanged,
+    /// The live band was fetched again.
     Fetched,
     Failed,
+}
+
+/// What one calendar's change check did, and what it leaves to do.
+struct Checked {
+    outcome: CheckOutcome,
+    /// The change (or a save of PM's own) reaches history, which is brought up to date after the check.
+    history_due: bool,
+}
+
+impl From<CheckOutcome> for Checked {
+    fn from(outcome: CheckOutcome) -> Self {
+        Checked {
+            outcome,
+            history_due: false,
+        }
+    }
 }
 
 /// Bring PM's Google calendars up to date cheaply (#884, F3): ask Google, per calendar, what changed
@@ -2209,8 +2389,8 @@ async fn check_every_google_calendar(app: AppHandle) -> Result<CalendarCheck> {
         .map(|cal| {
             let (app, no_feeds, live) = (&app, &no_feeds, &live);
             async move {
-                let outcome = check_one_calendar(app, cal, no_feeds, live, tz).await;
-                (cal, outcome)
+                let checked = check_one_calendar(app, cal, no_feeds, live, tz).await;
+                (cal, checked)
             }
         })
         .collect();
@@ -2221,8 +2401,12 @@ async fn check_every_google_calendar(app: AppHandle) -> Result<CalendarCheck> {
     };
     let mut fetched_sources: HashSet<String> = HashSet::new();
     let mut failed_sources: HashSet<String> = HashSet::new();
-    while let Some((cal, outcome)) = results.next().await {
-        match outcome {
+    let mut history_due: Vec<calendar::Calendar> = Vec::new();
+    while let Some((cal, checked)) = results.next().await {
+        if checked.history_due {
+            history_due.push(cal.clone());
+        }
+        match checked.outcome {
             CheckOutcome::Unchanged => {}
             CheckOutcome::Fetched => {
                 report.fetched.push(cal.id.clone());
@@ -2256,6 +2440,8 @@ async fn check_every_google_calendar(app: AppHandle) -> Result<CalendarCheck> {
         }
     }
     announce_synced(&app, report.fetched.clone());
+    // After the check, so its own changes show at once and the next check isn't held up.
+    bring_histories_up_to_date(&app, history_due, live);
     Ok(report)
 }
 
@@ -2270,15 +2456,15 @@ fn changed_pairs(changes: &[calendar::Changed]) -> Vec<(String, String)> {
 /// One Google calendar's part in [`check_google_calendars`]: check it (or fetch it, if nothing yet
 /// says from when to check), and fetch its live band again when something changed. A change that
 /// reaches history (an old event edited in Google, say), or a save of PM's own that left history
-/// behind, fetches history too, so it shows within the half minute as well
-/// ([`sync_history`]). A calendar whose history has never been downloaded waits for the full sync.
+/// behind, has history fetched right after the check ([`sync_histories`]). A calendar whose history has
+/// never been downloaded waits for the full sync.
 async fn check_one_calendar(
     app: &AppHandle,
     cal: &calendar::Calendar,
     no_feeds: &std::collections::HashMap<String, calendar::IcsFeed>,
     live: &calendar::Band,
     tz: chrono_tz::Tz,
-) -> CheckOutcome {
+) -> Checked {
     let mut plan = Plan::Skip;
     note_fresh(app, |f| plan = f.plan(&cal.id, Instant::now()));
     let history = {
@@ -2291,11 +2477,11 @@ async fn check_one_calendar(
     let stale = history.as_ref().is_some_and(|h| h.stale);
     // The listing's first page, and whether more pages followed it.
     let (changes, more): (Vec<calendar::Changed>, bool) = match plan {
-        Plan::Skip => return CheckOutcome::Unchanged,
+        Plan::Skip => return CheckOutcome::Unchanged.into(),
         Plan::Fetch => (Vec::new(), false),
         Plan::Check(since) => {
             let Some(email) = calendar::account_email_of(&cal.source_id) else {
-                return CheckOutcome::Unchanged;
+                return CheckOutcome::Unchanged.into();
             };
             let remote = cal.remote_id.as_deref().unwrap_or(&cal.id);
             match calendar::check_for_changes(&google_calendar_token_key(&email), remote, since)
@@ -2315,23 +2501,17 @@ async fn check_one_calendar(
                     });
                     if verdict == Verdict::Unchanged {
                         // Nothing new in the live band, but a save of PM's own may still have left
-                        // history behind: fetch just that.
-                        if stale {
-                            match sync_history(app, cal, live, tz, Some((&[], false))).await {
-                                Ok(HistoryPass::Fetched) => return CheckOutcome::Fetched,
-                                Ok(HistoryPass::Unchanged) => {}
-                                Err(e) => {
-                                    eprintln!("{}", history_failure_line(&failure_category(&e)))
-                                }
-                            }
-                        }
-                        return CheckOutcome::Unchanged;
+                        // history behind.
+                        return Checked {
+                            outcome: CheckOutcome::Unchanged,
+                            history_due: stale,
+                        };
                     }
                     (items, more)
                 }
                 Err(e) => {
                     note_fresh_failure(app, &cal.id, &e);
-                    return CheckOutcome::Failed;
+                    return CheckOutcome::Failed.into();
                 }
             }
         }
@@ -2342,23 +2522,28 @@ async fn check_one_calendar(
             note_fresh(app, |f| {
                 f.fetched(&cal.id, one.server_time, &absorb, Instant::now())
             });
-            if history.is_some() && (stale || more || !changes.is_empty()) {
-                if let Err(e) = sync_history(app, cal, live, tz, Some((&changes, more))).await {
-                    eprintln!("{}", history_failure_line(&failure_category(&e)));
-                }
+            // Judged now the live band is in: what the change did there needs nothing of history.
+            let reaches = || {
+                let state = app.state::<AppState>();
+                let conn = state.conn().ok()?;
+                let from = live.from?;
+                Some(changes_reach_history(&conn, cal, from, &changes, more))
+            };
+            Checked {
+                outcome: CheckOutcome::Fetched,
+                history_due: history.is_some() && (stale || reaches().unwrap_or(false)),
             }
-            CheckOutcome::Fetched
         }
         // Written, but not all of it: the full sync will judge it; meanwhile back off.
         Ok(_) => {
             let mut counted = (0, Duration::ZERO);
             note_fresh(app, |f| counted = f.failed(&cal.id, Instant::now(), false));
             eprintln!("{}", failure_line(counted.0, counted.1, "incomplete fetch"));
-            CheckOutcome::Failed
+            CheckOutcome::Failed.into()
         }
         Err(e) => {
             note_fresh_failure(app, &cal.id, &e);
-            CheckOutcome::Failed
+            CheckOutcome::Failed.into()
         }
     }
 }
@@ -2448,7 +2633,7 @@ const LOAD_MAX_DAYS: i64 = 4 * 365;
 /// how the calendar view loads the months after the live band as it scrolls to them (Bobby: "lazy
 /// loading and only loading when we scroll to it is the best idea"). Each calendar's listing is a
 /// complete one of that stretch, so an event deleted there in Google goes here too. Waits behind a
-/// running sync (the first download of a calendar's history can take a while). Returns how many
+/// running sync, though not behind a download of history. Returns how many
 /// events it read; the views re-read on `calendar://synced`.
 #[tauri::command]
 pub async fn load_calendar_months(app: AppHandle, from: String, to: String) -> Result<usize> {
@@ -2775,6 +2960,172 @@ mod tests {
         .unwrap();
         assert_eq!(titles(&conn), vec!["Dentist (moved)"]);
         assert!(edit.recent.lock().unwrap().is_empty());
+    }
+
+    const LIVE_FROM: &str = "2026-10-01T00:00:00Z";
+
+    fn history_band() -> calendar::Band {
+        calendar::Band::before(crate::calendar_history::start_instant(LIVE_FROM).unwrap())
+    }
+
+    /// An event of `day`, at a version of its own.
+    fn dated(id: &str, summary: &str, day: &str, version: u32) -> CalendarEvent {
+        let updated = format!("2026-10-09T1{version}:00:00Z");
+        CalendarEvent {
+            start: format!("{day}T09:00:00Z"),
+            ..event(id, summary, &format!("\"{version}\""), &updated)
+        }
+    }
+
+    fn put(conn: &rusqlite::Connection, row: &CalendarEvent) {
+        calendar::apply_write_effect(conn, CAL, std::slice::from_ref(row), &[]).unwrap();
+    }
+
+    /// A download of history runs beside the change check: an event moved from last year to next week
+    /// while it ran, brought in by a check, isn't put back where the download had read it, and one that
+    /// a save deleted isn't brought back, even once the save is no longer remembered.
+    #[test]
+    fn a_history_download_leaves_what_landed_meanwhile() {
+        let (_d, conn, cal) = store();
+        let edit = super::super::CalendarEditState::default();
+        let moved = dated("moved", "Offsite", "2025-10-12", 1);
+        let deleted = dated("deleted", "Old lunch", "2025-10-13", 1);
+        let gone = dated("gone", "Removed in Google", "2025-10-14", 1);
+        for row in [&moved, &deleted, &gone] {
+            put(&conn, row);
+        }
+        let before = calendar::row_versions(&conn, CAL).unwrap();
+        let started = Instant::now();
+        // While it downloads.
+        put(&conn, &dated("moved", "Offsite", "2026-10-20", 2));
+        put(&conn, &dated("added", "Added to the past", "2025-10-15", 2));
+        calendar::apply_write_effect(&conn, CAL, &[], std::slice::from_ref(&deleted.id)).unwrap();
+        let new = dated("new", "Never seen before", "2024-01-02", 1);
+        write_slow_listing(
+            &conn,
+            &edit,
+            &cal,
+            &history_band(),
+            &before,
+            vec![moved, deleted, new],
+            true,
+            started,
+        )
+        .unwrap();
+        let mut held: Vec<(String, String)> = calendar::list_all_events(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.summary, e.start))
+            .collect();
+        held.sort();
+        let row = |s: &str, day: &str| (s.to_string(), format!("{day}T09:00:00Z"));
+        assert_eq!(
+            held,
+            vec![
+                row("Added to the past", "2025-10-15"),
+                row("Never seen before", "2024-01-02"),
+                row("Offsite", "2026-10-20"),
+            ],
+            "and what Google no longer lists still goes"
+        );
+    }
+
+    /// Two saves of one event while history downloads: the listing, older than both, gets the
+    /// remembered save laid over it, which must not then replace a newer row a check has brought in.
+    #[test]
+    fn a_remembered_save_laid_over_history_doesnt_replace_a_newer_row() {
+        let (_d, conn, cal) = store();
+        let edit = super::super::CalendarEditState::default();
+        let old = dated("a", "Offsite", "2025-10-12", 1);
+        put(&conn, &old);
+        let before = calendar::row_versions(&conn, CAL).unwrap();
+        let started = Instant::now();
+        let saved = dated("a", "Offsite (renamed)", "2025-10-12", 2);
+        put(&conn, &saved);
+        edit.recent
+            .lock()
+            .unwrap()
+            .record_upsert(saved, Stamp::now());
+        put(&conn, &dated("a", "Offsite (in Google)", "2025-10-12", 3));
+        let band = history_band();
+        write_slow_listing(&conn, &edit, &cal, &band, &before, vec![old], true, started).unwrap();
+        assert_eq!(titles(&conn), vec!["Offsite (in Google)"]);
+    }
+
+    /// A calendar unticked while its history downloads keeps none of it, and one ticked again meanwhile
+    /// starts over: unticking forgot the history the pass was adding to.
+    #[test]
+    fn a_history_download_is_dropped_once_its_calendar_was_unticked() {
+        let (_d, conn, cal) = store();
+        let from = crate::calendar_history::start_instant(LIVE_FROM).unwrap();
+        assert!(
+            history_still_wanted(&conn, CAL, false).unwrap(),
+            "a first download"
+        );
+        calendar::set_history_fetched(&conn, CAL, from, 0, from).unwrap();
+        assert!(history_still_wanted(&conn, CAL, true).unwrap());
+        calendar::prune_unselected(&conn, &["another".to_string()]).unwrap();
+        assert!(
+            !history_still_wanted(&conn, CAL, true).unwrap(),
+            "ticked again, but forgotten"
+        );
+        let unticked = calendar::Calendar {
+            id: "gcal:me@x.com:other".into(),
+            selected: false,
+            ..cal
+        };
+        assert!(!history_still_wanted(&conn, &unticked.id, false).unwrap());
+    }
+
+    /// However often a calendar's history falls due while a pass runs, the next pass does it once; and a
+    /// pass never takes what was noted in another vault.
+    #[test]
+    fn histories_wait_for_the_next_pass_once_each() {
+        let (_d, _conn, cal) = store();
+        let other = || calendar::Calendar {
+            id: "other".into(),
+            ..cal.clone()
+        };
+        let mut noted = Vec::new();
+        for _ in 0..3 {
+            note_history_due(&mut noted, 1, vec![cal.clone(), other()], history_band());
+        }
+        assert_eq!(noted.len(), 2);
+        note_history_due(&mut noted, 2, vec![other()], history_band());
+        let ids = |due: Vec<HistoryDue>| -> Vec<String> {
+            due.into_iter().map(|d| d.calendar.id).collect()
+        };
+        assert_eq!(ids(take_history_due(&mut noted, 1)), vec![CAL.to_string()]);
+        assert_eq!(ids(take_history_due(&mut noted, 2)), vec!["other"]);
+        assert!(noted.is_empty());
+    }
+
+    /// The sync lock is what the half-minute check gives up on, so no download of history may hold it:
+    /// it is taken after the listing is in, and the check hands history over instead of fetching it.
+    #[test]
+    fn history_downloads_without_the_sync_lock() {
+        let source = include_str!("calendars.rs");
+        let shipped = source
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap_or_default();
+        let body_of = |name: &str| {
+            let start = shipped.find(name).expect("it is there");
+            let end = shipped[start..].find("\n}\n").expect("it ends");
+            &shipped[start..start + end]
+        };
+        let band = body_of("async fn write_history_band(");
+        let (download, lock) = (band.find("fetch_listing("), band.find("sync_lock.lock()"));
+        assert!(download.is_some() && lock.is_some() && download < lock);
+        for name in [
+            "async fn sync_history(",
+            "async fn sync_histories(",
+            "fn bring_histories_up_to_date(",
+        ] {
+            assert!(!body_of(name).contains("sync_lock"), "{name}");
+        }
+        let check = body_of("async fn check_one_calendar(");
+        assert!(!check.contains("sync_history(") && !check.contains("HISTORY_PAGES"));
     }
 
     #[test]

@@ -1103,13 +1103,26 @@ describe("the people", () => {
     for (const { key, value } of kept.filter((write) => write.key !== "view")) {
       expect([key, Object.keys(value as object).sort()]).toEqual([
         "settings",
-        ["hidden", "showAreas", "showPeople"],
+        ["hidden", "look", "showAreas", "showPeople"],
       ]);
     }
     const written = JSON.stringify(kept);
     for (const { person, name, id, text } of FAKE_PLACES) {
       for (const words of [person, name, id, text]) expect(written).not.toContain(words);
     }
+  });
+
+  it("how the map looks is remembered, and is PM's colours before that and for nonsense", async () => {
+    const { pm, store, advance } = await started();
+    expect(store.get().look).toBe("plain");
+    store.setLook("streets");
+    advance(0);
+    await pm.quiet();
+    expect(pm.storage.get("settings")?.value).toEqual({ ...FIRST_SHOWN, look: "streets" });
+    const again = await started({ seed: { settings: { look: "streets" } } });
+    expect(again.store.get().look).toBe("streets");
+    const odd = await started({ seed: { settings: { look: "satellite" } } });
+    expect(odd.store.get().look).toBe("plain");
   });
 
   it("which kinds are shown is remembered, and nonsense in its place is not", async () => {
@@ -1122,7 +1135,7 @@ describe("the people", () => {
     advance(0);
     await pm.quiet();
     expect(pm.storage.get("settings")?.value).toEqual({
-      ...{ showAreas: true, showPeople: true },
+      ...{ look: "plain", showAreas: true, showPeople: true },
       hidden: ["now"],
     });
     const odd = await started({
@@ -1167,7 +1180,10 @@ describe("a place that PM is asked to show here", () => {
     await pm.quiet();
     expect(said()).toMatchObject({ showPeople: true, asked: { ...keyOf(WORK), press: 1 } });
     expect(said().spots).not.toBeNull();
-    expect(await settings(page)).toEqual({ showAreas: true, showPeople: true, hidden: [] });
+    expect(await settings(page)).toEqual({
+      ...FIRST_SHOWN,
+      showPeople: true,
+    });
     // Of the place itself nothing is stored.
     advance(VIEW_SAVE_MS);
     await pm.quiet();

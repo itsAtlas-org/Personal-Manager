@@ -37,7 +37,9 @@ describe("the design system's rules", () => {
     const coloured = SOURCES.filter(([, text]) =>
       text.split("\n").some((line) => !/^\s*(?:\/\/|\*|\/\*)/.test(line) && HEX_COLOR.test(line)),
     );
-    expect(coloured.map(([path]) => path)).toEqual([]);
+    // A street map is read by its colours (streetColors.ts says why); colors.test.ts holds its names, lines
+    // and pins to every theme and contrast level.
+    expect(coloured.map(([path]) => path)).toEqual(["map/streetColors.ts"]);
     // The first paint's own values (style.css), which the map falls back on until PM's arrive.
     expect(filesWith(/oklch\(0/)).toEqual(["map/colors.ts"]);
   });
