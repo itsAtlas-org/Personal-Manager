@@ -3,7 +3,7 @@
 
 // Which calendar a new event goes to (#884, C10): a button naming the calendar, opening every
 // calendar that can take one, grouped by account as radios (the browser gives the arrow keys within
-// a group), with the Google accounts whose editing is off named underneath. The list escapes
+// a group), with the accounts whose editing is off named underneath. The list escapes
 // clipping, so the editor's scrolling body never cuts it off, and stays inside the editor's dialog,
 // where its focus trap and screen readers reach it. Opening puts focus on the calendar picked. A
 // click on a row, or Enter, picks and closes; the arrow keys move the choice without closing; Tab
@@ -43,7 +43,7 @@ function offText(account: CalendarAccount, status: EditingStatus): string {
     case "paused":
       return `Editing is paused for ${who}. Turn it back on in ${place}.`;
     case "needs_consent":
-      return `Editing for ${who} needs Google's permission again. Ask for it in ${place}.`;
+      return `Editing for ${who} needs ${account.provider === "microsoft" ? "Microsoft" : "Google"}'s permission again. Ask for it in ${place}.`;
     default:
       return `Editing is off for ${who}. Turn it on in ${place}.`;
   }

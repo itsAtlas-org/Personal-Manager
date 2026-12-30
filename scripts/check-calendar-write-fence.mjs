@@ -3,7 +3,8 @@
 
 // The calendar write path stays where it was put, and nothing that talks to a model can reach it.
 //
-// WHY. Calendar editing (#884) changes the user's Google Calendar under their own sign-in. Its
+// WHY. Calendar editing (#884) changes the user's Google Calendar, or their Outlook calendar
+// (#1490), under their own sign-in. Its
 // commands refuse any window but the main one and the pop-out Calendar, and no model call in PM has
 // tools, but neither of those says anything about the NEXT change: a helper that imports the write
 // wrapper into the chat view, a briefing tweak that "just fixes the time" through the Rust command,
@@ -17,13 +18,15 @@
 //      where each is invoked exactly once, by its own wrapper.
 //   2. The frontend write wrappers are named only in ipc.ts, the editor's hook and tests (ESLint
 //      enforces the imports; this also sees namespace access and dynamic imports).
-//   3. `google_io`, the only code that sends a calendar write, is named only in its own module.
+//   3. `google_io` and `outlook_io`, the only code that sends a calendar write, are named only in the
+//      write commands, and `microsoft::calendar_request`, the one function that can change anything at
+//      Microsoft, only in `outlook_io`.
 //   4. The write core (`calendar_write::`) is used only by the write commands, plus its data types
 //      and sync reconcile by the calendar sync.
 //   5. No module on a model path names any of it, sends an authorised Google request, or holds a
-//      Calendar API URL.
+//      Google or Outlook calendar API URL.
 //   6. The write path calls no model.
-//   7. No other module both holds a Calendar API URL and can send something other than a read.
+//   7. No other module both holds such a URL and can send something other than a read.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands calendar_edit.rs defines, the wrappers ipc.ts declares, and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -65,6 +68,10 @@ export const WRAPPERS = WRITE_COMMANDS.map(([, wrapper]) => wrapper);
 export const DEV_COMMANDS = ["dev_series_report"];
 
 const EDIT_COMMANDS_RS = "src-tauri/src/commands/calendar_edit.rs";
+/** The write commands' own modules: what differs for each service, and their tests. */
+const EDIT_COMMANDS_DIR = "src-tauri/src/commands/calendar_edit/";
+const OUTLOOK_IO_RS = `${EDIT_COMMANDS_DIR}outlook_io.rs`;
+const MICROSOFT_RS = "src-tauri/src/microsoft.rs";
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
 const ESLINT_CONFIG = "eslint.config.js";
@@ -94,16 +101,20 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bcalendar_edit\b/, "the calendar write commands' module"],
   [/\bCalendarEditState\b/, "the calendar editing state"],
   [/\bcalendar_write::/, "the calendar write core"],
-  [/\bgoogle_io\b/, "the calendar write sender"],
+  [/\b(google|outlook)_io\b/, "a calendar write sender"],
+  [/\bcalendar_request\b/, "Outlook's calendar write request"],
+  [/\bCALENDAR_EDIT_SCOPE\b/, "the permission to change an Outlook calendar"],
   [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
   [/googleapis\.com\/calendar|\bCALENDAR_API\b/, "the Google Calendar API"],
+  [/\/me\/(calendars?|calendarView|events)\b/, "the Outlook calendar API"],
   ...[...COMMANDS, ...DEV_COMMANDS].map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
 ];
 
 /** A Calendar API URL, and what could send something other than a read with it. */
-const CALENDAR_API = /googleapis\.com\/calendar|\bCALENDAR_API\b/;
+const CALENDAR_API =
+  /googleapis\.com\/calendar|\bCALENDAR_API\b|\/me\/(calendars?|calendarView|events)\b/;
 const CAN_WRITE =
-  /\b(authorized_send(_with)?|valid_access_token|refresh_now)\b|\.(patch|delete|post|put)\(/;
+  /\b(calendar_request|authorized_send(_with)?|valid_access_token|refresh_now)\b|\.(patch|delete|post|put)\(/;
 
 /** Every file under `dir` (repo-relative, `/`-separated) whose name passes `keep`. */
 function walk(root, dir, keep) {
@@ -123,6 +134,8 @@ function walk(root, dir, keep) {
 }
 
 const isTest = (path) => /\.test\.(ts|tsx|mjs)$/.test(path);
+/** The write commands and their own modules. */
+const onEditPath = (path) => path === EDIT_COMMANDS_RS || path.startsWith(EDIT_COMMANDS_DIR);
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
 /** The first match of `re` in `text`, as `path:line`, or null. */
@@ -181,16 +194,27 @@ export function scan(root) {
     }
   }
 
-  // 3. The sender is private to its module.
+  // 3. The senders are private to the write commands, and Microsoft's one write request to its sender.
   for (const [path, text] of rust) {
-    if (path === EDIT_COMMANDS_RS) continue;
-    const at = where(path, text, /\bgoogle_io\b/);
-    if (at) problems.push(`${at} names \`google_io\`, the calendar write sender`);
+    if (!onEditPath(path)) {
+      for (const sender of ["google_io", "outlook_io"]) {
+        const at = where(path, text, new RegExp(`\\b${sender}\\b`));
+        if (at) problems.push(`${at} names \`${sender}\`, a calendar write sender`);
+      }
+    }
+    if (path === OUTLOOK_IO_RS || path === MICROSOFT_RS) continue;
+    const at = where(path, text, /\bcalendar_request\b/);
+    if (at) {
+      problems.push(
+        `${at} names \`calendar_request\`, the one request that can change an Outlook calendar, ` +
+          `which only ${OUTLOOK_IO_RS} may`,
+      );
+    }
   }
 
   // 4. The write core belongs to the write commands; the sync takes only its types and reconcile.
   for (const [path, text] of rust) {
-    if (path.startsWith(WRITE_CORE_DIR) || path === EDIT_COMMANDS_RS) continue;
+    if (path.startsWith(WRITE_CORE_DIR) || onEditPath(path)) continue;
     const scrubbed = path === CALENDAR_SYNC_RS ? text.replace(SYNC_MAY_USE, "") : text;
     const at = where(path, scrubbed, /\bcalendar_write::/);
     if (at) {
@@ -226,18 +250,18 @@ export function scan(root) {
 
   // 6. The write path calls no model.
   for (const [path, text] of rust) {
-    if (!(path.startsWith(WRITE_CORE_DIR) || path === EDIT_COMMANDS_RS)) continue;
+    if (!(path.startsWith(WRITE_CORE_DIR) || onEditPath(path))) continue;
     const at = where(path, text, MODEL_PATH);
     if (at) problems.push(`${at} is on the calendar write path and calls a model`);
   }
 
   // 7. No second writer: a module holding a Calendar API URL can't also send anything but a read.
   for (const [path, text] of rust) {
-    if (path === EDIT_COMMANDS_RS || !CALENDAR_API.test(text)) continue;
+    if (onEditPath(path) || !CALENDAR_API.test(text)) continue;
     const at = where(path, text, CAN_WRITE);
     if (at) {
       problems.push(
-        `${at} holds a Google Calendar API URL and can send more than a read; calendar writes ` +
+        `${at} holds a calendar API URL and can send more than a read; calendar writes ` +
           `go only through ${EDIT_COMMANDS_RS}`,
       );
     }
@@ -250,8 +274,10 @@ export function scan(root) {
   if (editModule === undefined) {
     problems.push(`${EDIT_COMMANDS_RS} is missing`);
   } else {
-    if (!/\bmod google_io\b/.test(editModule)) {
-      problems.push(`${EDIT_COMMANDS_RS} no longer declares \`mod google_io\``);
+    for (const sender of ["google_io", "outlook_io"]) {
+      if (!new RegExp(`\\bmod ${sender}\\b`).test(editModule)) {
+        problems.push(`${EDIT_COMMANDS_RS} no longer declares \`mod ${sender}\``);
+      }
     }
     const defined = [
       ...editModule.matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),

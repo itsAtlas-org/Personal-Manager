@@ -11,6 +11,7 @@
 // action opens Settings at Backup, where the person presses the page's own button.
 
 import { createReasonFor, createTargets } from "./calendarEdit/createTargets";
+import { isEditableProvider } from "./calendarEdit/serviceWords";
 import { settingsPlace } from "./calendarEdit/settingsPlace";
 import { calendarOverview } from "./ipc";
 
@@ -235,19 +236,19 @@ export function matchActions(query: string, state: ActionState, host: ActionHost
 }
 
 /** As the Calendar decides whether its New event button can be used, and in its words for why not. With
- *  no Google account the Calendar has no such button, so those words are only here. A failed read says
+ *  no account PM can edit the Calendar has no such button, so those words are only here. A failed read says
  *  no, and nothing about why. */
 export async function loadActionState(): Promise<ActionState> {
   try {
     const overview = await calendarOverview();
     const targets = createTargets(overview);
     if (targets.groups.length > 0) return { calendarWritable: true, noEventsBecause: null };
-    const connected = overview.accounts.some((a) => a.provider === "google");
+    const connected = overview.accounts.some((a) => isEditableProvider(a.provider));
     return {
       calendarWritable: false,
       noEventsBecause: connected
         ? createReasonFor(overview, targets)
-        : `PM can only add events to a Google calendar. You can connect one in ${settingsPlace("Connectors")}.`,
+        : `PM can only add events to a Google or Outlook calendar. You can connect one in ${settingsPlace("Connectors")}.`,
     };
   } catch {
     return NOTHING_KNOWN;

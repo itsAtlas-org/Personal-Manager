@@ -44,13 +44,15 @@ export const MCP_SECTION_ID = "sec-data-apps";
 /** Anchors on the Connectors page: its sections, and each provider's Contacts block, which is only a place
  *  a deep link lands (People's Import… lands
  *  on Google Contacts, or on the Google group while its sign-in isn't set up; on Apple Contacts for
- *  Apple). Microsoft has its group's ready for the day it has a contacts connector. */
+ *  Apple; on Outlook Contacts or the Microsoft group as for Google). */
 export const CONNECTOR_ANCHORS = {
   device: "sec-connectors-device",
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
   googleMail: "sec-connectors-gmail",
   microsoft: "sec-connectors-microsoft",
+  outlookContacts: "sec-connectors-outlook-contacts",
+  microsoftMail: "sec-connectors-outlook-mail",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
   links: "sec-connectors-links",
@@ -403,8 +405,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.microsoft,
             label: "Microsoft",
-            hint: "OneDrive and Outlook Calendar",
-            keywords: "microsoft outlook onedrive office calendar account sign in link sync",
+            hint: "OneDrive, Outlook Calendar, Contacts and Mail",
+            keywords:
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
           },
           {
             id: CONNECTOR_ANCHORS.apple,

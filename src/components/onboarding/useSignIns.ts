@@ -20,7 +20,9 @@ import {
   icloudAccountsStatus,
   linkGoogleContacts,
   linkGoogleMail,
+  linkOutlookContacts,
   linkIcloudAccount,
+  linkOutlookMail,
   mailOverview,
   oneDriveStatus,
   onMailChanged,
@@ -155,8 +157,10 @@ export function useSignIns() {
         "outlook-calendar": known("outlook-calendar", calendars("outlook:")),
         "apple-calendar": known("apple-calendar", calendars("icloudcal:")),
         "google-contacts": known("google-contacts", linkedPeople("google")),
+        "outlook-contacts": known("outlook-contacts", linkedPeople("microsoft")),
         "apple-contacts": known("apple-contacts", linkedPeople("icloud")),
         "google-mail": known("google-mail", mail("gmail")),
+        "outlook-mail": known("outlook-mail", mail("outlook")),
         "apple-mail": known("apple-mail", mail("icloud")),
         "google-drive": known("google-drive", files(drive)),
         onedrive: known("onedrive", files(oneDrive)),
@@ -215,8 +219,12 @@ export function useSignIns() {
       }
       case "google-contacts":
         return (await linkGoogleContacts(mode)).account.email;
+      case "outlook-contacts":
+        return (await linkOutlookContacts(mode)).email;
       case "google-mail":
         return linkGoogleMail({});
+      case "outlook-mail":
+        return linkOutlookMail(null);
       case "google-drive":
         return (await connectDrive()).email;
       case "onedrive":

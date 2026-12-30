@@ -25,7 +25,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use rusqlite::{params, Connection};
 
 use super::outbound::{self, Waiting};
-use super::{cursor, groups, pass_icloud};
+use super::{cursor, groups, pass_icloud, pass_microsoft};
 use crate::calendar_editing::Choice;
 use crate::contacts_accounts::{self, Acct, ListsChoice, ListsMode, SyncMode, SERVICE as CONTACTS};
 use crate::dav::href;
@@ -33,7 +33,8 @@ use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::fold::fold_key;
 use crate::people::{
-    self, outbox, PROVIDER_GOOGLE, PROVIDER_ICLOUD, STATE_LINKED, STATE_PENDING_CREATE,
+    self, outbox, PROVIDER_GOOGLE, PROVIDER_ICLOUD, PROVIDER_MICROSOFT, STATE_LINKED,
+    STATE_PENDING_CREATE,
 };
 use crate::people_google::map::Snap;
 use crate::people_google::merge::{Conflict, LABEL_KIND};
@@ -146,14 +147,20 @@ pub fn set_lists(tx: &Connection, acct: Acct, mode: ListsMode, hold_sending: boo
     Ok(live && contacts_accounts::is_linked_for(tx, acct)?)
 }
 
-/// Drop what says PM has seen each of the account's contacts and lists: the links' versions and the
-/// feed's tokens. The next pass lists everything and merges everyone against what was last agreed.
-fn read_everything_again(tx: &Connection, acct: Acct) -> Result<()> {
+/// Let go of the versions of the account's links, so each is merged again when it is next read.
+pub fn forget_versions(tx: &Connection, acct: Acct) -> Result<()> {
     tx.execute(
         "UPDATE person_sources SET etag = NULL \
           WHERE provider = ?1 AND account = ?2 AND state = ?3",
         params![acct.provider, acct.email, STATE_LINKED],
     )?;
+    Ok(())
+}
+
+/// Drop what says PM has seen each of the account's contacts and lists: the links' versions and the
+/// feed's tokens. The next pass lists everything and merges everyone against what was last agreed.
+fn read_everything_again(tx: &Connection, acct: Acct) -> Result<()> {
+    forget_versions(tx, acct)?;
     let linked: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM connector_sources WHERE id = ?1 AND service = ?2)",
         params![contacts_accounts::source_id_for(acct), CONTACTS],
@@ -168,6 +175,8 @@ fn read_everything_again(tx: &Connection, acct: Acct) -> Result<()> {
         cur.groups_token = None;
         cur.full_at = None;
         cursor::store(tx, acct, &cur)
+    } else if acct.provider == PROVIDER_MICROSOFT {
+        pass_microsoft::forget_place(tx, acct)
     } else {
         pass_icloud::forget_tokens(tx, acct)
     }
@@ -343,6 +352,9 @@ fn differences_in(
 /// the counts [`outbound::waiting_counts`] gives once it is, the label changes PM made meanwhile
 /// among them. Nothing at all when the choice itself would send nothing, whatever else is on its way.
 pub fn waiting_if_kept(conn: &Connection, acct: Acct) -> Result<Waiting> {
+    if !contacts_accounts::can_send(acct.provider) {
+        return Ok(Waiting::default());
+    }
     let differ = who_differs(conn, acct)?;
     let ops = outbound::to_be_sent(conn, acct, outbox::label_ops(conn, acct)?)?;
     if differ.is_empty() && ops.is_empty() {
