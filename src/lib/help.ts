@@ -42,7 +42,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching": {
     title: "Watching",
-    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads them about once an hour and lists what was added since you began. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is.",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads them about once an hour and lists what was added since you began. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
   },
   "assistant-try": {
     title: "Try the changes",
@@ -50,7 +50,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-plan": {
     title: "Daily plan",
-    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
+    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. The amount is the most the plans may cost in a month.",
   },
   "chats-may-see": {
     title: "What chats can see",
@@ -1217,6 +1217,10 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-sort": {
     title: "Sort your projects",
     body: "Smart, the default, puts due-soon projects first by date, then the rest by importance; ties go to one with a meeting today or tomorrow, then the one you worked on last. Or sort by Deadline, Importance, Size or Recent active. ↑/↓ reverses the order. Your choice is remembered on this computer.",
+  },
+  "focus-strip": {
+    title: "Line of the day",
+    body: "One line a day. While the assistant is on it is PM's pick: an entry of a document you watch, or a story you saved in News. On a day with much in it, PM picks a quote or a reminder, or leaves the place to your own quotes. The words are the entry's own, with what it says under Check and Source; PM hasn't checked them. Later sends it away for a week. A line that was shown isn't picked again for 30 days. Switch it off under Panels.",
   },
   "focus-briefing": {
     title: "Today's briefing",
