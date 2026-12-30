@@ -36,6 +36,8 @@ mod chat_prefs;
 mod chat_summary;
 mod chat_title;
 mod clock;
+// Files a sync program lists without keeping them here, and where iCloud Drive's folder is.
+mod cloud_files;
 mod cloud_openai;
 // The Google Drive + OneDrive sync engines, lifted out of `commands` so the IPC layer keeps only the
 // thin command wrappers. Two engines still (unifying them behind one driver is the next step); the
@@ -69,6 +71,8 @@ mod drive;
 mod duplicates;
 mod entities;
 mod error;
+// Who is coming to a calendar event and when PM reminds of it: the user's own, kept in PM alone.
+mod event_kept;
 // Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
 // UID, and the guess from its title (#1333).
 mod event_projects;
@@ -2916,6 +2920,12 @@ pub fn run() {
             commands::owed_meetings,
             commands::event_guests,
             commands::answer_meeting,
+            commands::event_kept,
+            commands::put_person_on_event,
+            commands::remind_of_event,
+            commands::keep_for_new_event,
+            commands::due_event_reminders,
+            commands::dismiss_event_reminder,
             commands::contacts_google_status,
             commands::link_google_contacts,
             commands::ask_contacts_sending_consent,
@@ -3073,6 +3083,8 @@ pub fn run() {
             commands::add_local_folder,
             commands::remove_local_folder,
             commands::list_local_folders,
+            commands::icloud_drive,
+            commands::set_local_download,
             commands::list_local_subfolders,
             commands::set_local_excludes,
             commands::sync_local_folder,
@@ -3092,6 +3104,7 @@ pub fn run() {
             commands::document_locations,
             commands::read_document_image,
             commands::open_url,
+            commands::cancel_sign_in,
             commands::get_tray_enabled,
             commands::set_tray_enabled,
             commands::set_briefing_window_visible,

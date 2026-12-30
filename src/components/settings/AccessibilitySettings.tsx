@@ -233,8 +233,7 @@ export function AccessibilitySettings() {
           explain={
             <Explain title="Which keys are single-key shortcuts?" helpId="settings-a11y-keys">
               <p>
-                On the Calendar, t jumps to today, c starts a new event and Shift+C a quick one, j
-                or n goes forward and k or p back.
+                On the Calendar, t jumps to today, c starts a new event and Shift+C a quick one.
               </p>
               <p>
                 A word spoken to speech input, or a key pressed by accident, can set one off.
@@ -255,7 +254,7 @@ export function AccessibilitySettings() {
         </SectionLabel>
         <SettingRow
           label="Single-key shortcuts"
-          description="Turns off the Calendar's t, c, Shift+C, j, k, n and p, which speech input can set off. The arrow keys and every button still work."
+          description="Turns off the Calendar's t, c and Shift+C, which speech input can set off. The arrow keys and every button still work."
         >
           {(a11y) => (
             <Toggle {...a11y} checked={characterShortcuts} onChange={writeCharacterShortcuts} />

@@ -244,7 +244,7 @@ describe("boot", () => {
     expect(sets.map((c) => c.args)).toEqual([
       {
         key: "prefs",
-        value: { confirmDelete: true, showPast: true, showCompleted: true },
+        value: { confirmDelete: true, showPast: true, showCompleted: true, standardColours: true },
         expectedRevision: 1,
       },
     ]);
@@ -322,7 +322,7 @@ describe("boot", () => {
     await act(async () => void (await pm.settle()));
     expect(board()).toHaveLength(1);
     expect(pm.storage.get("prefs")).toEqual({
-      value: { confirmDelete: false, showPast: true, showCompleted: true },
+      value: { confirmDelete: false, showPast: true, showCompleted: true, standardColours: true },
       revision: 1,
     });
     expect(pm.pm.stats.flushes).toBe(1);

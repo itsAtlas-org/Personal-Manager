@@ -3,9 +3,11 @@
 
 import { isLetterKey } from "./letterKey";
 
-/** What a key press asks the Calendar tab to do: step back or forward a period, jump to today, or
- *  start a new event (`c`, the full editor; Shift+C, the quick one, as in Google Calendar). */
-export type CalendarNav = "prev" | "next" | "today" | "create" | "quick-create";
+/** What a key press asks the Calendar tab to do: step back or forward a period, scroll what is on
+ *  screen, jump to today, or start a new event (`c`, the full editor; Shift+C, the quick one, as in
+ *  Google Calendar). */
+export type CalendarNav =
+  "prev" | "next" | "scroll-up" | "scroll-down" | "today" | "create" | "quick-create";
 
 /** The parts of a keyboard event the decision reads. */
 export interface NavKeyEvent {
@@ -34,26 +36,24 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 
 /** The keys that page the calendar, in one table so the decision and the hints on the ‹ › buttons
  *  can't drift. `glyph` is how a hint draws it; `vertical` keys page only where the periods run down
- *  the screen (Month and Year), since the day grids' own scrolling owns ↑ and ↓. The letters are
- *  Google Calendar's: j or n for next, k or p for previous. */
+ *  the screen (Month and Year); anywhere else ↑ and ↓ scroll (`SCROLL_KEYS`). */
 const PAGE_KEYS: { key: string; glyph: string; nav: "prev" | "next"; vertical?: true }[] = [
   { key: "ArrowLeft", glyph: "←", nav: "prev" },
   { key: "ArrowUp", glyph: "↑", nav: "prev", vertical: true },
-  { key: "k", glyph: "k", nav: "prev" },
-  { key: "p", glyph: "p", nav: "prev" },
   { key: "ArrowRight", glyph: "→", nav: "next" },
   { key: "ArrowDown", glyph: "↓", nav: "next", vertical: true },
-  { key: "j", glyph: "j", nav: "next" },
-  { key: "n", glyph: "n", nav: "next" },
 ];
 
-/** A key that is one character, so a shortcut under WCAG 2.2 SC 2.1.4 that Settings → Accessibility →
- *  Keyboard can turn off. The arrows are named keys and stay. */
-const isCharacterKey = (key: string) => key.length === 1;
+/** The keys that scroll the hours of a day grid, or a list of days. */
+const SCROLL_KEYS: Readonly<Record<string, "scroll-up" | "scroll-down">> = {
+  ArrowUp: "scroll-up",
+  ArrowDown: "scroll-down",
+};
 
-/** The Calendar's other single-letter shortcuts: `t` jumps to today, `c` starts a new event (and
- *  Shift+C the quick one). One table for the decision and for what the Today and add buttons say of
- *  them. */
+/** The Calendar's single-letter shortcuts: `t` jumps to today, `c` starts a new event (and Shift+C the
+ *  quick one). One table for the decision and for what the Today and add buttons say of them. Being
+ *  one character each, they come under WCAG 2.2 SC 2.1.4, and Settings → Accessibility → Keyboard can
+ *  turn them off. The arrows are named keys and stay. */
 const LETTER_KEYS = { today: "t", create: "c" } as const;
 
 /** What the Today button says of its key: the tooltip, and `aria-keyshortcuts` (none when
@@ -99,18 +99,14 @@ export function addRowKeys(
     : { hint: `⇧${upper}`, shortcuts: `Shift+${upper}` };
 }
 
-/** What a ‹ or › button says of its keys: the glyphs for a tooltip ("←, ↑, k or p") and the key names
- *  for `aria-keyshortcuts` ("ArrowLeft ArrowUp k p"). `vertical` is the view's, and `characterKeys`
- *  whether the single-letter shortcuts are on, as for {@link calendarNavKey}; off, only the arrows
- *  are named. */
+/** What a ‹ or › button says of its keys: the glyphs for a tooltip ("← or ↑") and the key names for
+ *  `aria-keyshortcuts` ("ArrowLeft ArrowUp"). `vertical` is the view's, as for
+ *  {@link calendarNavKey}. */
 export function pageKeyHint(
   nav: "prev" | "next",
   vertical: boolean,
-  characterKeys = true,
 ): { glyphs: string; shortcuts: string } {
-  const keys = PAGE_KEYS.filter(
-    (k) => k.nav === nav && (vertical || !k.vertical) && (characterKeys || !isCharacterKey(k.key)),
-  );
+  const keys = PAGE_KEYS.filter((k) => k.nav === nav && (vertical || !k.vertical));
   const glyphs = keys.map((k) => k.glyph);
   const last = glyphs.pop();
   return {
@@ -120,12 +116,12 @@ export function pageKeyHint(
 }
 
 /**
- * The Calendar tab's keyboard shortcuts (← / → / `j` `k` `n` `p` / `t` / `c`, and ↑ / ↓ where
- * `vertical`), as a pure decision. Nothing when a modifier is held (app shortcuts, and Ctrl+C stays
+ * The Calendar tab's keyboard shortcuts (the arrows, `t` and `c`), as a pure decision. Nothing when a modifier is held (app shortcuts, and Ctrl+C stays
  * copy), when typing in a field, or when a dialog is open: the listener sits on `window`, so without
  * the dialog check a key pressed on a dialog's button paged the grid behind it. `vertical` is the
  * view's: true in Month and Year, whose periods run down the screen, so ↑ is back and ↓ forward as ←
- * and → are; false in the day grids and the agenda, where ↑ and ↓ scroll. The letters read `key`, as
+ * and → are; false in the day grids and the agenda, where ↑ and ↓ scroll whatever has focus: the
+ * browser scrolls with them only once something inside the grid was clicked. The letters read `key`, as
  * `t` always has (`NavKeyEvent` has no `code`), so they all change together if a layout ever needs it,
  * and Caps Lock doesn't change them; `c` asks Shift itself, so Caps Lock types the full editor's `c`,
  * not quick create's. `characterKeys` is the Accessibility setting for single-key shortcuts (WCAG 2.2
@@ -141,12 +137,10 @@ export function calendarNavKey(
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
   if (isTypingTarget(e.target)) return null;
   const lower = e.key.toLowerCase();
-  const page = PAGE_KEYS.find(
-    (k) =>
-      (vertical || !k.vertical) &&
-      (isCharacterKey(k.key) ? characterKeys && k.key === lower : k.key === e.key),
-  );
+  const page = PAGE_KEYS.find((k) => (vertical || !k.vertical) && k.key === e.key);
   if (page) return page.nav;
+  const scroll = SCROLL_KEYS[e.key];
+  if (scroll) return scroll;
   if (!characterKeys) return null;
   if (lower === LETTER_KEYS.today) return "today";
   if (lower === LETTER_KEYS.create) return e.shiftKey ? "quick-create" : "create";

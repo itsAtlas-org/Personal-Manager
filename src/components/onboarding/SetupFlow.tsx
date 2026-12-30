@@ -18,6 +18,7 @@ import {
   hasOpenRouterKey,
   languageOptions,
   listIcsFeeds,
+  icloudDrive,
   listLocalFolders,
   listProjectOverviews,
   setFilesEncrypted,
@@ -34,6 +35,7 @@ import type {
   AiProviderStatus,
   IcsFeedInfo,
   LanguageOptions,
+  ICloudDrive,
   LocalFolder,
   ProjectOverview,
 } from "../../lib/types";
@@ -115,6 +117,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
   // Folders chosen but not yet added, and what PM holds already.
   const [pending, setPending] = useState<string[]>([]);
   const [folders, setFolders] = useState<LocalFolder[]>([]);
+  const [icloud, setICloud] = useState<ICloudDrive | null>(null);
   const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
   // The page over "What should PM look after?" that links one thing: an account, or a calendar link.
   const [linking, setLinking] = useState<Service | "link" | null>(null);
@@ -145,6 +148,11 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
         setOwner(vs.is_owner !== false);
       } catch {
         /* standard setup */
+      }
+      try {
+        setICloud(await icloudDrive());
+      } catch {
+        /* it just isn't offered */
       }
       try {
         const all = await listProjectOverviews();
@@ -503,6 +511,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                 pending={pending}
                 setPending={setPending}
                 folders={folders}
+                icloud={icloud}
                 feeds={feeds}
                 signIns={signIns}
                 owner={owner}
