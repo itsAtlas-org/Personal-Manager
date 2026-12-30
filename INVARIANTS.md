@@ -1606,7 +1606,8 @@ written only from Google's reply (R3).
 
 PM changes the user's real iCloud Contacts (updates, creates and deletes, and its lists while the
 account keeps them in sync) by writing whole cards, so the path is narrower still. The DAV client has one function that changes
-anything, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb), and only
+a contact, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb; the one for events is
+I-22's), and only
 `contacts_sync/icloud_io.rs`, private to the sync, may name it; only `contacts_sync/outbound_icloud.rs`
 takes that sender. Every write is conditional: a new card only where nothing is, a change or a delete
 only of the version just read, and never `If-Match: *`. A card is changed on the text Apple has just
