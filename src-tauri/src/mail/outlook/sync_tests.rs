@@ -409,7 +409,7 @@ async fn the_first_pass_reads_every_folder_but_junk_drafts_and_deleted_mail() {
         report,
         Report {
             changed: true,
-            more: false
+            more: false..Report::default()
         }
     );
     let names: Vec<(String, Role)> = store::folder_rows(&store.conn).unwrap()[SOURCE]

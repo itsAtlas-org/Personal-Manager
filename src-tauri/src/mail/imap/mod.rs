@@ -18,6 +18,7 @@
 
 pub mod parse;
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use tokio::io::{
@@ -28,6 +29,7 @@ use tokio_rustls::client::TlsStream;
 use zeroize::Zeroizing;
 
 use crate::error::Error;
+use crate::mail::gmail::Odd;
 use crate::secret::Secret;
 use parse::{Fetched, Response, Value, Verdict};
 
@@ -47,7 +49,7 @@ const MAX_ANSWERS: usize = 48 * 1024 * 1024;
 /// How much of a message's text PM reads: the start of it, far more than anybody wrote by hand.
 pub const TEXT_LIMIT: usize = 256 * 1024;
 
-/// Why mail couldn't be read. Fixed words: nothing a server said is in them.
+/// Why mail couldn't be read. Fixed words, at most with a code of PM's own: nothing a server said is in them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailError {
     /// The server refused the sign-in.
@@ -61,6 +63,10 @@ pub enum MailError {
     /// The vault was closed or changed meanwhile.
     StoreChanged,
     Failed(&'static str),
+    /// There is no Gmail behind the Google account. Asking again won't change that.
+    NoMailbox,
+    /// Gmail gave an answer PM can't use.
+    Odd(Odd),
 }
 
 pub const DIDNT_UNDERSTAND: MailError =
@@ -71,8 +77,8 @@ pub const NO_FOLDER: MailError =
     MailError::Failed("That folder isn't in iCloud any more, so nothing was moved to it.");
 
 impl MailError {
-    pub fn words(self) -> &'static str {
-        match self {
+    pub fn words(self) -> Cow<'static, str> {
+        let words = match self {
             MailError::SignedOut => "The sign-in was refused.",
             MailError::Offline => {
                 "PM couldn't reach the mail server. Check your internet connection."
@@ -81,7 +87,13 @@ impl MailError {
             MailError::Gone => "This mail isn't in the mailbox any more.",
             MailError::StoreChanged => "The vault changed while PM was reading.",
             MailError::Failed(words) => words,
-        }
+            MailError::NoMailbox => {
+                "This Google account has no Gmail mailbox, or Gmail is switched off for it. PM has \
+                 stopped asking. Check now asks again."
+            }
+            MailError::Odd(odd) => return odd.words(),
+        };
+        words.into()
     }
 }
 
