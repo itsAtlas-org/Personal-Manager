@@ -196,6 +196,7 @@ describe("suggestions", () => {
   const calendars = [
     calendar("gcal:me@x.org:me@x.org", "gcal:me@x.org", "google", true),
     calendar("outlook:me@work.org:AAA", "outlook:me@work.org", "microsoft", true),
+    calendar("icloudcal:me@home.org:/1/h/", "icloudcal:me@home.org", "icloud"),
     // An Outlook-published feed calls itself "outlook": still a subscription (C12 critique C1-H3).
     calendar("ics:feed1", "ics:feed1", "outlook"),
     calendar("ics:feed2", "ics:feed2", "ical"),
@@ -215,6 +216,7 @@ describe("suggestions", () => {
       who("dan@work.org", "Dan"),
       who("/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP", "Legacy"),
     ]),
+    event("icloudcal:me@home.org:/1/h/", [who("ann@x.org", "Ann"), who("me@home.org", "Me")]),
     event("ics:feed1", [who("stranger@x.org", "Stranger"), who("ann@x.org", "Ann")]),
     event("ics:feed2", [who("other@x.org", "Other")]),
   ];
@@ -222,12 +224,13 @@ describe("suggestions", () => {
   it("offer everyone in the user's own accounts' calendars, once, most seen first", () => {
     const all = guestSuggestions(events, calendars, "bob@x.org");
     expect(all).toEqual([
-      // Seen three times in any case, under its commonest name; the feed's sighting not counted.
-      { email: "Ann@x.org", name: "Ann", count: 3 },
+      // Seen four times in any case, under its commonest name; the feed's sighting not counted.
+      { email: "Ann@x.org", name: "Ann", count: 4 },
       // Outlook accounts are kept; then by name.
       { email: "cat@x.org", name: "Cat", count: 1 },
       { email: "dan@work.org", name: "Dan", count: 1 },
       // The user's own accounts, named by their own entries, which don't count as sightings.
+      { email: "me@home.org", name: "Me", count: 0 },
       { email: "me@work.org", name: "Me", count: 0 },
       { email: "me@x.org", name: "Me", count: 0 },
     ]);
@@ -280,7 +283,13 @@ describe("suggestions", () => {
     ];
     // `me` is another account's here: the user's accounts come last, never counted as sightings.
     const all = guestSuggestions(theirs, [...calendars, shared], "other@y.org");
-    expect(all.map((s) => s.email)).toEqual(["boss@x.org", "eve@x.org", "me@x.org", "me@work.org"]);
+    expect(all.map((s) => s.email)).toEqual([
+      "boss@x.org",
+      "eve@x.org",
+      "me@x.org",
+      "me@home.org",
+      "me@work.org",
+    ]);
     expect(all[0]).toEqual({ email: "boss@x.org", name: "Boss", count: 2 });
     expect(all[2]).toEqual({ email: "me@x.org", name: "Me", count: 0 });
   });
@@ -308,6 +317,7 @@ describe("suggestions", () => {
       "eve@x.org",
       "boss@x.org",
       "fay@x.org",
+      "me@home.org",
       "me@work.org",
       "me@x.org",
     ]);

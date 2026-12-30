@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect } from "vitest";
-import { hourRowHeight, resolveRangeBounds, sunriseSunsetBounds } from "./calendarGeom";
+import {
+  cardHeight,
+  hourRowHeight,
+  resolveRangeBounds,
+  shortestCardMinutes,
+  sunriseSunsetBounds,
+} from "./calendarGeom";
 import {
   DAY_FALLBACK,
   FULL_BOUNDS,
@@ -109,5 +115,29 @@ describe("hourRowHeight", () => {
   it("never divides by a degenerate window", () => {
     expect(Number.isFinite(hourRowHeight(360, 0, 20))).toBe(true);
     expect(hourRowHeight(360, 0, 20)).toBe(360);
+  });
+});
+
+describe("cardHeight", () => {
+  it("is the event's own length less the gap, and never under a line of text", () => {
+    expect(cardHeight(60, 60)).toBe(57);
+    expect(cardHeight(60, 60, true)).toBe(60); // runs on into the next day: no gap
+    expect(cardHeight(10, 48)).toBe(14);
+  });
+});
+
+describe("shortestCardMinutes", () => {
+  it("asks for more minutes on shorter rows", () => {
+    expect(shortestCardMinutes(44)).toBe(15);
+    expect(shortestCardMinutes(30)).toBe(22);
+    expect(shortestCardMinutes(78)).toBe(9);
+  });
+
+  it("leaves back-to-back hours in one place even on Focus's thinnest rows", () => {
+    expect(shortestCardMinutes(12)).toBeLessThan(60);
+  });
+
+  it("asks for nothing before there are rows", () => {
+    expect(shortestCardMinutes(0)).toBe(0);
   });
 });

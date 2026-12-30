@@ -1156,3 +1156,49 @@ describe("stop", () => {
     expect(read()).toEqual(["gov-uk", "eff"]);
   });
 });
+
+describe("the headlines on Focus", () => {
+  const sent = () =>
+    pm
+      .of("focus.panel.set")
+      .map((c) => (c.args as { items: { text: string }[] }).items.map((l) => l.text));
+  const took = { "focus.panel.set": { count: 1 } };
+
+  it("are sent once what was due is read, and not before anything was chosen", async () => {
+    await open({}, took);
+    expect(sent()).toEqual([]);
+    feeds["gov-uk"] = page(rss([{ title: "A new timetable", url: "https://www.gov.uk/t" }]));
+    feeds.eff = page(rss([{ title: "A court case", url: "https://www.eff.org/c" }]));
+    store.begin({ topics: ["uk"], briefings: false });
+    await quiet();
+    expect(sent()).toEqual([["A new timetable"]]);
+    // Another source on, and off again.
+    store.setSource("eff", true);
+    await quiet();
+    expect(sent().pop()?.sort()).toEqual(["A court case", "A new timetable"]);
+    store.setSource("eff", false);
+    await quiet();
+    expect(sent().pop()).toEqual(["A new timetable"]);
+    expect(sent()).toHaveLength(3);
+  });
+
+  it("are sent again when a feed was read, so that Focus says how old they are", async () => {
+    feeds["gov-uk"] = page(rss([{ title: "A new timetable", url: "https://www.gov.uk/t" }]));
+    await open({ settings: settings(["gov-uk"]) }, took);
+    clock.advance(HOUR + 5 * MINUTE);
+    await quiet();
+    expect(sent()).toEqual([["A new timetable"], ["A new timetable"]]);
+    // A feed that can't be read says nothing about how old they are.
+    feeds["gov-uk"] = refuse("MOD-6001");
+    clock.advance(HOUR + 5 * MINUTE);
+    await quiet();
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("cost the page nothing when PM won't take them", async () => {
+    feeds["gov-uk"] = page(rss([{ title: "A new timetable", url: "https://www.gov.uk/t" }]));
+    await open({ settings: settings(["gov-uk"]) }, { "focus.panel.set": refuse("MOD-1003") });
+    expect(titles()).toEqual(["A new timetable"]);
+    expect(store.get().notice).toBeNull();
+  });
+});

@@ -55,6 +55,7 @@ import {
   sameReminders,
   type KindSwitchNote,
 } from "./reminders";
+import { replacementDescription } from "./descriptionHtml";
 import {
   copyRule,
   followStartDate,
@@ -935,14 +936,14 @@ export function switchNewKind(
  *  round 2). `note` says what the editor should say: that a list of the user's own was replaced, by
  *  the defaults or by the event's own list in Google (C13 review round 1). The defaults a switch put
  *  there going back off say nothing. Notifications the user can't change are never touched
- *  (C1-L14): the save would be refused. `outlook`: an Outlook event has no defaults to go back to, so
- *  its one notification becomes the usual one for the new kind (#1490). */
+ *  (C1-L14): the save would be refused. `noDefaults`: an Outlook or iCloud event has no defaults to go
+ *  back to, so its notifications become the usual one for the new kind (#1490, #1491). */
 export function remindersAfterKindSwitch(
   base: EditorFields,
   draft: EditorFields,
   editable: boolean,
   reset: boolean,
-  outlook = false,
+  noDefaults = false,
 ): { draft: EditorFields; note: KindSwitchNote | null; reset: boolean } {
   if (!editable) return { draft, note: null, reset: false };
   if (draft.time.kind === base.time.kind) {
@@ -956,7 +957,7 @@ export function remindersAfterKindSwitch(
     };
   }
   if (draft.reminders.use_default) return { draft, note: null, reset };
-  if (outlook) {
+  if (noDefaults) {
     const allDay = draft.time.kind === "all_day";
     const overrides = draft.reminders.overrides.length > 0 ? [newRow([], allDay)] : [];
     return {
@@ -994,6 +995,39 @@ export function fitToOutlook(draft: EditorFields): { draft: EditorFields; left: 
     }
   }
   return { draft: left.length > 0 ? next : draft, left };
+}
+
+/** `draft` as an iCloud calendar can take it (#1491): no guests, no colour or visibility, plain words
+ *  for a description, and no emailed notifications. `left` as `fitToOutlook`'s. */
+export function fitToIcloud(draft: EditorFields): { draft: EditorFields; left: string[] } {
+  const left: string[] = [];
+  const next = { ...draft };
+  if (draft.guests.length > 0) {
+    next.guests = [];
+    left.push("guests");
+  }
+  next.guest_perms = { ...GOOGLE_PERMS };
+  if (draft.colour.kind !== "calendar") {
+    next.colour = { kind: "calendar" };
+    left.push("colour");
+  }
+  if (draft.visibility !== "default") {
+    next.visibility = "default";
+    left.push("visibility");
+  }
+  const words = replacementDescription(draft.description);
+  if (!sameDescription(words, draft.description)) {
+    next.description = words;
+    left.push("the description's formatting");
+  }
+  if (!draft.reminders.use_default) {
+    const shown = draft.reminders.overrides.filter((r) => r.method === "popup");
+    if (shown.length < draft.reminders.overrides.length) {
+      next.reminders = { use_default: false, overrides: shown };
+      left.push("emailed notifications");
+    }
+  }
+  return { draft: next, left };
 }
 
 /** `next`, a draft whose time just changed from `was`'s, with its rule following the start date

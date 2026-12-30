@@ -111,6 +111,19 @@ describe("Gmail in Settings", () => {
     expect(ipc.linkGoogleMail).toHaveBeenCalledWith({ reconnect: SAM });
   });
 
+  it("turns filing on for one account, and then offers it no more", async () => {
+    await show([account()]);
+    ipc.mailOverview.mockResolvedValue([account({ can_file: true })]);
+    await press(`Turn on filing for ${SAM}`);
+    expect(ipc.linkGoogleMail).toHaveBeenCalledWith({ reconnect: SAM, filing: true });
+    expect(screen.queryByRole("button", { name: /Turn on filing/ })).toBeNull();
+  });
+
+  it("asks a signed-out account to reconnect before anything else", async () => {
+    await show([account({ needs_reconnect: true })]);
+    expect(screen.queryByRole("button", { name: /Turn on filing/ })).toBeNull();
+  });
+
   it("links to the Gmail API when it is off", async () => {
     const error = "The Gmail API isn't turned on in your Google Cloud project.";
     await show([account({ live: { reading: false, more: true, offline: false, error } })]);

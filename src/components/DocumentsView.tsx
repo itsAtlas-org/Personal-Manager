@@ -112,6 +112,7 @@ import { ImportancePicker } from "./ImportancePicker";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
 import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { sourceFolderOf, useWatching, watchItem, type WatchAsk } from "../lib/watching";
 import { editDocument, newDocument, useEditorShown } from "../lib/docEditor/shown";
 import { showLinkFailure } from "../lib/linkFailure";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
@@ -121,6 +122,7 @@ import {
   DeleteUnreachableDialog,
   deadSources,
 } from "./DeleteDocumentDialog";
+import { WatchDialog } from "./WatchDialog";
 import { OldVersionBadge } from "./DocumentVersion";
 import {
   ResetConnectorDocumentsDialog,
@@ -257,6 +259,8 @@ export function DocumentsView({ onReviewClick }: Props) {
   const [editingId, setEditingId] = useState<number | null>(null);
   // The document whose delete is being confirmed, or null (#575).
   const [deletingDoc, setDeletingDoc] = useState<Document | null>(null);
+  const watching = useWatching();
+  const [watchAsk, setWatchAsk] = useState<WatchAsk | null>(null);
   // The bulk "delete every file PM can't reach" confirmation is open (#1017).
   const [deletingDead, setDeletingDead] = useState(false);
   // The connector reset's confirmation is open (#1019), and how many it removed once it has run — the
@@ -360,6 +364,7 @@ export function DocumentsView({ onReviewClick }: Props) {
         openProject: onOpenProject,
         edit: teachVisible ? () => openEditor(doc) : undefined,
         importFully: promoting == null ? () => void promote(doc.id) : undefined,
+        watch: watchItem(doc, watching, setWatchAsk),
         askDelete: () => setDeletingDoc(doc),
       }),
       { withFallback: true },
@@ -961,6 +966,9 @@ export function DocumentsView({ onReviewClick }: Props) {
   );
   const opened = folderTree ? openFolder(folderTree, folderPath) : null;
   const tableDocuments = opened ? opened.folder.files : sortedDocuments;
+  // The open folder as its source knows it, to watch it (#1513).
+  const sourceFolder = docView === "folders" && opened ? sourceFolderOf(opened.folder.files) : null;
+  const folderWatch = watching?.watches.find((w) => w.folder && w.folder === sourceFolder);
   // The rows that stay on the page wherever the list is scrolled to: the open one, and those with a
   // panel under them.
   const rowsInUse = [readerDoc?.id, editingId, chunksFor].flatMap((id) => {
@@ -1471,11 +1479,29 @@ export function DocumentsView({ onReviewClick }: Props) {
               // The folder path and tiles are what the layout entry's "click a folder to open it, and
               // the path at the top to go back up" describes, so they carry it too.
               <div data-help="documents-view">
-                <FolderCrumbs
-                  trail={opened.trail}
-                  rootLabel={docView === "projects" ? "All projects" : "All sources"}
-                  onOpen={(depth) => setFolderPath(opened.path.slice(0, depth))}
-                />
+                <div className="flex flex-wrap items-start justify-between gap-x-3">
+                  <FolderCrumbs
+                    trail={opened.trail}
+                    rootLabel={docView === "projects" ? "All projects" : "All sources"}
+                    onOpen={(depth) => setFolderPath(opened.path.slice(0, depth))}
+                  />
+                  {watching && sourceFolder && (
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      data-help="assistant-watching"
+                      onClick={() =>
+                        setWatchAsk(
+                          folderWatch
+                            ? { stop: folderWatch }
+                            : { begin: "folder", folder: sourceFolder, name: opened.folder.name },
+                        )
+                      }
+                    >
+                      {folderWatch ? "Stop watching…" : "Watch folder…"}
+                    </Button>
+                  )}
+                </div>
                 <FolderGrid
                   folders={opened.folder.folders}
                   onOpen={(key) => setFolderPath([...opened.path, key])}
@@ -1943,6 +1969,9 @@ export function DocumentsView({ onReviewClick }: Props) {
         onRetry={doSetup}
       />
 
+      {watchAsk && (
+        <WatchDialog ask={watchAsk} on={watching?.on ?? false} onClose={() => setWatchAsk(null)} />
+      )}
       {deletingDoc && (
         <DeleteDocumentDialog
           doc={deletingDoc}

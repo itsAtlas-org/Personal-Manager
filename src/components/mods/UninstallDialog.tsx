@@ -108,6 +108,7 @@ export function UninstallDialog({
   if (leaves.filesBytes > 0) goes.push(`Its files (${formatBytes(leaves.filesBytes)})`);
   if (leaves.navTab) goes.push(`Its tab in the sidebar, “${modText(leaves.navTab)}”`);
   if (leaves.calendarOverlay) goes.push("Its calendar overlay");
+  if (leaves.focusPanel) goes.push(`Its panel on Focus, “${modText(leaves.focusPanel)}”`);
 
   function uninstall(name: string, kept: string | null) {
     const map = preview?.map != null && alsoMap;

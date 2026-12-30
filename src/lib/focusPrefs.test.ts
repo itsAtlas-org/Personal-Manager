@@ -21,6 +21,7 @@ import {
   readFocusUpcomingRange,
   resetFocusViewPrefs,
   stepFocusPanel,
+  withModPanels,
   writeFocusArrangement,
   writeFocusLayout,
   writeFocusUpcomingBounds,
@@ -157,6 +158,24 @@ describe("where the Focus panels sit", () => {
     const next = stepFocusPanel(day, "actions", "up", (id) => id !== "meetings", false);
     expect(next?.left).toEqual(["lead", "briefing", "actions", "today", "meetings"]);
     expect(stepFocusPanel(day, "lead", "up", all, false)).toBeNull();
+  });
+
+  it("gives a mod's panel a place, and keeps the one it was given", () => {
+    const news = "mod:atlas.news";
+    expect(withModPanels("day", day, [news]).left.slice(-1)).toEqual([news]);
+    expect(withModPanels("table", FOCUS_ARRANGEMENTS.table, [news]).right.slice(-1)).toEqual([
+      news,
+    ]);
+    expect(withModPanels("day", day, [])).toBe(day);
+    // Kept while its mod is away; an id no mod can have is not.
+    localStorage.setItem(
+      "pm.focus.arrangement",
+      JSON.stringify({ left: [news, "mod:Nope", "mod:"], right: ["projects", news] }),
+    );
+    const kept = readFocusArrangement("day")!;
+    expect(kept.left).toEqual(["lead", news, "briefing", "today", "meetings", "actions"]);
+    expect(kept.right).toEqual(["projects", "upcoming"]);
+    expect(withModPanels("day", kept, [news])).toBe(kept);
   });
 
   it("runs through both columns when they are stacked", () => {

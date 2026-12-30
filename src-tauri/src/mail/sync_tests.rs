@@ -34,6 +34,7 @@ fn sign_in(address: &str) -> SignIn {
     SignIn {
         address: address.into(),
         login: "sam".into(),
+        files: false,
     }
 }
 

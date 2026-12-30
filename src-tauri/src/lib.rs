@@ -78,6 +78,7 @@ mod fit;
 // populates first-class flag records, the briefing renders the active set, and a backstop
 // scheduler keeps them current. Assertion/resolution and chat grounding arrive in the following PRs.
 mod flags;
+mod focus_shown;
 mod fts_segment;
 // Upper bounds on the futures of PM's heaviest async paths, so a thread's stack holds them
 // (test-only).
@@ -94,9 +95,11 @@ mod hardware;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
+// Whether PM may change an Apple account's calendars: the user's own switch, off until they turn it on.
+mod icloud_editing;
 // Mail (#1450): the read-only mail client, PM's encrypted copy of the linked mailboxes and when it is read.
 mod mail;
-// iCloud calendars, read-only: the calendar list, PM's copy of each calendar's event files and the
+// iCloud calendars, as they are read: the calendar list, PM's copy of each calendar's event files and the
 // listing the calendar mirror is written from.
 mod calendar_icloud;
 mod ics;
@@ -2977,6 +2980,7 @@ pub fn run() {
             commands::disconnect_outlook_calendar,
             commands::enable_outlook_editing,
             commands::set_outlook_editing_paused,
+            commands::set_icloud_calendar_editing,
             commands::list_ics_feeds,
             commands::list_duplicate_feeds,
             commands::add_ics_feed,
@@ -3169,6 +3173,11 @@ pub fn run() {
             // The Mods tab (spec §1.13): what is installed, installing from a file or the catalogue
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
+            mods::focus::focus_panels,
+            commands::focus_strip,
+            commands::send_focus_line_away,
+            commands::focus_pick_task,
+            mods::focus::open_focus_line,
             mods::tab::commands::list_mods,
             mods::tab::commands::mod_icon,
             mods::tab::commands::list_catalogue,
@@ -3251,6 +3260,12 @@ pub fn run() {
             commands::choose_work_log,
             commands::read_work_log,
             commands::stop_work_log,
+            commands::watch_list,
+            commands::watch_document,
+            commands::watch_folder,
+            commands::stop_watching,
+            commands::read_watched,
+            commands::watched_entries,
             commands::set_assistant_small,
             commands::focus_talk,
             commands::ask_in_focus,

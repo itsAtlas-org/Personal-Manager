@@ -4,7 +4,7 @@
 // The calendar write path stays where it was put, and nothing that talks to a model can reach it.
 //
 // WHY. Calendar editing (#884) changes the user's Google Calendar, or their Outlook calendar
-// (#1490), under their own sign-in. Its
+// (#1490) or iCloud calendar (#1491), under their own sign-in. Its
 // commands refuse any window but the main one and the pop-out Calendar, and no model call in PM has
 // tools, but neither of those says anything about the NEXT change: a helper that imports the write
 // wrapper into the chat view, a briefing tweak that "just fixes the time" through the Rust command,
@@ -18,9 +18,11 @@
 //      where each is invoked exactly once, by its own wrapper.
 //   2. The frontend write wrappers are named only in ipc.ts, the editor's hook and tests (ESLint
 //      enforces the imports; this also sees namespace access and dynamic imports).
-//   3. `google_io` and `outlook_io`, the only code that sends a calendar write, are named only in the
-//      write commands, and `microsoft::calendar_request`, the one function that can change anything at
-//      Microsoft, only in `outlook_io`.
+//   3. `google_io`, `outlook_io` and `icloud_events`, the only code that sends a calendar write, are
+//      named only in the write commands; `microsoft::calendar_request`, the one function that can change
+//      anything at Microsoft, only in `outlook_io`; and `save_to_icloud_calendar`, the DAV client's one
+//      function that changes an event, only in `icloud_events` (the contacts fence holds every other
+//      way that client could change something).
 //   4. The write core (`calendar_write::`) is used only by the write commands, plus its data types
 //      and sync reconcile by the calendar sync.
 //   5. No module on a model path names any of it, sends an authorised Google request, or holds a
@@ -71,7 +73,16 @@ const EDIT_COMMANDS_RS = "src-tauri/src/commands/calendar_edit.rs";
 /** The write commands' own modules: what differs for each service, and their tests. */
 const EDIT_COMMANDS_DIR = "src-tauri/src/commands/calendar_edit/";
 const OUTLOOK_IO_RS = `${EDIT_COMMANDS_DIR}outlook_io.rs`;
-const MICROSOFT_RS = "src-tauri/src/microsoft.rs";
+const ICLOUD_EVENTS_RS = `${EDIT_COMMANDS_DIR}icloud_events.rs`;
+const DAV_CLIENT_RS = "src-tauri/src/dav/client.rs";
+/** The modules that send a calendar write, one for each service. */
+const SENDERS = ["google_io", "outlook_io", "icloud_events"];
+/** The one request at a service that changes a calendar: who may name it (its sender, and where it is
+ *  defined), and whose calendar it is. */
+const WRITE_REQUESTS = [
+  ["calendar_request", OUTLOOK_IO_RS, "src-tauri/src/microsoft.rs", "an Outlook calendar"],
+  ["save_to_icloud_calendar", ICLOUD_EVENTS_RS, DAV_CLIENT_RS, "an iCloud calendar"],
+];
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
 const ESLINT_CONFIG = "eslint.config.js";
@@ -101,8 +112,9 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bcalendar_edit\b/, "the calendar write commands' module"],
   [/\bCalendarEditState\b/, "the calendar editing state"],
   [/\bcalendar_write::/, "the calendar write core"],
-  [/\b(google|outlook)_io\b/, "a calendar write sender"],
+  [/\b(google_io|outlook_io|icloud_events)\b/, "a calendar write sender"],
   [/\bcalendar_request\b/, "Outlook's calendar write request"],
+  [/\bsave_to_icloud_calendar\b/, "iCloud's calendar write request"],
   [/\bCALENDAR_EDIT_SCOPE\b/, "the permission to change an Outlook calendar"],
   [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
   [/googleapis\.com\/calendar|\bCALENDAR_API\b/, "the Google Calendar API"],
@@ -137,6 +149,9 @@ const isTest = (path) => /\.test\.(ts|tsx|mjs)$/.test(path);
 /** The write commands and their own modules. */
 const onEditPath = (path) => path === EDIT_COMMANDS_RS || path.startsWith(EDIT_COMMANDS_DIR);
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+
+/** `text` with its whole-line comments blanked: a doc comment may say where the sender is. */
+const uncommented = (text) => text.replace(/^[ \t]*\/\/.*$/gm, "");
 
 /** The first match of `re` in `text`, as `path:line`, or null. */
 function where(path, text, re) {
@@ -194,21 +209,24 @@ export function scan(root) {
     }
   }
 
-  // 3. The senders are private to the write commands, and Microsoft's one write request to its sender.
-  for (const [path, text] of rust) {
+  // 3. The senders are private to the write commands, and each service's one write request to its sender.
+  for (const [path, raw] of rust) {
+    const text = uncommented(raw);
     if (!onEditPath(path)) {
-      for (const sender of ["google_io", "outlook_io"]) {
+      for (const sender of SENDERS) {
         const at = where(path, text, new RegExp(`\\b${sender}\\b`));
         if (at) problems.push(`${at} names \`${sender}\`, a calendar write sender`);
       }
     }
-    if (path === OUTLOOK_IO_RS || path === MICROSOFT_RS) continue;
-    const at = where(path, text, /\bcalendar_request\b/);
-    if (at) {
-      problems.push(
-        `${at} names \`calendar_request\`, the one request that can change an Outlook calendar, ` +
-          `which only ${OUTLOOK_IO_RS} may`,
-      );
+    for (const [request, sender, home, whose] of WRITE_REQUESTS) {
+      if (path === sender || path === home) continue;
+      const at = where(path, text, new RegExp(`\\b${request}\\b`));
+      if (at) {
+        problems.push(
+          `${at} names \`${request}\`, the one request that can change ${whose}, which only ` +
+            `${sender} may`,
+        );
+      }
     }
   }
 
@@ -267,6 +285,15 @@ export function scan(root) {
     }
   }
 
+  // A renamed request would leave its rule looking for nothing.
+  for (const [request, sender, home] of WRITE_REQUESTS) {
+    const named = new RegExp(`\\b${request}\\b`);
+    for (const path of [sender, home]) {
+      const text = rust.find(([p]) => p === path)?.[1] ?? "";
+      if (!named.test(uncommented(text))) problems.push(`${path} no longer names \`${request}\``);
+    }
+  }
+
   // The gate's own lists are the code's: what calendar_edit.rs defines, ipc.ts declares and ESLint
   // restricts. Otherwise a new or renamed command would simply fall outside every rule above.
   const sources = new Map([...rust, ...web]);
@@ -274,7 +301,7 @@ export function scan(root) {
   if (editModule === undefined) {
     problems.push(`${EDIT_COMMANDS_RS} is missing`);
   } else {
-    for (const sender of ["google_io", "outlook_io"]) {
+    for (const sender of SENDERS) {
       if (!new RegExp(`\\bmod ${sender}\\b`).test(editModule)) {
         problems.push(`${EDIT_COMMANDS_RS} no longer declares \`mod ${sender}\``);
       }
