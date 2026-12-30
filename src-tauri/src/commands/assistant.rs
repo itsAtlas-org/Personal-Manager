@@ -7,7 +7,7 @@
 use rusqlite::{params, OptionalExtension};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::assistant::{focus, orders, Switches};
+use crate::assistant::{events, focus, orders, Switches};
 use crate::calendar;
 use crate::error::{Error, Result};
 use crate::ingest;
@@ -601,7 +601,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         };
         // With the assistant off only a line about PM has an answer that another may go on from.
         let before = before_it(&conn)?.filter(|e| assistant || e.about_pm.is_some());
-        if assistant && orders::plainly_adds(&text) {
+        if assistant && (orders::plainly_adds(&text) || events::plainly_calendar(&text)) {
             return Ok(flags::FocusRoute::change(&text));
         }
         // What was asked for last may be a change, and then the line goes on from that.

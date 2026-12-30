@@ -267,6 +267,26 @@ describe("AssistantLog", () => {
     expect(screen.getByRole("button", { name: "Undo last" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("says which connected app made a milestone, and that tasks belong to it by now", async () => {
+    const made = entry(7, {
+      state: "applied",
+      said: "Example App",
+      origin: { from: "app", conversation: null, message: null },
+      change: { kind: "add_milestone", label: "Beds dug", project: "Garden", date: "2027-02-01" },
+      about: "Beds dug",
+      fields: [{ name: "due_date", from: null, to: "2027-02-01" }],
+    });
+    log.mockResolvedValue({ entries: [made], standing: 1 });
+    undo.mockResolvedValueOnce([
+      { result: "changed", id: 7, since: [{ name: "tasks", from: null, to: "2" }] },
+    ]);
+    render(<AssistantLog />);
+    expect(await screen.findByText("Added the milestone")).toBeTruthy();
+    expect(screen.getByText(/From the app “Example App”/)).toBeTruthy();
+    press(/^Undo:/);
+    expect(await screen.findByText(/Tasks that belong to it/)).toBeTruthy();
+  });
+
   it("undoes the ticked ones, and not one that was undone already", async () => {
     log.mockResolvedValue({ entries: [applied(4), undone(3), applied(2)], standing: 2 });
     render(<AssistantLog />);

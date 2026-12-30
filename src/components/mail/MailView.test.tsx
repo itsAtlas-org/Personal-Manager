@@ -193,6 +193,16 @@ describe("the inboxes", () => {
     expect(ticked(SAM)).toBe("false");
     expect(boxes().queryByRole("button", { name: /^sam@/ })).toBeNull();
     expect(boxes().getByRole("button", { name: /^studio@me/ })).toBeTruthy();
+    // Typing leaves what was asked for, also after a tick.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find an inbox or folder" }), {
+      target: { value: "stud" },
+    });
+    const found = menu.getAllByRole("menuitemcheckbox").map((x) => x.textContent);
+    expect(found.every((x) => x?.includes(WORK))).toBe(true);
+    fireEvent.click(menu.getByText(WORK));
+    await act(async () => {});
+    expect(ticked(WORK)).toBe("false");
+    expect(menu.queryByText(SAM)).toBeNull();
   });
 
   it("offer the list of entries on All inboxes, which can't be hidden itself", async () => {

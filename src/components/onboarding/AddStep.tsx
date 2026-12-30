@@ -12,7 +12,7 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 import { useId, type ReactNode } from "react";
-import type { IcsFeedInfo, LocalFolder } from "../../lib/types";
+import type { ICloudDrive, IcsFeedInfo, LocalFolder } from "../../lib/types";
 import { Button, SectionInfo } from "../ui";
 import { SetupIcon, SetupTile, type SetupIconName } from "./setupIcons";
 import { GROUPS, SERVICES, stepsLeft, type Provider, type Service } from "./signInSteps";
@@ -29,6 +29,12 @@ const MARK: Record<Provider, SetupIconName> = {
   google: "google",
   microsoft: "microsoft",
   apple: "cloud",
+};
+
+const WITHOUT_ICLOUD_DRIVE: Record<ICloudDrive["system"], string> = {
+  macos: "To add iCloud Drive, turn it on in System Settings first.",
+  windows: "To add iCloud Drive, install iCloud for Windows first.",
+  linux: "iCloud Drive can’t be read on Linux: Apple makes none for it.",
 };
 
 /** One thing to link. The whole row is the button. `line` is short: what it takes, or what it brings. */
@@ -107,6 +113,7 @@ export function AddStep({
   pending,
   setPending,
   folders,
+  icloud,
   feeds,
   signIns,
   owner,
@@ -121,6 +128,8 @@ export function AddStep({
   setPending: (next: string[]) => void;
   /** What PM already watches. */
   folders: LocalFolder[];
+  /** iCloud Drive's folder here. Null until PM has looked. */
+  icloud: ICloudDrive | null;
   feeds: IcsFeedInfo[];
   signIns: SignIns;
   /** False on a shared vault that someone else on this computer owns: only they link accounts. */
@@ -133,10 +142,10 @@ export function AddStep({
 }) {
   const { state, loaded, busy, fresh } = signIns;
 
-  async function choose() {
+  async function choose(find: () => Promise<string | null>) {
     onError(null);
     try {
-      const picked = await open({ directory: true });
+      const picked = await find();
       if (typeof picked !== "string") return;
       if (again) await onAddFolder(picked);
       else if (!pending.includes(picked)) setPending([...pending, picked]);
@@ -190,6 +199,8 @@ export function AddStep({
     );
   }
 
+  const drive = icloud?.path ?? null;
+  const driveChosen = folders.some((f) => f.icloud) || (drive !== null && pending.includes(drive));
   const noFolder = pending.length + folders.length === 0;
   const extra: Record<string, ReactNode> = {
     Calendar: (
@@ -224,7 +235,7 @@ export function AddStep({
           <Has
             key={path}
             icon="folder"
-            name="Added when you finish"
+            name={path === drive ? "iCloud Drive, added when you finish" : "Added when you finish"}
             line={
               <span className="font-mono" title={path}>
                 {path}
@@ -246,14 +257,23 @@ export function AddStep({
           name={noFolder ? "A folder" : "Another folder"}
           line="Easiest. Files stay where they are"
           label={noFolder ? "Choose a folder" : "Choose another folder"}
-          onClick={() => void choose()}
+          onClick={() => void choose(() => open({ directory: true }))}
         />
+        {drive !== null && !driveChosen && (
+          <Choice
+            icon="cloud"
+            name="iCloud Drive"
+            line="No sign-in. PM reads its folder on this computer"
+            label="Add iCloud Drive"
+            onClick={() => void choose(() => Promise.resolve(drive))}
+          />
+        )}
       </>
     ),
   };
-  const missing: Record<string, string> = {
+  const missing: Record<string, string | null> = {
     Contacts: "A contacts file can be imported in People.",
-    Files: "iCloud Drive can’t be read yet.",
+    Files: icloud && drive === null ? WITHOUT_ICLOUD_DRIVE[icloud.system] : null,
   };
 
   return (

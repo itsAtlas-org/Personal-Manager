@@ -67,7 +67,21 @@ import {
   type MutableRefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import type { CalendarOverview, GuestNotice, Notify, WriteOutcome } from "../../../lib/types";
+import type {
+  CalendarOverview,
+  CreatedEvent,
+  GuestNotice,
+  Notify,
+  PersonRow,
+  WriteOutcome,
+} from "../../../lib/types";
+import {
+  keptPart,
+  NOTHING_KEPT,
+  isKept,
+  withPerson,
+  type NewEventKept,
+} from "../../../lib/eventPeople";
 import {
   COPY_CALL_OFF_NOTE,
   NEW_EVENT_BASE,
@@ -146,6 +160,7 @@ import {
 import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
 import { useRepeatView } from "./useRepeat";
+import { NewEventPeople } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
 
 interface Props {
@@ -207,6 +222,8 @@ export interface CreateHandover {
   /** Text quick create's date field couldn't read: it stands here as the start's (Start date or
    *  First day), refusing a save until that field is given a date, as it did there. */
   badDate: string | null;
+  /** Who was picked there at an "@". */
+  kept?: NewEventKept;
   /** Quick create's Repeat row picked Custom…: the dialog opens here, over the full editor, since a
    *  modal dialog over quick create's box would fight its click-outside rule. */
   openCustom: boolean;
@@ -410,6 +427,18 @@ export function NewEventEditor({
     overviewRef.current = overview;
     hiddenRef.current = hidden;
   });
+  // Who is coming and PM's reminder: PM's own, so beside the draft (which goes to the calendar), and
+  // locked with it on what was sent.
+  const [kept, setKeptState] = useState<NewEventKept>(
+    handover?.held?.sent.kept ?? handover?.kept ?? NOTHING_KEPT,
+  );
+  const keptRef = useRef(kept);
+  const setKept = (next: NewEventKept) => {
+    keptRef.current = next;
+    setKeptState(next);
+  };
+  const addPerson = (person: PersonRow) =>
+    setKept({ ...keptRef.current, people: withPerson(keptRef.current.people, person) });
   // Whether this editor is still showing: an answer after it has gone is said as a notice instead.
   const alive = useRef(true);
   // What the backend says of the repeat at this start; until it says it can be saved, nothing saves.
@@ -513,7 +542,9 @@ export function NewEventEditor({
   }
 
   const isDirty = () =>
-    changedFields(seed, draftRef.current).length > 0 || calendarRef.current !== firstCalendar;
+    changedFields(seed, draftRef.current).length > 0 ||
+    calendarRef.current !== firstCalendar ||
+    isKept(keptRef.current);
 
   const requestClose = () => {
     if (savingRef.current || promptRef.current) return;
@@ -693,7 +724,11 @@ export function NewEventEditor({
       refocus(focused);
       return;
     }
-    const sent: CreateSent = { calendarId: calendarRef.current, draft: toNewEvent(current) };
+    const sent: CreateSent = {
+      calendarId: calendarRef.current,
+      draft: toNewEvent(current),
+      ...keptPart(keptRef.current),
+    };
     // Who it would invite, counted as the backend counts: asked before anything is sent, as
     // Google's own question is. Nobody, and it goes (the backend has the last word either way).
     const notice = guestNotice(NEW_EVENT_BASE, current, false, accountOf(sent.calendarId));
@@ -728,7 +763,7 @@ export function NewEventEditor({
     setSaving(true);
     setZonePick(null);
     setBanner(null);
-    let outcome: WriteOutcome;
+    let outcome: CreatedEvent;
     try {
       outcome = await createEvent(sent.calendarId, sent.draft, token, sent.answer ?? null);
     } catch (e) {
@@ -777,7 +812,7 @@ export function NewEventEditor({
       ++guestAskRef.current <= 1
     ) {
       setPrompt({
-        sent: { calendarId: sent.calendarId, draft: sent.draft },
+        sent: { calendarId: sent.calendarId, draft: sent.draft, ...keptPart(sent.kept) },
         fields,
         notice: outcome.guests,
         // "Again" only when an answer was given: the numbers differ from the ones answered.
@@ -790,6 +825,7 @@ export function NewEventEditor({
       // It may be in Google: show exactly what was sent, locked, for Check again.
       setHeld({ token: next, sent, fields });
       setDraft(fields);
+      setKept(sent.kept ?? NOTHING_KEPT);
       setCalendarId(sent.calendarId);
     } else {
       setHeld(null);
@@ -928,6 +964,7 @@ export function NewEventEditor({
               value={draft.summary}
               disabled={locked}
               onChange={(summary) => setDraft({ ...draft, summary })}
+              onPerson={addPerson}
             />
           </div>
 
@@ -1014,6 +1051,8 @@ export function NewEventEditor({
             />
           )}
 
+          <NewEventPeople value={kept} disabled={locked} onChange={setKept} />
+
           {/* A new event has no call yet: the row only asks for one (C18b). */}
           <MeetField
             call={null}
@@ -1037,6 +1076,7 @@ export function NewEventEditor({
             value={draft.location}
             disabled={locked}
             onChange={(location) => setDraft({ ...draft, location })}
+            onPerson={addPerson}
           />
 
           <ReminderList

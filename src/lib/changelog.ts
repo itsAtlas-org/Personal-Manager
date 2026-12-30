@@ -24,6 +24,55 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.333.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail: archive with one press. The box with an arrow in an open mail takes it out of the inbox; in Gmail it stays in All mail.",
+      "Move to inbox brings a mail back out of a folder or label. Ctrl+Z (⌘Z on a Mac) takes back what you just filed, one press after the other.",
+      "An open mail's buttons stand in one row, with small icons for Mark unread and Words only. Once a sender's pictures always show, the way back is in the ⋯ menu.",
+      "Nested folders are shown by the end of their name, and the folder list is wider, scrolls, and says where each one stands.",
+      "Right-click the empty space in Mail's column: the list of what to show now has a search at the top.",
+    ],
+  },
+  {
+    version: "3.332.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can read iCloud Drive on a Mac, and on a PC with iCloud for Windows. Press Add iCloud Drive in Settings › Connectors, under Apple (iCloud), or in setup. There is no sign-in: Apple offers other apps none for iCloud Drive, so PM reads the folder it keeps on your computer. Apple makes none for Linux, and PM says so there.",
+      "Files that are only in iCloud, and not on your computer, aren't downloaded behind your back. The folder's row in Settings says how many there are and how big they are, and a button downloads them so PM can read them.",
+      "The same goes for any folder you add from now on that OneDrive, Dropbox or another service keeps in step. Folders you already added work as before.",
+      "When macOS doesn't let PM into a folder, PM says so and where to change it, in place of a message that some files couldn't be listed.",
+    ],
+  },
+  {
+    version: "3.331.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put people on a calendar event without inviting them. Nobody is emailed, and only PM knows: they are in the event's details, and each name opens that contact.",
+      "Type @ in an event's title or location to pick a contact. The calendar gets the plain name, and in PM it is a link.",
+      "Choose Reminder in an event's details and Focus tells you ahead of time, as in Concert with Sam, in a week. It can be on the day or up to a month before, and stays until the event is over or you press Got it.",
+    ],
+  },
+  {
+    version: "3.325.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "An app you connect to PM, such as Claude Code, can add and change tasks and milestones, if you tick that for it in Settings › Connected apps. Both ticks are off until you choose them.",
+      "PM makes the change right away. The Assistant tab lists each one with the app's name, and you can undo it there however much later.",
+      "An app can't delete anything or change your calendar, and it can make 200 changes a day at most.",
+    ],
+  },
+  {
+    version: "3.323.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to move an event: “move the dentist to Friday at 10”. With the assistant on, PM shows the old and the new time, and after Move it the Calendar moves it, asks what it always asks, and has Undo.",
+      "“Add an event lunch with Sam tomorrow at 12:30” opens the Calendar's own form, filled in. Nothing is saved until you press Save there.",
+      "It works for every calendar PM may change: Google, Outlook and iCloud. Deleting an event, inviting people and changing how it repeats stay in the Calendar.",
+      "“On Tuesday”, asked for on a Tuesday, now means the next one, for tasks too.",
+    ],
+  },
+  {
     version: "3.323.0-alpha",
     date: "2026-12-30",
     highlights: [

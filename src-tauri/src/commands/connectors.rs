@@ -17,7 +17,8 @@ use crate::google;
 use crate::ingest::{self, Document};
 use crate::vault::hold::HeldFor;
 use crate::{
-    cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, secrets, AppState,
+    cloud_files, cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, secrets,
+    AppState,
 };
 
 use super::archivist::refuse_if_rebuilding;
@@ -545,6 +546,21 @@ pub fn list_local_folders(state: State<'_, AppState>) -> Result<Vec<localfolder:
     localfolder::list_folders(&state)
 }
 
+/// iCloud Drive's folder on this computer, if it has one. It is added like any other folder
+/// ([`add_local_folder`]). `command(async)`: it asks the disk.
+#[tauri::command(async)]
+pub fn icloud_drive() -> cloud_files::ICloudDrive {
+    cloud_files::icloud_drive()
+}
+
+/// Whether PM downloads a tracked folder's files that are only in the cloud, to read them. The UI
+/// follows a yes with a sync.
+#[tauri::command]
+pub fn set_local_download(state: State<'_, AppState>, key: String, download: bool) -> Result<()> {
+    let conn = state.conn()?;
+    localfolder::set_download(&conn, &key, download)
+}
+
 /// The immediate child subfolders of `rel` (root-relative, `/`-joined; `None`/empty = the folder root)
 /// inside a tracked folder — one lazy level of the local folder picker.
 #[tauri::command]
@@ -754,6 +770,16 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
     // trimmed uniformly below.
     let raw = match found {
         AtSource::Local(path) => {
+            // Opened or asked about, so it may be downloaded, whatever its folder says of the others. Before
+            // the conversion, which one slow download would hold up for every other file.
+            if cloud_files::only_in_cloud(&path) {
+                cloud_files::download(&path).await.map_err(|_| {
+                    Error::Other(
+                        "This file is only in the cloud, and couldn't be downloaded just now."
+                            .into(),
+                    )
+                })?;
+            }
             let app2 = app.clone();
             let (markdown, _title) = spawn_blocking_result("local convert", move || {
                 app2.state::<AppState>().sidecar.convert(&path)
@@ -793,6 +819,37 @@ pub(super) async fn read_if_changed(
             version,
         }),
     )
+}
+
+/// Refuse a document whose file is only in the cloud, in a folder that may not download such files: for a
+/// pass over many documents, which nobody asked to fill the disk. Opening one document doesn't ask.
+pub(super) async fn refuse_if_left_in_cloud(app: &AppHandle, doc_id: i64) -> Result<()> {
+    let place = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        match crate::locations::fetchable(&conn, doc_id)? {
+            Some(l) if l.source_id.starts_with("local:") => {
+                let may = localfolder::may_download(&conn, &l.source_id)?;
+                l.external_ref.filter(|_| !may)
+            }
+            _ => None,
+        }
+    };
+    let Some(path) = place else {
+        return Ok(());
+    };
+    let away = spawn_blocking_result("cloud file check", move || {
+        Ok(cloud_files::only_in_cloud(std::path::Path::new(&path)))
+    })
+    .await?;
+    if away {
+        return Err(Error::Other(
+            "This file is only in the cloud, so PM didn't read it again. To include it, let PM download \
+             the folder's files in Settings → Connectors, under Folders on this computer."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// [`fetch_index_only_text`] without the place: what the reader and an answer
