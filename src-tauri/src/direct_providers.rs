@@ -409,13 +409,14 @@ pub(crate) fn arm_paused(arm: &crate::llm_gateway::CloudArm) -> bool {
 /// key can't be caught by comparing with what PM already stores). Anthropic's keys are all `sk-ant-`,
 /// so its box turns away every other `sk-` key (OpenAI's project, service-account and admin keys
 /// among them) as well as `AIza`. OpenRouter's two boxes turn away `sk-ant-`, `AIza` and the three
-/// OpenAI shapes in [`OPENAI_KEY_PREFIXES`] (never `sk-or-`, which is its own). Pure.
+/// OpenAI shapes in [`OPENAI_KEY_PREFIXES`] (never `sk-or-`, which is its own). `sk_`, with an
+/// underscore, is ElevenLabs' alone, so every other box turns it away. Pure.
 pub(crate) fn looks_like_another_providers_key(p: CloudProvider, key: &str) -> bool {
     let key = key.trim();
     match p {
-        CloudProvider::Gemini => key.starts_with("sk-"),
-        // Its own begin with `sk_`.
         CloudProvider::ElevenLabs => key.starts_with("sk-") || key.starts_with("AIza"),
+        _ if key.starts_with("sk_") => true,
+        CloudProvider::Gemini => key.starts_with("sk-"),
         CloudProvider::OpenAi => {
             key.starts_with("AIza") || key.starts_with("sk-ant-") || key.starts_with("sk-or-")
         }
@@ -1357,6 +1358,26 @@ mod tests {
 
     fn opt_in(conn: &Connection) {
         set_opt_in(conn, OA, true).unwrap();
+    }
+
+    /// One character tells ElevenLabs' keys from the others': no box takes the wrong one, and each its own.
+    #[test]
+    fn an_elevenlabs_key_goes_to_elevenlabs_alone() {
+        for (p, its_own) in [
+            (CloudProvider::OpenRouter, "sk-or-v1-abcdefghijklmnop"),
+            (CloudProvider::OpenAi, "sk-proj-abcdefghijklmnop"),
+            (CloudProvider::OpenAi, "sk-abcdefghijklmnopqrstuvwx"),
+            (CloudProvider::Gemini, "AIzaSyAbcdefghijklmnopqrstuvwx"),
+            (CloudProvider::Anthropic, "sk-ant-api03-abcdefghijklmnop"),
+            (CloudProvider::ElevenLabs, "sk_abcdefghijklmnopqrstuvwx"),
+        ] {
+            assert!(!looks_like_another_providers_key(p, its_own), "{its_own}");
+            let elevenlabs = p == CloudProvider::ElevenLabs;
+            for key in ["sk_abcdefghijklmnopqrstuvwx", "  sk_abcdefghijklmnop\n"] {
+                let another = looks_like_another_providers_key(p, key);
+                assert_eq!(another, !elevenlabs, "{p:?}");
+            }
+        }
     }
 
     #[test]

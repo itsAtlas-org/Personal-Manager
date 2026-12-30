@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import { openLink } from "../../lib/linkFailure";
 import { knownTag, linkOf, misleads, propsOf } from "../../lib/mailPage";
 import type { MailNode } from "../../lib/types";
+import { cn } from "../ui";
 
 /** The pictures there are so far, by number. Read by each picture itself, so that one more doesn't draw
  *  a long mail again. */
@@ -169,7 +170,10 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
             root,
           )}
       </div>
-      <p className="sticky bottom-0 min-h-5 truncate bg-bg py-0.5 text-xs text-ink3">
+      {/* Over the page's end only while it says something: a see-through look would show an empty bar. */}
+      <p
+        className={cn("sticky bottom-0 min-h-5 truncate py-0.5 text-xs text-ink3", link && "bg-bg")}
+      >
         {link && (
           <>
             {link.odd && <strong className="text-ink">Not where it says: </strong>}

@@ -111,11 +111,13 @@ describe("the Meetings tab", () => {
   it("says whether the others in a call are heard", () => {
     showMeeting(RECORDING);
     view();
-    expect(
-      screen.getByText("PM records your microphone and what this computer plays."),
-    ).toBeTruthy();
+    // One short sound there says nothing about a call on other headphones.
+    expect(screen.getByText(/^PM records your microphone and what plays/).textContent).toContain(
+      "A call on other ones is missing.",
+    );
     act(() => showMeeting({ ...RECORDING, computer: { is: "quiet" } }));
     const quiet = screen.getByText(/This computer hasn’t played anything yet\./);
+    expect(quiet.textContent).toContain("choose the same in the call and in your sound settings.");
     expect(quiet.textContent).not.toContain("System Settings");
     act(() => showMeeting({ ...RECORDING, computer: { is: "trouble", why: "No sound server." } }));
     expect(
@@ -127,8 +129,28 @@ describe("the Meetings tab", () => {
     const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     showMeeting({ ...RECORDING, computer: { is: "quiet" } });
     view();
-    expect(screen.getByText(/Screen & System Audio Recording\./)).toBeTruthy();
+    const quiet = screen.getByText(/Screen & System Audio Recording\./);
+    // There PM hears every output.
+    expect(quiet.textContent).not.toContain("sound settings");
+    act(() => showMeeting({ ...RECORDING, computer: { is: "heard" } }));
+    expect(
+      screen.getByText("PM records your microphone and what this computer plays."),
+    ).toBeTruthy();
     platform.mockRestore();
+  });
+
+  it("says what keeps a recording going that nobody stops", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    view();
+    fireEvent.click(button("What does PM record?"));
+    expect(screen.getByText(/anything else with speech in it, counts as somebody/)).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 
   it("offers no summary without a model for it", () => {

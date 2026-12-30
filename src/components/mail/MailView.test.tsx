@@ -10,12 +10,19 @@ import type { MailAccount, MailRow, OpenedMail } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   mailOverview: vi.fn(),
+  mailLists: vi.fn(),
+  putMailWaiting: vi.fn(async () => {}),
+  makeMailTag: vi.fn(async (name: string) => ({ id: 9, name })),
+  putMailTag: vi.fn(async () => {}),
+  renameMailTag: vi.fn(async () => {}),
+  deleteMailTag: vi.fn(async () => {}),
   listMail: vi.fn(),
   openMail: vi.fn(),
   mailPage: vi.fn(async (): Promise<unknown> => null),
   mailWebPicture: vi.fn(),
   showPicturesFrom: vi.fn(),
   markMailOpened: vi.fn(),
+  saveMailFile: vi.fn(),
   syncMailNow: vi.fn(),
   syncMailIfDue: vi.fn(),
   setPref: vi.fn(),
@@ -27,6 +34,12 @@ const ipc = vi.hoisted(() => ({
   peopleGuestMatches: vi.fn(async () => []),
   mailPeople: vi.fn(async () => []),
   mailReadyToFile: vi.fn(async () => []),
+  mailTidyMoves: vi.fn(),
+  mailTidyPiles: vi.fn(async () => ({ piles: [], rest: 0 })),
+  mailTidyMails: vi.fn(async () => []),
+  moveMailPile: vi.fn(),
+  leaveMailPile: vi.fn(),
+  sayToMailMove: vi.fn(),
 }));
 const mail = vi.hoisted(() => ({ changed: () => {} }));
 vi.mock("../../lib/ipc", () => ({
@@ -63,6 +76,7 @@ const account = (address: string, first: number): MailAccount => ({
   needs_reconnect: false,
   can_file: true,
   can_send: false,
+  can_rule: false,
   live,
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
@@ -70,7 +84,9 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   source_id: `mail:${SAM}`,
   folder: "Inbox",
   labels: [],
+  tags: [],
   from: { name: "Tom Reyes", address: "tom@pier4.example" },
+  to: [],
   subject: `Subject ${id}`,
   snippet: "The room is yours.",
   received_at: "2026-12-29T08:00:00Z",
@@ -120,6 +136,8 @@ beforeEach(async () => {
   await hydrateStoredPrefs();
   ipc.setPref.mockResolvedValue(undefined);
   ipc.mailDrafts.mockResolvedValue([]);
+  ipc.mailTidyMoves.mockResolvedValue([]);
+  ipc.mailLists.mockResolvedValue({ you: 1, others: 2, newsletters: 3, tags: [], coming: false });
   ipc.syncMailIfDue.mockResolvedValue(undefined);
   ipc.syncMailNow.mockResolvedValue(undefined);
   ipc.markMailOpened.mockResolvedValue(undefined);
@@ -593,15 +611,38 @@ describe("a Gmail account", () => {
   it("names Gmail as the place for what PM can't show", async () => {
     ipc.mailOverview.mockResolvedValue([gmail()]);
     ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
-    ipc.openMail.mockResolvedValue(
-      opened(labelled, { files: [{ name: "a.pdf", size: 10 }], cut: true }),
-    );
+    ipc.openMail.mockResolvedValue(opened(labelled, { cut: true }));
     await show();
     await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 5/ })));
     const pane = screen.getByRole("region", { name: "Message" });
-    expect(pane.textContent).toContain("Open them in Gmail for now.");
     expect(pane.textContent).toContain("The rest is in Gmail.");
     expect(pane.textContent).toContain("Bills");
+  });
+
+  it("saves a file of the mail where the person says, and tells why it couldn't", async () => {
+    ipc.mailOverview.mockResolvedValue([gmail()]);
+    ipc.listMail.mockResolvedValue({ rows: [labelled], next: null });
+    const files = [
+      { name: "a.pdf", size: 10 },
+      { name: "b.png", size: 20 },
+    ];
+    ipc.openMail.mockResolvedValue(opened(labelled, { files }));
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 5/ })));
+    const its = within(screen.getByRole("region", { name: "Attached files" }));
+    const save = (name: string) =>
+      act(async () => void fireEvent.click(its.getByRole("button", { name })));
+    ipc.saveMailFile.mockResolvedValueOnce("plan b.png");
+    await save("Save b.png");
+    expect(ipc.saveMailFile).toHaveBeenCalledWith(5, 1);
+    expect(its.getByText("Saved as plan b.png")).toBeTruthy();
+    // Closing the window that asks where is no failure and saves nothing.
+    ipc.saveMailFile.mockResolvedValueOnce(null);
+    await save("Save a.pdf");
+    expect(its.getAllByText(/Saved as/)).toHaveLength(1);
+    ipc.saveMailFile.mockRejectedValueOnce("You're offline.");
+    await save("Save a.pdf");
+    expect(its.getByText("You're offline.")).toBeTruthy();
   });
 
   it("leads to the Google account when it is signed out, and to the API when that is off", async () => {
@@ -680,6 +721,7 @@ describe("writing", () => {
     state: "draft",
     said: null,
     came_from: null,
+    files: [],
     files_left: 0,
     changed_at: "2026-12-29T09:00:00Z",
     ...over,
@@ -736,5 +778,236 @@ describe("writing", () => {
     await press("Not sent (2), check 1");
     await press(/The boat/);
     expect(screen.getByText(/may have been sent. Look in Sent/)).toBeTruthy();
+  });
+});
+
+describe("the lists PM makes", () => {
+  const lists = () => within(screen.getByRole("list", { name: "Lists PM makes" }));
+
+  it("say how much is in them, and hide one by one", async () => {
+    await show();
+    expect(
+      lists()
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Waiting on you1 mails", "Waiting on others2 mails", "Newsletters3 unread"]);
+    fireEvent.click(lists().getByRole("button", { name: /^Newsletters/ }));
+    await act(async () => {});
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "newsletters" } }),
+    );
+    // Hidden while it is open: back to All inboxes.
+    fireEvent.contextMenu(lists().getByRole("button", { name: /^Newsletters/ }));
+    await press("Hide Newsletters", "menuitem");
+    expect(lists().queryByRole("button", { name: /^Newsletters/ })).toBeNull();
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+    for (const name of ["Waiting on you", "Waiting on others"]) {
+      fireEvent.contextMenu(lists().getByRole("button", { name: new RegExp(name) }));
+      await press(`Hide ${name}`, "menuitem");
+    }
+    expect(screen.queryByRole("list", { name: "Lists PM makes" })).toBeNull();
+  });
+
+  it("let go of a mail nobody waits in, and take it back", async () => {
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    // Only where the mail stands in such a list.
+    expect(screen.queryByRole("button", { name: "Not waiting" })).toBeNull();
+    fireEvent.click(lists().getByRole("button", { name: /Waiting on you/ }));
+    await act(async () => {});
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "waiting", list: "you" } }),
+    );
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    ipc.listMail.mockResolvedValue({ rows: [row(2)], next: null });
+    await press("Not waiting");
+    expect(ipc.putMailWaiting).toHaveBeenCalledWith(1, false);
+    // On to the next one.
+    expect(ipc.openMail).toHaveBeenLastCalledWith(2);
+    expect(list().queryByRole("button", { name: /Subject 1/ })).toBeNull();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    await act(async () => {});
+    expect(ipc.putMailWaiting).toHaveBeenLastCalledWith(1, true);
+    expect(screen.queryByText(/Off the list/)).toBeNull();
+  });
+
+  it("say so when nobody waits, but not while PM still finds out", async () => {
+    ipc.listMail.mockResolvedValue({ rows: [], next: null });
+    await show();
+    fireEvent.click(lists().getByRole("button", { name: /Waiting on others/ }));
+    await act(async () => {});
+    expect(screen.getByText("You wait for nobody.")).toBeTruthy();
+    ipc.mailLists.mockResolvedValue({ you: 0, others: 0, newsletters: 0, tags: [], coming: true });
+    vi.useFakeTimers();
+    mail.changed();
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    vi.useRealTimers();
+    expect(screen.getByText(/Nothing here yet/)).toBeTruthy();
+  });
+
+  it("name whom a mail of the person's own went to", async () => {
+    const to = [
+      { name: "Ann Hale", address: "ann@pier4.example" },
+      { name: "", address: "events@pier4.example" },
+    ];
+    ipc.listMail.mockResolvedValue({ rows: [row(1, { to })], next: null });
+    await show();
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(
+      "To Ann Hale, events@pier4.example",
+    );
+  });
+});
+
+describe("tags", () => {
+  // The panel watches its own size, which jsdom can't.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const boat = { id: 5, name: "Boat" };
+  const bills = { id: 6, name: "Bills" };
+  const withTags = (...tags: (typeof boat)[]) =>
+    ipc.mailLists.mockResolvedValue({
+      you: 0,
+      others: 0,
+      newsletters: 0,
+      tags: tags.map((t) => ({ ...t, mails: 2, unread: 1 })),
+      coming: false,
+    });
+  const column = () => within(screen.getByRole("list", { name: "Tags" }));
+  const openFirst = () =>
+    act(async () => void fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+
+  it("go on a mail and off again, and new ones are made while typing", async () => {
+    withTags(bills, boat);
+    ipc.listMail.mockResolvedValue({ rows: [row(1, { tags: [boat] })], next: null });
+    ipc.openMail.mockResolvedValue(opened(row(1, { tags: [boat] })));
+    await show();
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain("Tags: Boat");
+    await openFirst();
+    await press("Tags");
+    const field = screen.getByRole("combobox", { name: "Find or name a tag" });
+    const option = (name: string) => screen.getByRole("option", { name });
+    expect(option("Boat").getAttribute("aria-checked")).toBe("true");
+    expect(option("Bills").getAttribute("aria-checked")).toBe("false");
+    fireEvent.change(field, { target: { value: "bi" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 6, true);
+    // The panel stays for the next one.
+    expect(option("Bills").getAttribute("aria-checked")).toBe("true");
+    fireEvent.change(field, { target: { value: "Winter" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(ipc.makeMailTag).toHaveBeenCalledWith("Winter");
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 9, true);
+    await press("Take the tag Boat off");
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 5, false);
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(
+      "Tags: Bills, Winter",
+    );
+  });
+
+  it("are back as they were when PM can't keep the change", async () => {
+    withTags(boat);
+    ipc.openMail.mockResolvedValue(opened(row(1, { tags: [boat] })));
+    await show();
+    await openFirst();
+    ipc.putMailTag.mockRejectedValueOnce("The vault is locked.");
+    await press("Take the tag Boat off");
+    expect(screen.getByText("The vault is locked.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take the tag Boat off" })).toBeTruthy();
+  });
+
+  it("stand in the first column, where one is opened, renamed and deleted", async () => {
+    withTags(bills, boat);
+    await show();
+    fireEvent.click(column().getByRole("button", { name: /^Boat/ }));
+    await act(async () => {});
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "tag", id: 5 } }),
+    );
+    fireEvent.contextMenu(column().getByRole("button", { name: /^Boat/ }));
+    await press("Rename", "menuitem");
+    const field = screen.getByRole("textbox", { name: "New name for Boat" });
+    fireEvent.change(field, { target: { value: "Ship" } });
+    withTags(bills, { id: 5, name: "Ship" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(ipc.renameMailTag).toHaveBeenCalledExactlyOnceWith(5, "Ship");
+    fireEvent.contextMenu(column().getByRole("button", { name: /^Ship/ }));
+    await press("Delete the tag…", "menuitem");
+    expect(ipc.deleteMailTag).not.toHaveBeenCalled();
+    withTags(bills);
+    await press("Delete the tag");
+    expect(ipc.deleteMailTag).toHaveBeenCalledWith(5);
+    // It was open: back to All inboxes.
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+  });
+
+  it("aren't there before the first one, nor when hidden", async () => {
+    withTags();
+    const view = await show();
+    expect(screen.queryByRole("list", { name: "Tags" })).toBeNull();
+    view.unmount();
+    withTags(boat);
+    await show();
+    fireEvent.contextMenu(column().getByRole("button", { name: /^Boat/ }));
+    await press("Hide Boat (tag)", "menuitem");
+    expect(screen.queryByRole("list", { name: "Tags" })).toBeNull();
+  });
+});
+
+describe("tidying up a large inbox", () => {
+  const move = {
+    id: 5,
+    source_id: `mail:${SAM}`,
+    who: "at:shop.example",
+    name: "Corner Shop",
+    folder: 2,
+    state: "moving",
+    mails: 480,
+    moved: 120,
+    to_go: 360,
+    trouble: null,
+  };
+
+  it("is offered where PM may file, and says over the list how far it is", async () => {
+    await show();
+    await press("Tidy up");
+    expect(ipc.mailTidyPiles).toHaveBeenCalledWith(`mail:${SAM}`, 14);
+    await press("Close");
+    expect(screen.queryByRole("progressbar", { name: "Tidying up" })).toBeNull();
+    ipc.mailTidyMoves.mockResolvedValue([move]);
+    ipc.mailOverview.mockResolvedValue([account(SAM, 1), account(WORK, 11)]);
+    act(() => mail.changed());
+    const words = "Corner Shop: 120 of 480 moved to Travel";
+    const bar = await screen.findByRole("progressbar", { name: "Tidying up" });
+    expect(bar.getAttribute("aria-valuetext")).toBe(words);
+    await press(words);
+    expect(screen.getByRole("dialog", { name: "Tidy up" })).toBeTruthy();
+    cleanup();
+    ipc.mailOverview.mockResolvedValue([{ ...account(SAM, 1), can_file: false }]);
+    await show();
+    expect(screen.queryByRole("button", { name: "Tidy up" })).toBeNull();
+  });
+
+  it("hands a finished move on to a new rule", async () => {
+    ipc.mailTidyMoves.mockResolvedValue([{ ...move, state: "done", moved: 480, to_go: 0 }]);
+    await show();
+    await press("Tidy up");
+    await press("Do this with new mail too");
+    const rule = within(screen.getByRole("dialog", { name: "New rule" }));
+    expect(rule.getByRole<HTMLInputElement>("textbox", { name: "From" }).value).toBe(
+      "shop.example",
+    );
+    expect(rule.getByRole("button", { name: /Travel/ })).toBeTruthy();
   });
 });

@@ -2,7 +2,7 @@
   "id": "atlas.voice",
   "name": "Voice",
   "description": "Speak instead of typing: a microphone on PM's text boxes. The words are worked out on your computer unless you choose otherwise.",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "apiVersion": { "min": "1.7", "target": "1.7" },
   "publisher": {
     "tier": "first",
@@ -20,6 +20,11 @@
         "id": "voice-speak",
         "title": "Speak instead of typing",
         "body": "Click into a text box and a small microphone appears at its end. Press it, or Ctrl+Shift+D (Cmd+Shift+D on a Mac), and speak. The words go in where the cursor is. Press again to stop, or hold the shortcut and let go when you are done.\nPM shows \"Listening\" beside the box for as long as the microphone is open. Escape and Enter stop it too, and typing or clicking somewhere else ends it at once. After a minute without a word it stops by itself.\nThe Pinboard's notes, lists and titles have the microphone too, once you say yes to its update.\nNothing is sent for you: read the words, then press Enter or the button as you always do."
+      },
+      {
+        "id": "voice-tidy",
+        "title": "Without the ums",
+        "body": "PM can tidy up what you said: no \"um\"s, no words said twice, proper punctuation and mended sentences, with the same meaning. Turn it on in Settings > Voice. The Background model you chose in PM does it once you stop speaking. If that model is in the cloud, your words go there, and the switch says so.\nA moment after your words, the tidy text takes their place. Press \"Back to what I said\" to undo that. If you type on before it is ready, your words stay as you said them."
       },
       {
         "id": "voice-model",

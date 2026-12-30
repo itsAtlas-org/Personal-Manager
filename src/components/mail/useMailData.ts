@@ -6,9 +6,9 @@
 // stands under another folder's name.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listMail, mailOverview, onMailChanged, syncMailIfDue } from "../../lib/ipc";
+import { listMail, mailLists, mailOverview, onMailChanged, syncMailIfDue } from "../../lib/ipc";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
-import type { MailAccount, MailAfter, MailRow, MailScope } from "../../lib/types";
+import type { MailAccount, MailAfter, MailLists, MailRow, MailScope } from "../../lib/types";
 
 /** How long after a notice before PM's copy is read again: a sync sends many. */
 const REFRESH_DELAY_MS = 300;
@@ -22,6 +22,7 @@ export interface MailWanted {
 export function useMailData(wanted: MailWanted) {
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [lists, setLists] = useState<MailLists | null>(null);
   // `of` is the question these rows answer: until it is the one asked, the list is still loading.
   const [list, setList] = useState<{ rows: MailRow[]; next: MailAfter | null; of: string } | null>(
     null,
@@ -39,6 +40,8 @@ export function useMailData(wanted: MailWanted) {
     } catch (e) {
       setAccountsError(String(e));
     }
+    // Only numbers beside three names: without them the tab is whole.
+    await mailLists().then(setLists, () => {});
   }, []);
 
   /** Read `pages` pages from the newest, or one more under what is there. */
@@ -113,6 +116,7 @@ export function useMailData(wanted: MailWanted) {
   return {
     accounts,
     accountsError,
+    lists,
     rows: current?.rows ?? null,
     more: current?.next != null,
     listError,
@@ -125,9 +129,13 @@ export function useMailData(wanted: MailWanted) {
     /** Read again what is on screen, as far down as it goes. */
     reload: () => Promise.all([reloadAccounts(), read(asked.current.pages)]),
     /** Show a change to a row at once; the next read has it too. */
-    patchRow: (id: number, change: Partial<MailRow>) =>
-      setList(
-        (l) => l && { ...l, rows: l.rows.map((r) => (r.id === id ? { ...r, ...change } : r)) },
-      ),
+    patchRow: (id: number, change: Partial<MailRow> | ((row: MailRow) => Partial<MailRow>)) =>
+      setList((l) => {
+        const changed = (r: MailRow) => ({
+          ...r,
+          ...(typeof change === "function" ? change(r) : change),
+        });
+        return l && { ...l, rows: l.rows.map((r) => (r.id === id ? changed(r) : r)) };
+      }),
   };
 }

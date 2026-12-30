@@ -2183,6 +2183,12 @@ impl SidecarManager {
         )
     }
 
+    /// Editing a connected document (`crate::connected_edit`): `method` is `edit_open`, `edit_save` or
+    /// `edit_check` (`sidecar/pm_edit*.py`), and a Word file is `params.path`. Nothing is written here.
+    pub fn edit(&self, method: &'static str, params: Value) -> Result<Value> {
+        self.request(method, params)
+    }
+
     /// Whether the OPTIONAL photo-OCR component is installed in this venv at the pinned versions.
     /// Cheap (a marker read) so the ingest path can check it per photo to decide whether to request
     /// OCR, and so Settings can show the install/remove state.

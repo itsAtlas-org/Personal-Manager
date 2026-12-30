@@ -25,6 +25,8 @@ pub struct Letter {
     pub html: Option<String>,
     /// The pictures sent for the page: the name of each, and the bytes.
     pub pictures: Vec<(&'static str, Vec<u8>)>,
+    /// The files that came with a mail that has a page.
+    pub files: Vec<(&'static str, Vec<u8>)>,
 }
 
 impl Letter {
@@ -39,6 +41,7 @@ impl Letter {
             text: text.into(),
             html: None,
             pictures: Vec::new(),
+            files: Vec::new(),
         }
     }
 }
@@ -298,6 +301,7 @@ impl Mailbox {
                     text: text.into(),
                     html: None,
                     pictures: Vec::new(),
+                    files: Vec::new(),
                 });
                 *self.changed.lock().unwrap() = Some(all);
             } else if let Some(id) = said.strip_prefix("UID SEARCH HEADER MESSAGE-ID ") {
@@ -391,6 +395,7 @@ fn answer(out: &mut Vec<u8>, l: &Letter, asked: &str) {
     let letters: Vec<String> = l
         .pictures
         .iter()
+        .chain(&l.files)
         .map(|(_, bytes)| {
             let all = base64::engine::general_purpose::STANDARD.encode(bytes);
             let (a, b) = all.split_at(all.len() / 2);
@@ -425,9 +430,20 @@ fn answer(out: &mut Vec<u8>, l: &Letter, asked: &str) {
                 )
             })
             .collect();
+        let files: String = l
+            .files
+            .iter()
+            .zip(&letters[l.pictures.len()..])
+            .map(|((name, _), data)| {
+                format!(
+                    "(\"APPLICATION\" \"PDF\" NIL NIL NIL \"BASE64\" {} NIL (\"ATTACHMENT\" (\"FILENAME\" \"{name}\")) NIL NIL)",
+                    data.len()
+                )
+            })
+            .collect();
         let shape = match &l.html {
             Some(html) => format!(
-                "({}{}{pictures} \"ALTERNATIVE\")",
+                "({}{}{pictures}{files} \"ALTERNATIVE\")",
                 leaf("PLAIN", &l.text),
                 leaf("HTML", html)
             ),
@@ -452,12 +468,19 @@ fn answer(out: &mut Vec<u8>, l: &Letter, asked: &str) {
     } else {
         ("BODY[1]<0>".to_string(), l.text.as_str())
     };
-    out.extend(
-        format!(
-            "* 1 FETCH (UID {} {item} {{{}}}\r\n{literal})\r\n",
-            l.uid,
-            literal.len()
-        )
-        .bytes(),
-    );
+    // The piece that was asked for: `]<from.most>`.
+    let piece = asked
+        .split_once("]<")
+        .and_then(|(_, p)| p.split_once('>')?.0.split_once('.'));
+    let bytes = literal.as_bytes();
+    let bytes = match piece {
+        Some((from, most)) => {
+            let from = from.parse::<usize>().unwrap().min(bytes.len());
+            &bytes[from..bytes.len().min(from + most.parse::<usize>().unwrap())]
+        }
+        None => bytes,
+    };
+    out.extend(format!("* 1 FETCH (UID {} {item} {{{}}}\r\n", l.uid, bytes.len()).bytes());
+    out.extend(bytes);
+    out.extend(b")\r\n");
 }

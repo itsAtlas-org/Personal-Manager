@@ -580,6 +580,8 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
         }
         Credentials::Keep => {}
     }
+    // The yes to changing its files goes with the account, whatever Google goes on granting.
+    crate::connected_edit::set_allowed(conn, &account_token_key(email), false)?;
     // Through the places, never the document's own column: a file PM can still reach somewhere else
     // stays reachable, and the account coming back finds these unreachable and clears them.
     crate::locations::set_source_state(

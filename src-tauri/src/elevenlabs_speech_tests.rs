@@ -15,7 +15,7 @@ fn ready() -> Vec<Value> {
 }
 
 async fn listen_at(url: &str, language: Option<&str>) -> Result<Line> {
-    let call = call_at(&reqwest::Client::new(), url, KEY, language);
+    let call = call_at(&line::HTTP, url, KEY, language);
     Line::open_with(&LIVE, call, language).await
 }
 
@@ -42,6 +42,27 @@ async fn a_recording_goes_as_a_form_and_its_words_come_back_priced() {
         "filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFsound\r\n--",
     ] {
         assert!(asked.contains(part), "{part:?} in {asked}");
+    }
+}
+
+/// The key is in a header of ElevenLabs' own, which would go along to another host. Neither a recording nor a
+/// line, which the key check opens too, goes where a redirect points.
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    for live in [false, true] {
+        let (elsewhere, reached) = once(http("200 OK", r#"{"text":"Hi."}"#));
+        let there = format!("307 Temporary Redirect\r\nlocation: {elsewhere}");
+        let (url, asked) = once(http(&there, ""));
+        let e = if live {
+            listen_at(&url, None).await.err()
+        } else {
+            transcribe_at(&url, KEY, b"RIFF", 1.0, None).await.err()
+        };
+        assert!(e.is_some());
+        let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
+        assert!(asked.contains(KEY), "{asked}");
+        let a_moment = std::time::Duration::from_millis(500);
+        assert!(reached.recv_timeout(a_moment).is_err(), "live: {live}");
     }
 }
 
@@ -173,7 +194,7 @@ async fn a_failure_on_the_line_ends_it_in_words() {
         let kind = if said["commit"] == true {
             "quota_exceeded"
         } else {
-            "commit_throttled"
+            "input_error"
         };
         vec![json!({ "message_type": kind, "error": "no" })]
     })

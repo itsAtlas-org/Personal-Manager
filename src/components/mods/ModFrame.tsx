@@ -200,7 +200,7 @@ interface Live {
 
 /** A new session's live state. Its events post to its port through [`reply`], which does nothing
  *  once the session has ended. */
-function newLive(session: string): Live {
+function newLive(session: string, frame: () => Element | null): Live {
   const live: Live = {
     session,
     loads: 0,
@@ -210,7 +210,7 @@ function newLive(session: string): Live {
     over: false,
     flood: new FloodGate(performance.now()),
     events: new EventPump((event) => reply(live, event)),
-    voice: new FrameVoice(session),
+    voice: new FrameVoice(session, frame),
   };
   return live;
 }
@@ -233,6 +233,7 @@ function endSession(live: Live) {
   live.ended = true;
   live.port?.close();
   live.port = null;
+  live.voice.close();
   closeQuietly(live.session);
 }
 
@@ -694,6 +695,7 @@ function SealedFrame({
         // A question about a call of a session that is over has nothing left to decide.
         dropQuestions();
       }
+      if (name === "lifecycle.suspend") mine.voice.goes();
       if (name === "session.closed") onClosedRef.current?.(closeReason(event?.payload));
     }).then(
       (opened) => {
@@ -701,7 +703,7 @@ function SealedFrame({
           closeQuietly(opened.session);
           return;
         }
-        mine = newLive(opened.session);
+        mine = newLive(opened.session, () => frameRef.current);
         liveRef.current = mine;
         setPhase({ kind: "open", session: opened.session, entryUrl: opened.entryUrl });
       },
@@ -862,6 +864,18 @@ function SealedFrame({
     }
     onHeldTaken?.(held);
   }, [held, connected, onHeldTaken]);
+
+  // PM listens for a text box in the frame, and the user went on in PM around it: the frame hears nothing of
+  // that. The keyboard going into the frame isn't it.
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: Event) => {
+      if (e.target !== frameRef.current) liveRef.current?.voice.leftFrame();
+    };
+    const names = ["pointerdown", "keydown", "focusin"] as const;
+    names.forEach((name) => window.addEventListener(name, outside, true));
+    return () => names.forEach((name) => window.removeEventListener(name, outside, true));
+  }, [open]);
 
   const onLoad = () => {
     const live = liveRef.current;

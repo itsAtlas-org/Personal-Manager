@@ -435,8 +435,10 @@ pub fn wav_head(samples: usize) -> Vec<u8> {
 
 /// A passage ends at a pause this long, in seconds: as the model on this computer does it.
 const PASSAGE_ENDS: f64 = 1.2;
-/// A passage without a pause ends after this many samples all the same.
-const LONGEST: usize = 60 * SAMPLE_RATE;
+/// A passage without a pause ends all the same once it lasts as long as [`Protocol::longest`]: at the next gap
+/// this long, in seconds, so that no word is cut in two, or after this many samples more without one.
+const GAP: f64 = 0.2;
+const NO_GAP: usize = 5 * SAMPLE_RATE;
 /// Less than this is too little to be a passage: ElevenLabs wants three tenths of a second, OpenAI one.
 const SHORTEST: usize = 3 * SAMPLE_RATE / 10;
 /// How long the last words may take once the microphone is closed.
@@ -634,8 +636,11 @@ impl Listener for Live {
         }
         self.passage += sound.len();
         self.all += sound.len();
-        let pause = self.pauses.spoken() && self.pauses.quiet_for() >= PASSAGE_ENDS;
-        if pause || self.passage >= LONGEST {
+        let quiet = self.pauses.quiet_for();
+        let pause = self.pauses.spoken() && quiet >= PASSAGE_ENDS;
+        let longest = self.line.protocol.longest * SAMPLE_RATE;
+        let gap = self.passage >= longest && quiet >= GAP;
+        if pause || gap || self.passage >= longest + NO_GAP {
             self.close_passage()?;
         }
         self.take_news()?;

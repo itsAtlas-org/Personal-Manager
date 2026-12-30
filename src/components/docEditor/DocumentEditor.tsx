@@ -9,6 +9,7 @@
 // come through `leave`. The question itself is UnsavedQuestion's, which a quit asks too.
 
 import {
+  type CSSProperties,
   type RefObject,
   useCallback,
   useEffect,
@@ -55,9 +56,11 @@ import {
   editorHoldsText,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
+import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";
 import { LinkPanel } from "../calendar/edit/LinkPanel";
+import { ZoomControl } from "../ZoomControl";
 import { Button, Callout, ConfirmDialog, IconButton, Toggle, VisuallyHidden } from "../ui";
 import { DocumentFacts, DocumentTitle } from "./DocumentFacts";
 import { EngineNote } from "./EngineNote";
@@ -110,6 +113,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
    *  words twice ("Ticked", down a checklist) are another element, and said twice. */
   const [said, setSaid] = useState({ text: "", n: 0 });
   const say = useCallback((text: string) => setSaid(({ n }) => ({ text, n: n + 1 })), []);
+  const zoom = useDocZoom(session);
   const [savingAs, setSavingAs] = useState(false);
   const [reloading, setReloading] = useState(false);
   /** "Discard changes?" is up (UnsavedQuestion). */
@@ -370,7 +374,10 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           <DocumentFacts session={session} cursor={cursor} />
         </div>
         <div className="flex shrink-0 items-center gap-2" data-help="document-editor-markdown">
-          {!session.elsewhere && (
+          <div className="mr-2" data-help="document-editor-zoom">
+            <ZoomControl zoom={zoom.zoom} setZoom={zoom.setZoom} />
+          </div>
+          {!session.elsewhere && !session.onlyText && (
             <>
               <span id={`${titleId}-md`} className="text-sm text-ink3">
                 Markdown
@@ -401,14 +408,19 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       {/* The text takes what is left and scrolls. In a window too small for that this scrolls instead,
           with room kept for the text, so the title and Save are always in view. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {session.plainOnly && (
+        {(session.plainOnly ?? session.note) && (
           <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink3">
-            {session.plainOnly}
+            {session.plainOnly ?? session.note}
           </p>
         )}
 
         {rich ? (
-          <div className="min-h-40 flex-1 overflow-auto" data-help="document-editor">
+          <div
+            ref={zoom.scroller}
+            className="min-h-40 flex-1 overflow-auto"
+            style={{ "--pm-zoom": zoom.zoom } as CSSProperties}
+            data-help="document-editor"
+          >
             <RichDocEditor
               ref={editor}
               session={session}
@@ -420,14 +432,15 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             />
           </div>
         ) : (
-          <div className="flex min-h-40 flex-1 p-3" data-help="document-editor">
+          <div ref={zoom.scroller} className="flex min-h-40 flex-1 p-3" data-help="document-editor">
             <PlainDocEditor
               ref={plain}
               session={session}
-              label={`${title}, as Markdown`}
+              label={session.onlyText ? title : `${title}, as Markdown`}
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={toggleLink}
+              zoom={zoom.zoom}
               found={spots.length ? { text: shownPlain, spots, now: nth - 1 } : null}
               onSelect={(from, to) =>
                 setCursor((was) => (was.from === from && was.to === to ? was : { from, to }))
@@ -469,6 +482,20 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                       onClick={() => (session.dirty() ? setReloading(true) : void session.reload())}
                     >
                       Reload…
+                    </Button>
+                  )}
+                  {warning.kind === "refused" && warning.because === "looks_different" && (
+                    <Button variant="secondary" size="xs" onClick={() => void session.save(true)}>
+                      Save anyway
+                    </Button>
+                  )}
+                  {warning.kind === "refused" && warning.because === "needs_permission" && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => void session.allowAndSave()}
+                    >
+                      Ask, then save
                     </Button>
                   )}
                   {warning.kind === "misread" && (
@@ -563,6 +590,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         <div className="min-w-0 flex-1 basis-80">
           <EditorToolbar
             ref={toolbar}
+            onlyText={session.onlyText}
             now={now}
             linking={linking}
             finding={search != null}

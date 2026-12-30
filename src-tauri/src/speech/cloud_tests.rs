@@ -3,10 +3,10 @@
 
 //! What is sent, when, and what is made of the answers, with a made-up company in place of a real one.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::*;
 
@@ -374,4 +374,82 @@ fn a_whole_dictation_over_a_line() {
     let told: Vec<_> = told.try_iter().collect();
     assert_eq!(told.iter().filter(|t| t["commit"] == true).count(), 2);
     assert_eq!(told.len(), 37, "35 tenths of a second and two ends");
+}
+
+/// After how many tenths of a second each passage was closed.
+fn ends(protocol: &'static Protocol, sound: &[i16]) -> Vec<usize> {
+    let (line, mut sent) = Line::to_nobody(protocol);
+    let mut live = Live::on(line, Arc::new(|_| {}));
+    let close = (protocol.close)().to_string();
+    let mut ends = Vec::new();
+    for (tenth, piece) in sound.chunks(SAMPLE_RATE / 10).enumerate() {
+        live.hear(piece).unwrap();
+        while let Ok(said) = sent.try_recv() {
+            if said == close {
+                ends.push(tenth + 1);
+            }
+        }
+    }
+    ends
+}
+
+/// Somebody who talks on is cut before the company does it by itself, and between two words if it can be.
+#[test]
+fn a_passage_without_a_pause_ends_at_a_gap_or_all_the_same() {
+    let elevenlabs = &elevenlabs_speech::LIVE;
+    assert_eq!(ends(elevenlabs, &talk(70.0)), [300, 600]);
+    assert_eq!(ends(&openai_speech::LIVE, &talk(70.0)), [650]);
+    // A gap is no reason to stop before that.
+    let gap = quiet(0.5);
+    let sound = [talk(10.0), gap.clone(), talk(15.5), gap, talk(10.0)].concat();
+    assert_eq!(ends(elevenlabs, &sound), [262]);
+}
+
+/// A line to a made-up ElevenLabs, which gives the first passage's end the first of `answers`, and so on.
+fn elevenlabs(answers: [Vec<Value>; 2]) -> Live {
+    let ended = AtomicUsize::new(0);
+    let (url, _) = tauri::async_runtime::block_on(super::super::made_up::line(
+        vec![json!({ "message_type": "session_started" })],
+        move |said| {
+            if said["commit"] != true {
+                return vec![];
+            }
+            let nth = ended.fetch_add(1, Ordering::SeqCst);
+            answers.get(nth).cloned().unwrap_or_default()
+        },
+    ));
+    let call = reqwest::Client::new().get(url);
+    let line = Line::open_with(&elevenlabs_speech::LIVE, call, None);
+    let line = tauri::async_runtime::block_on(line).unwrap();
+    Live::on(line, Arc::new(|_| {}))
+}
+
+/// ElevenLabs hangs up over a passage with too little in it to be one. In the middle that ends it. At the end
+/// every word is there, and nothing went wrong.
+#[test]
+fn a_line_that_ends_over_an_empty_passage_has_lost_nothing() {
+    let words = json!({ "message_type": "committed_transcript", "text": "Call the bank." });
+    let too_short = json!({ "message_type": "commit_throttled", "error": "too short" });
+    let hangs_up = vec![too_short, Value::Null];
+    let said = [talk(1.0), quiet(2.0)].concat();
+
+    let mut live = elevenlabs([vec![words], hangs_up.clone()]);
+    let mut done = Vec::new();
+    for piece in said.chunks(SAMPLE_RATE / 10) {
+        done.append(&mut live.hear(piece).unwrap().done);
+    }
+    done.append(&mut live.finish().unwrap().done);
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0].text, "Call the bank.");
+
+    let mut live = elevenlabs([hangs_up, vec![]]);
+    let why = said
+        .chunks(SAMPLE_RATE / 10)
+        .chain(std::iter::repeat_n(&said[..1], 1000))
+        .find_map(|piece| {
+            std::thread::sleep(Duration::from_millis(5));
+            live.hear(piece).err()
+        });
+    let why = why.expect("the line is over").to_string();
+    assert!(why.contains("broke off"), "{why}");
 }

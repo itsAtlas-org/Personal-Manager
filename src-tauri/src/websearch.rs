@@ -871,13 +871,14 @@ fn cut(text: &str, max: usize) -> String {
 }
 
 /// Whether a pasted key is the right shape to keep: 20 to 300 visible ASCII characters, and not one
-/// that is plainly another company's (`sk-` is OpenAI's, OpenRouter's and Anthropic's, `AIza` Google's),
-/// which would hand that key to Brave. No prefix is required: Brave documents none. PURE.
+/// that is plainly another company's (`sk-` is OpenAI's, OpenRouter's and Anthropic's, `sk_` ElevenLabs',
+/// `AIza` Google's), which would hand that key to Brave. No prefix is required: Brave documents none. PURE.
 pub(crate) fn well_formed(key: &str) -> bool {
     let key = key.trim();
     (20..=300).contains(&key.len())
         && key.chars().all(|c| c.is_ascii_graphic())
         && !key.starts_with("sk-")
+        && !key.starts_with("sk_")
         && !key.starts_with("AIza")
 }
 

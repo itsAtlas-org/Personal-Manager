@@ -7,7 +7,7 @@
 
 import { lazy, Suspense, useId, useRef } from "react";
 
-import { closeEditor, useEditorShown } from "../../lib/docEditor/shown";
+import { allowEditing, closeEditor, providerOf, useEditorShown } from "../../lib/docEditor/shown";
 import { useReader } from "../../lib/reader";
 import { Button, Callout, Modal } from "../ui";
 
@@ -22,14 +22,15 @@ export function DocumentEditorHost() {
   // What Escape and a press outside do while the editor is up: it may have something to ask.
   const close = useRef<(() => void) | null>(null);
   if (shown.state === "closed") return null;
+  const small = shown.state === "failed" || shown.state === "asking";
 
-  const waiting = (title: string) => (
+  const waiting = (title: string, what = "Opening…") => (
     <div className="p-5">
       <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
         {title}
       </h1>
       <p role="status" className="mt-2 text-sm text-ink3">
-        Opening…
+        {what}
       </p>
     </div>
   );
@@ -40,12 +41,32 @@ export function DocumentEditorHost() {
       onClose={() => (close.current ?? closeEditor)()}
       labelledBy={titleId}
       widthClassName="max-w-5xl"
-      heightClassName={shown.state === "failed" ? undefined : "h-full"}
+      heightClassName={small ? undefined : "h-full"}
       overflowClassName="overflow-hidden"
       className="flex flex-col"
     >
       {shown.state === "opening" ? (
-        waiting(shown.title)
+        waiting(shown.title, shown.waiting)
+      ) : shown.state === "asking" ? (
+        <div className="p-5">
+          <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
+            {shown.title}
+          </h1>
+          <p className="mt-2 max-w-prose text-sm text-ink2">
+            PM can only read your files in{" "}
+            {shown.home === "one_drive" ? "OneDrive" : "Google Drive"} so far. To edit them here,{" "}
+            {providerOf(shown.home)} has to let PM change them too. It asks once for this account,
+            and its page speaks of all your files. PM changes a file only when you press Save on it.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="tertiary" onClick={closeEditor}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={() => void allowEditing()}>
+              Ask {providerOf(shown.home)}
+            </Button>
+          </div>
+        </div>
       ) : shown.state === "failed" ? (
         <div className="p-5">
           <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">

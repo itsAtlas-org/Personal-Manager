@@ -11,7 +11,7 @@
 //!
 //! - **Always out:** `mod_secrets` (the user's typed credentials; they re-enter them after a
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
-//!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`: other people's letters, and
+//!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
 //!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
@@ -595,7 +595,10 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mail_messages) + (SELECT count(*) FROM mail_folders) \
          + (SELECT count(*) FROM mail_filings) + (SELECT count(*) FROM mail_labels) \
-         + (SELECT count(*) FROM mail_drafts) \
+         + (SELECT count(*) FROM mail_drafts) + (SELECT count(*) FROM mail_draft_files) + (SELECT count(*) FROM mail_not_waiting) \
+         + (SELECT count(*) FROM mail_tags) + (SELECT count(*) FROM mail_tagged) \
+         + (SELECT count(*) FROM mail_rules) + (SELECT count(*) FROM mail_ruled) \
+         + (SELECT count(*) FROM mail_tidying) + (SELECT count(*) FROM mail_tidying_mails) + (SELECT count(*) FROM mail_tidy_left) \
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
@@ -748,6 +751,15 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     tx.execute("DELETE FROM mcp_clients", [])?;
     // The mail (I-47): the mailbox has it, and PM reads it again once the account is reconnected.
     // The mails being written go too, so that no old copy can send one again.
+    tx.execute("DELETE FROM mail_draft_files", [])?;
+    tx.execute("DELETE FROM mail_not_waiting", [])?;
+    tx.execute("DELETE FROM mail_tidying_mails", [])?;
+    tx.execute("DELETE FROM mail_tidying", [])?;
+    tx.execute("DELETE FROM mail_tidy_left", [])?;
+    tx.execute("DELETE FROM mail_ruled", [])?;
+    tx.execute("DELETE FROM mail_rules", [])?;
+    tx.execute("DELETE FROM mail_tagged", [])?;
+    tx.execute("DELETE FROM mail_tags", [])?;
     tx.execute("DELETE FROM mail_drafts", [])?;
     tx.execute("DELETE FROM mail_filings", [])?;
     tx.execute("DELETE FROM mail_labels", [])?;

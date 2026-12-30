@@ -278,6 +278,33 @@ pub struct Back {
     pub gone: usize,
 }
 
+impl Back {
+    /// Keep the first `most` mails, and say whether there were more.
+    pub fn only(&mut self, most: usize) -> bool {
+        let all: usize = self.groups.iter().map(|g| g.items.len()).sum();
+        let mut room = most;
+        for group in &mut self.groups {
+            group.items.truncate(room);
+            room -= group.items.len();
+        }
+        self.groups.retain(|g| !g.items.is_empty());
+        all > most
+    }
+}
+
+/// Whatever came of taking these back, they aren't asked for again.
+pub fn over(conn: &Connection, back: &Back) -> Result<()> {
+    for filing in back
+        .groups
+        .iter()
+        .flat_map(|g| &g.items)
+        .filter_map(|i| i.undoes)
+    {
+        conn.execute("UPDATE mail_filings SET undone = 1 WHERE id = ?1", [filing])?;
+    }
+    Ok(())
+}
+
 pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
     let rows: Vec<Row> = conn
         .prepare(
@@ -512,6 +539,65 @@ fn note(conn: &Connection, press: i64, group: &Group, item: &Item, uid: Option<u
     Ok(())
 }
 
+/// A rule moved these, and not the person by hand.
+pub fn was_a_rule(conn: &Connection, press: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE mail_filings SET by_rule = 1 WHERE press = ?1",
+        [press],
+    )?;
+    Ok(())
+}
+
+/// Of these mails of an account the ones the server has as unread, by the folder they are in.
+pub fn unread_of(
+    conn: &Connection,
+    source_id: &str,
+    mails: &[i64],
+) -> Result<Vec<(Place, Vec<Item>)>> {
+    let mut out: Vec<(Place, Vec<Item>)> = Vec::new();
+    for mail in mails {
+        let found: Option<(i64, u32, Option<String>)> = conn
+            .query_row(
+                "SELECT folder_id, uid, remote_id FROM mail_messages WHERE id = ?1 AND seen = 0",
+                [mail],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((folder, uid, remote_id)) = found else {
+            continue;
+        };
+        let item = Item {
+            mail: Some(*mail),
+            uid,
+            remote_id,
+            had_it: false,
+            mark: Some(true),
+            undoes: None,
+        };
+        if let Some((_, items)) = out.iter_mut().find(|(p, _)| p.id == folder) {
+            items.push(item);
+            continue;
+        }
+        if let Some((its, _, place)) = place(conn, folder)? {
+            if its == source_id {
+                out.push((place, vec![item]));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The server has these as read now.
+pub fn now_read(conn: &Connection, items: &[Item]) -> Result<()> {
+    for item in items {
+        conn.execute(
+            "UPDATE mail_messages SET seen = 1 WHERE id = ?1",
+            [item.mail],
+        )?;
+    }
+    Ok(())
+}
+
 /// Let go of mails the server doesn't have in their folder any more.
 pub fn forget(conn: &Connection, items: &[&Item]) -> Result<()> {
     for item in items {
@@ -655,7 +741,7 @@ impl<'c> Expecting<'c> {
                     format!(
                         "SELECT f.id, f.filed_at, f.folder_id, f.subject_key FROM mail_filings f \
                            JOIN mail_folders d ON d.id = f.folder_id \
-                          WHERE f.{column} = ?1 AND d.source_id = ?2 AND f.undone = 0 \
+                          WHERE f.{column} = ?1 AND d.source_id = ?2 AND f.undone = 0 AND f.by_rule = 0 \
                           ORDER BY f.filed_at DESC LIMIT ?3"
                     ),
                 ),
@@ -784,6 +870,27 @@ pub fn expected(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, Expected>
         }
     }
     Ok(out)
+}
+
+/// The folder PM expects the mail of each of these senders in, whatever its subject.
+pub fn folders_for(
+    conn: &Connection,
+    source_id: &str,
+    senders: &[(String, Option<String>)],
+) -> Result<Vec<Option<i64>>> {
+    let mut expecting = Expecting::new(conn);
+    senders
+        .iter()
+        .map(|(sender, list)| {
+            let known = Known {
+                source_id: source_id.to_string(),
+                sender: sender.clone(),
+                list: list.clone(),
+                key: String::new(),
+            };
+            Ok(expecting.of(known)?.guess.map(|g| g.folder))
+        })
+        .collect()
 }
 
 /// The read mail of the inboxes that PM expects in a folder, newest first.

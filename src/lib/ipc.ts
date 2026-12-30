@@ -40,12 +40,24 @@ import type {
   MailDraftKind,
   MailExpected,
   MailFiled,
+  MailLists,
   MailLook,
   MailLookOver,
   MailPage,
   MailParty,
   MailReady,
   MailScope,
+  MailGlimpse,
+  MailMove,
+  MailPiles,
+  MailPileYes,
+  MailRule,
+  MailRuleCaught,
+  MailRuleDraft,
+  MailRuleThere,
+  MailRuleWhen,
+  MailRuleWords,
+  MailTag,
   MailSendOutcome,
   MailToFile,
   Meeting,
@@ -140,6 +152,9 @@ import type {
   RouteStatusResult,
   Document,
   DocumentEdit,
+  ConnectedChange,
+  ConnectedOpen,
+  ConnectedWrite,
   DocumentEditPolicy,
   DocumentLocation,
   DocumentWrite,
@@ -322,6 +337,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceStatus,
+  VoiceTidiedBy,
   WebSearchState,
   WatchSorting,
   WatchedEntry,
@@ -1106,6 +1122,26 @@ export const ingestNote = (widgetId: string, title: string, text: string) =>
 /** Whether a document can be edited in place, only saved as a new one, or neither, and why. */
 export const documentEditPolicy = (docId: number) =>
   invoke<DocumentEditPolicy>("document_edit_policy", { docId });
+
+// A connected document is edited where it lives: in a watched folder, in Google Drive or in OneDrive.
+// Only the document editor calls these three (scripts/check-document-write-fence.mjs).
+
+/** Ask Google or Microsoft to let PM change files in the account this document is in. Answers with the
+ *  document's policy as it is afterwards. */
+export const allowConnectedEditing = (docId: number) =>
+  invoke<DocumentEditPolicy>("allow_connected_editing", { docId });
+
+export const openConnectedDocument = (docId: number) =>
+  invoke<ConnectedOpen>("open_connected_document", { docId });
+
+/** Save an edit into the document's own file. `mark` names what was opened. `anyway` is the person's yes
+ *  to a file that won't look everywhere as it does in the editor. */
+export const saveConnectedDocument = (
+  docId: number,
+  mark: string,
+  change: ConnectedChange,
+  anyway: boolean,
+) => invoke<ConnectedWrite>("save_connected_document", { docId, mark, change, anyway });
 
 /** What the editor opens with. */
 export const documentEditText = (docId: number) =>
@@ -2067,7 +2103,8 @@ export const removeIcloudMail = (appleId: string) =>
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
- *  mail of `reconnect` too, and `sending` to let it send. Answers with the address. */
+ *  mail of `reconnect` too, `sending` to let it send, and `rules` to let it make filters. Answers with the
+ *  address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
@@ -2075,6 +2112,7 @@ export const linkGoogleMail = (o: {
   projectOf?: string;
   filing?: boolean;
   sending?: boolean;
+  rules?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2082,10 +2120,10 @@ export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too.
- *  Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null, sending = false) =>
-  invoke<string>("link_outlook_mail", { reconnect, sending });
+ *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
+ *  `rules` to let it make rules there. Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null, sending = false, rules = false) =>
+  invoke<string>("link_outlook_mail", { reconnect, sending, rules });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2118,6 +2156,76 @@ export const mailWebPicture = (id: number, number: number) =>
 /** Always show the web pictures of whoever sent this mail, or ask again from now on. */
 export const showPicturesFrom = (id: number, always: boolean) =>
   invoke<void>("show_pictures_from", { id, always });
+
+/** Save a file that came with a mail, by its place in the mail's list, where the person says. The name it
+ *  has there, or null when they changed their mind. PM never opens it. */
+export const saveMailFile = (mail: number, file: number) =>
+  invoke<string | null>("save_mail_file", { mail, file });
+
+/** The lists PM keeps itself: who waits for whom, newsletters, and the person's tags. No network. */
+export const mailLists = () => invoke<MailLists>("mail_lists");
+
+/** Say that nobody waits in this mail's conversation, until a newer mail comes in it, or take that back. */
+export const putMailWaiting = (id: number, waiting: boolean) =>
+  invoke<void>("put_mail_waiting", { id, waiting });
+
+/** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
+export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
+
+/** Put a tag on a mail, or take it off. */
+export const putMailTag = (id: number, tag: number, on: boolean) =>
+  invoke<void>("put_mail_tag", { id, tag, on });
+
+export const renameMailTag = (tag: number, name: string) =>
+  invoke<void>("rename_mail_tag", { tag, name });
+
+/** Take a tag off every mail and forget it. The mail stays. */
+export const deleteMailTag = (tag: number) => invoke<void>("delete_mail_tag", { tag });
+
+export const mailRules = () => invoke<MailRule[]>("mail_rules");
+
+/** The mail of an inbox that came more than `days` days ago, in piles. Nothing moves. */
+export const mailTidyPiles = (sourceId: string, days: number) =>
+  invoke<MailPiles>("mail_tidy_piles", { sourceId, days });
+
+/** The mails of an open pile, at most a hundred at a time. */
+export const mailTidyMails = (ids: number[]) => invoke<MailGlimpse[]>("mail_tidy_mails", { ids });
+
+/** The piles that are moving, and those that were moved lately. */
+export const mailTidyMoves = () => invoke<MailMove[]>("mail_tidy_moves");
+
+/** Leave a pile alone, or show it again. */
+export const leaveMailPile = (sourceId: string, who: string, left: boolean) =>
+  invoke<void>("leave_mail_pile", { sourceId, who, left });
+
+/** The person says yes to a pile: PM moves it from now on, in parts, also after it was closed. */
+export const moveMailPile = (yes: MailPileYes) => invoke<void>("move_mail_pile", { yes });
+
+export const sayToMailMove = (id: number, say: "stop" | "go_on" | "take_back" | "close") =>
+  invoke<void>("say_to_mail_move", { id, say });
+
+/** Read a rule out of the person's words. A model sees the words, and no mail. */
+export const mailRuleFromWords = (words: string) =>
+  invoke<MailRuleWords>("mail_rule_from_words", { words });
+
+/** The rules an account has in Gmail or Outlook that weren't made in PM. One of PM's own that is gone there
+ *  is switched off in `mailRules`. */
+export const mailRulesThere = (sourceId: string) =>
+  invoke<MailRuleThere[]>("mail_rules_there", { sourceId });
+
+/** Which mail that is here now a rule would have caught, in PM or at its provider. No network. */
+export const mailRuleWouldCatch = (sourceId: string, when: MailRuleWhen, atProvider: boolean) =>
+  invoke<MailRuleCaught>("mail_rule_would_catch", { sourceId, when, atProvider });
+
+/** Keep a rule the person said yes to, and make it at the provider when it runs there. `now` also carries it
+ *  out on the mail in the inbox. */
+export const saveMailRule = (id: number | null, rule: MailRuleDraft, now: boolean) =>
+  invoke<{ id: number; filed: MailFiled | null }>("save_mail_rule", { id, rule, now });
+
+export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail_rule", { id, on });
+
+/** Forget a rule. The mail it moved stays where it is. */
+export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>
@@ -2165,6 +2273,17 @@ export const lookAtMailDraft = (id: number) => invoke<MailLookOver>("look_at_mai
 /** Send a draft as the person was shown it. One that changed since isn't sent. */
 export const sendMailDraft = (id: number, seal: string) =>
   invoke<MailSendOutcome>("send_mail_draft", { id, seal });
+
+/** Let the person pick files to go along with a draft. Null when they changed their mind. */
+export const attachToMailDraft = (id: number) =>
+  invoke<MailDraft | null>("attach_to_mail_draft", { id });
+
+/** Fetch the files of the mail that a draft hands on, so that they go along. */
+export const bringMailFiles = (id: number) => invoke<MailDraft>("bring_mail_files", { id });
+
+/** Leave a file out of a draft again. The file itself stays where it is. */
+export const dropMailDraftFile = (id: number, file: number) =>
+  invoke<MailDraft>("drop_mail_draft_file", { id, file });
 
 /** Say whether a mail PM isn't sure of went out. */
 export const decideMailDraft = (id: number, went: boolean) =>
@@ -2972,6 +3091,11 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
 
+/** Whether PM's Background model tidies up what was said into a text box. */
+export const setVoiceTidy = (on: boolean) => invoke<VoiceStatus>("set_voice_tidy", { on });
+/** The model that would do that now, or null when no Background model is chosen. */
+export const voiceTidiedBy = () => invoke<VoiceTidiedBy | null>("voice_tidied_by");
+
 /** Whether PM has ElevenLabs' key, and the daily limit for it. */
 export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
 /** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
@@ -3000,13 +3124,26 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
- *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
-export const startModDictation = (session: string, again: number | null) =>
-  invoke<DictationBegun>("start_mod_dictation", { session, again });
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more.
+ *  `onLeft` hears what is still to come after {@link leaveDictation}. */
+export const startModDictation = (
+  session: string,
+  again: number | null,
+  onLeft: (event: DictationEvent) => void,
+) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onLeft;
+  return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
+};
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
 export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+/** The page shows who reads the words to tidy them up (`tidying`): PM asks them only after this. */
+export const tidyDictation = (id: number) => invoke<void>("tidy_dictation", { id });
+/** The frame it was for is gone. The last words come to `startModDictation`'s `onLeft`; false when there is
+ *  nothing more to come, and then what PM still had of it goes too. */
+export const leaveDictation = (id: number) => invoke<boolean>("leave_dictation", { id });
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----

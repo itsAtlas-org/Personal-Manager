@@ -163,7 +163,7 @@ async fn of_gmail<A: gmail::Ask>(client: &mut gmail::Client<A>, id: &str) -> Ans
     Ok(Some(shown))
 }
 
-async fn whole<A: gmail::Ask>(
+pub(super) async fn whole<A: gmail::Ask>(
     client: &mut gmail::Client<A>,
     id: &str,
     asked: Asked,

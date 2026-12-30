@@ -42,8 +42,22 @@ pub struct Head {
     /// The mail's own word on when it was sent, in seconds. Anybody can write anything there.
     pub sent: Option<i64>,
     pub message_id: Option<String>,
-    /// The mailing list it came through, by the list's own id.
+    /// The mailing list it came through, by the list's own id. One that has none and can be unsubscribed
+    /// from goes by its sender's address.
     pub list: Option<String>,
+    pub talk: Talk,
+}
+
+/// What a mail says of its conversation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Talk {
+    /// Nobody asked it yet.
+    #[default]
+    Unknown,
+    /// The provider's own name of it.
+    Named(String),
+    /// The ids of the mails before it, the oldest first.
+    After(Vec<String>),
 }
 
 /// A link in a mail: what it said, and where it goes.
@@ -63,8 +77,8 @@ pub fn head(raw: &[u8]) -> Head {
     let Some(m) = MessageParser::new().parse(raw) else {
         return Head::default();
     };
+    let from = people_in(m.from()).into_iter().next().unwrap_or_default();
     Head {
-        from: people_in(m.from()).into_iter().next().unwrap_or_default(),
         to: people_in(m.to()),
         cc: people_in(m.cc()),
         subject: clean_line(m.subject().unwrap_or_default()),
@@ -73,8 +87,36 @@ pub fn head(raw: &[u8]) -> Head {
         list: people_in(m.list_id())
             .into_iter()
             .map(|p| p.address)
-            .find(|a| !a.is_empty()),
+            .find(|a| !a.is_empty())
+            .or_else(|| {
+                m.headers()
+                    .contains("List-Unsubscribe")
+                    .then(|| from.address.clone())
+            })
+            .filter(|a| !a.is_empty()),
+        talk: Talk::After(before(&m)),
+        from,
     }
+}
+
+/// The ids of the mails before this one, the oldest first.
+fn before(m: &mail_parser::Message<'_>) -> Vec<String> {
+    let ids = |list: Option<mail_parser::TextList<'_>>| -> Vec<String> {
+        list.iter()
+            .flat_map(|l| l.iter())
+            .map(str::trim)
+            .filter(|id| super::letter::is_id(id))
+            .map(str::to_string)
+            .collect()
+    };
+    let mut before = ids(m.references());
+    if before.is_empty() {
+        before = ids(m.in_reply_to());
+    }
+    if before.len() > MAX_BEFORE {
+        before.drain(1..before.len() + 1 - MAX_BEFORE);
+    }
+    before
 }
 
 /// What an answer to a mail needs of its headers, beside what PM keeps.
@@ -95,24 +137,9 @@ pub fn answering(raw: &[u8]) -> Answering {
     let Some(m) = MessageParser::new().parse(raw) else {
         return Answering::default();
     };
-    let ids = |list: Option<mail_parser::TextList<'_>>| -> Vec<String> {
-        list.iter()
-            .flat_map(|l| l.iter())
-            .map(str::trim)
-            .filter(|id| super::letter::is_id(id))
-            .map(str::to_string)
-            .collect()
-    };
-    let mut before = ids(m.references());
-    if before.is_empty() {
-        before = ids(m.in_reply_to());
-    }
-    if before.len() > MAX_BEFORE {
-        before.drain(1..before.len() + 1 - MAX_BEFORE);
-    }
     Answering {
         reply_to: people_in(m.reply_to()),
-        before,
+        before: before(&m),
         thread: None,
     }
 }
@@ -484,7 +511,9 @@ mod tests {
              Subject: =?utf-8?Q?Pay_=E2=80=AEfdp.exe?=\r\n now\r\n\
              Date: Tue, 29 Dec 2026 09:12:00 +0100\r\n\
              Message-ID: <x1@nair.example>\r\n\
-             List-Id: Loaf news <news.weeklyloaf.example>\r\n\r\n"
+             List-Id: Loaf news <news.weeklyloaf.example>\r\n\
+             List-Unsubscribe: <https://weeklyloaf.example/stop>\r\n\
+             In-Reply-To: <x0@nair.example>\r\n\r\n"
                 .as_bytes(),
         );
         assert_eq!(h.from.name, "Priya Naïr");
@@ -494,8 +523,37 @@ mod tests {
         assert_eq!(h.sent, Some(1_798_531_920));
         assert_eq!(h.message_id.as_deref(), Some("x1@nair.example"));
         assert_eq!(h.list.as_deref(), Some("news.weeklyloaf.example"));
-        assert_eq!(head(b"\r\n"), Head::default());
+        assert_eq!(h.talk, Talk::After(vec!["x0@nair.example".into()]));
+        let nothing = Head {
+            talk: Talk::After(Vec::new()),
+            ..Head::default()
+        };
+        assert_eq!(head(b"\r\n"), nothing);
         assert_eq!(head(b"\xff\xfe\x00nonsense"), Head::default());
+    }
+
+    #[test]
+    fn a_mail_that_can_be_unsubscribed_from_is_its_senders_list() {
+        let list = |lines: &str| {
+            head(format!("From: Shop <News@Shop.example>\r\n{lines}\r\n").as_bytes()).list
+        };
+        assert_eq!(list(""), None);
+        let stop = "List-Unsubscribe: <mailto:stop@shop.example>\r\n";
+        assert_eq!(list(stop).as_deref(), Some("news@shop.example"));
+        let both = format!("{stop}List-ID: <sales.shop.example>\r\n");
+        assert_eq!(list(&both).as_deref(), Some("sales.shop.example"));
+    }
+
+    #[test]
+    fn a_long_conversation_keeps_its_first_id_and_the_newest() {
+        let all: Vec<String> = (0..50).map(|n| format!("<m{n}@x.example>")).collect();
+        let said = answering(format!("References: {}\r\n\r\n", all.join(" ")).as_bytes()).before;
+        assert_eq!(said.len(), MAX_BEFORE);
+        assert_eq!(
+            (said[0].as_str(), said[1].as_str()),
+            ("m0@x.example", "m21@x.example")
+        );
+        assert_eq!(said[MAX_BEFORE - 1], "m49@x.example");
     }
 
     #[test]

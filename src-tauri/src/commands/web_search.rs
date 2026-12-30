@@ -142,6 +142,7 @@ mod tests {
             "short",
             "a key with spaces in it 0123",
             "sk-or-v1-abcdefghijklmnop",
+            "sk_abcdefghijklmnopqrstuvwx",
             "AIzaSyAbcdefghijklmnopqrstuvwxyz0123456",
             "a-key-pm-holds-for-a-model",
         ] {

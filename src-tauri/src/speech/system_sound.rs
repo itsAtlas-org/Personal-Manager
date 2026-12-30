@@ -30,6 +30,8 @@ mod ear;
 const LOOK: Duration = Duration::from_secs(2);
 /// This much is held before any of it is used, a fifth of a second.
 const CUSHION: usize = SAMPLE_RATE / 5;
+/// With more than this left the others come late, and PM catches up where the computer is quiet.
+const MUCH: usize = CUSHION * 3 / 2;
 /// More than this and the two would drift apart.
 const MOST: usize = SAMPLE_RATE;
 
@@ -91,6 +93,11 @@ impl SystemSound {
         self.both.lock().unwrap().mix(mic)
     }
 
+    /// A new microphone begins. What was played while there was none has no place beside its sound.
+    pub fn catch_up(&self) {
+        self.both.lock().unwrap().trim();
+    }
+
     pub fn how(&self) -> Computer {
         let both = self.both.lock().unwrap();
         match &both.trouble {
@@ -142,6 +149,8 @@ struct Both {
     held: VecDeque<i16>,
     /// The cushion was full, and since then it was never empty.
     flows: bool,
+    /// How many samples the microphone gave since the computer last gave any.
+    alone: usize,
     /// How many samples the microphone stays turned down for, and how loud it is now, of 1.
     low: usize,
     gain: f32,
@@ -154,6 +163,7 @@ impl Default for Both {
         Self {
             held: VecDeque::new(),
             flows: false,
+            alone: 0,
             low: 0,
             gain: 1.0,
             heard: false,
@@ -166,14 +176,27 @@ impl Both {
     fn add(&mut self, sound: &[i16]) {
         self.heard |= sound.iter().any(|s| s.unsigned_abs() > SOUND);
         self.held.extend(sound);
+        self.alone = 0;
         if self.held.len() > MOST {
-            let over = self.held.len() - CUSHION;
-            self.held.drain(..over);
+            self.trim();
         }
     }
 
+    /// Leave no more than the cushion, the newest of it.
+    fn trim(&mut self) {
+        let over = self.held.len().saturating_sub(CUSHION);
+        self.held.drain(..over);
+    }
+
     fn mix(&mut self, mic: &[i16]) -> Vec<i16> {
-        self.flows |= self.held.len() >= CUSHION;
+        // A computer that has stopped playing may give nothing more, not even silence. Then the end of what
+        // it played won't fill the cushion, and has waited long enough.
+        self.flows |= self.held.len() >= CUSHION || self.alone >= CUSHION;
+        self.alone += mic.len();
+        while self.held.len() > mic.len() + MUCH && !is_loud(&self.held.make_contiguous()[..GLANCE])
+        {
+            self.held.drain(..GLANCE);
+        }
         // What is still to come counts: out of the loudspeaker it came already.
         if self.held.make_contiguous().chunks(GLANCE).any(is_loud) {
             self.low = HOLD.max(mic.len());
@@ -273,6 +296,44 @@ mod tests {
         both.add(&vec![7; MOST]);
         assert_eq!(both.held.len(), CUSHION, "the newest is what is left");
         assert!(both.held.iter().all(|s| *s == 7));
+    }
+
+    #[test]
+    fn a_short_sound_is_played_out_though_nothing_comes_after_it() {
+        let mut both = Both::default();
+        let played = tone(5000, CUSHION / 2);
+        both.add(&played);
+        let out: Vec<i16> = (0..4).flat_map(|_| both.mix(&vec![0; PIECE])).collect();
+        assert_eq!(out[CUSHION..][..played.len()], played, "after the cushion");
+        assert!(both.held.is_empty());
+        // The microphone isn't left turned down.
+        let mic = vec![10_000; PIECE];
+        let after: Vec<i16> = (0..4).flat_map(|_| both.mix(&mic)).collect();
+        assert_eq!(after[after.len() - 1], 10_000);
+    }
+
+    #[test]
+    fn what_piled_up_is_worked_off_where_the_computer_is_quiet() {
+        let mut both = Both::default();
+        let late = MOST - PIECE;
+        both.add(&tone(5000, late));
+        let mut out = Vec::new();
+        for _ in 0..20 {
+            both.add(&tone(5000, PIECE));
+            out.extend(both.mix(&vec![0; PIECE]));
+            assert_eq!(both.held.len(), late, "nothing is cut out of a word");
+        }
+        for _ in 0..20 {
+            both.add(&vec![0; PIECE]);
+            out.extend(both.mix(&vec![0; PIECE]));
+        }
+        assert_eq!(both.held.len(), MUCH);
+        let words = out.iter().filter(|s| **s != 0).count();
+        assert_eq!(words, late + 20 * PIECE, "and all of the words are there");
+        // From there on nothing more is dropped.
+        both.add(&vec![0; PIECE]);
+        both.mix(&vec![0; PIECE]);
+        assert_eq!(both.held.len(), MUCH);
     }
 
     #[test]

@@ -593,7 +593,8 @@ fn spend_rows_in(
                 SUM(u.cost_usd), COUNT(u.cost_usd), \
                 COALESCE(SUM(CASE WHEN u.cost_usd IS NULL THEN u.prompt_tokens     ELSE 0 END), 0), \
                 COALESCE(SUM(CASE WHEN u.cost_usd IS NULL THEN u.completion_tokens ELSE 0 END), 0), \
-                CASE WHEN u.served_provider IN ('openrouter', 'openai', 'gemini', 'anthropic') \
+                CASE WHEN u.served_provider IN \
+                          ('openrouter', 'openai', 'gemini', 'anthropic', 'elevenlabs') \
                           THEN u.served_provider \
                      WHEN u.provider = 'local' THEN 'local' END AS served, \
                 COALESCE(SUM(u.cached_tokens), 0), \
@@ -1655,6 +1656,29 @@ mod tests {
         .unwrap();
         let rows = spend_rows(&conn, false).unwrap();
         assert_eq!(rows[0].served, None);
+    }
+
+    /// Every company PM can pay has its name on its line, the one that only turns speech into words too.
+    #[test]
+    fn a_line_names_the_company_that_was_paid() {
+        use llm_gateway::CloudProvider as P;
+        let usage = openrouter::Usage {
+            cost: Some(0.01),
+            ..Default::default()
+        };
+        for company in [
+            P::OpenRouter,
+            P::OpenAi,
+            P::Gemini,
+            P::Anthropic,
+            P::ElevenLabs,
+        ] {
+            let (_dir, conn) = temp_db();
+            let via = meta_via(Some(company));
+            log_usage(&conn, "speech", Some("a/m"), &usage, &via);
+            let rows = spend_rows(&conn, false).unwrap();
+            assert_eq!(rows[0].served.as_deref(), Some(company.as_str()));
+        }
     }
 
     /// PM's own calls go through `log_usage` and carry no mod; a mod's row is the same INSERT with

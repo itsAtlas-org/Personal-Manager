@@ -9,6 +9,7 @@ import {
   setVoiceModel,
   setVoiceBy,
   setVoiceCloudModel,
+  setVoiceTidy,
   installVoice,
   removeVoice,
   stopVoice,
@@ -38,6 +39,7 @@ import {
   SettingRow,
 } from "../ui";
 import { VoiceKey, useVoiceKey } from "./VoiceKey";
+import { VoiceTidy } from "./VoiceTidy";
 
 /** How often the page asks how far a job is. A try shows words as they come, so sooner. */
 const ASK_AGAIN = { install: 500, remove: 500, try: 200 } as const;
@@ -106,6 +108,8 @@ export function VoiceSettings() {
   const [key, loadKey] = useVoiceKey();
   /** ElevenLabs was pressed and its key is missing. */
   const [keyWanted, setKeyWanted] = useState(false);
+  /** Its key was removed on this visit. The form stays, because the focus is in it and it says so. */
+  const [keyRemoved, setKeyRemoved] = useState(false);
   /** Until PM has the choice: OpenRouter's list may take a while. */
   const [choosing, setChoosing] = useState(false);
 
@@ -185,7 +189,10 @@ export function VoiceSettings() {
             onChoose={(id) => run(() => setVoiceCloudModel(id))}
           />
         )}
-        {(status.by === "elevenlabs" || keyWanted || (key && key.key !== "absent")) && (
+        {(status.by === "elevenlabs" ||
+          keyWanted ||
+          keyRemoved ||
+          (key && key.key !== "absent")) && (
           <VoiceKey
             state={key}
             wanted={keyWanted}
@@ -196,6 +203,7 @@ export function VoiceSettings() {
             }}
             onRemoved={(now) => {
               setKeyWanted(false);
+              setKeyRemoved(true);
               setStatus(now);
             }}
           />
@@ -259,6 +267,8 @@ export function VoiceSettings() {
           <p>What a company charges is in Usage, and your daily limit for it counts here too.</p>
         </SectionInfo>
       </div>
+
+      <VoiceTidy on={status.tidy} onChange={(on) => run(() => setVoiceTidy(on))} />
 
       <div
         id="sec-voice-model"
