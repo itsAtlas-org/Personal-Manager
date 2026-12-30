@@ -12,6 +12,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "dev:mods": "node scripts/dev-mods.mjs",
     "lint": "eslint .",
     "format": "prettier --check .",
     "test": "vitest run"
