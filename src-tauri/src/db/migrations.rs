@@ -2443,6 +2443,54 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (mod_id, id)
     );
     "#,
+    // v83: the documents and folders the person asked PM to watch, and the entries of them it keeps
+    // (#1513, `assistant::watch`, the only code that touches these). Keeping them is what the person said yes
+    // to; they go when the watching stops. The names of what is watched (`key`) outlive the row a document has
+    // in PM, so nothing here refers to `documents`. Three new tables, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE watches (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind       TEXT NOT NULL CHECK (kind IN ('document', 'folder')),
+        key        TEXT NOT NULL,                -- source::key_of, or the folder's id at its source
+        name       TEXT NOT NULL,
+        began_at   TEXT,                         -- a folder: when what it held was noted, NULL = not yet
+        created_at TEXT NOT NULL,
+        UNIQUE (kind, key)
+    );
+    CREATE TABLE watched_documents (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        watch_id   INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+        key        TEXT NOT NULL UNIQUE,         -- source::key_of
+        name       TEXT NOT NULL,
+        came_later INTEGER NOT NULL DEFAULT 0,   -- it came into a folder that was watched already
+        layout     TEXT,                         -- how its entries were told apart at the last read
+        pointer    TEXT,                         -- what PM knew of its text then, NULL = never read
+        read_at    TEXT,
+        tried_at   TEXT,
+        error      TEXT                          -- why the last try failed
+    );
+    CREATE INDEX idx_watched_documents_watch ON watched_documents(watch_id);
+    CREATE TABLE watched_entries (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER NOT NULL REFERENCES watched_documents(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,               -- the same for the same entry (entries::compare)
+        place       INTEGER NOT NULL,            -- in the document, from the top
+        title       TEXT NOT NULL,
+        day         TEXT,
+        link        TEXT,
+        kind        TEXT NOT NULL,
+        says        TEXT NOT NULL,
+        why         TEXT NOT NULL,
+        checks      TEXT NOT NULL,               -- its "Check:" line
+        source      TEXT NOT NULL,
+        found_at    TEXT,                        -- when it was new, NULL = there from the beginning
+        UNIQUE (document_id, key)
+    );
+    CREATE INDEX idx_watched_entries_found ON watched_entries(found_at DESC) WHERE found_at IS NOT NULL;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2564,6 +2612,9 @@ mod tests {
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
              DROP TABLE mod_focus_lines;
+             DROP TABLE watched_entries;
+             DROP TABLE watched_documents;
+             DROP TABLE watches;
              DROP TABLE ai_reservations;
              DROP TABLE mods;
              DROP TABLE mcp_clients;
@@ -2864,7 +2915,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 82,
+            version, 83,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2912,7 +2963,8 @@ mod tests {
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
-             which mail was filed where is v80, the lines a mod puts on Focus are v82)"
+             which mail was filed where is v80, the lines a mod puts on Focus are v82, \
+             what the person watches is v83)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6197,6 +6249,28 @@ mod tests {
             .expect("the step is there")
             .to_uppercase();
         assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What is watched: three new tables with their indexes, and nothing else is touched.
+    #[test]
+    fn the_watch_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE watches"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
         for forbidden in [
             "UPDATE ",
             "ALTER ",

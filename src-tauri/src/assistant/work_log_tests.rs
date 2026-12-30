@@ -270,7 +270,7 @@ fn it_is_read_again_after_a_while_and_a_failure_keeps_the_last_text() {
     read_as(&conn, LOG);
     assert!(due(&conn, now()).unwrap().is_none());
 
-    let later = now() + TimeDelta::minutes(AGAIN_MINUTES);
+    let later = now() + TimeDelta::minutes(source::AGAIN_MINUTES);
     let wanted = due(&conn, later).unwrap().unwrap();
     keep_reading(&conn, &wanted, Err("offline".into()), later).unwrap();
     let after = state(&conn, later).unwrap().unwrap();
