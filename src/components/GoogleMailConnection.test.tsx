@@ -37,6 +37,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   needs_reconnect: false,
   can_file: false,
   can_send: false,
+  can_rule: false,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });

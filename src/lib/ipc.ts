@@ -49,6 +49,7 @@ import type {
   MailRule,
   MailRuleCaught,
   MailRuleDraft,
+  MailRuleThere,
   MailRuleWhen,
   MailRuleWords,
   MailTag,
@@ -2073,7 +2074,8 @@ export const removeIcloudMail = (appleId: string) =>
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
- *  mail of `reconnect` too, and `sending` to let it send. Answers with the address. */
+ *  mail of `reconnect` too, `sending` to let it send, and `rules` to let it make filters. Answers with the
+ *  address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
@@ -2081,6 +2083,7 @@ export const linkGoogleMail = (o: {
   projectOf?: string;
   filing?: boolean;
   sending?: boolean;
+  rules?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2088,10 +2091,10 @@ export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too.
- *  Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null, sending = false) =>
-  invoke<string>("link_outlook_mail", { reconnect, sending });
+ *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
+ *  `rules` to let it make rules there. Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null, sending = false, rules = false) =>
+  invoke<string>("link_outlook_mail", { reconnect, sending, rules });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2156,11 +2159,17 @@ export const mailRules = () => invoke<MailRule[]>("mail_rules");
 export const mailRuleFromWords = (words: string) =>
   invoke<MailRuleWords>("mail_rule_from_words", { words });
 
-/** Which mail that is here now a rule would have caught. No network. */
-export const mailRuleWouldCatch = (sourceId: string, when: MailRuleWhen) =>
-  invoke<MailRuleCaught>("mail_rule_would_catch", { sourceId, when });
+/** The rules an account has in Gmail or Outlook that weren't made in PM. One of PM's own that is gone there
+ *  is switched off in `mailRules`. */
+export const mailRulesThere = (sourceId: string) =>
+  invoke<MailRuleThere[]>("mail_rules_there", { sourceId });
 
-/** Keep a rule the person said yes to. `now` also carries it out on the mail in the inbox. */
+/** Which mail that is here now a rule would have caught, in PM or at its provider. No network. */
+export const mailRuleWouldCatch = (sourceId: string, when: MailRuleWhen, atProvider: boolean) =>
+  invoke<MailRuleCaught>("mail_rule_would_catch", { sourceId, when, atProvider });
+
+/** Keep a rule the person said yes to, and make it at the provider when it runs there. `now` also carries it
+ *  out on the mail in the inbox. */
 export const saveMailRule = (id: number | null, rule: MailRuleDraft, now: boolean) =>
   invoke<{ id: number; filed: MailFiled | null }>("save_mail_rule", { id, rule, now });
 

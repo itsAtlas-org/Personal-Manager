@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Google accounts for the Mail tab: link one, let PM file its mail or send from it, and take it out again.
-//! The reading is [`crate::mail::gmail`]'s, the filing [`crate::mail::filing`]'s and the sending
-//! [`crate::mail::send`]'s.
+//! Google accounts for the Mail tab: link one, let PM file its mail, send from it or make rules in it, and
+//! take it out again. The reading is [`crate::mail::gmail`]'s, the filing [`crate::mail::filing`]'s, the
+//! sending [`crate::mail::send`]'s and the rules [`crate::mail::provider_rules`]'s.
 //!
 //! **Its own sign-in.** Mail asks Google for two things only, to read mail and to read the names of the
-//! labels. Turning filing on asks for two more, to change which labels a mail wears and to make a label, and
-//! turning sending on for one, to send.
+//! labels. Turning filing on asks for two more, to change which labels a mail wears and to make a label,
+//! turning sending on for one, to send, and a rule that runs in Gmail for one, to make and delete filters.
 //! PM keeps that sign-in under a key of its own, apart from Calendar's, Contacts' and Drive's.
 //! At Google they are all one grant of the person's own project, so taking Mail out revokes it only when
 //! Mail was the last to use it ([`release_plan`]), as for every other Google service.
@@ -45,35 +45,32 @@ fn require_main_window(window: &tauri::Window) -> Result<()> {
 struct Lets {
     file: bool,
     send: bool,
+    rules: bool,
 }
 
 /// Google's screen has a box for each permission, and one of them was left empty.
 fn unticked(lets: Lets) -> Error {
-    let (what, boxes) = match lets {
-        Lets {
-            file: false,
-            send: false,
-        } => ("read your mail and its labels", "both boxes"),
-        Lets {
-            file: true,
-            send: false,
-        } => ("read your mail and to change its labels", "all boxes"),
-        Lets {
-            file: false,
-            send: true,
-        } => ("read your mail and to send", "all boxes"),
-        Lets {
-            file: true,
-            send: true,
-        } => ("read your mail, change its labels and send", "all boxes"),
+    let more = [
+        (lets.file, "change its labels"),
+        (lets.send, "send"),
+        (lets.rules, "make filters"),
+    ];
+    let more: Vec<&str> = more.iter().filter(|(on, _)| *on).map(|(_, w)| *w).collect();
+    let (what, boxes) = match more.split_last() {
+        None => ("read your mail and its labels".to_string(), "both boxes"),
+        Some((last, [])) => (format!("read your mail and to {last}"), "all boxes"),
+        Some((last, rest)) => (
+            format!("read your mail, {} and {last}", rest.join(", ")),
+            "all boxes",
+        ),
     };
     Error::Other(format!(
         "Google didn't give PM permission to {what}, so nothing changed. Try again and leave {boxes} ticked."
     ))
 }
 
-/// Whether Google gave what the Mail tab needs, and what filing and sending do (`lets`), and to the account
-/// that was meant.
+/// Whether Google gave what the Mail tab needs, and what filing, sending and rules do (`lets`), and to the
+/// account that was meant.
 fn check(
     granted: &str,
     lets: Lets,
@@ -84,9 +81,11 @@ fn check(
     let reads = [google::GMAIL_READ_SCOPE, google::GMAIL_LABELS_SCOPE];
     let files = [google::GMAIL_MODIFY_SCOPE, google::GMAIL_NEW_LABEL_SCOPE];
     let sends = [google::GMAIL_SEND_SCOPE];
+    let rules = [google::GMAIL_FILTERS_SCOPE];
     if !reads.iter().all(has)
         || (lets.file && !files.iter().all(has))
         || (lets.send && !sends.iter().all(has))
+        || (lets.rules && !rules.iter().all(has))
     {
         return Err(unticked(lets));
     }
@@ -100,8 +99,9 @@ fn check(
 /// this account (`client_id`, `client_secret`), the one already saved for `project_of`, the one that
 /// `reconnect` signed in through before, or else the shared one. Answers with the address.
 ///
-/// `filing` turns filing on for `reconnect`, and `sending` sending: Google is asked whether PM may change
-/// labels too, or send. An account where one is on is asked the same when it is reconnected.
+/// `filing` turns filing on for `reconnect`, `sending` sending, and `rules` lets rules run in Gmail: Google
+/// is asked whether PM may change labels too, send, or make filters. An account where one is on is asked the
+/// same when it is reconnected.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn link_google_mail(
@@ -113,6 +113,7 @@ pub async fn link_google_mail(
     project_of: Option<String>,
     filing: Option<bool>,
     sending: Option<bool>,
+    rules: Option<bool>,
 ) -> Result<String> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -125,7 +126,8 @@ pub async fn link_google_mail(
     let mut lets = lets_already(&*state.conn()?, saved.as_deref(), &known)?;
     lets.file |= filing == Some(true);
     lets.send |= sending == Some(true);
-    let scopes = google::mail_scopes_for(lets.file, lets.send);
+    lets.rules |= rules == Some(true);
+    let scopes = google::mail_scopes_for(lets.file, lets.send, lets.rules);
     let token = match (&own, &saved, &known) {
         (Some((id, secret)), ..) => {
             google::run_consent_with_client(&app, &scopes, LABEL, id.clone(), secret.clone())
@@ -168,7 +170,8 @@ pub async fn link_google_mail(
         let conn = state.conn()?;
         store_unchanged(&state, epoch, "Google")?;
         google::require_sign_in(&token_key)?;
-        store::link_gmail(&conn, &email, lets.file, lets.send)
+        store::link_gmail(&conn, &email, lets.file, lets.send)?;
+        store::let_rules(&conn, &store::gmail_source_id(&email), lets.rules)
     }
     .await;
     sign_in.settle_locked(&state, written).await?;
@@ -192,6 +195,7 @@ fn lets_already(
     Ok(account.map_or(Lets::default(), |a| Lets {
         file: a.sign_in.files,
         send: a.sign_in.sends,
+        rules: a.sign_in.rules,
     }))
 }
 
@@ -261,22 +265,15 @@ mod tests {
     const READS: Lets = Lets {
         file: false,
         send: false,
+        rules: false,
     };
-    const EVERY: [Lets; 4] = [
-        READS,
-        Lets {
-            file: true,
-            send: false,
-        },
-        Lets {
-            file: false,
-            send: true,
-        },
-        Lets {
-            file: true,
-            send: true,
-        },
-    ];
+    const fn which(file: bool, send: bool, rules: bool) -> Lets {
+        Lets { file, send, rules }
+    }
+    /// Everything a person can turn on, in every mixture.
+    fn every() -> impl Iterator<Item = Lets> {
+        (0..8).map(|n| which(n & 1 != 0, n & 2 != 0, n & 4 != 0))
+    }
 
     #[test]
     fn nothing_is_kept_without_every_permission_or_of_another_account() {
@@ -288,9 +285,9 @@ mod tests {
             let said = check(less, READS, None, None).unwrap_err().to_string();
             assert!(said.contains("both boxes"));
         }
-        // Filing and sending take all of their own.
-        for lets in EVERY {
-            let all = google::mail_scopes_for(lets.file, lets.send);
+        // Filing, sending and rules take all of their own.
+        for lets in every() {
+            let all = google::mail_scopes_for(lets.file, lets.send, lets.rules);
             assert!(check(&all, lets, None, None).is_ok());
             assert!(check(&all, READS, None, None).is_ok());
             for one in all.split(' ').filter(|s| s.contains("/gmail.")) {
@@ -303,8 +300,8 @@ mod tests {
         assert!(said.contains("You chose mia@example.org"));
     }
 
-    /// The sign-in may read, and nothing else, until filing or sending is turned on: then it may change
-    /// labels and make them, or send. No scope ever deletes.
+    /// The sign-in may read, and nothing else, until filing, sending or rules are turned on: then it may
+    /// change labels and make them, send, or make and delete filters. No scope ever deletes a mail.
     #[test]
     fn mail_asks_google_for_reading_only_until_more_is_turned_on() {
         let reading = [
@@ -312,8 +309,8 @@ mod tests {
             "gmail.labels.readonly",
             "userinfo.email",
         ];
-        for lets in EVERY {
-            let asked = google::mail_scopes_for(lets.file, lets.send);
+        for lets in every() {
+            let asked = google::mail_scopes_for(lets.file, lets.send, lets.rules);
             let asked: Vec<&str> = asked
                 .split(' ')
                 .filter_map(|s| s.strip_prefix("https://www.googleapis.com/auth/"))
@@ -324,6 +321,9 @@ mod tests {
             }
             if lets.send {
                 meant.push("gmail.send");
+            }
+            if lets.rules {
+                meant.push("gmail.settings.filters");
             }
             assert_eq!(asked, meant);
         }
@@ -337,19 +337,24 @@ mod tests {
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), key).unwrap();
         store::link_gmail(&conn, "mia@example.org", true, true).unwrap();
         store::link_gmail(&conn, "ann@example.org", false, false).unwrap();
+        store::let_rules(&conn, "gmail:mia@example.org", true).unwrap();
         let lets = |saved, known: Option<&str>| {
             lets_already(&conn, saved, &known.map(str::to_string)).unwrap()
         };
-        assert_eq!(lets(None, Some("mia@example.org")), EVERY[3]);
-        assert_eq!(lets(Some("mia@example.org"), None), EVERY[3]);
+        assert_eq!(lets(None, Some("mia@example.org")), which(true, true, true));
+        assert_eq!(lets(Some("mia@example.org"), None), which(true, true, true));
         assert_eq!(lets(None, Some("ann@example.org")), READS);
         assert_eq!(
             (lets(None, Some("new@example.org")), lets(None, None)),
             (READS, READS)
         );
         store::stop_filing(&conn, "gmail:mia@example.org").unwrap();
-        assert_eq!(lets(None, Some("mia@example.org")), EVERY[2]);
+        assert_eq!(
+            lets(None, Some("mia@example.org")),
+            which(false, true, true)
+        );
         store::let_send(&conn, "gmail:mia@example.org", false).unwrap();
+        store::let_rules(&conn, "gmail:mia@example.org", false).unwrap();
         assert_eq!(lets(None, Some("mia@example.org")), READS);
         // It is the same account still.
         let there = store::account(&conn, "gmail:mia@example.org")

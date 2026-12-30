@@ -58,6 +58,7 @@ const account = (address: string, first: number): MailAccount => ({
   needs_reconnect: false,
   can_file: true,
   can_send: false,
+  can_rule: false,
   live: { reading: false, more: false, offline: false, error: null },
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({

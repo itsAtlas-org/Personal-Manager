@@ -2679,6 +2679,14 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     ALTER TABLE mail_filings ADD COLUMN by_rule INTEGER NOT NULL DEFAULT 0;
     "#,
+    // v94: rules that run in Gmail or Outlook itself (`mail/provider_rules.rs`, I-47). Every rule from before
+    // runs in PM, which is what the first column's default says. Two new columns, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mail_rules ADD COLUMN at_provider INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE mail_rules ADD COLUMN there TEXT;  -- the provider's id for it, NULL = off, or it runs in PM
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3118,7 +3126,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 93,
+            version, 94,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3172,7 +3180,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             and their rules for it v93)"
+             their rules for it are v93, and those that run at the provider v94)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6666,6 +6674,19 @@ mod tests {
         ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
+    }
+
+    /// Rules at a provider: two new columns, and every rule from before runs in PM.
+    #[test]
+    fn the_provider_rules_step_only_adds_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN at_provider"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE MAIL_RULES ADD COLUMN").count(), 2);
+        assert_eq!(sql.matches(';').count(), 2);
+        assert!(sql.contains("AT_PROVIDER INTEGER NOT NULL DEFAULT 0"));
     }
 
     #[test]

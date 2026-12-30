@@ -1,16 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The rules a person makes for their mail (#1495): thin commands over [`crate::mail::store`] and
-//! [`crate::mail::rules`]. A rule is made, changed and switched on only by the person, in PM's main window,
-//! and only by the vault's owner, as with every mail command (INVARIANTS.md I-47).
+//! The rules a person makes for their mail (#1495): thin commands over [`crate::mail::store`],
+//! [`crate::mail::rules`] and, for those that run in Gmail or Outlook, [`crate::mail::provider_rules`]. A rule
+//! is made, changed and switched on only by the person, in PM's main window, and only by the vault's owner, as
+//! with every mail command (INVARIANTS.md I-47).
 
-use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::error::Result;
 use crate::mail::filing::Filed;
+use crate::mail::provider_rules::{self, Theirs};
 use crate::mail::rules;
 use crate::mail::store::{self, Caught, Rule, RuleDraft, When};
 use crate::AppState;
@@ -26,18 +27,30 @@ pub fn mail_rules(window: tauri::Window, app: AppHandle) -> Result<Vec<Rule>> {
     store::rules(&conn)
 }
 
-/// Which of the mail that is here now a rule would have caught. No network.
+/// The rules an account has at its provider that weren't made in PM. To read only.
+#[tauri::command]
+pub async fn mail_rules_there(
+    window: tauri::Window,
+    app: AppHandle,
+    source_id: String,
+) -> Result<Vec<Theirs>> {
+    require_own_mail(&window, &app)?;
+    provider_rules::theirs(&app, &source_id).await
+}
+
+/// Which of the mail that is here now a rule would have caught, at its provider or in PM. No network.
 #[tauri::command(async)]
 pub fn mail_rule_would_catch(
     window: tauri::Window,
     app: AppHandle,
     source_id: String,
     when: When,
+    at_provider: bool,
 ) -> Result<Caught> {
     require_own_mail(&window, &app)?;
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    store::would_catch(&conn, &source_id, &when)
+    store::would_catch(&conn, &source_id, &when, at_provider)
 }
 
 /// A rule that was kept, and what it did at once.
@@ -59,12 +72,10 @@ pub async fn save_mail_rule(
     now: bool,
 ) -> Result<Saved> {
     require_own_mail(&window, &app)?;
-    let id = {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        rules::can_do(&conn, &rule)?;
-        store::save_rule(&conn, id, &rule, Utc::now())?
-    };
+    if now || !rule.at_provider {
+        rules::can_do(&*app.state::<AppState>().conn()?, &rule)?;
+    }
+    let id = provider_rules::save(&app, id, &rule).await?;
     let filed = match now {
         true => Some(rules::run_now(&app, id).await.unwrap_or_else(|e| Filed {
             stopped: Some(e.to_string()),
@@ -76,21 +87,22 @@ pub async fn save_mail_rule(
 }
 
 /// Switch a rule on or off.
-#[tauri::command(async)]
-pub fn turn_mail_rule(window: tauri::Window, app: AppHandle, id: i64, on: bool) -> Result<()> {
+#[tauri::command]
+pub async fn turn_mail_rule(
+    window: tauri::Window,
+    app: AppHandle,
+    id: i64,
+    on: bool,
+) -> Result<()> {
     require_own_mail(&window, &app)?;
-    let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    store::turn_rule(&conn, id, on, Utc::now())
+    provider_rules::turn(&app, id, on).await
 }
 
 /// Forget a rule. The mail it moved stays where it is.
-#[tauri::command(async)]
-pub fn delete_mail_rule(window: tauri::Window, app: AppHandle, id: i64) -> Result<()> {
+#[tauri::command]
+pub async fn delete_mail_rule(window: tauri::Window, app: AppHandle, id: i64) -> Result<()> {
     require_own_mail(&window, &app)?;
-    let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    store::delete_rule(&conn, id)
+    provider_rules::delete(&app, id).await
 }
 
 #[cfg(test)]
@@ -103,7 +115,7 @@ mod tests {
             .next()
             .unwrap_or_default();
         let commands: Vec<&str> = shipped.split("#[tauri::command").skip(1).collect();
-        assert_eq!(commands.len(), 5);
+        assert_eq!(commands.len(), 6);
         for chunk in commands {
             let body = chunk.split_once("{\n").expect("a body").1;
             assert!(

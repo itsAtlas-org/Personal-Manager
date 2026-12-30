@@ -152,14 +152,16 @@ export function OutlookMailConnection({
               <p>
                 PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
                 it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It changes, moves and deletes nothing, and sends only what you write in the Mail tab
-                and press Send on, once you turned sending on there.
+                It changes, moves and deletes nothing, sends only what you write in the Mail tab and
+                press Send on, once you turned sending on there, and makes rules in Outlook only
+                when you do under Rules.
               </p>
               <p>
                 It works for outlook.com, Hotmail and Live, and for work or school accounts
                 (Microsoft 365). Many organisations let only an admin allow an app that reads mail.
                 If Microsoft says “Need admin approval”, ask yours to allow your app{" "}
-                <span className="text-ink2">Mail.Read</span>, and Mail.Send if you want to send.
+                <span className="text-ink2">Mail.Read</span>, Mail.Send if you want to send, and
+                MailboxSettings.ReadWrite if you want rules that run in Outlook.
               </p>
             </>
           ),

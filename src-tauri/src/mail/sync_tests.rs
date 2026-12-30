@@ -40,6 +40,7 @@ fn sign_in(address: &str) -> SignIn {
         login: "sam".into(),
         files: false,
         sends: false,
+        rules: false,
         name: String::new(),
     }
 }

@@ -84,6 +84,8 @@ pub const GMAIL_NEW_LABEL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.l
 /// Sending a mail the person wrote. It reads nothing and changes nothing. Asked for only when the person
 /// turns sending on.
 pub const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
+/// Rules that run in Gmail: "Read, create, and delete your filters", and none of Gmail's other settings.
+pub const GMAIL_FILTERS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.settings.filters";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -114,15 +116,19 @@ pub fn mail_scopes() -> String {
     format!("{GMAIL_READ_SCOPE} {GMAIL_LABELS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
 }
 
-/// The scope set of "Turn on filing" and "Turn on sending": what [`mail_scopes`] asks, and to put labels on
-/// mail and make new ones (`files`), or to send (`sends`), stated in full as every mail consent is.
-pub fn mail_scopes_for(files: bool, sends: bool) -> String {
+/// The scope set once the person lets PM do more: what [`mail_scopes`] asks, and to put labels on mail and
+/// make new ones (`files`), to send (`sends`), or to make rules in Gmail (`rules`), stated in full as every
+/// mail consent is.
+pub fn mail_scopes_for(files: bool, sends: bool, rules: bool) -> String {
     let mut scopes = mail_scopes();
     if files {
         scopes.push_str(&format!(" {GMAIL_MODIFY_SCOPE} {GMAIL_NEW_LABEL_SCOPE}"));
     }
     if sends {
         scopes.push_str(&format!(" {GMAIL_SEND_SCOPE}"));
+    }
+    if rules {
+        scopes.push_str(&format!(" {GMAIL_FILTERS_SCOPE}"));
     }
     scopes
 }
@@ -466,6 +472,22 @@ pub async fn authorized_post_text(
 ) -> Result<(u16, String)> {
     let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
         c.post(url).json(body).timeout(wait).bearer_auth(bearer)
+    })
+    .await?;
+    let status = resp.status().as_u16();
+    let body = read_capped_bytes(resp, max_bytes).await?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// The same for a `DELETE`: one of the filters PM made in Gmail.
+pub async fn authorized_delete_text(
+    token_key: &str,
+    url: &str,
+    max_bytes: usize,
+    wait: std::time::Duration,
+) -> Result<(u16, String)> {
+    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+        c.delete(url).timeout(wait).bearer_auth(bearer)
     })
     .await?;
     let status = resp.status().as_u16();

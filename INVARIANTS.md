@@ -2144,13 +2144,15 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
   writes. Only when the person turns filing on for an account is Google asked for two more: to change the labels
   of mail and to make labels. Neither can delete or send. When they turn sending on, it is asked for
-  `gmail.send`, which sends and does nothing else. A test reads the folder and fails on any verb that isn't a
-  read outside `change.rs` and `send.rs`, and another names every permission.
+  `gmail.send`, which sends and does nothing else, and for a rule that runs in Gmail for
+  `gmail.settings.filters`, which lists, makes and deletes filters. A test reads the folder and fails on any
+  verb that isn't a read outside `change.rs`, `send.rs` and `filters.rs`, and another names every permission.
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
-  `Mail.Read`, which writes nothing, and for `Mail.Send` once the person turned sending on. A test reads the
-  folder and fails on any other verb or permission outside `send.rs`.
+  `Mail.Read`, which writes nothing, for `Mail.Send` once the person turned sending on, and for
+  `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
+  other verb or permission outside `send.rs` and `rules.rs`.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press and `mail/rules.rs` for a rule,
@@ -2165,6 +2167,14 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   rule's words, once (`commands/mail_rule_words.rs`): it sees that line and no mail, folder or address, and a test
   keeps the mail out of that file. After that words are compared, and what a mail says can at most make it fit
   or not. Rules are in no backup or export, so two copies of a vault don't both carry them out.
+- **A rule at the provider is one PM made, or it is only read** (`mail/provider_rules.rs`). Where the person says
+  so, a rule runs in Gmail or Outlook itself. They allow that per account, when they first want it.
+  `mail/gmail/filters.rs` and `mail/outlook/rules.rs` can list the provider's rules, make one, and delete one by
+  the id that PM kept when it made it. Each has one function that writes a rule, with words for moving, marking
+  read and archiving and none for deleting or forwarding. PM edits no rule there: a changed one is made anew, and
+  the old one goes only once the new one is there and kept. The rules a person made at their provider are shown
+  in words and can't be changed from PM. Microsoft has no permission for rules alone, so
+  `microsoft::authorized_rules` has their address and no other, and a test keeps it so.
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take

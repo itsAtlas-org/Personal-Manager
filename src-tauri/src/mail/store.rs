@@ -103,6 +103,9 @@ pub struct SignIn {
     /// The person lets PM send from this account.
     #[serde(default)]
     pub sends: bool,
+    /// They let PM make rules that run in Gmail or Outlook itself.
+    #[serde(default)]
+    pub rules: bool,
     /// How they last signed a mail from it: the name beside the address.
     #[serde(default)]
     pub name: String,
@@ -116,6 +119,7 @@ impl SignIn {
             login: String::new(),
             files: false,
             sends: false,
+            rules: false,
             name: String::new(),
         }
     }
@@ -239,10 +243,19 @@ pub fn stop_filing(conn: &Connection, source_id: &str) -> Result<()> {
 
 /// Whether the person lets PM send from an account.
 pub fn let_send(conn: &Connection, source_id: &str, sends: bool) -> Result<()> {
+    put_yes(conn, source_id, "$.sends", sends)
+}
+
+/// Whether they let PM make rules at its provider.
+pub fn let_rules(conn: &Connection, source_id: &str, rules: bool) -> Result<()> {
+    put_yes(conn, source_id, "$.rules", rules)
+}
+
+fn put_yes(conn: &Connection, source_id: &str, what: &str, yes: bool) -> Result<()> {
     conn.execute(
-        "UPDATE connector_sources SET cursor = json_set(cursor, '$.sends', json(?2)) \
+        "UPDATE connector_sources SET cursor = json_set(cursor, ?2, json(?3)) \
           WHERE id = ?1 AND json_valid(cursor)",
-        params![source_id, if sends { "true" } else { "false" }],
+        params![source_id, what, if yes { "true" } else { "false" }],
     )?;
     Ok(())
 }

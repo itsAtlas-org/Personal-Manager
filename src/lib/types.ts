@@ -1951,6 +1951,8 @@ export interface MailAccount {
   can_file: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
+  /** They let PM make rules that run in Gmail or Outlook itself. */
+  can_rule: boolean;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -2001,6 +2003,8 @@ export interface MailRuleDraft {
   said: string;
   when: MailRuleWhen;
   does: { folder: number | null; read: boolean; tag: number | null };
+  /** It runs in Gmail or Outlook itself, also while PM is closed. */
+  at_provider: boolean;
 }
 
 export interface MailRule extends MailRuleDraft {
@@ -2013,6 +2017,16 @@ export interface MailRule extends MailRuleDraft {
   trouble: string | null;
   /** Its folder or its tag is gone, so it does nothing. */
   lost: boolean;
+}
+
+/** A rule that was made in Gmail or Outlook and not in PM, in words: to read only. */
+export interface MailRuleThere {
+  id: string;
+  /** Outlook's rules have one. */
+  name: string;
+  which: string;
+  what: string;
+  on: boolean;
 }
 
 /** The person's words as the lines of a rule, read by a model that sees nothing else. */

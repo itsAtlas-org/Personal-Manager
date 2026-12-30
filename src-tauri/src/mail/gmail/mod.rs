@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Gmail, through its API, at the one address below (INVARIANTS.md I-47). Everything here is a `GET`, with
-//! a sign-in that Google limits to reading mail and label names until the person turns filing or sending on.
+//! a sign-in that Google limits to reading mail and label names until the person turns filing, sending or rules
+//! on.
 //!
 //! - Here: the sign-in, the questions PM asks, and what a refusal means.
 //! - [`parse`]: Gmail's answers as mails. Pure.
 //! - [`odd`]: an answer PM can't use, and the code that says so.
 //! - [`sync`]: one account's pass.
 //! - [`change`]: the three questions that change something, for filing and nothing else.
+//! - [`filters`]: Gmail's own filters, for the rules a person has run there and nothing else.
 //! - [`send`]: sending one mail, for the person's own press and nothing else.
 //!
 //! **How fast.** Google counts every question against a budget per account and minute, and a whole mail
@@ -16,6 +18,7 @@
 //! time and nothing else that reads the account is turned away.
 
 pub mod change;
+pub mod filters;
 pub mod odd;
 pub mod parse;
 pub mod send;
@@ -141,6 +144,7 @@ mod cost {
     pub const CHANGE_MANY: f64 = 50.0;
     pub const NEW_LABEL: f64 = 5.0;
     pub const SEND: f64 = 100.0;
+    pub const FILTERS: f64 = 5.0;
 }
 
 /// What may be spent at once, and what comes back each second: together under the minute's budget, with
@@ -604,10 +608,10 @@ mod tests {
     }
 
     /// Reading a Gmail mailbox does nothing to it: one function speaks to Google for that, and it can only
-    /// `GET`. One other can `POST`: in `change.rs` for filing, and in `send.rs` for sending. All only to
-    /// Gmail's API.
+    /// `GET`. One other can `POST`: in `change.rs` for filing, in `send.rs` for sending, and in `filters.rs` for
+    /// rules, which has the only `DELETE`. All only to Gmail's API.
     #[test]
-    fn gmail_is_only_ever_asked_outside_filing_and_sending() {
+    fn gmail_is_only_ever_asked_outside_filing_sending_and_rules() {
         let (mut calls, mut changes) = (0, 0);
         for (name, source) in crate::mail::sources() {
             if !name.starts_with("gmail/") {
@@ -620,9 +624,12 @@ mod tests {
                     assert!(!source.contains(other), "{name} names {other}");
                 }
             }
-            let posts = ["gmail/change.rs", "gmail/send.rs"].contains(&name);
+            let posts = ["gmail/change.rs", "gmail/send.rs", "gmail/filters.rs"].contains(&name);
             assert!(posts || !source.contains("authorized_post"), "{name} posts");
             assert_eq!(source.contains("messages/send"), name == "gmail/send.rs");
+            let filters = name == "gmail/filters.rs";
+            assert_eq!(source.contains("authorized_delete"), filters, "{name}");
+            assert_eq!(source.contains("settings/"), filters, "{name}");
             for other in [
                 "authorized_send",
                 "authorized_get(",
@@ -642,7 +649,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!((calls, changes), (1, 3));
+        assert_eq!((calls, changes), (1, 4));
         assert!(API.starts_with("https://gmail.googleapis.com/"));
     }
 }
