@@ -689,6 +689,20 @@ describe("with nothing to show", () => {
     expect(onLinkAccount).toHaveBeenLastCalledWith("gmail");
     await press("Link Outlook");
     expect(onLinkAccount).toHaveBeenLastCalledWith("outlook");
+    await press("Another provider");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("server");
+  });
+
+  it("says whose password another provider's server didn't take", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      { ...account("tom@pier4.example", 1), provider: "server", needs_reconnect: true },
+    ]);
+    await show();
+    expect(screen.getByText(/didn’t take the password/).textContent).toContain(
+      "tom@pier4.example. The mail already here is kept",
+    );
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("server");
   });
 
   it("names Outlook where an Outlook account is signed out", async () => {

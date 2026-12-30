@@ -20,7 +20,7 @@ export function TurnOnSending({ account }: { account: MailAccount }) {
   if (account.provider === "server")
     return (
       <p className="min-w-0 text-xs text-ink3">
-        PM can&rsquo;t send from {account.address} yet. Pick another account under From.
+        PM can&rsquo;t send from {account.address} yet. It only reads the mail there.
       </p>
     );
   const { who, how } = ASKS[account.provider];
