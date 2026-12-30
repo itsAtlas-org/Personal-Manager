@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.358.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail rules can run in Gmail or Outlook itself, so they work while PM is closed. The first time, Google or Microsoft asks you to allow it.",
+      "PM shows the rules you made there yourself, and never changes them.",
+    ],
+  },
+  {
     version: "3.357.0-alpha",
     date: "2026-12-30",
     highlights: [

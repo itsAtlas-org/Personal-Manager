@@ -29,8 +29,8 @@ interface Props<T extends Named> {
   /** The ones that are on: picking goes on until the person closes the panel, and a pick turns one on or off. */
   chosen?: ReadonlySet<number>;
   onPick: (one: Named) => void;
-  /** Make one, and give back its id. */
-  onMake: (name: string) => Promise<number>;
+  /** Make one, and give back its id. Without it only what is there can be picked. */
+  onMake?: (name: string) => Promise<number>;
 }
 
 export function NamePick<T extends Named>(p: Props<T>) {
@@ -44,7 +44,10 @@ export function NamePick<T extends Named>(p: Props<T>) {
 
   const name = typed.trim();
   const hits = p.find(name).slice(0, SHOWN);
-  const isNew = name !== "" && !p.all.some((f) => f.name.toLowerCase() === name.toLowerCase());
+  const isNew =
+    p.onMake !== undefined &&
+    name !== "" &&
+    !p.all.some((f) => f.name.toLowerCase() === name.toLowerCase());
   const count = hits.length + (isNew ? 1 : 0);
   const marked = Math.min(at, count - 1);
   const goesOn = p.chosen !== undefined;
@@ -64,7 +67,7 @@ export function NamePick<T extends Named>(p: Props<T>) {
       p.onPick({ id: hit.id, name: hit.name });
       return;
     }
-    if (!isNew) return;
+    if (!isNew || !p.onMake) return;
     setMaking(true);
     setError(null);
     try {

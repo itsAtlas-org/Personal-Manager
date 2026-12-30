@@ -9,6 +9,9 @@ const ipc = vi.hoisted(() => ({
   mailRules: vi.fn(),
   mailRuleFromWords: vi.fn(),
   mailRuleWouldCatch: vi.fn(),
+  mailRulesThere: vi.fn(),
+  linkGoogleMail: vi.fn(async () => "sam@example.org"),
+  linkOutlookMail: vi.fn(async () => "sam@example.org"),
   saveMailRule: vi.fn(),
   turnMailRule: vi.fn(async () => {}),
   deleteMailRule: vi.fn(async () => {}),
@@ -43,6 +46,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   needs_reconnect: false,
   can_file: true,
   can_send: false,
+  can_rule: true,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
@@ -67,6 +71,7 @@ const rule = (over: Partial<MailRule> = {}): MailRule => ({
   said: "Put receipts in Receipts",
   when: { from: [], to: [], subject: ["receipt", "invoice"], files: false, newsletters: false },
   does: { folder: 3, read: true, tag: null },
+  at_provider: false,
   on: true,
   caught: 12,
   last_at: "2026-12-29T09:00:00Z",
@@ -115,6 +120,7 @@ beforeEach(() => {
     },
   );
   ipc.mailRules.mockResolvedValue([]);
+  ipc.mailRulesThere.mockResolvedValue([]);
   ipc.mailRuleWouldCatch.mockResolvedValue({ count: 0, inbox: 0, some: [] });
   ipc.saveMailRule.mockResolvedValue({ id: 5, filed: null });
 });
@@ -161,6 +167,7 @@ describe("a new rule", () => {
           newsletters: false,
         },
         does: { folder: 3, read: true, tag: null },
+        at_provider: true,
       },
       false,
     );
@@ -198,6 +205,7 @@ describe("a new rule", () => {
     expect(ipc.mailRuleWouldCatch).toHaveBeenLastCalledWith(
       "gmail:sam@example.org",
       expect.objectContaining({ from: ["Corner Shop", "shop.example"] }),
+      true,
     );
     fireEvent.click(screen.getByLabelText("Do it with the 2 in the inbox now"));
     await press("Make the rule");
@@ -230,6 +238,7 @@ describe("a new rule", () => {
     ipc.mailRuleFromWords.mockResolvedValue(words({ from: ["pier 4"], folder: "Trips" }));
     const other = account({
       source_id: "icloudmail:ann@example.org",
+      provider: "icloud",
       address: "ann@example.org",
       folders: [folder(21, "Inbox", "inbox"), folder(24, "Trips")],
     });
@@ -243,20 +252,78 @@ describe("a new rule", () => {
     await press("Make the rule");
     const kept = ipc.saveMailRule.mock.calls[0][1];
     expect([kept.source_id, kept.does.folder]).toEqual(["icloudmail:ann@example.org", 24]);
+    // iCloud has no rules PM can make.
+    expect(kept.at_provider).toBe(false);
   });
 
-  it("only tags in an account whose mail PM can't move", async () => {
-    ipc.mailRuleFromWords.mockResolvedValue(
-      words({ from: ["pier 4"], folder: "Boat", read: true, tag: "shop" }),
-    );
-    await show([account({ provider: "outlook", can_file: false })]);
+  it("asks Google once before the first rule that runs in Gmail", async () => {
+    await show([account({ can_rule: false, can_file: false })]);
     await press("New rule");
-    expect(screen.getByText(/can only put a tag on it/)).toBeTruthy();
-    expect(screen.getByLabelText("Mark as read")).toHaveProperty("disabled", true);
+    type("Subject has", "receipt");
+    fireEvent.click(screen.getByLabelText("Mark as read"));
+    expect(screen.getByText("Google asks you to allow it once.")).toBeTruthy();
+    ipc.linkGoogleMail.mockRejectedValueOnce("Google didn't give PM permission.");
+    await press("Make the rule");
+    expect(screen.getByText("Google didn't give PM permission.")).toBeTruthy();
+    expect(ipc.saveMailRule).not.toHaveBeenCalled();
+    await press("Make the rule");
+    expect(ipc.linkGoogleMail).toHaveBeenLastCalledWith({
+      reconnect: "sam@example.org",
+      rules: true,
+    });
+    expect(ipc.saveMailRule.mock.calls[0][1].at_provider).toBe(true);
+  });
+
+  it("can be told to run in PM, which needs no permission", async () => {
+    await show([account({ can_rule: false })]);
+    await press("New rule");
+    type("Subject has", "receipt");
+    fireEvent.click(screen.getByLabelText("Mark as read"));
+    fireEvent.change(screen.getByLabelText("Where it runs"), { target: { value: "pm" } });
+    expect(screen.queryByText(/asks you to allow it/)).toBeNull();
+    await press("Make the rule");
+    expect(ipc.linkGoogleMail).not.toHaveBeenCalled();
+    expect(ipc.saveMailRule.mock.calls[0][1].at_provider).toBe(false);
+  });
+
+  it("runs in PM, and says why, when its provider can't run it", async () => {
+    await show();
+    await press("New rule");
+    fireEvent.click(screen.getByLabelText("Newsletters"));
+    expect(screen.getByText(/don’t know newsletters/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Newsletters"));
+    expect(screen.queryByText(/don’t know newsletters/)).toBeNull();
+    type("From", "pier 4");
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "9" } });
+    expect(screen.getByText(/Tags are PM’s own/)).toBeTruthy();
+    await press("Make the rule");
+    expect(ipc.saveMailRule.mock.calls[0][1].at_provider).toBe(false);
+  });
+
+  it("moves Outlook's mail only where Outlook does it", async () => {
+    ipc.mailRuleFromWords.mockResolvedValue(
+      words({ from: ["pier 4"], folder: "Boat", read: true }),
+    );
+    ipc.mailRuleWouldCatch.mockResolvedValue({ count: 3, inbox: 2, some: [mail(1)] });
+    await show([account({ provider: "outlook", can_file: false, can_rule: false })]);
+    await press("New rule");
     type("In your own words", "Pier 4 goes to Boat");
     await press("Fill in the rule");
+    await settle();
+    // PM can't make a folder there, and can't move what is in the inbox.
+    expect(screen.getByText(/There is no folder called Boat/)).toBeTruthy();
+    expect(screen.queryByLabelText(/in the inbox now/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Where it goes"), { target: { value: "inbox" } });
     await press("Make the rule");
-    expect(ipc.saveMailRule.mock.calls[0][1].does).toEqual({ folder: null, read: false, tag: 9 });
+    expect(ipc.linkOutlookMail).toHaveBeenCalledExactlyOnceWith("sam@example.org", false, true);
+    expect(ipc.saveMailRule.mock.calls[0][1]).toMatchObject({
+      does: { folder: null, read: true, tag: null },
+      at_provider: true,
+    });
+    await press("New rule");
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "9" } });
+    expect(screen.getByText(/can only put a tag on it/)).toBeTruthy();
+    expect(screen.getByLabelText("Mark as read")).toHaveProperty("disabled", true);
   });
 });
 
@@ -267,7 +334,7 @@ describe("the list of rules", () => {
     const one = within(screen.getByRole("listitem"));
     expect(one.getByText("With receipt or invoice in the subject")).toBeTruthy();
     expect(one.getByText("Goes to Home/Receipts, marked as read")).toBeTruthy();
-    expect(one.getByText(/^12 so far, last /)).toBeTruthy();
+    expect(one.getByText(/^Runs in PM · 12 so far, last /)).toBeTruthy();
     await act(async () => void fireEvent.click(one.getByRole("switch")));
     expect(ipc.turnMailRule).toHaveBeenCalledExactlyOnceWith(5, false);
     await press("Change");
@@ -289,5 +356,28 @@ describe("the list of rules", () => {
     await show();
     expect(screen.getByText(/Its folder or tag is gone/)).toBeTruthy();
     expect(screen.getByText("Apple's server doesn't answer.")).toBeTruthy();
+  });
+
+  it("says where each runs, and shows the ones that were made there without PM", async () => {
+    ipc.mailRules.mockResolvedValue([rule({ at_provider: true, caught: 0, last_at: null })]);
+    ipc.mailRulesThere.mockResolvedValue([
+      { id: "f1", name: "", which: "From pier 4", what: "Labelled Boat", on: true },
+    ]);
+    const other = account({ source_id: "gmail:b", address: "b@example.org", can_rule: false });
+    await show([account(), other]);
+    expect(screen.getByText("Runs in Gmail · sam@example.org")).toBeTruthy();
+    const there = within(screen.getByRole("region", { name: /Made in Gmail/ }));
+    expect(there.getByText(/From pier 4\. Labelled Boat/)).toBeTruthy();
+    expect(there.queryByRole("button")).toBeNull();
+    // Nothing is asked of an account that wasn't allowed, and PM's own list is read again after.
+    expect(ipc.mailRulesThere).toHaveBeenCalledExactlyOnceWith("gmail:sam@example.org");
+    expect(ipc.mailRules).toHaveBeenCalledTimes(2);
+  });
+
+  it("says when a provider doesn't answer", async () => {
+    ipc.mailRulesThere.mockRejectedValue("PM couldn't reach the mail server.");
+    await show();
+    expect(screen.getByText("PM couldn't reach the mail server.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New rule" })).toBeTruthy();
   });
 });

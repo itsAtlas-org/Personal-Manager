@@ -3,12 +3,17 @@
 
 // The rules for mail (#1495): the list of them, and the form one is made in. The person says it in their own
 // words, PM fills the form in, and before the yes it shows which of their mails the rule would have caught.
+// A rule runs in Gmail or Outlook itself where that is possible and the person doesn't want it otherwise; the
+// rules they made there without PM are listed to read.
 
 import { useEffect, useId, useState } from "react";
 import {
   deleteMailRule,
+  linkGoogleMail,
+  linkOutlookMail,
   mailRuleFromWords,
   mailRules,
+  mailRulesThere,
   mailRuleWouldCatch,
   makeMailFolder,
   makeMailTag,
@@ -16,27 +21,40 @@ import {
   turnMailRule,
 } from "../../lib/ipc";
 import { formatWhen } from "../../lib/format";
-import { archiveOf, filingFolders, partyName } from "../../lib/mail";
+import { archiveOf, filingFolders, MAIL_PROVIDER, partyName } from "../../lib/mail";
 import {
+  canMove,
   draftOf,
   emptyRule,
   filledIn,
+  fitted,
   forAccount,
   formOf,
+  onlyInPm,
+  runsThere,
   saysWhat,
   saysWhich,
   whatWords,
   whenOf,
+  whereWords,
   whichWords,
   type RuleForm,
   type RulePlace,
 } from "../../lib/mailRules";
-import type { MailAccount, MailFiled, MailRule, MailRuleCaught, MailTag } from "../../lib/types";
+import type {
+  MailAccount,
+  MailFiled,
+  MailRule,
+  MailRuleCaught,
+  MailRuleThere,
+  MailTag,
+} from "../../lib/types";
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout, Dialog, Input, Select, Skeleton, Toggle } from "../ui";
 import { FolderPick } from "./FolderPick";
 
-const RUNS = "Rules run in PM, while it is open.";
+/** Who asks the person whether PM may make rules there. */
+const ASKS = { gmail: "Google", outlook: "Microsoft", icloud: "Apple" };
 
 interface Props {
   accounts: readonly MailAccount[];
@@ -52,6 +70,7 @@ export function MailRules({ accounts, tags, onClose, onChanged, onDid }: Props) 
   const [rules, setRules] = useState<MailRule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<RuleForm | null>(null);
+  const [theirs, setTheirs] = useState<Record<string, MailRuleThere[] | string>>({});
   const accountOf = (id: string) => accounts.find((a) => a.source_id === id);
 
   async function read() {
@@ -63,6 +82,25 @@ export function MailRules({ accounts, tags, onClose, onChanged, onDid }: Props) 
     }
   }
   useEffect(() => void read(), []);
+
+  // What the accounts have of their own, once each. PM's list again after it: a rule that was deleted at its
+  // provider is off by then.
+  const asked = accounts
+    .filter((a) => a.can_rule && !a.needs_reconnect)
+    .map((a) => a.source_id)
+    .join("\n");
+  useEffect(() => {
+    let over = false;
+    for (const id of asked.split("\n").filter(Boolean))
+      void mailRulesThere(id)
+        .catch(String)
+        .then((found) => {
+          if (over) return;
+          setTheirs((now) => ({ ...now, [id]: found }));
+          void read();
+        });
+    return () => void (over = true);
+  }, [asked]);
 
   async function change(what: Promise<void>) {
     try {
@@ -112,8 +150,8 @@ export function MailRules({ accounts, tags, onClose, onChanged, onDid }: Props) 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-ink2">
                 {rules.length === 0
-                  ? "Say what should happen to which mail, and PM does it with every new one."
-                  : RUNS}
+                  ? "Say what should happen to which mail, and it happens to every new one."
+                  : "What happens to new mail."}
               </p>
               <Button variant="primary" size="sm" onClick={fresh}>
                 New rule
@@ -133,10 +171,43 @@ export function MailRules({ accounts, tags, onClose, onChanged, onDid }: Props) 
                 />
               ))}
             </ul>
+            {accounts.map((a) => (
+              <Theirs key={a.source_id} account={a} found={theirs[a.source_id]} />
+            ))}
           </>
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** What the person made in Gmail or Outlook without PM. */
+function Theirs({ account, found }: { account: MailAccount; found?: MailRuleThere[] | string }) {
+  const id = useId();
+  const provider = MAIL_PROVIDER[account.provider];
+  if (found === undefined || found.length === 0) return null;
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-2 border-t border-border pt-4">
+      <h2 id={id} className="text-sm font-medium text-ink">
+        Made in {provider} <span className="font-normal text-ink3">{account.address}</span>
+      </h2>
+      {typeof found === "string" ? (
+        <Callout>{found}</Callout>
+      ) : (
+        <>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {found.map((rule) => (
+              <li key={rule.id} className="break-words text-sm text-ink2">
+                {rule.name !== "" && <span className="font-medium text-ink">{rule.name}: </span>}
+                {rule.which}. {rule.what}
+                {!rule.on && <span className="text-ink3"> (off)</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-ink3">Change these in {provider}’s own settings.</p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -164,10 +235,11 @@ function Row(p: {
         <p className="break-words text-sm text-ink2">{whatWords(rule, account, p.tags)}</p>
         <p className="text-xs text-ink3">
           {[
+            whereWords(rule.at_provider, account),
             p.named && account?.address,
             rule.caught > 0
               ? `${rule.caught} so far${rule.last_at ? `, last ${formatWhen(rule.last_at)}` : ""}`
-              : "Nothing yet",
+              : !rule.at_provider && "Nothing yet",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -221,18 +293,23 @@ function Form(p: {
   const ids = useId();
   const account = p.accounts.find((a) => a.source_id === form.sourceId);
   const canFile = account?.can_file ?? false;
-  const put = (some: Partial<RuleForm>) => setForm((f) => ({ ...f, ...some }));
+  const provider = account ? MAIL_PROVIDER[account.provider] : "";
+  const moves = canMove(form, account);
+  const inPm = onlyInPm(form, account);
+  const there = runsThere(form, account);
+  const asks = there && !account?.can_rule && account ? ASKS[account.provider] : null;
+  const put = (some: Partial<RuleForm>) => setForm((f) => fitted({ ...f, ...some }, account));
 
   // What it would have caught, a moment after the last change.
   const when = whenOf(form);
   const which = saysWhich(when);
-  const asks = JSON.stringify([form.sourceId, when]);
+  const looks = JSON.stringify([form.sourceId, when, there]);
   useEffect(() => {
     let over = false;
     const timer = window.setTimeout(() => {
-      const [sourceId, looksFor] = JSON.parse(asks) as [string, typeof when];
+      const [sourceId, looksFor, atProvider] = JSON.parse(looks) as [string, typeof when, boolean];
       if (!saysWhich(looksFor)) return setCaught(null);
-      mailRuleWouldCatch(sourceId, looksFor)
+      mailRuleWouldCatch(sourceId, looksFor, atProvider)
         .then((c) => !over && setCaught(c))
         .catch(() => !over && setCaught(null));
     }, 250);
@@ -240,17 +317,30 @@ function Form(p: {
       over = true;
       window.clearTimeout(timer);
     };
-  }, [asks]);
+  }, [looks]);
 
   const readWords = () =>
     void run("words", async () => {
       const words = await mailRuleFromWords(form.said);
-      setForm((f) => filledIn(f, words, account, p.tags));
-      setLeftOut(words.left_out);
+      const next = filledIn(form, words, account, p.tags);
+      setForm(next);
+      const lost = [
+        words.left_out,
+        words.folder !== "" && next.place === "folder" && next.folder === null
+          ? `There is no folder called ${words.folder}.`
+          : "",
+      ];
+      setLeftOut(lost.filter(Boolean).join(" "));
     });
 
   const keep = () =>
     void run("keep", async () => {
+      if (asks && account) {
+        if (account.provider === "gmail")
+          await linkGoogleMail({ reconnect: account.owner, rules: true });
+        else await linkOutlookMail(account.owner, false, true);
+        p.onMade();
+      }
       let folder = form.place === "folder" ? form.folder : null;
       if (folder && folder.id === null) {
         folder = { ...folder, id: await makeMailFolder(form.sourceId, folder.name) };
@@ -262,11 +352,13 @@ function Form(p: {
         put({ tag });
       }
       const draft = draftOf(form, account, folder?.id ?? null, tag?.id ?? null);
-      const { filed } = await saveMailRule(form.id, draft, now && inbox > 0);
+      const { filed } = await saveMailRule(form.id, draft, now && atOnce);
       p.onKept(filed, folder?.name ?? null, form.place === "archive");
     });
 
   const inbox = (which && caught?.inbox) || 0;
+  // That is PM's work, wherever the rule runs.
+  const atOnce = inbox > 0 && (canFile || (form.place === "inbox" && !form.read));
   const line = (label: string, key: "from" | "to" | "subject", example: string) => (
     <label className="flex flex-col gap-1 text-xs text-ink3">
       {label}
@@ -356,18 +448,18 @@ function Form(p: {
       </fieldset>
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-sm font-medium text-ink">What happens to it</legend>
-        {!canFile && (
+        {!moves && (
           <p className="text-xs text-ink3">
             {account?.provider === "outlook"
-              ? "PM can’t move Outlook mail yet, so a rule can only put a tag on it."
-              : "To move this account’s mail or mark it as read, turn on filing for it first: the button is under any open mail."}
+              ? "PM can’t move Outlook mail yet, so a rule that runs in PM can only put a tag on it."
+              : "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail."}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <Select
             aria-label="Where it goes"
             value={form.place}
-            disabled={!canFile}
+            disabled={!moves}
             onChange={(e) => put({ place: e.target.value as RulePlace })}
           >
             <option value="inbox">Stays in the inbox</option>
@@ -386,14 +478,18 @@ function Form(p: {
               ariaLabel={form.folder ? `Folder: ${form.folder.name}` : undefined}
               folders={filingFolders(account)}
               onPick={(folder) => put({ folder })}
-              onMake={async (name) => {
-                const id = await makeMailFolder(form.sourceId, name);
-                p.onMade();
-                return id;
-              }}
+              onMake={
+                canFile
+                  ? async (name) => {
+                      const id = await makeMailFolder(form.sourceId, name);
+                      p.onMade();
+                      return id;
+                    }
+                  : undefined
+              }
             />
           )}
-          {tick("Mark as read", form.read, (read) => put({ read }), !canFile)}
+          {tick("Mark as read", form.read, (read) => put({ read }), !moves)}
           {(p.tags.length > 0 || form.tag !== null) && (
             <Select
               aria-label="Tag"
@@ -413,6 +509,29 @@ function Form(p: {
           )}
         </div>
       </fieldset>
+      <div className="flex flex-col gap-1">
+        <h2 id={`${ids}-runs`} className="text-sm font-medium text-ink">
+          Where it runs
+        </h2>
+        {inPm === null ? (
+          <Select
+            aria-labelledby={`${ids}-runs`}
+            aria-describedby={asks ? `${ids}-asks` : undefined}
+            value={there ? "there" : "pm"}
+            onChange={(e) => put({ atProvider: e.target.value === "there" })}
+          >
+            <option value="there">In {provider}, also while PM is closed</option>
+            <option value="pm">In PM, while it is open</option>
+          </Select>
+        ) : (
+          <p className="text-sm text-ink2">In PM, while it is open. {inPm}</p>
+        )}
+        {asks && (
+          <p id={`${ids}-asks`} className="text-xs text-ink3">
+            {asks} asks you to allow it once.
+          </p>
+        )}
+      </div>
       {which && caught !== null && (
         <section aria-labelledby={`${ids}-caught`} className="flex flex-col gap-2">
           <h2 id={`${ids}-caught`} role="status" className="text-sm font-medium text-ink">
@@ -433,7 +552,7 @@ function Form(p: {
               ))}
             </ul>
           )}
-          {inbox > 0 &&
+          {atOnce &&
             tick(
               inbox === 1
                 ? "Do it with the one in the inbox now"
@@ -445,7 +564,6 @@ function Form(p: {
       )}
       {error !== null && <Callout>{error}</Callout>}
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <span className="mr-auto text-xs text-ink3">{RUNS}</span>
         <Button type="button" variant="tertiary" onClick={p.onBack}>
           Cancel
         </Button>
@@ -454,7 +572,13 @@ function Form(p: {
           variant="primary"
           disabled={busy !== null || !which || !saysWhat(form)}
         >
-          {busy === "keep" ? "Saving…" : form.id === null ? "Make the rule" : "Keep the change"}
+          {busy === "keep"
+            ? asks
+              ? `Waiting for ${asks}…`
+              : "Saving…"
+            : form.id === null
+              ? "Make the rule"
+              : "Keep the change"}
         </Button>
       </div>
     </form>

@@ -26,6 +26,8 @@ pub enum Asked {
     NewLabel,
     /// Sending a mail of the person's.
     Send,
+    /// Gmail's own filters.
+    Filters,
 }
 
 /// What was wrong with it.
@@ -67,6 +69,7 @@ impl Asked {
             Asked::Change => "a change of labels",
             Asked::NewLabel => "a new label",
             Asked::Send => "a mail to send",
+            Asked::Filters => "the filters",
         };
         match query.iter().find(|(name, _)| *name == "labelIds") {
             Some((_, label)) if OWN.contains(label) => format!("{words} (label {label})"),
@@ -152,6 +155,7 @@ impl Odd {
             Asked::Change => "change",
             Asked::NewLabel => "newlabel",
             Asked::Send => "send",
+            Asked::Filters => "filters",
         };
         match self.how {
             How::Status(status, None) => format!("{asked}-{status}"),

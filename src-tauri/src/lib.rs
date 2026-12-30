@@ -2997,6 +2997,7 @@ pub fn run() {
             commands::mail_rules,
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,
+            commands::mail_rules_there,
             commands::save_mail_rule,
             commands::turn_mail_rule,
             commands::delete_mail_rule,

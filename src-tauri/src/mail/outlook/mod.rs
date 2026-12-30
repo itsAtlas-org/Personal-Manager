@@ -3,11 +3,12 @@
 
 //! Outlook, through Microsoft Graph: personal accounts (outlook.com, hotmail.com) and work or school ones
 //! (Microsoft 365) alike. Everything here is a `GET` to Graph (INVARIANTS.md I-47), with a sign-in that
-//! Microsoft limits to reading mail until the person turns sending on.
+//! Microsoft limits to reading mail until the person turns sending or rules on.
 //!
 //! - Here: the sign-in, the questions PM asks, and what a refusal means.
 //! - [`parse`]: Graph's answers as mails. Pure.
 //! - [`sync`]: one account's pass.
+//! - [`rules`]: Outlook's own rules, for the ones a person has run there and nothing else.
 //! - [`send`]: sending one mail, for the person's own press and nothing else.
 //!
 //! **Ids.** PM asks for the ids that last ([`LASTING`]): a mail keeps its id when it is moved to another
@@ -18,6 +19,7 @@
 //! moment it waits, and where it asks for longer the pass ends and a later one goes on.
 
 pub mod parse;
+pub mod rules;
 pub mod send;
 pub mod sync;
 
@@ -520,9 +522,10 @@ mod tests {
     }
 
     /// PM reads an Outlook mailbox and does nothing else to it: the functions of `microsoft.rs` that are named
-    /// here can only `GET`, and only from Graph. One other, in `send.rs`, sends a mail of the person's.
+    /// here can only `GET`, and only from Graph. One other, in `send.rs`, sends a mail of the person's, and
+    /// one, in `rules.rs`, makes and deletes rules.
     #[test]
-    fn outlook_is_only_ever_asked_outside_sending() {
+    fn outlook_is_only_ever_asked_outside_sending_and_rules() {
         let (mut calls, mut files, mut sends) = (0, 0, 0);
         for (name, source) in crate::mail::sources() {
             if !name.starts_with("outlook/") {
@@ -533,6 +536,8 @@ mod tests {
             files += source.matches("microsoft::authorized_read_file(").count();
             sends += source.matches("authorized_send").count();
             assert!(name == "outlook/send.rs" || !source.contains("authorized_send"));
+            let rules = source.matches("authorized_rules(").count();
+            assert_eq!(rules, usize::from(name == "outlook/rules.rs"), "{name}");
             for other in [
                 "authorized_get",
                 "get_json_with_token",
@@ -573,5 +578,13 @@ mod tests {
         let (takes, does) = send.split_once('{').unwrap();
         assert!(!takes.contains("url"));
         assert!(does.split("\n}").next().unwrap().contains("/me/sendMail"));
+        // Nor is the one that changes rules asked for another setting.
+        let rules = microsoft
+            .split("pub async fn authorized_rules(")
+            .nth(1)
+            .unwrap();
+        let (takes, does) = rules.split_once('{').unwrap();
+        assert!(!takes.contains("url"));
+        assert!(does.contains(r#"vec!["mailFolders", "inbox", "messageRules"]"#));
     }
 }

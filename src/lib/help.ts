@@ -102,7 +102,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-rules": {
     title: "Rules",
-    body: "What should happen to mail as it comes in: go to a folder, be archived, be marked as read or get a tag. Type it as you would say it and PM fills in the rule, using your AI provider, which sees only those words and none of your mail. Before you say yes, PM shows which of your mails it would have caught. A rule runs in PM while PM is open, once for each new mail, so a mail you put back stays there. It never deletes, forwards or answers mail.",
+    body: "What should happen to mail as it comes in: go to a folder, be archived, be marked as read or get a tag. Type it as you would say it and PM fills in the rule, using your AI provider, which sees only those words and none of your mail. Before you say yes, PM shows which of your mails it would have caught. A rule runs in Gmail or Outlook itself if you like, also while PM is closed; they ask you to allow that once. Rules for iCloud, with a tag, or for newsletters in Gmail run in PM while it is open. A rule never deletes, forwards or answers mail. Rules you made in Gmail or Outlook are shown below yours, and PM never changes them. If you remove an account from PM, a rule that runs there stays there.",
   },
   "mail-list": {
     title: "The mail list",
@@ -246,7 +246,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-outlook-mail": {
     title: "Outlook Mail",
-    body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
+    body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves and deletes nothing there, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",

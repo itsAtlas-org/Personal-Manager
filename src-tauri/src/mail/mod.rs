@@ -21,6 +21,7 @@
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
 //!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
 //! - [`rules`]: what the person's own rules do with mail that comes.
+//! - [`provider_rules`]: the ones that run in Gmail or Outlook itself.
 //! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
 //! - [`copying`]: how far the first copy of a mailbox is.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
@@ -50,6 +51,7 @@ pub mod letter;
 pub mod outbox;
 pub mod outlook;
 pub mod page;
+pub mod provider_rules;
 pub mod rules;
 pub mod send;
 pub mod shape;
@@ -145,6 +147,7 @@ pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignI
                     login: login.to_string(),
                     files: false,
                     sends: false,
+                    rules: false,
                     name: String::new(),
                 }));
             }
@@ -250,6 +253,8 @@ pub struct Runtime {
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
     /// Filing goes one press at a time, over a connection that is kept between two.
     filing: tokio::sync::Mutex<Option<filing::Kept>>,
+    /// The rules at a provider change one at a time.
+    ruling: tokio::sync::Mutex<()>,
     /// The drafts that are being sent, by their rows' ids.
     sending: Mutex<Vec<i64>>,
     /// The pages of the mails opened last.
@@ -758,6 +763,10 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
         ("gmail/change.rs", shipped(include_str!("gmail/change.rs"))),
+        (
+            "gmail/filters.rs",
+            shipped(include_str!("gmail/filters.rs")),
+        ),
         ("gmail/odd.rs", shipped(include_str!("gmail/odd.rs"))),
         ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
@@ -766,8 +775,13 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
             "outlook/parse.rs",
             shipped(include_str!("outlook/parse.rs")),
         ),
+        (
+            "outlook/rules.rs",
+            shipped(include_str!("outlook/rules.rs")),
+        ),
         ("outlook/sync.rs", shipped(include_str!("outlook/sync.rs"))),
         ("page.rs", shipped(include_str!("page.rs"))),
+        ("provider_rules.rs", include_str!("provider_rules.rs")),
         ("rules.rs", shipped(include_str!("rules.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
         ("shown.rs", shipped(include_str!("shown.rs"))),

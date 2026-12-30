@@ -10,6 +10,11 @@
 //!
 //! **A rule is for what comes after it was made**, or changed, or switched on again. What it did with a mail is
 //! remembered, so a mail the person puts back stays where they put it.
+//!
+//! One that runs at the provider ([`provider_rules`](crate::mail::provider_rules)) stands here too, with the
+//! provider's id for it, and [`work`] passes it over.
+
+use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -67,6 +72,9 @@ pub struct RuleDraft {
     pub said: String,
     pub when: When,
     pub does: Does,
+    /// It runs in Gmail or Outlook itself.
+    #[serde(default)]
+    pub at_provider: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -84,6 +92,23 @@ pub struct Rule {
     pub trouble: Option<String>,
     /// Its folder or its tag is gone: it does nothing until it gets another one.
     pub lost: bool,
+    /// It runs in Gmail or Outlook itself.
+    pub at_provider: bool,
+    /// The provider's id for it. None while it is off, or runs in PM.
+    #[serde(skip)]
+    pub there: Option<String>,
+}
+
+impl Rule {
+    pub fn draft(&self) -> RuleDraft {
+        RuleDraft {
+            source_id: self.source_id.clone(),
+            said: self.said.clone(),
+            when: self.when.clone(),
+            does: self.does.clone(),
+            at_provider: self.at_provider,
+        }
+    }
 }
 
 // --- which mail it is for --------------------------------------------------------------------------------
@@ -112,6 +137,8 @@ struct Known {
 /// [`When`], its words split once for many mails.
 struct Looks<'w> {
     when: &'w When,
+    /// Any letters in a row fit, as Outlook's own rules have it: "ann" is in "Joanna".
+    letters: bool,
     from: Vec<Vec<String>>,
     to: Vec<Vec<String>>,
     subject: Vec<Vec<String>>,
@@ -122,6 +149,7 @@ impl<'w> Looks<'w> {
         let split = |terms: &[String]| terms.iter().map(|t| words(t)).collect();
         Looks {
             when,
+            letters: false,
             from: split(&when.from),
             to: split(&when.to),
             subject: split(&when.subject),
@@ -133,6 +161,10 @@ impl<'w> Looks<'w> {
         let one_of = |terms: &[String], split: &[Vec<String>], who: &[Party]| {
             terms.is_empty()
                 || who.iter().any(|p| {
+                    if self.letters && (letters_in(terms, &p.name) || letters_in(terms, &p.address))
+                    {
+                        return true;
+                    }
                     let (name, address) = (words(&p.name), words(&p.address));
                     terms.iter().zip(split).any(|(term, term_words)| {
                         if is_address(term) {
@@ -148,10 +180,16 @@ impl<'w> Looks<'w> {
             && (when.subject.is_empty() || {
                 let line = words(&mail.subject);
                 self.subject.iter().any(|term| has(&line, term))
+                    || (self.letters && letters_in(&when.subject, &mail.subject))
             })
             && one_of(&when.from, &self.from, std::slice::from_ref(&mail.from))
             && one_of(&when.to, &self.to, &mail.to)
     }
+}
+
+fn letters_in(terms: &[String], line: &str) -> bool {
+    let line = line.to_lowercase();
+    terms.iter().any(|t| line.contains(&t.to_lowercase()))
 }
 
 /// A whole address, and not a part of one.
@@ -271,9 +309,11 @@ pub struct Caught {
     pub some: Vec<MailRow>,
 }
 
-pub fn would_catch(conn: &Connection, source_id: &str, when: &When) -> Result<Caught> {
+/// `there`: as its provider would have, which for Outlook means any letters in a row.
+pub fn would_catch(conn: &Connection, source_id: &str, when: &When, there: bool) -> Result<Caught> {
     let when = when.cleaned()?;
-    let looks = Looks::new(&when);
+    let mut looks = Looks::new(&when);
+    looks.letters = there && source_id.starts_with(super::OUTLOOK_ID_PREFIX);
     let mut out = Caught::default();
     let mut first = Vec::new();
     look_through(conn, "", params![source_id], |id, _, inbox, mail| {
@@ -300,7 +340,7 @@ pub fn would_catch(conn: &Connection, source_id: &str, when: &When) -> Result<Ca
 
 const RULE: &str =
     "SELECT id, source_id, said, looks_for, folder_id, moves, reads, tag_id, tags, is_on, \
-                           caught, last_at, trouble FROM mail_rules";
+                           caught, last_at, trouble, at_provider, there FROM mail_rules";
 
 fn read_rule(r: &rusqlite::Row<'_>) -> rusqlite::Result<Rule> {
     let does = Does {
@@ -322,6 +362,8 @@ fn read_rule(r: &rusqlite::Row<'_>) -> rusqlite::Result<Rule> {
         caught: r.get(10)?,
         last_at: r.get(11)?,
         trouble: r.get(12)?,
+        at_provider: r.get(13)?,
+        there: r.get(14)?,
     })
 }
 
@@ -343,13 +385,12 @@ fn stamp(now: DateTime<Utc>) -> String {
     now.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-/// Keep a rule: a new one, or `id` changed. From now on, in both cases.
-pub fn save_rule(
-    conn: &Connection,
-    id: Option<i64>,
-    draft: &RuleDraft,
-    now: DateTime<Utc>,
-) -> Result<i64> {
+pub fn no_such_rule() -> Error {
+    Error::Other("That rule isn't there any more.".into())
+}
+
+/// A rule's words as they are looked for, and what it does, or why it can't be one.
+pub fn checked<'d>(conn: &Connection, draft: &'d RuleDraft) -> Result<(When, &'d Does)> {
     let (when, does) = (draft.when.cleaned()?, &draft.does);
     if does.folder.is_none() && does.tag.is_none() && !does.read {
         return refuse("Say what the rule does with the mail.");
@@ -368,6 +409,36 @@ pub fn save_rule(
             Some(_) => return refuse("PM doesn't file mail in that folder."),
         }
     }
+    Ok((when, does))
+}
+
+/// What the provider calls a folder: a label's id in Gmail, and nothing at all for its All mail.
+pub fn folder_path(conn: &Connection, id: i64) -> Result<String> {
+    Ok(
+        conn.query_row("SELECT path FROM mail_folders WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+/// The names of an account's folders, by what the provider calls them.
+pub fn folder_names(conn: &Connection, source_id: &str) -> Result<HashMap<String, String>> {
+    Ok(conn
+        .prepare("SELECT path, name FROM mail_folders WHERE source_id = ?1")?
+        .query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+/// Keep a rule: a new one, or `id` changed. From now on, in both cases. `there` is the provider's id for one
+/// that runs there.
+pub fn save_rule(
+    conn: &Connection,
+    id: Option<i64>,
+    draft: &RuleDraft,
+    there: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<i64> {
+    let (when, does) = checked(conn, draft)?;
     let said: String = crate::mail::text::clean_line(&draft.said)
         .chars()
         .take(SAID)
@@ -384,15 +455,18 @@ pub fn save_rule(
         does.tag,
         does.tag.is_some(),
         stamp(now),
+        draft.at_provider,
+        there,
     ];
     if let Some(id) = id {
         let changed = conn.execute(
             "UPDATE mail_rules SET source_id = ?2, said = ?3, looks_for = ?4, folder_id = ?5, moves = ?6, \
-                    reads = ?7, tag_id = ?8, tags = ?9, is_on = 1, since = ?10, trouble = NULL WHERE id = ?1",
+                    reads = ?7, tag_id = ?8, tags = ?9, is_on = 1, since = ?10, trouble = NULL, \
+                    at_provider = ?11, there = ?12 WHERE id = ?1",
             values,
         )?;
         if changed == 0 {
-            return refuse("That rule isn't there any more.");
+            return Err(no_such_rule());
         }
         return Ok(id);
     }
@@ -401,19 +475,26 @@ pub fn save_rule(
         return refuse("There are too many rules. Delete one you don't need.");
     }
     conn.execute(
-        "INSERT INTO mail_rules(id, source_id, said, looks_for, folder_id, moves, reads, tag_id, tags, since) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO mail_rules(id, source_id, said, looks_for, folder_id, moves, reads, tag_id, tags, since, \
+                                at_provider, there) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         values,
     )?;
     Ok(conn.last_insert_rowid())
 }
 
-/// Switch a rule on or off. On again, it is for what comes from now on.
-pub fn turn_rule(conn: &Connection, id: i64, on: bool, now: DateTime<Utc>) -> Result<()> {
+/// Switch a rule on or off. On again, it is for what comes from now on. `there` as in [`save_rule`].
+pub fn turn_rule(
+    conn: &Connection,
+    id: i64,
+    on: bool,
+    there: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<()> {
     conn.execute(
-        "UPDATE mail_rules SET is_on = ?2, trouble = NULL, since = CASE WHEN ?2 AND NOT is_on THEN ?3 ELSE since END \
-          WHERE id = ?1",
-        params![id, on, stamp(now)],
+        "UPDATE mail_rules SET is_on = ?2, trouble = NULL, there = ?4, \
+                since = CASE WHEN ?2 AND NOT is_on THEN ?3 ELSE since END WHERE id = ?1",
+        params![id, on, stamp(now), there],
     )?;
     Ok(())
 }
@@ -463,7 +544,7 @@ impl Work {
 /// The mail in an account's inbox that its rules are for and haven't seen.
 pub fn work(conn: &Connection, source_id: &str, now: DateTime<Utc>) -> Result<Vec<Work>> {
     let mut stmt = conn.prepare(&format!(
-        "{RULE} WHERE source_id = ?1 AND is_on = 1 ORDER BY id"
+        "{RULE} WHERE source_id = ?1 AND is_on = 1 AND at_provider = 0 ORDER BY id"
     ))?;
     let rules: Vec<Rule> = stmt
         .query_map([source_id], read_rule)?
@@ -484,7 +565,7 @@ pub fn work(conn: &Connection, source_id: &str, now: DateTime<Utc>) -> Result<Ve
         conn,
         &format!(
             "AND m.received_at >= ?2 AND m.received_at >= \
-                 (SELECT MIN(since) FROM mail_rules WHERE source_id = ?1 AND is_on = 1) AND {}",
+                 (SELECT MIN(since) FROM mail_rules WHERE source_id = ?1 AND is_on = 1 AND at_provider = 0) AND {}",
             in_inbox()
         ),
         params![source_id, since],

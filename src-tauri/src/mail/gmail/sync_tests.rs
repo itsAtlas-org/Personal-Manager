@@ -668,6 +668,7 @@ async fn an_account_goes_with_all_that_was_its_own() {
         login: "mia".into(),
         files: false,
         sends: false,
+        rules: false,
         name: String::new(),
     };
     store::link(&store.conn, "mia@icloud.com", &sign_in).unwrap();

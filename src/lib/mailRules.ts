@@ -4,7 +4,7 @@
 // Rules for mail (#1495) as the page fills them in and says them. Which mail a rule is for is worked out in
 // Rust; nothing here looks at a mail.
 
-import { archiveOf, filingFolders } from "./mail";
+import { archiveOf, filingFolders, MAIL_PROVIDER } from "./mail";
 import type {
   MailAccount,
   MailRule,
@@ -37,6 +37,8 @@ export interface RuleForm {
   folder: Named | null;
   read: boolean;
   tag: Named | null;
+  /** The person wants it in Gmail or Outlook itself. Whether it can be is `runsThere`'s to say. */
+  atProvider: boolean;
 }
 
 export const emptyRule = (sourceId: string): RuleForm => ({
@@ -52,7 +54,33 @@ export const emptyRule = (sourceId: string): RuleForm => ({
   folder: null,
   read: false,
   tag: null,
+  atProvider: true,
 });
+
+/** Why a rule can only run in PM, or null when its account's provider can run it. As Rust's `only_in_pm`. */
+export function onlyInPm(form: RuleForm, account: MailAccount | undefined): string | null {
+  if (!account || account.provider === "icloud") return "iCloud doesn’t let PM make rules there.";
+  if (form.tag !== null) return "Tags are PM’s own.";
+  if (account.provider === "gmail" && form.newsletters)
+    return "Gmail’s own rules don’t know newsletters.";
+  return null;
+}
+
+export const runsThere = (form: RuleForm, account: MailAccount | undefined) =>
+  form.atProvider && onlyInPm(form, account) === null;
+
+/** Whether the rule can move mail and mark it read: its provider can, and PM where filing is on. */
+export const canMove = (form: RuleForm, account: MailAccount | undefined) =>
+  (account?.can_file ?? false) || runsThere(form, account);
+
+/** The form without what can't be done where the rule runs. */
+export function fitted(form: RuleForm, account: MailAccount | undefined): RuleForm {
+  if (!canMove(form, account)) return { ...form, place: "inbox", folder: null, read: false };
+  if (form.place === "archive" && !archiveOf(account)) return { ...form, place: "inbox" };
+  // PM can make a folder only where it can file.
+  if (form.folder?.id === null && !account?.can_file) return { ...form, folder: null };
+  return form;
+}
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -66,17 +94,15 @@ function folderCalled(account: MailAccount | undefined, name: string): Named {
 }
 
 /** The same rule for another account's mail: its folder is the one of that name there. */
-export function forAccount(form: RuleForm, account: MailAccount): RuleForm {
-  const files = account.can_file;
-  const place = files && (form.place !== "archive" || archiveOf(account)) ? form.place : "inbox";
-  return {
-    ...form,
-    sourceId: account.source_id,
-    place,
-    folder: place === "folder" && form.folder ? folderCalled(account, form.folder.name) : null,
-    read: files && form.read,
-  };
-}
+export const forAccount = (form: RuleForm, account: MailAccount): RuleForm =>
+  fitted(
+    {
+      ...form,
+      sourceId: account.source_id,
+      folder: form.folder && folderCalled(account, form.folder.name),
+    },
+    account,
+  );
 
 /** What a model read out of the person's words, filled in. */
 export function filledIn(
@@ -85,22 +111,24 @@ export function filledIn(
   account: MailAccount | undefined,
   tags: readonly MailTag[],
 ): RuleForm {
-  const files = account?.can_file ?? false;
   const line = (terms: string[]) => terms.map((t) => t.replace(/,/g, " ")).join(", ");
-  return {
-    ...form,
-    from: line(words.from),
-    to: line(words.to),
-    subject: line(words.subject),
-    files: words.files,
-    newsletters: words.newsletters,
-    place: !files ? "inbox" : words.folder ? "folder" : words.archive ? "archive" : "inbox",
-    folder: files && words.folder ? folderCalled(account, words.folder) : null,
-    read: files && words.read,
-    tag: words.tag
-      ? (tags.find((t) => same(t.name, words.tag)) ?? { id: null, name: words.tag })
-      : null,
-  };
+  return fitted(
+    {
+      ...form,
+      from: line(words.from),
+      to: line(words.to),
+      subject: line(words.subject),
+      files: words.files,
+      newsletters: words.newsletters,
+      place: words.folder ? "folder" : words.archive ? "archive" : "inbox",
+      folder: words.folder ? folderCalled(account, words.folder) : null,
+      read: words.read,
+      tag: words.tag
+        ? (tags.find((t) => same(t.name, words.tag)) ?? { id: null, name: words.tag })
+        : null,
+    },
+    account,
+  );
 }
 
 /** A rule to change. */
@@ -125,6 +153,7 @@ export function formOf(
     folder: folder && !archived ? { id: folder.id, name: folder.name } : null,
     read: rule.does.read,
     tag: tag ?? null,
+    atProvider: rule.at_provider,
   };
 }
 
@@ -174,6 +203,7 @@ export function draftOf(
       read: form.read,
       tag,
     },
+    at_provider: runsThere(form, account),
   };
 }
 
@@ -209,3 +239,7 @@ export function whatWords(
   ].filter((p): p is string => typeof p === "string");
   return capital(parts.join(", "));
 }
+
+/** Where a rule runs: "Runs in Gmail". */
+export const whereWords = (there: boolean, account: MailAccount | undefined) =>
+  there && account ? `Runs in ${MAIL_PROVIDER[account.provider]}` : "Runs in PM";

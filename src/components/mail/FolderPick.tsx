@@ -17,6 +17,8 @@ const WORDS = {
   list: "Folders",
   none: "No folders yet. Type a name to make one.",
 };
+/** Where PM can't make one. */
+const ONLY_THERE = { ...WORDS, field: "Find a folder", none: "No folder has this name." };
 
 interface Props {
   /** What the button says. */
@@ -29,13 +31,13 @@ interface Props {
   size?: ButtonSize;
   disabled?: boolean;
   onPick: (folder: PickedFolder) => void;
-  /** Make a folder, and give back its id. */
-  onMake: (name: string) => Promise<number>;
+  /** Make a folder, and give back its id. Left out where PM can't. */
+  onMake?: (name: string) => Promise<number>;
 }
 
 export const FolderPick = (p: Props) => (
   <NamePick
-    words={WORDS}
+    words={p.onMake ? WORDS : ONLY_THERE}
     fresh={(name) => `New folder ${name}`}
     all={p.folders}
     find={(typed) => foldersFor(p.folders, typed, p.likely)}

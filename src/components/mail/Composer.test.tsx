@@ -39,6 +39,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   needs_reconnect: false,
   can_file: true,
   can_send: true,
+  can_rule: false,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
@@ -186,6 +187,7 @@ describe("sending", () => {
       owner: "ann@example.org",
       address: "ann@example.org",
       can_send: false,
+      can_rule: false,
     });
     show(ready, [account({ can_send: false }), outlook]);
     expect(screen.queryByRole("button", { name: "Check and send" })).toBeNull();

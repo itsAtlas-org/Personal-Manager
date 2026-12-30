@@ -31,6 +31,7 @@ fn mailbox() -> Mailbox {
         login: "mia".into(),
         files: false,
         sends: false,
+        rules: false,
         name: String::new(),
     };
     store::link(&conn, "mia@example.org", &sign_in).unwrap();

@@ -96,6 +96,7 @@ fn draft(when: When, does: Does) -> RuleDraft {
         said: "Put receipts in Receipts".into(),
         when,
         does,
+        at_provider: false,
     }
 }
 
@@ -107,7 +108,7 @@ fn to_folder(folder: i64) -> Does {
 }
 
 fn found(conn: &Connection, when: &When) -> usize {
-    would_catch(conn, A, when).unwrap().count
+    would_catch(conn, A, when, false).unwrap().count
 }
 
 #[test]
@@ -153,7 +154,10 @@ fn words_are_looked_for_whole_and_in_their_order() {
         assert_eq!(found(&conn, &when), count, "{when:?}");
     }
     // The other account's mail isn't looked at.
-    assert_eq!(would_catch(&conn, G, &from(&["tom"])).unwrap().count, 0);
+    assert_eq!(
+        would_catch(&conn, G, &from(&["tom"]), false).unwrap().count,
+        0
+    );
 }
 
 #[test]
@@ -182,7 +186,7 @@ fn files_and_newsletters_are_kinds_of_mail() {
         ..When::default()
     };
     assert_eq!(found(&conn, &files), 1);
-    let caught = would_catch(&conn, A, &newsletters).unwrap();
+    let caught = would_catch(&conn, A, &newsletters, false).unwrap();
     assert_eq!(
         caught.some.iter().map(|m| m.id).collect::<Vec<_>>(),
         [other]
@@ -202,12 +206,12 @@ fn before_the_yes_it_says_what_it_would_have_caught() {
             },
         );
     }
-    let caught = would_catch(&conn, A, &subject(&["receipt"])).unwrap();
+    let caught = would_catch(&conn, A, &subject(&["receipt"]), false).unwrap();
     // Not what is in the bin, nor what they sent.
     assert_eq!((caught.count, caught.inbox, caught.some.len()), (7, 6, 6));
     assert!(caught.some[0].received_at > caught.some[1].received_at);
-    assert!(would_catch(&conn, A, &When::default()).is_err());
-    assert!(would_catch(&conn, A, &subject(&[" ", "?!"])).is_err());
+    assert!(would_catch(&conn, A, &When::default(), false).is_err());
+    assert!(would_catch(&conn, A, &subject(&[" ", "?!"]), false).is_err());
 }
 
 fn todo(conn: &Connection, now: DateTime<Utc>) -> Vec<(i64, Option<i64>, bool, usize)> {
@@ -226,6 +230,7 @@ fn a_rule_is_for_what_comes_after_it_and_once_for_each_mail() {
         &conn,
         None,
         &draft(subject(&["receipt"]), to_folder(2)),
+        None,
         at(29, 10),
     )
     .unwrap();
@@ -284,7 +289,7 @@ fn the_first_rule_with_a_folder_decides_and_the_others_add_to_it() {
         (subject(&["receipt"]), to_folder(2)),
         (from(&["shop"]), to_folder(5)),
     ] {
-        save_rule(&conn, None, &draft(when, does), at(29, 8)).unwrap();
+        save_rule(&conn, None, &draft(when, does), None, at(29, 8)).unwrap();
     }
     let mail = put(&conn, &letter(SHOP, "Receipt"));
     let work = work(&conn, A, at(29, 10)).unwrap();
@@ -324,8 +329,8 @@ fn a_gmail_mail_is_in_the_inbox_by_its_label() {
         source_id: G.into(),
         ..draft(from(&["tom"]), to_folder(13))
     };
-    let id = save_rule(&conn, None, &rule, at(29, 8)).unwrap();
-    let caught = would_catch(&conn, G, &rule.when).unwrap();
+    let id = save_rule(&conn, None, &rule, None, at(29, 8)).unwrap();
+    let caught = would_catch(&conn, G, &rule.when, false).unwrap();
     assert_eq!((caught.count, caught.inbox), (2, 1));
     let mails = |work: Vec<Work>| work.iter().map(|w| w.mail).collect::<Vec<_>>();
     assert_eq!(mails(work(&conn, G, at(29, 10)).unwrap()), [one]);
@@ -337,7 +342,7 @@ fn a_gmail_mail_is_in_the_inbox_by_its_label() {
 fn a_rule_is_switched_off_changed_and_forgotten() {
     let (conn, _dir) = store();
     let rule = draft(subject(&["receipt"]), to_folder(2));
-    let id = save_rule(&conn, None, &rule, at(29, 8)).unwrap();
+    let id = save_rule(&conn, None, &rule, None, at(29, 8)).unwrap();
     let came = |hour| {
         put(
             &conn,
@@ -347,21 +352,22 @@ fn a_rule_is_switched_off_changed_and_forgotten() {
             },
         )
     };
-    turn_rule(&conn, id, false, at(29, 9)).unwrap();
+    turn_rule(&conn, id, false, None, at(29, 9)).unwrap();
     came(10);
     assert_eq!(todo(&conn, at(29, 11)), []);
     // On again, it leaves alone what came while it was off.
-    turn_rule(&conn, id, true, at(29, 11)).unwrap();
+    turn_rule(&conn, id, true, None, at(29, 11)).unwrap();
     assert_eq!(todo(&conn, at(29, 12)), []);
     let later = came(13);
     assert_eq!(todo(&conn, at(29, 14)), [(later, Some(2), false, 1)]);
     // Said to be on when it is, it forgets nothing.
-    turn_rule(&conn, id, true, at(29, 15)).unwrap();
+    turn_rule(&conn, id, true, None, at(29, 15)).unwrap();
     assert_eq!(todo(&conn, at(29, 16)).len(), 1);
     save_rule(
         &conn,
         Some(id),
         &draft(from(&["tom"]), to_folder(5)),
+        None,
         at(29, 17),
     )
     .unwrap();
@@ -369,7 +375,7 @@ fn a_rule_is_switched_off_changed_and_forgotten() {
     assert_eq!(todo(&conn, at(29, 18)), []);
     delete_rule(&conn, id).unwrap();
     assert!(rules(&conn).unwrap().is_empty());
-    assert!(save_rule(&conn, Some(id), &rule, at(29, 17)).is_err());
+    assert!(save_rule(&conn, Some(id), &rule, None, at(29, 17)).is_err());
 }
 
 #[test]
@@ -379,6 +385,7 @@ fn a_rule_without_its_folder_does_nothing_and_says_so() {
         &conn,
         None,
         &draft(subject(&["receipt"]), to_folder(2)),
+        None,
         at(29, 8),
     )
     .unwrap();
@@ -408,7 +415,14 @@ fn what_makes_no_rule() {
         (subject(&[&"x".repeat(TERM + 1)]), to_folder(2)),
     ] {
         assert!(
-            save_rule(&conn, None, &draft(when.clone(), does.clone()), at(29, 8)).is_err(),
+            save_rule(
+                &conn,
+                None,
+                &draft(when.clone(), does.clone()),
+                None,
+                at(29, 8)
+            )
+            .is_err(),
             "{when:?} {does:?}"
         );
     }
@@ -416,8 +430,57 @@ fn what_makes_no_rule() {
         &conn,
         None,
         &draft(subject(&[" receipt ", "Receipt", "\n"]), to_folder(2)),
+        None,
         at(29, 8),
     )
     .unwrap();
     assert_eq!(rule(&conn, kept).unwrap().unwrap().when, ok);
+}
+
+/// A rule that runs in Gmail itself is kept with Gmail's id for it, and PM doesn't carry it out as well.
+#[test]
+fn pm_leaves_a_rule_that_runs_at_the_provider_to_it() {
+    let (conn, _dir) = store();
+    let mail = letter(SHOP, "Your receipt");
+    let mut rule = draft(subject(&["receipt"]), to_folder(2));
+    rule.at_provider = true;
+    let id = save_rule(&conn, None, &rule, Some("ANe1"), at(29, 8)).unwrap();
+    put(&conn, &mail);
+    assert!(work(&conn, A, at(29, 10)).unwrap().is_empty());
+    let kept = super::rule(&conn, id).unwrap().unwrap();
+    assert!(kept.at_provider && kept.there.as_deref() == Some("ANe1"));
+    turn_rule(&conn, id, false, None, at(29, 11)).unwrap();
+    let off = super::rule(&conn, id).unwrap().unwrap();
+    assert!(!off.on && off.at_provider && off.there.is_none());
+    // Moved to PM, it is PM's work.
+    rule.at_provider = false;
+    save_rule(&conn, Some(id), &rule, None, at(29, 8)).unwrap();
+    assert_eq!(work(&conn, A, at(29, 12)).unwrap().len(), 1);
+}
+
+/// Outlook looks for letters where PM looks for words, so what it would catch is worked out its way.
+#[test]
+fn outlook_finds_letters_inside_a_word() {
+    let (conn, _dir) = store();
+    super::super::link_outlook(&conn, "mia@example.org", false).unwrap();
+    let outlook = "outlookmail:mia@example.org";
+    conn.execute(
+        "INSERT INTO mail_folders(id, source_id, path, name, role) VALUES (31, ?1, 'F1', 'Inbox', 'inbox')",
+        [outlook],
+    )
+    .unwrap();
+    put(
+        &conn,
+        &Letter {
+            folder: 31,
+            ..letter(("Joanna", "jo@example.org"), "Receipts")
+        },
+    );
+    let count = |when: &When, there| would_catch(&conn, outlook, when, there).unwrap().count;
+    for when in [from(&["ann"]), subject(&["receipt"])] {
+        assert_eq!((count(&when, true), count(&when, false)), (1, 0));
+    }
+    put(&conn, &letter(("Joanna", "jo@example.org"), "Hello"));
+    let gmail_like = would_catch(&conn, A, &from(&["ann"]), true).unwrap();
+    assert_eq!(gmail_like.count, 0);
 }
