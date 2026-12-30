@@ -1173,10 +1173,11 @@ pub fn spawn_briefing_scheduler(app: AppHandle) {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
 
             // What the plan is made from comes first.
-            crate::commands::read_work_log_if_due(&app).await;
+            crate::commands::read_sources_if_due(&app).await;
 
             // The assistant's plan of the day first: while it stands, the check below asks no model.
             crate::commands::plan_the_day_if_due(&app).await;
+            crate::commands::pick_the_line_if_due(&app).await;
 
             // Everything in this block is synchronous, so no guard crosses the `.await` below.
             let due = {

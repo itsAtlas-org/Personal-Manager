@@ -61,6 +61,7 @@ const preview = (notes: NotesPlan | null): UninstallPreview => ({
     filesBytes: 0,
     navTab: "Pinboard",
     calendarOverlay: "Pinboard",
+    focusPanel: null,
   },
   stays: { tasks: 0, milestones: 0, documents: 0, keptDocuments: 0 },
   removedBySafetyList: false,

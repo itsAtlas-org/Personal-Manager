@@ -797,7 +797,7 @@ const EMPTY: NavPlacement = Object.freeze({ hidden: Object.freeze([]), pinned: O
 const MAX_IDS = 64;
 // The mod id grammar (spec §1.2). Rust is the authority over ids; this only decides which stored
 // strings are worth keeping for a mod that may be installed later.
-const MOD_ID = /^[a-z][a-z0-9-]{0,30}(\.[a-z][a-z0-9-]{0,30}){1,4}$/;
+export const MOD_ID = /^[a-z][a-z0-9-]{0,30}(\.[a-z][a-z0-9-]{0,30}){1,4}$/;
 const CORE_IDS: ReadonlySet<string> = new Set(CORE_NAV.map((e) => e.id));
 
 /** Whether a stored string could name a tab: one of PM's, or a well-formed `mod:<id>`. */

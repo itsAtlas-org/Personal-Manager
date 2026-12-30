@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from "react";
 import { filingFolders, guessWords, partyName, subjectWords } from "../../lib/mail";
-import type { MailAccount, MailReady } from "../../lib/types";
+import type { MailAccount, MailReady, MailToFile } from "../../lib/types";
 import { Button } from "../ui";
 import { FolderPick, type PickedFolder } from "./FolderPick";
 import { AccountDot } from "./MailBoxes";
@@ -15,7 +15,7 @@ interface Props {
   mails: readonly MailReady[];
   accounts: readonly MailAccount[];
   colors: ReadonlyMap<string, string>;
-  onMove: (mails: { id: number; folder: number }[], folder: string | null) => void;
+  onMove: (mails: MailToFile[], folder: string | null) => void;
   onMake: (sourceId: string, name: string) => Promise<number>;
   onClose: () => void;
 }

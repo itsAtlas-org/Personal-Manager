@@ -24,6 +24,70 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.303.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The line along the top of Focus can be PM's pick of the day: something from the documents you watch, or a story you saved in News. On a full day it is a quote or a reminder instead, or nothing. It shows the entry's own Check and Source, and PM looks nothing up on the web for it.",
+      "Open it, make it a task (PM asks first), send it away for a week with Later, or press Don't show again. The last two have Undo, and work for the quotes too.",
+      "The daily plan's one request does the picking, so it costs no extra request. Without a plan, PM picks by itself, without AI.",
+    ],
+  },
+  {
+    version: "3.302.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can watch a document and tell you what was added to it. Right-click it in Documents and choose Watch for additions. While the assistant is on, PM reads it about once an hour, and the Assistant tab lists what is new. Entries that moved or were corrected don't count.",
+      "Watch a whole folder of a connected drive too: open it in Documents and press Watch folder. A new document in it counts.",
+      "To compare, PM keeps the entries on this computer, encrypted, and leaves them out of backups. Stop watching and they are deleted.",
+    ],
+  },
+  {
+    version: "3.301.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Focus can show one line a day along the top. A new mod, Daily quote, fills it from your own list: add quotes by hand or paste many at once, and PM shows each of them before one comes back.",
+      "Switch the line off, or on again, under Panels at the top of Focus.",
+    ],
+  },
+  {
+    version: "3.300.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can have a panel on Focus, with a few lines it keeps up to date. PM draws it, so it is there before you open the mod, and it says when the lines came. Move it or hide it like any other panel; a paused mod's panel is gone until you turn the mod on again.",
+      "Press a line to open its web page, or the mod's tab if it has none. For a mod Atlas didn't make, PM shows you the address first.",
+      "The News mod is the first to use it, in its next version.",
+    ],
+  },
+  {
+    version: "3.299.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change iCloud calendars too. It stays off until you turn it on for each Apple account, in Settings › Connectors › Apple (iCloud), and it needs no new password. Then create, change, drag, repeat and delete events, with the same Undo as before.",
+      "An iCloud event with guests stays read-only, because Apple may email them. Its colour, visibility and video call can't be changed from PM either, and its description is plain text.",
+      "Changing this and the following events isn't there for iCloud yet: change one event, or all of them. Calendars somebody shared with you to view stay read-only.",
+    ],
+  },
+  {
+    version: "3.298.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Calendar is quicker. Moving from day to day in Day and Week takes about half the work it did, coming back to PM's window no longer builds the whole Calendar again when nothing has changed, and reading your events no longer holds the window up.",
+      "Short events can be read: in Day and Week the title of a 10, 15 or 20 minute event was cut off at the bottom. When the hours are drawn small, short events one after another now sit side by side, instead of each covering the end of the one before.",
+      "On a Google calendar that hides the details of its private events from you, those events now say Busy, as in Google Calendar, instead of (no title). They change the next time the calendar syncs.",
+      "Closer to Google Calendar: a short event shows its start after its title, the hours down the side of Day and Week follow your computer's 12 or 24-hour clock, Month shows as many events as a day has room for before it says how many more there are, and the Agenda's List shows an event of several days on each of them (Day 2/5).",
+    ],
+  },
+  {
+    version: "3.297.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "File your Gmail with one press too. Open a mail and press Turn on filing: Google asks once for each account to let PM change your mail's labels. After that, Move to puts the label PM expects on a mail and takes it out of the inbox.",
+      "PM learns from the labels your mail already has, so it often knows the folder from the first day. Sort what you've read now covers all your inboxes at once.",
+      "Other folder finds a label or makes a new one, and Undo puts everything back as it was, a label the mail already had included.",
+      "PM changes a mailbox only when you press, and never deletes or sends anything. A Gmail account you don't turn this on for is only read, as before, and so is Outlook.",
+    ],
+  },
+  {
     version: "3.296.0-alpha",
     date: "2026-12-30",
     highlights: [

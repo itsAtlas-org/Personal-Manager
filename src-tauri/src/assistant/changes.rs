@@ -56,11 +56,19 @@ pub enum From {
     Notice,
     /// Taken from an answer in a chat.
     Chat,
+    /// "Make it a task" on the line of the day.
+    Pick,
     Elsewhere,
 }
 
 impl From {
-    const KNOWN: [From; 4] = [From::Focus, From::Report, From::Notice, From::Chat];
+    const KNOWN: [From; 5] = [
+        From::Focus,
+        From::Report,
+        From::Notice,
+        From::Chat,
+        From::Pick,
+    ];
 
     fn word(self) -> &'static str {
         match self {
@@ -68,6 +76,7 @@ impl From {
             From::Report => "report",
             From::Notice => "notice",
             From::Chat => "chat",
+            From::Pick => "pick",
             From::Elsewhere => "elsewhere",
         }
     }
@@ -564,6 +573,7 @@ const TASKS: Aftermath = Aftermath {
     briefing: false, // `tasks::announce_changed` nudges it
     tasks: true,
     overlays: false,
+    focus: false,
 };
 
 /// Make `change` in the caller's transaction, with everything the person's own edit does. Answers the id of
@@ -1081,6 +1091,7 @@ const NOTHING: Aftermath = Aftermath {
     briefing: false,
     tasks: false,
     overlays: false,
+    focus: false,
 };
 
 fn refused(id: i64, why: impl Into<String>) -> (Outcome, Aftermath) {

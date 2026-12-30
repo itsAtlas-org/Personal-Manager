@@ -133,8 +133,10 @@ pub fn date_source_of(event: &Value) -> DateSource {
 #[derive(Debug, Clone, Copy)]
 pub struct EditFacts<'a> {
     /// The service of the account the event comes from, one PM signs in to and can change events at;
-    /// `None` for a feed or an iCloud calendar.
+    /// `None` for a feed.
     pub provider: Option<Provider>,
+    /// Someone else is on the event: a guest, or its organiser.
+    pub others: bool,
     pub editing: EditingStatus,
     /// The calendar's `accessRole`.
     pub access_role: Option<&'a str>,
@@ -190,8 +192,10 @@ pub fn edit_rights(facts: &EditFacts) -> FieldPermissions {
         Kind::Default | Kind::Other => default_rights(facts),
     };
     let mut perms = closing_rules(start, facts, kind);
-    if facts.provider == Some(Provider::Outlook) {
-        outlook_rules(&mut perms, facts);
+    match facts.provider {
+        Some(Provider::Outlook) => outlook_rules(&mut perms, facts),
+        Some(Provider::Icloud) => icloud_rules(&mut perms),
+        Some(Provider::Google) | None => {}
     }
     FieldPermissions { respond, ..perms }
 }
@@ -213,6 +217,17 @@ fn outlook_rules(perms: &mut FieldPermissions, facts: &EditFacts) {
             perms.reasons.push(ReadOnlyReason::MeetingText);
         }
     }
+}
+
+/// What an iCloud event has no place for, or PM leaves alone: a colour, who can see it, a video call,
+/// guests, and another calendar. (An event that has guests never gets here, [`access_reason`].)
+fn icloud_rules(perms: &mut FieldPermissions) {
+    perms.colour = false;
+    perms.visibility = false;
+    perms.meet = false;
+    perms.guests = false;
+    perms.calendar = false;
+    perms.reasons.push(ReadOnlyReason::NotOnIcloud);
 }
 
 /// An ordinary event's starting set: everything on your own event, the user's own settings on
@@ -414,7 +429,7 @@ pub enum Field {
 /// Reasons that close one field only: each is given for its own field alone, never for another
 /// field it says nothing about (C14 critique C1-L1; C13's C1-L1 for the colour and notifications;
 /// C18 critique C1-L6 for another service's call).
-const ONE_FIELD: [ReadOnlyReason; 7] = [
+const ONE_FIELD: [ReadOnlyReason; 8] = [
     ReadOnlyReason::OrganizerOnlyGuests,
     ReadOnlyReason::UnsupportedFormatting,
     ReadOnlyReason::LabelReadOnly,
@@ -422,6 +437,7 @@ const ONE_FIELD: [ReadOnlyReason; 7] = [
     ReadOnlyReason::OtherCall,
     ReadOnlyReason::MeetingText,
     ReadOnlyReason::NotOnOutlook,
+    ReadOnlyReason::NotOnIcloud,
 ];
 
 /// The reason to give when a write touches `field` and `perms` (from [`edit_rights`]) closed it: the
@@ -435,19 +451,28 @@ pub fn reason_for(perms: &FieldPermissions, field: Field) -> ReadOnlyReason {
     // The call's own first; under "modify" the organiser's guest reason covers it too (its words
     // name the call, C18).
     let own: &[ReadOnlyReason] = match field {
-        Field::Guests => &[ReadOnlyReason::OrganizerOnlyGuests],
+        Field::Guests => &[
+            ReadOnlyReason::OrganizerOnlyGuests,
+            ReadOnlyReason::NotOnIcloud,
+        ],
+        Field::Visibility => &[ReadOnlyReason::NotOnIcloud],
         Field::Description => &[
             ReadOnlyReason::UnsupportedFormatting,
             ReadOnlyReason::MeetingText,
         ],
-        Field::Colour => &[ReadOnlyReason::LabelReadOnly, ReadOnlyReason::NotOnOutlook],
+        Field::Colour => &[
+            ReadOnlyReason::LabelReadOnly,
+            ReadOnlyReason::NotOnOutlook,
+            ReadOnlyReason::NotOnIcloud,
+        ],
         Field::Reminders => &[ReadOnlyReason::RemindersUnreadable],
         Field::Meet => &[
             ReadOnlyReason::OtherCall,
             ReadOnlyReason::OrganizerOnlyGuests,
             ReadOnlyReason::NotOnOutlook,
+            ReadOnlyReason::NotOnIcloud,
         ],
-        Field::Calendar => &[ReadOnlyReason::NotOnOutlook],
+        Field::Calendar => &[ReadOnlyReason::NotOnOutlook, ReadOnlyReason::NotOnIcloud],
         _ => &[],
     };
     if let Some(own) = own.iter().copied().find(|r| perms.reasons.contains(r)) {
@@ -534,6 +559,7 @@ pub fn create_block(
 ) -> Option<ReadOnlyReason> {
     blanket_reason(&EditFacts {
         provider: Some(Provider::Google),
+        others: false,
         editing,
         access_role,
         event_type: None,
@@ -587,6 +613,11 @@ fn access_reason(facts: &EditFacts) -> Option<ReadOnlyReason> {
         // reader, freeBusyReader, missing, or a role Google adds later.
         _ => return Some(ReadOnlyReason::CalendarReadOnly),
     }
+    // Apple may email everyone on an event about any change to it, a reply included, and whether it does
+    // isn't known (#1491): PM doesn't send what it can't warn about.
+    if facts.provider == Some(Provider::Icloud) && facts.others {
+        return Some(ReadOnlyReason::GuestsOnIcloud);
+    }
     // Focus time, out of office, working location and types Google adds later stay read-only (Q8);
     // birthdays and Gmail events have Google's own list instead (R9, `special_rights`).
     if kind_of(facts.event_type) == Kind::Other {
@@ -605,6 +636,7 @@ mod tests {
     fn editable() -> EditFacts<'static> {
         EditFacts {
             provider: Some(Provider::Google),
+            others: false,
             editing: EditingStatus::On,
             access_role: Some("owner"),
             event_type: Some("default"),

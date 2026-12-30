@@ -192,7 +192,6 @@ export function MonthView({
 }: Props) {
   const look = (names: string) => !text && names;
   const { minimal, showMeta, showPower } = useDepth();
-  const maxChips = showPower ? 4 : 3;
   const nowDate = now ?? new Date();
   // What a press on the grid must never create on: the day number, the month's name, the counts.
   const noCreate = interaction ? "" : undefined;
@@ -524,7 +523,6 @@ export function MonthView({
                       rem,
                       lanes: week.laneCount,
                       count: cell.chips.length,
-                      max: maxChips,
                       othersHidden: cell.hiddenBands > 0,
                     });
                     // The new event's ghost is drawn even where no chip fits: it takes the "+N

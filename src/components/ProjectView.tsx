@@ -42,6 +42,7 @@ import { subscribeUntilCleanup } from "../lib/subscribe";
 import { TagEditor } from "./TagEditor";
 import { ChatBadge } from "./ChatBadge";
 import { DeleteDocumentButton, DeleteDocumentDialog } from "./DeleteDocumentDialog";
+import { WatchDialog } from "./WatchDialog";
 import { OldVersionBadge } from "./DocumentVersion";
 import { CollapseTab } from "./CollapseTab";
 import { rankImportance } from "../lib/importance";
@@ -49,6 +50,7 @@ import { useReader } from "../lib/reader";
 import { useArchiveProject } from "../lib/archiveProject";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
+import { useWatching, watchItem, type WatchAsk } from "../lib/watching";
 import { useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { editDocument } from "../lib/docEditor/shown";
 import {
@@ -124,6 +126,8 @@ export function ProjectView({
   const [sort, setSort] = useState<FileSort>({ key: "name", dir: "asc" });
   // The document whose delete is being confirmed, or null.
   const [deleting, setDeleting] = useState<Document | null>(null);
+  const watching = useWatching();
+  const [watchAsk, setWatchAsk] = useState<WatchAsk | null>(null);
   // How the Milestones panel is ordered — deadline (soonest first) by default, remembered per device
   // FOR THIS PROJECT. Display-only: the backend sort_order is untouched (governing() reads it).
   //
@@ -526,6 +530,7 @@ export function ProjectView({
                     editText: () => void editDocument(d),
                     // Inside this project, its own page is already the one on screen.
                     openProject: d.project !== project ? onOpenProject : undefined,
+                    watch: watchItem(d, watching, setWatchAsk),
                     askDelete: () => setDeleting(d),
                   }),
                   { withFallback: true },
@@ -611,6 +616,9 @@ export function ProjectView({
             </li>
           ))}
         </ul>
+      )}
+      {watchAsk && (
+        <WatchDialog ask={watchAsk} on={watching?.on ?? false} onClose={() => setWatchAsk(null)} />
       )}
       {deleting && (
         <DeleteDocumentDialog
