@@ -29,12 +29,13 @@ calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iC
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
 contacts, or editing for its calendars, also writes the changes you make in PM there; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
-what you press: a mail moved to a folder, a folder made),
+what you press or a rule you made says: a mail moved to a folder or marked read, a folder made),
 a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
 `graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
-you turn on filing for that account; then PM also changes what you press: a mail moved to a label, a label made),
-the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
+you turn on filing for that account; then PM also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there),
+the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever
+read but for the mail you send and, once you allow it, the rules you have PM make there),
 the web pictures of a mail when you press Show pictures, or of every mail from a sender you said so for (from
 wherever the sender keeps them, over https, with no cookie and nothing about you or PM; that site sees your
 internet address and that the picture was fetched, which can tell the sender that you opened the mail),
@@ -52,7 +53,9 @@ you press its button or shortcut and shows it while it is open, and doesn't save
 record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
 it is written down), what you say into
 PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
-cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
+cloud accounts you connect (Google Drive, Google Sheets, OneDrive), which PM changes in one case only:
+you open a document from there for editing, allow it for that account when PM asks, and press Save (Google's
+Docs API, `docs.googleapis.com`, joins the hosts then), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
 which stays when you stop using the folder and which you can delete once no PM backs up there,
@@ -83,7 +86,11 @@ Google account with that on holds a token that can change and permanently delete
 its address book, not only the ones PM made. Turning sending off or stopping syncing stops PM
 using it at once but doesn't narrow what Google granted, which is removed only when nothing else of
 PM's (Calendar, Google Drive, backups) uses that account, or when you remove PM at
-myaccount.google.com/permissions. At rest, the **SQLCipher store** (settings, search index) is encrypted with
+myaccount.google.com/permissions. **So does editing documents in Google Drive or OneDrive:** neither
+company offers a permission for the one file you edit, so an account you allowed it for holds a token that
+can change and delete every file it can reach. PM asks on your first Edit there and never at sign-in. It
+uses the token for the document you save and nothing else (`INVARIANTS.md` I-43), and disconnecting the
+account ends it in PM. At rest, the **SQLCipher store** (settings, search index) is encrypted with
 a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
 your content (project names, calendar ids, the cloud accounts you back up to, the Google account you
@@ -206,27 +213,36 @@ mail, and `gmail.labels.create`, to make a label. None of them can delete a mail
 leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
 sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
 from the inbox. When you press **Turn on sending** for an account it asks for `gmail.send`, which can send mail
-as you and read none (see Sending mail below). To take filing back, remove the account under Gmail and link it again. The sign-in is its own keychain entry,
+as you and read none (see Sending mail below). When you make a rule that runs in Gmail itself it asks once for
+`gmail.settings.filters`, to list, make and delete filters. PM deletes only those it made, and makes none that
+delete or forward mail; a stolen sign-in could. To take filing or rules back, remove the account under Gmail and link it again. The sign-in is its own keychain entry,
 `google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
 
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
-signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below). Apart from a
-mail you send, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below), and
+when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
+alone: that one also opens settings such as your automatic replies, which PM has no code for. A stolen sign-in
+could change those, or make a rule that forwards your mail. Apart from a
+mail you send and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
 `microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
 is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
 
 **Sending mail.** PM sends from an account only after you turned that on for it, and each mail only when you press
-Send on a page that shows who gets it and every word. No setting skips that page, and the assistant, mods and
+Send on a page that shows who gets it, every word and the name of every file. No setting skips that page, and the assistant, mods and
 connected apps can't send. A stolen sign-in with sending on could send mail as you. Gmail and Outlook mail
 goes through the services above; iCloud mail goes to `smtp.mail.me.com` over an encrypted line with the same app-specific
 password. A mail names no program, and nothing in it reports back when it is read. Mails you
-haven't sent are in the encrypted database only, not in your mailbox, a backup or an export. **Turn off sending**
+haven't sent, with a copy of the files you attach, are in the encrypted database only, not in your mailbox, a backup or an export. **Turn off sending**
 in Settings stops PM from sending; Google's or Microsoft's permission itself ends when you remove the account
 there.
+
+**Files in mail.** PM fetches a file that came with a mail only when you press Save on it, or when you hand that
+mail on. It never opens one. A saved file lies unencrypted where you put it, and is marked as downloaded from the
+internet, so that Windows and macOS warn before a program in it runs.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks

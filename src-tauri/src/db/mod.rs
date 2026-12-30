@@ -1628,6 +1628,18 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_tidying_mails; \
+             DROP TABLE mail_tidying; \
+             DROP TABLE mail_tidy_left; \
+             DROP TABLE mail_ruled; \
+             DROP TABLE mail_rules; \
+             ALTER TABLE mail_filings DROP COLUMN by_rule; \
+             DROP TABLE mail_tagged; \
+             DROP TABLE mail_tags; \
+             DROP TABLE mail_not_waiting; \
+             DROP INDEX idx_mail_messages_thread; \
+             ALTER TABLE mail_messages DROP COLUMN thread; \
+             DROP TABLE mail_draft_files; \
              DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
              DROP TABLE event_reminders; \
@@ -1890,6 +1902,18 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_tidying_mails; \
+             DROP TABLE mail_tidying; \
+             DROP TABLE mail_tidy_left; \
+             DROP TABLE mail_ruled; \
+             DROP TABLE mail_rules; \
+             ALTER TABLE mail_filings DROP COLUMN by_rule; \
+             DROP TABLE mail_tagged; \
+             DROP TABLE mail_tags; \
+             DROP TABLE mail_not_waiting; \
+             DROP INDEX idx_mail_messages_thread; \
+             ALTER TABLE mail_messages DROP COLUMN thread; \
+             DROP TABLE mail_draft_files; \
              DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
              DROP TABLE event_reminders; \

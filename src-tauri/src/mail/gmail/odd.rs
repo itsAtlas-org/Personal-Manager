@@ -20,11 +20,14 @@ pub enum Asked {
     Answering,
     LongText,
     Picture,
+    File,
     /// Changing the labels of one mail or several, and making a label.
     Change,
     NewLabel,
     /// Sending a mail of the person's.
     Send,
+    /// Gmail's own filters.
+    Filters,
 }
 
 /// What was wrong with it.
@@ -62,9 +65,11 @@ impl Asked {
             Asked::Answering => "where answers go",
             Asked::LongText => "a long text",
             Asked::Picture => "a picture of a mail",
+            Asked::File => "a file of a mail",
             Asked::Change => "a change of labels",
             Asked::NewLabel => "a new label",
             Asked::Send => "a mail to send",
+            Asked::Filters => "the filters",
         };
         match query.iter().find(|(name, _)| *name == "labelIds") {
             Some((_, label)) if OWN.contains(label) => format!("{words} (label {label})"),
@@ -146,9 +151,11 @@ impl Odd {
             Asked::Answering => "answering",
             Asked::LongText => "longtext",
             Asked::Picture => "picture",
+            Asked::File => "file",
             Asked::Change => "change",
             Asked::NewLabel => "newlabel",
             Asked::Send => "send",
+            Asked::Filters => "filters",
         };
         match self.how {
             How::Status(status, None) => format!("{asked}-{status}"),

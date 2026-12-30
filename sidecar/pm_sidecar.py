@@ -244,7 +244,18 @@ def _release_free_memory():
 # Handlers heavy enough to be worth a trim once they return — the ones that run a model or hold a
 # whole file in memory. Everything else returns promptly to a small steady state on its own.
 _TRIM_AFTER = frozenset(
-    {"embed", "rerank", "convert", "analyze_image", "analyze_spreadsheet", "view", "view_pages"}
+    {
+        "embed",
+        "rerank",
+        "convert",
+        "analyze_image",
+        "analyze_spreadsheet",
+        "view",
+        "view_pages",
+        "edit_open",
+        "edit_save",
+        "edit_check",
+    }
 )
 
 
@@ -1876,6 +1887,65 @@ def do_view_pages(params):
     )
 
 
+def do_edit_open(params):
+    """A connected document for the editor: a Word file by its `path`, or a Google Doc as the Docs
+    API answered (`google`). One PM can't edit without harm is an answer (`refused`)."""
+    from pm_edit import CantSave
+
+    try:
+        return _edit_open(params)
+    except CantSave as exc:
+        return {"refused": str(exc)}
+
+
+def _edit_open(params):
+    if params.get("google") is not None:
+        import pm_edit_google
+
+        return pm_edit_google.open_google(params["google"])
+    import pm_edit_word
+
+    _guard_file_size(params["path"])
+    _guard_archive_inflation(params["path"])
+    return pm_edit_word.open_word(params["path"])
+
+
+def do_edit_save(params):
+    """An edit of one: the new Word file's bytes, or the requests to send to Google. Nothing is
+    written here. `was` is the document as the editor opened it, `now` as it shall be. What can't be
+    done is an answer (`refused`), not a failure: its sentence is one for the page."""
+    import base64
+
+    from pm_edit import CantSave, Changed
+
+    try:
+        if params.get("google") is not None:
+            import pm_edit_google
+
+            return {
+                "requests": pm_edit_google.save_google(
+                    params["google"], params["mark"], params["was"], params["now"]
+                )
+            }
+        import pm_edit_word
+
+        _guard_file_size(params["path"])
+        _guard_archive_inflation(params["path"])
+        data, differs = pm_edit_word.save_word(
+            params["path"], params["mark"], params["was"], params["now"]
+        )
+        return {"file": base64.b64encode(data).decode("ascii"), "differs": differs}
+    except CantSave as exc:
+        return {"refused": str(exc), "stale": isinstance(exc, Changed)}
+
+
+def do_edit_check(params):
+    """Whether a Google Doc, read again after a save, says what was asked for."""
+    import pm_edit_google
+
+    return pm_edit_google.check_google(params["google"], params["now"])
+
+
 def do_net_selftest(_params):
     """Dev-only network-block probe (issue #286): report whether the OS refused (1) a direct
     outbound TCP socket and (2) out-of-process DNS resolution.
@@ -2005,6 +2075,9 @@ HANDLERS = {
     "analyze_spreadsheet": do_analyze_spreadsheet,
     "view": do_view,
     "view_pages": do_view_pages,
+    "edit_open": do_edit_open,
+    "edit_save": do_edit_save,
+    "edit_check": do_edit_check,
 }
 
 # The probes are unlocked only for debug builds (Rust sets PM_SIDECAR_DEV=1 there, never in

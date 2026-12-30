@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { EditBlock } from "./docEditor/connectedTypes";
+import type { Picture } from "./docView";
+
 export interface Conversation {
   id: number;
   title: string;
@@ -1248,6 +1251,15 @@ export interface Document {
 export interface DocumentEditPolicy {
   mode: "in_place" | "copy_only" | "none";
   reason: string;
+  /** A connected document, edited where it lives: `openConnectedDocument` opens it. */
+  elsewhere?: DocumentElsewhere;
+}
+
+export interface DocumentElsewhere {
+  kind: "word" | "google_doc" | "markdown" | "text";
+  home: "computer" | "google_drive" | "one_drive";
+  /** PM may change files there. If not, `allowConnectedEditing` asks Google or Microsoft first. */
+  allowed: boolean;
 }
 
 /** What the document editor opens with. */
@@ -1282,7 +1294,13 @@ export type DocumentRefusal =
   /** The policy says no; `message` is its reason. */
   | "not_editable"
   /** The document has been deleted. Save as keeps the text. */
-  | "gone";
+  | "gone"
+  /** A connected document: Google or Microsoft hasn't let PM change files yet. */
+  | "needs_permission"
+  /** Another app on this computer has the file open. */
+  | "open_elsewhere"
+  /** Some of it can't look in the file as it does in the editor. Saving with `anyway` does it. */
+  | "looks_different";
 
 /** What `saveDocumentText` and `createDocument` came to. `message` is ready to show. A failure
  *  part-way is a rejection instead, and its words say what state it left. */
@@ -1296,6 +1314,37 @@ export type DocumentWrite =
       changed: boolean;
       /** A copy whose original had been deleted by the time it was made. */
       original_gone: boolean;
+    }
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** A connected document for the editor, as it is where it lives. */
+export interface ConnectedOpened {
+  kind: DocumentElsewhere["kind"];
+  /** Names exactly what was opened. A save sends it back, and is refused when the file is another now. */
+  mark: string;
+  /** The text of a Markdown or text file. */
+  body: string | null;
+  /** The blocks of a Word file or a Google Doc (`sidecar/pm_edit.py`). */
+  page: { blocks: EditBlock[]; pictures: Picture[]; tracked?: boolean } | null;
+}
+
+export type ConnectedOpen =
+  | ({ status: "open"; title: string; policy: DocumentEditPolicy } & ConnectedOpened)
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
+export type ConnectedChange =
+  { kind: "text"; text: string } | { kind: "page"; was: EditBlock[]; now: EditBlock[] };
+
+export type ConnectedWrite =
+  | {
+      status: "saved";
+      document: Document;
+      /** The file as it is now: what the next save is made on. */
+      opened: ConnectedOpened;
+      changed: boolean;
+      came_back_different: boolean;
+      /** Search has the new text. Otherwise the next sync brings it. */
+      indexed: boolean;
     }
   | { status: "refused"; because: DocumentRefusal; message: string };
 
@@ -1966,6 +2015,8 @@ export interface MailAccount {
   can_file: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
+  /** They let PM make rules that run in Gmail or Outlook itself. */
+  can_rule: boolean;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -1988,7 +2039,152 @@ export type MailScope =
   /** Mail with a star: an account's, or without one everybody's. */
   | { kind: "flagged"; source_id?: string }
   /** The folders every account has for the same thing, together. */
-  | { kind: "role"; role: MailFolder["role"] };
+  | { kind: "role"; role: MailFolder["role"] }
+  /** The conversations in which somebody waits, by the last mail of each. */
+  | { kind: "waiting"; list: "you" | "others" }
+  /** What came through a mailing list. */
+  | { kind: "newsletters" }
+  /** What has a tag of the person's. */
+  | { kind: "tag"; id: number };
+
+export interface MailTag {
+  id: number;
+  name: string;
+}
+
+/** Which mail a rule is for. Of one list any entry will do, and each that has something must fit. */
+export interface MailRuleWhen {
+  from: string[];
+  to: string[];
+  subject: string[];
+  files: boolean;
+  newsletters: boolean;
+}
+
+export interface MailRuleDraft {
+  source_id: string;
+  /** What the person typed, "" when they filled it in by hand. */
+  said: string;
+  when: MailRuleWhen;
+  does: { folder: number | null; read: boolean; tag: number | null };
+  /** It runs in Gmail or Outlook itself, also while PM is closed. */
+  at_provider: boolean;
+}
+
+export interface MailRule extends MailRuleDraft {
+  id: number;
+  on: boolean;
+  /** How many mails it did something with, and when it last did. */
+  caught: number;
+  last_at: string | null;
+  /** Why it can't do its work, in PM's words. */
+  trouble: string | null;
+  /** Its folder or its tag is gone, so it does nothing. */
+  lost: boolean;
+}
+
+/** A rule that was made in Gmail or Outlook and not in PM, in words: to read only. */
+export interface MailRuleThere {
+  id: string;
+  /** Outlook's rules have one. */
+  name: string;
+  which: string;
+  what: string;
+  on: boolean;
+}
+
+/** Mail of an inbox that belongs together, with where PM would put it (`mail/store/tidy.rs`). */
+export interface MailPile {
+  /** What it is known by. */
+  who: string;
+  kind: "sender" | "company" | "list" | "newsletters" | "old";
+  /** Empty for the last two kinds. */
+  name: string;
+  /** The newest first. */
+  mails: number[];
+  unread: number;
+  senders: number;
+  newest: string;
+  oldest: string;
+  /** A folder there is, when PM knows one for it. */
+  folder: number | null;
+  /** Else the name for a new one. */
+  new_folder: string;
+  /** The person said to leave it. */
+  left: boolean;
+}
+
+export interface MailPiles {
+  /** The largest first. */
+  piles: MailPile[];
+  /** How many mails are in no pile. */
+  rest: number;
+}
+
+/** A mail of an open pile. */
+export interface MailGlimpse {
+  id: number;
+  from: MailParty;
+  subject: string;
+  received_at: string;
+}
+
+/** A pile the person said yes to, and how far it is. */
+export interface MailMove {
+  id: number;
+  source_id: string;
+  who: string;
+  name: string;
+  folder: number;
+  state: "moving" | "stopped" | "done" | "back" | "back_stopped";
+  /** How many mails it was for, how many of them are there now, and how many are still to go. */
+  mails: number;
+  moved: number;
+  to_go: number;
+  /** Why it stands still, in PM's words. */
+  trouble: string | null;
+}
+
+export interface MailPileYes {
+  source_id: string;
+  who: string;
+  name: string;
+  folder: number;
+  mails: number[];
+}
+
+/** The person's words as the lines of a rule, read by a model that sees nothing else. */
+export interface MailRuleWords {
+  from: string[];
+  to: string[];
+  subject: string[];
+  files: boolean;
+  newsletters: boolean;
+  folder: string;
+  archive: boolean;
+  read: boolean;
+  tag: string;
+  left_out: string;
+}
+
+/** What a rule would have caught of the mail that is here. */
+export interface MailRuleCaught {
+  count: number;
+  inbox: number;
+  some: MailRow[];
+}
+
+/** The lists PM keeps itself: how much is in each, and the person's tags. */
+export interface MailLists {
+  you: number;
+  others: number;
+  /** The unread ones. */
+  newsletters: number;
+  /** By name, each with how many mails have it and how many of them are unread. */
+  tags: (MailTag & { mails: number; unread: number })[];
+  /** PM still asks which of the mail it has belongs together. */
+  coming: boolean;
+}
 
 /** Where a page of the list ended. */
 export interface MailAfter {
@@ -2003,7 +2199,11 @@ export interface MailRow {
   folder: string;
   /** The user's own Gmail labels on it. */
   labels: string[];
+  /** And their tags, which are PM's own. */
+  tags: MailTag[];
   from: MailParty;
+  /** Of what the person sent or has a draft of, whom it is to: the first few. Of other mail, nobody. */
+  to: MailParty[];
   subject: string;
   snippet: string;
   received_at: string;
@@ -2114,9 +2314,18 @@ export interface MailDraft {
   said: string | null;
   /** The address the answered mail came from, when the answer doesn't go there. */
   came_from: string | null;
-  /** How many files of a mail that is handed on don't go along. */
+  files: MailDraftFile[];
+  /** How many files of a mail that is handed on PM hasn't fetched yet: they don't go along. */
   files_left: number;
   changed_at: string;
+}
+/** A file that goes along with a mail. */
+export interface MailDraftFile {
+  id: number;
+  name: string;
+  size: number;
+  /** The person added it. Otherwise it came with the mail they hand on. */
+  own: boolean;
 }
 export type MailDraftKind = "new" | "reply" | "reply_all" | "forward";
 
@@ -2139,6 +2348,7 @@ export interface MailLookOver {
   added: string[];
   subject: string;
   words: string;
+  files: MailDraftFile[];
   /** Sending asks for it: one changed letter makes another. */
   seal: string;
 }

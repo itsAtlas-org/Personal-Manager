@@ -13,11 +13,11 @@
 //! said no, or the line went dead and nobody knows ([`Fate::Unsure`]). PM never tries again by itself.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::TcpStream;
 use zeroize::Zeroizing;
 
-use super::imap::{secured, MailError, Wire};
+use super::imap::{put, secured, MailError, Wire};
 use super::letter::is_address;
 use super::send::Fate;
 use crate::secret::Secret;
@@ -89,14 +89,7 @@ impl<S: Wire> Line<S> {
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Answer<()> {
-        let send = async {
-            self.stream.get_mut().write_all(bytes).await?;
-            self.stream.get_mut().flush().await
-        };
-        match tokio::time::timeout(LAST_WAIT, send).await {
-            Ok(Ok(())) => Ok(()),
-            _ => Err(MailError::Offline),
-        }
+        put(self.stream.get_mut(), bytes).await
     }
 
     async fn say(&mut self, line: &str) -> Answer<(u16, Vec<String>)> {
@@ -268,6 +261,7 @@ pub async fn send(address: &str, password: &Secret, to: &[String], mail: &str) -
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+    use tokio::io::AsyncWriteExt;
     use tokio::io::DuplexStream;
 
     /// A made-up server: what it answers to a line that begins with these words, instead of yes.

@@ -67,6 +67,11 @@ struct Letter {
     file: bool,
 }
 
+/// The conversation a mail is in: that of its subject.
+fn talk(subject: &str) -> String {
+    format!("AAQ={}", subject.trim_start_matches("Re: "))
+}
+
 /// The words a question holds, how many times to refuse it, and with which status and wait.
 type Refuse = (String, usize, u16, Option<u64>);
 
@@ -158,7 +163,7 @@ impl Outlook {
         let l = self.letters.borrow()[id].clone();
         json!({
             "@odata.etag": "W/\"x\"", "id": id, "subject": l.subject,
-            "internetMessageId": format!("<{id}@example.org>"),
+            "internetMessageId": format!("<{id}@example.org>"), "conversationId": talk(&l.subject),
             "from": {"emailAddress": {"name": "Ann", "address": "ann@example.org"}},
             "toRecipients": [{"emailAddress": {"name": "Mia", "address": "mia@example.org"}}],
             "ccRecipients": [], "receivedDateTime": format!("{}T09:00:00Z", l.day),
@@ -227,6 +232,15 @@ impl Outlook {
                 }
                 (200, out)
             }
+            ["messages"] => {
+                assert_eq!(get("$select").as_deref(), Some("id,conversationId"));
+                let letters = self.letters.borrow();
+                let all = letters
+                    .iter()
+                    .map(|(id, l)| json!({"id": id, "conversationId": talk(&l.subject)}))
+                    .collect::<Vec<_>>();
+                (200, json!({ "value": all }))
+            }
             ["messages", id, "attachments"] => {
                 assert!(self.letters.borrow().contains_key(id));
                 (
@@ -247,7 +261,7 @@ impl Outlook {
                 (
                     200,
                     json!({
-                        "id": id, "hasAttachments": l.file,
+                        "id": id, "conversationId": talk(&l.subject), "hasAttachments": l.file,
                         "body": {"contentType": "html",
                                  "content": format!("<p>The words of {}.</p>", l.subject)},
                         "internetMessageHeaders": [{"name": "List-Id", "value": "News <news.example.org>"}]
@@ -709,4 +723,48 @@ async fn a_mails_mailing_list_is_kept_with_its_text() {
         .collect::<std::result::Result<_, _>>()
         .unwrap();
     assert_eq!(lists, [Some("news.example.org".to_string()), None]);
+}
+
+fn threads(store: &TestStore) -> Vec<(String, String)> {
+    store
+        .conn
+        .prepare("SELECT subject, thread FROM mail_messages WHERE thread <> '' ORDER BY subject")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_conversation_is_the_one_outlook_names() {
+    let (store, o) = (a_store(), a_mailbox());
+    o.letter("s2", "out", "2026-12-20", "Re: Letter 7");
+    read(&store, &o).await.unwrap();
+    let all = threads(&store);
+    assert_eq!(all.len(), 14);
+    let of = |subject: &str| &all.iter().find(|(s, _)| s == subject).unwrap().1;
+    assert_eq!(of("Re: Letter 7"), of("Letter 7"));
+    assert_ne!(of("Letter 6"), of("Letter 7"));
+    // Mail from before PM kept that: a few are asked one by one, many by one list.
+    for (which, asked) in [("subject LIKE '%Letter 7'", (2, 0)), ("1", (0, 1))] {
+        let forget = format!("UPDATE mail_messages SET thread = NULL WHERE {which}");
+        store.conn.execute(&forget, []).unwrap();
+        if which == "1" {
+            for n in 0..FEW {
+                let id = format!("n{n}");
+                o.letter(&id, "arc", "2025-01-01", &format!("Older {n}"));
+            }
+            read(&store, &o).await.unwrap();
+            store.conn.execute(&forget, []).unwrap();
+        }
+        o.asked.borrow_mut().clear();
+        assert!(read(&store, &o).await.unwrap().changed);
+        assert_eq!(
+            (o.asked_for("/me/messages/"), o.asked_for("/me/messages?")),
+            asked
+        );
+        assert_eq!(threads(&store)[..2].len(), 2);
+        assert!(!read(&store, &o).await.unwrap().changed);
+    }
 }

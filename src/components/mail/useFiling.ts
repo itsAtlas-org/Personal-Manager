@@ -14,7 +14,14 @@ import {
   undoMailFiling,
 } from "../../lib/ipc";
 import { filedWords } from "../../lib/mail";
-import type { MailAccount, MailExpected, MailReady, MailRow, MailToFile } from "../../lib/types";
+import type {
+  MailAccount,
+  MailExpected,
+  MailFiled,
+  MailReady,
+  MailRow,
+  MailToFile,
+} from "../../lib/types";
 
 export interface FilingNote {
   text: string;
@@ -96,6 +103,13 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     leave(ids, false);
   }
 
+  /** Say what a new rule did with the mail that was there, which is taken back like a press. */
+  async function did(done: MailFiled, folder: string | null, archived: boolean) {
+    if (done.press !== null) presses.current.push(done.press);
+    setNote({ text: filedWords(done, folder, archived), press: done.press });
+    await reload();
+  }
+
   /** Take back the newest press that wasn't yet. Pressed again, the one before it. */
   const undo = () =>
     inTurn(async () => {
@@ -126,5 +140,5 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
 
   const make = useCallback((sourceId: string, name: string) => makeMailFolder(sourceId, name), []);
 
-  return { expected, ready, leaving, note, setNote, file, undo, make };
+  return { expected, ready, leaving, note, setNote, file, did, undo, make };
 }

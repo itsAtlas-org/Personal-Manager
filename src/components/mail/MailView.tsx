@@ -8,7 +8,16 @@
 
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
-import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
+import {
+  deleteMailTag,
+  makeMailTag,
+  markMailOpened,
+  openMail,
+  putMailTag,
+  putMailWaiting,
+  renameMailTag,
+  syncMailNow,
+} from "../../lib/ipc";
 import {
   archiveOf,
   copyingNow,
@@ -24,6 +33,7 @@ import {
   flat,
   folderEnd,
   folderNodes,
+  OWN_LISTS,
   sameScope,
   stillComing,
 } from "../../lib/mailFolders";
@@ -33,8 +43,11 @@ import {
   foldersEntry,
   inboxEntry,
   leftOutEntry,
+  tagEntry,
   useMailPrefs,
 } from "../../lib/mailPrefs";
+import type { RuleForm } from "../../lib/mailRules";
+import { movePart, moveWords } from "../../lib/mailTidy";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import { IS_MAC } from "../../lib/setupGuide";
 import type {
@@ -42,8 +55,10 @@ import type {
   MailDraft,
   MailDraftKind,
   MailFolder,
+  MailMove,
   MailRow,
   MailScope,
+  MailTag,
   OpenedMail,
 } from "../../lib/types";
 import { useTheme } from "../../theme";
@@ -51,6 +66,7 @@ import { sourceColors } from "../../theme/sourcePalette";
 import {
   Button,
   Callout,
+  ConfirmDialog,
   Explain,
   IconButton,
   Input,
@@ -67,11 +83,15 @@ import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
 import { MailReader } from "./MailReader";
 import { NotSent } from "./NotSent";
+import { MailRules } from "./MailRules";
+import { MailTidy } from "./MailTidy";
 import { SortRead } from "./SortRead";
+import { TagPick } from "./TagPick";
 import { TurnOnFiling } from "./TurnOnFiling";
 import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
+import { useTidying } from "./useTidying";
 
 const INBOXES: MailScope = { kind: "inboxes" };
 /** Whether a list is one account's, so that its rows needn't say whose they are. */
@@ -116,6 +136,12 @@ export function MailView({
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [sorting, setSorting] = useState(false);
+  /** The mail that was just taken off a waiting list, for its Undo. */
+  const [settled, setSettled] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<MailTag | null>(null);
+  /** The rules are open: the list, or a new one to begin with. */
+  const [ruling, setRuling] = useState<boolean | RuleForm>(false);
+  const [tidying, setTidying] = useState(false);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
@@ -131,8 +157,10 @@ export function MailView({
   const { accounts } = data;
   const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
   const writing = useDrafts();
+  const tidy = useTidying(accounts);
   useUndoShortcut(() => {
-    void filing.undo();
+    if (settled !== null) void unsettle(settled);
+    else void filing.undo();
     return true;
   });
   const colors = useMemo(
@@ -151,6 +179,13 @@ export function MailView({
   const gone =
     scope.kind !== "inboxes" &&
     accounts !== null &&
+    !OWN_LISTS.some((l) => !prefs.hidden.has(l.entry) && sameScope(l.scope, scope)) &&
+    // A tag that is deleted, or hidden. Not one PM hasn't read yet.
+    !(
+      scope.kind === "tag" &&
+      !prefs.hidden.has(tagEntry(scope)) &&
+      (data.lists === null || data.lists.tags.some((t) => t.id === scope.id))
+    ) &&
     (prefs.hidden.has(ALL_FOLDERS) ||
       !allNodes(accounts, prefs.hidden).some((n) => sameScope(n.scope, scope))) &&
     !accounts.some(
@@ -186,7 +221,8 @@ export function MailView({
     setTyped("");
     setWords("");
     setScope(next);
-    if (next.kind === "inboxes") setOnly(null);
+    // All inboxes, PM's own lists and the tags are of every account.
+    if (["inboxes", "waiting", "newsletters", "tag"].includes(next.kind)) setOnly(null);
     // Picking a folder leaves the column as it is; picking an inbox shows that one's folders.
     if (next.kind === "folder") {
       const isInbox = (f: MailFolder) => f.id === next.id && f.role === "inbox";
@@ -194,6 +230,7 @@ export function MailView({
       if (account) setOnly(account.source_id);
     }
     filing.setNote(null);
+    setSettled(null);
     close();
   }
 
@@ -245,6 +282,8 @@ export function MailView({
     }
   }
 
+  const folderCalled = (id: number) =>
+    accounts?.flatMap((a) => a.folders).find((f) => f.id === id)?.name ?? "its folder";
   const accountOf = (sourceId: string) => accounts?.find((a) => a.source_id === sourceId);
   const placeOf = (row: MailRow): MailFolder | undefined =>
     accountOf(row.source_id)?.folders.find((f) => f.name === row.folder);
@@ -273,14 +312,78 @@ export function MailView({
     return folders.find((f) => f.role === "other" && f.name === row.labels[0])?.id;
   }
 
-  /** File one mail and, when it was the one being read, go on to the next. */
-  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
-    if (row.id === openId) {
-      const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
-      const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
-      if (next) void open(next.id);
-      else close();
+  /** When the mail that leaves the list is the one being read, go on to the next. */
+  function goOnFrom(row: MailRow) {
+    if (row.id !== openId) return;
+    const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
+    const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
+    if (next) void open(next.id);
+    else close();
+  }
+
+  /** Off the waiting list that is open, until a newer mail comes. */
+  async function settle(row: MailRow) {
+    try {
+      await putMailWaiting(row.id, false);
+      goOnFrom(row);
+      filing.setNote(null);
+      setSettled(row.id);
+      void data.reload();
+    } catch (e) {
+      setOpenError(String(e));
     }
+  }
+
+  async function unsettle(id: number) {
+    try {
+      await putMailWaiting(id, true);
+      setSettled(null);
+      void data.reload();
+    } catch (e) {
+      setOpenError(String(e));
+    }
+  }
+
+  /** Put a tag on a mail, or take it off: at once here, and back again if PM can't keep it. */
+  async function putTag(row: MailRow, tag: MailTag, on: boolean) {
+    const show = (put: boolean) => {
+      const change = (tags: MailTag[]) => {
+        const rest = tags.filter((t) => t.id !== tag.id);
+        return put ? [...rest, tag].sort((a, b) => a.name.localeCompare(b.name)) : rest;
+      };
+      setOpened((o) =>
+        o?.mail.row.id === row.id
+          ? { ...o, mail: { ...o.mail, row: { ...o.mail.row, tags: change(o.mail.row.tags) } } }
+          : o,
+      );
+      data.patchRow(row.id, (r) => ({ tags: change(r.tags) }));
+    };
+    show(on);
+    try {
+      await putMailTag(row.id, tag.id, on);
+      if (scope.kind === "tag") void data.reload();
+      else void data.reloadAccounts();
+    } catch (e) {
+      show(!on);
+      setOpenError(String(e));
+    }
+  }
+
+  /** Rename or delete a tag, and show it everywhere it stands. */
+  async function changeTag(change: Promise<void>) {
+    try {
+      await change;
+      if (openId !== null) void open(openId);
+      await data.reload();
+    } catch (e) {
+      setOpenError(String(e));
+    }
+  }
+
+  /** File one mail. */
+  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
+    goOnFrom(row);
+    setSettled(null);
     const from = archive ? undefined : leaves(row, folder.id);
     void filing.file([{ id: row.id, folder: folder.id, from }], folder.name, archive);
   }
@@ -301,7 +404,11 @@ export function MailView({
     [data.rows, leaving],
   );
   const rows = useDeferredValue(shown);
+  const listed = (id: number) => shown?.some((r) => r.id === id) === true;
   const ready = filing.ready.filter((m) => !leaving.has(m.id));
+  const tidiable = accounts?.filter((a) => a.can_file && !a.needs_reconnect) ?? [];
+  const tidyWords = (move: MailMove) =>
+    `${move.name}: ${moveWords(move, folderEnd(folderCalled(move.folder)))}`;
   const openFolder =
     scope.kind === "folder"
       ? accounts?.flatMap((a) => a.folders).find((f) => f.id === scope.id)
@@ -376,8 +483,9 @@ export function MailView({
             <p>
               PM copies your mail to this computer, encrypted, and never deletes any. A mail you
               open here stays unread there. A press on a folder moves the mail there, in your
-              mailbox too, and marks it read if you read it here. For Gmail you turn that on first;
-              Outlook mail can&rsquo;t be moved from here yet.
+              mailbox too, and marks it read if you read it here. So does a rule you made, or a
+              group you say yes to in Tidy up. For Gmail you turn that on first; Outlook mail
+              can&rsquo;t be moved from here yet.
             </p>
             <p>
               PM sends only what you write, once you have seen all of it and everybody who gets it,
@@ -404,6 +512,24 @@ export function MailView({
               </Button>
             )}
             <NotSent drafts={writing.drafts} onOpen={goOn} />
+            {tidiable.length > 0 && (
+              <Button
+                size="sm"
+                variant="tertiary"
+                data-help="mail-tidy"
+                onClick={() => setTidying(true)}
+              >
+                Tidy up
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="tertiary"
+              data-help="mail-rules"
+              onClick={() => setRuling(true)}
+            >
+              Rules
+            </Button>
             <Button
               size="sm"
               variant="primary"
@@ -564,11 +690,29 @@ export function MailView({
           <span className="text-xs text-ink3">{copying.words}</span>
         </div>
       )}
+      {tidy.now && (
+        <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
+          <Progress
+            value={movePart(tidy.now)}
+            label="Tidying up"
+            valueText={tidyWords(tidy.now)}
+            className="max-w-xs"
+          />
+          <button
+            type="button"
+            className="text-xs text-ink3 underline hover:text-ink2"
+            onClick={() => setTidying(true)}
+          >
+            {tidyWords(tidy.now)}
+          </button>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <aside className="pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border">
           <MailBoxes
             accounts={accounts}
             colors={colors}
+            lists={data.lists}
             scope={searching ? null : scope}
             only={oneGone ? null : only}
             prefs={prefs}
@@ -577,6 +721,8 @@ export function MailView({
             onFoldFolders={prefs.setFoldersClosed}
             onFoldOne={prefs.setFolderOpen}
             onShow={prefs.setShown}
+            onRenameTag={(tag, name) => void changeTag(renameMailTag(tag.id, name))}
+            onDeleteTag={setDeleting}
           />
         </aside>
         <section
@@ -610,8 +756,13 @@ export function MailView({
                 ? "No mail has all of those words."
                 : unreadOnly
                   ? "Nothing unread."
-                  : !stillComing(scope, accounts)
-                    ? "Nothing here."
+                  : !stillComing(scope, accounts) &&
+                      !(scope.kind === "waiting" && data.lists?.coming)
+                    ? scope.kind !== "waiting"
+                      ? "Nothing here."
+                      : scope.list === "you"
+                        ? "Nobody waits for you."
+                        : "You wait for nobody."
                     : scope.kind === "inboxes"
                       ? "PM is copying your mail. The newest comes first."
                       : "Nothing here yet. PM is still copying your mail."}
@@ -622,9 +773,10 @@ export function MailView({
               accounts={accounts}
               colors={colors}
               openId={openId}
-              withFolder={searching || scope.kind === "everything"}
+              withFolder={searching || ["everything", "newsletters", "tag"].includes(scope.kind)}
               oneAccount={!searching && ofOneAccount(scope)}
               openLabel={searching ? null : (openFolder?.name ?? null)}
+              openTag={!searching && scope.kind === "tag" ? scope.id : null}
               more={data.more}
               loadingMore={data.loadingMore}
               now={new Date()}
@@ -658,6 +810,20 @@ export function MailView({
                   Undo
                 </Button>
               )}
+            </p>
+          )}
+          {settled !== null && (
+            <p role="status" className="flex items-center gap-3 px-6 pt-4 text-sm text-ink2">
+              Off the list until a newer mail comes.
+              <Button
+                size="sm"
+                variant="tertiary"
+                title={`Undo (${UNDO_KEY})`}
+                aria-keyshortcuts="Control+Z Meta+Z"
+                onClick={() => void unsettle(settled)}
+              >
+                Undo
+              </Button>
             </p>
           )}
           {openError !== null && <Callout className="m-6">{openError}</Callout>}
@@ -707,7 +873,31 @@ export function MailView({
                 [...opened.mail.to, ...opened.mail.cc],
                 accounts,
               )}
-              actions={filingButtons(opened.mail.row)}
+              onUntag={(tag) => void putTag(opened.mail.row, tag, false)}
+              actions={
+                <>
+                  {!["junk", "trash", "drafts"].includes(placeOf(opened.mail.row)?.role ?? "") && (
+                    <TagPick
+                      key={opened.mail.row.id}
+                      tags={data.lists?.tags ?? []}
+                      on={opened.mail.row.tags}
+                      onPut={(tag, on) => void putTag(opened.mail.row, tag, on)}
+                      onMake={async (name) => (await makeMailTag(name)).id}
+                    />
+                  )}
+                  {!searching && scope.kind === "waiting" && listed(opened.mail.row.id) && (
+                    <Button
+                      size="xs"
+                      data-help="mail-lists"
+                      title="Take it off this list until a newer mail comes"
+                      onClick={() => void settle(opened.mail.row)}
+                    >
+                      Not waiting
+                    </Button>
+                  )}
+                  {filingButtons(opened.mail.row)}
+                </>
+              }
               wordsOnly={prefs.wordsOnly}
               onWordsOnly={prefs.setWordsOnly}
               onUnread={() => void markUnread(opened.mail.row)}
@@ -727,6 +917,50 @@ export function MailView({
           )}
         </section>
       </div>
+      {tidying && (
+        <MailTidy
+          accounts={tidiable}
+          moves={tidy.moves}
+          onMake={async (sourceId, name) => {
+            const id = await filing.make(sourceId, name);
+            await data.reloadAccounts();
+            return id;
+          }}
+          onChanged={tidy.reload}
+          onRule={(rule) => {
+            setTidying(false);
+            setRuling(rule);
+          }}
+          onClose={() => setTidying(false)}
+        />
+      )}
+      {ruling && (
+        <MailRules
+          first={ruling === true ? null : ruling}
+          accounts={accounts}
+          tags={data.lists?.tags ?? []}
+          onClose={() => setRuling(false)}
+          onChanged={() => void data.reload()}
+          onDid={(done, folder, archived) => {
+            close();
+            void filing.did(done, folder, archived);
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete the tag ${deleting?.name ?? ""}?`}
+        confirmLabel="Delete the tag"
+        danger
+        initialFocus="cancel"
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) void changeTag(deleteMailTag(deleting.id));
+          setDeleting(null);
+        }}
+      >
+        <p>It comes off every mail that has it. The mail stays.</p>
+      </ConfirmDialog>
     </div>
   );
 }
