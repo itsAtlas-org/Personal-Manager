@@ -24,6 +24,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.361.1-alpha",
+    date: "2026-12-30",
+    release: true,
+    highlights: [
+      "Update PM everywhere you use it. Once this version has opened a vault you share with another account, an older PM can't open it, and says to update. The same goes for restoring a new backup on another computer.",
+      "Chats see nothing of what you keep in PM until you allow it, old chats included. PM asks when a question needs your files, calendar, tasks or contacts. To have chats work as before, open What chats can see in Settings › Assistant and set Files and past chats, Calendar and What PM learned about you to Always. Without the last one, chats no longer follow the preferences you taught PM.",
+      "PM has a new design in seven looks, each in light and dark: Daybook, Front Page, Strip Bay, Skylight, Plain, Poster and Margin. Slate became Daybook, Editorial became Front Page and Terminal became Strip Bay. Choose in Settings › Look.",
+      "Mail is new: read Gmail, Outlook and iCloud Mail in one place, answer and write, and see who waits for whom. In Gmail and iCloud you can file a mail with one press. You link each account yourself, and sending is off until you turn it on. Nothing is sent until you press Send after a last look. The first copy of a big mailbox can take hours, newest mail first.",
+      "Make mail rules in your own words, put your own tags on mail, and let PM tidy up a full Gmail or iCloud inbox by sender once you say yes. PM can't move Outlook mail yet, except by a rule that runs in Outlook itself.",
+      "PM has an assistant, off until you turn it on in Settings › Assistant. It reads everything you keep in PM, your contacts too unless you switch that off, and uses your Background model until you choose another. It plans your day, answers in the Focus box, and adds or changes tasks and events there. It shows what will change first, unless you let it do small task changes at once, and there is Undo.",
+      "Documents open looking like the file they are. Change Word files, Google Docs and text files right in PM, and Save writes them back where they live. For Google Drive and OneDrive, PM asks for that permission once for each account.",
+      "With the assistant on, PM can watch a document, tell you what was added to it, and suggest a project for each new entry.",
+      "PM can change Outlook and iCloud calendars too, once you turn it on for each account. Outlook emails a meeting's guests by itself when you change it, and PM says who before you save.",
+      "PM can bring your Outlook contacts into People. Put people on a calendar event without inviting them, and have Focus remind you ahead of time.",
+      "Setup is five short steps and can link your accounts, Connectors syncs everything with one button, and PM can read iCloud Drive on a Mac or a PC.",
+      "Claude Code, or another AI app on this computer, can ask PM's assistant and change tasks and milestones, if you tick that for it. An app you connected before has to be revoked and connected again first. You can undo what it changed.",
+      "New versions of the mods follow shortly after this release, with four new ones: Voice to speak instead of typing, Meetings to write down what was said, Finances for subscriptions and bank statements, and Daily quote. The mods you have go on working until then.",
+    ],
+  },
+  {
     version: "3.361.0-alpha",
     date: "2026-12-30",
     highlights: [
