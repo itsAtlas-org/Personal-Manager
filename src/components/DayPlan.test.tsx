@@ -126,4 +126,20 @@ describe("the day's plan in the briefing", () => {
     expect(screen.getByText(/couldn't make today's plan/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
   });
+
+  it("writes dates as the rest of PM does, and leaves links as they are", () => {
+    show(
+      plan({
+        focus: [
+          row("1", "Sign by 2031-01-02", { why: "Held 2031-01-01/2031-01-02, ref A-2031-01-02." }),
+        ],
+      }),
+    );
+    expect(screen.getByRole("link", { name: "Sign by 02-01-2031" })).toBeTruthy();
+    expect(screen.getByText(/Held 01-01-2031\/02-01-2031, ref A-2031-01-02\./)).toBeTruthy();
+    cleanup();
+    show(null, { briefing: "Due 2031-01-02: [the fair](#pm-open/event/2031-01-02)." });
+    expect(screen.getByText(/Due 02-01-2031/)).toBeTruthy();
+    expect(screen.getByRole("link").getAttribute("href")).toBe("#pm-open/event/2031-01-02");
+  });
 });

@@ -51,6 +51,17 @@ export function formatDateOnly(value: string): string {
   return formatDateLocal(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
 }
 
+const WRITTEN_DAY =
+  /(\]\([^)]*\))|(^|[^\w-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\w-])/g;
+
+/** Words a model or PM's own prompts wrote, with each `2027-01-02` in them as {@link formatDateOnly} has
+ *  it. What a Markdown link opens is left as it is. */
+export function writeDates(text: string): string {
+  return text.replace(WRITTEN_DAY, (whole, link?: string, before = "", day = "") =>
+    link ? whole : before + formatDateOnly(day),
+  );
+}
+
 /**
  * Like {@link formatDate} but from a local `Date`'s own calendar fields — no ISO round-trip, which
  * would shift the day across timezones (a local day stringified to UTC can land a day earlier).
