@@ -570,6 +570,7 @@ fn facts_of(d: &CardDetail, id: i64, position: i64) -> DetailFacts {
         to_date: d.to_date.clone(),
         is_current: d.is_current,
         position,
+        linked: None,
         place: None,
     }
 }
@@ -623,6 +624,7 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
                 from_date: d.from_date.clone(),
                 to_date: d.to_date.clone(),
                 is_current: d.is_current,
+                linked: d.linked.map(|l| l.id),
             })
             .collect(),
     };
@@ -712,6 +714,7 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
                 to_date: d.to_date.clone(),
                 is_current: d.is_current,
                 position: d.position,
+                linked: d.linked.map(|l| l.id),
                 place: None,
             }
         })

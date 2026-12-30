@@ -938,3 +938,23 @@ describe("putting things in your own order", () => {
     expect(document.activeElement).toBe(notes());
   });
 });
+
+describe("a relation that is one of your people", () => {
+  it("is sent with the save, whatever else changed", async () => {
+    const bea = detail("relation", "Bea Example", {
+      label: "Sister",
+      linked: { id: 3, in_trash: false },
+    });
+    await open(ada({ details: [bea, detail("relation", "Cy Sample", { position: 1 })] }));
+    fireEvent.change(notes(), { target: { value: "Changed." } });
+    await save();
+    const sent = sentDraft().details.map((d: { value: string; linked: number | null }) => [
+      d.value,
+      d.linked,
+    ]);
+    expect(sent).toEqual([
+      ["Bea Example", 3],
+      ["Cy Sample", null],
+    ]);
+  });
+});

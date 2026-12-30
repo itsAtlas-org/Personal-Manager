@@ -136,6 +136,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Relation to you",
     body: "What someone is to you: Mum, Friend, Colleague or your own words. You can filter and search the People list by it. It stays in PM: Google and Apple aren't told, and exported files leave it out. Their relations is different: who they are related to.",
   },
+  "people-relations": {
+    title: "Their relations",
+    body: "Who they are related to: a word for it, and a name. As you type the name, PM searches your people. Pick someone and their name becomes a link that follows when they are renamed, and their own page says it too (Sister of …), with nothing written there. Or keep the name as you typed it. PM may ask whether a name you typed earlier is someone in your People, and links nobody by itself. Google, Apple and exported files get the name only.",
+  },
   "people-social": {
     title: "Social profiles",
     body: "For Instagram, LinkedIn, Facebook and WhatsApp, type a username or paste a profile link, and PM opens the profile. For a LinkedIn company, write company/ before the name. WhatsApp also takes a phone number; its usernames may not work for everyone yet. Anything PM can't read stays as plain text, not a link. These go to Google and Apple contacts and vCard files as profile links.",

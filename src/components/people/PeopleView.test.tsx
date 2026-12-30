@@ -1350,3 +1350,25 @@ describe("Add a person, asked for from the palette", () => {
     expect(ipc.createPerson).not.toHaveBeenCalled();
   });
 });
+
+describe("somebody a record names", () => {
+  it("opens them, out of a filter they aren't in, with focus on their row", async () => {
+    const stored = ipc.getPerson.getMockImplementation()!;
+    ipc.getPerson.mockImplementation(async (id: number) => ({
+      ...(await stored(id)),
+      related_to: [{ id: BEN.id, name: "Ben Sample", label: "Sister", is_me: false }],
+    }));
+    await view();
+    await pickFilter("Starred");
+    expect(names()).toEqual(["Ada Example"]);
+    fireEvent.click(rowOf("Ada Example").querySelector("[data-person-main]")!);
+    await act(async () => {});
+    const name = screen.getByRole("button", { name: "Ben Sample" });
+    name.focus();
+    fireEvent.click(name);
+    await act(async () => {});
+    expect(names()).toHaveLength(4);
+    expect(screen.getByRole("heading", { name: "Ben Sample" })).toBeTruthy();
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Ben Sample");
+  });
+});
