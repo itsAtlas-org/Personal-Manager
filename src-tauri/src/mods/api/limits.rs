@@ -104,6 +104,9 @@ pub const MAX_AI_MESSAGES: usize = 32;
 /// for being over it: a smaller answer is the safe side).
 pub const MAX_AI_OUTPUT_TOKENS: u32 = 4096;
 
+/// The longest name a mod gives an answer PM keeps for it (`keep`), in characters.
+pub const MAX_AI_KEEP_NAME: usize = 64;
+
 /// `net.fetch` calls of one mod running at once: the call holds its admission for the whole fetch,
 /// and `getaddrinfo` cannot be cancelled once begun.
 pub const NET_MAX_IN_FLIGHT: usize = 4;

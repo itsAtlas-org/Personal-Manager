@@ -33,6 +33,7 @@ pub enum Method {
     EmbeddingsSignature,
     UiOpenDocument,
     AiComplete,
+    AiKept,
     NetFetch,
     SecretsSet,
     Notify,
@@ -79,7 +80,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 45] = [
+    pub const ALL: [Method; 46] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -92,6 +93,7 @@ impl Method {
         Self::EmbeddingsSignature,
         Self::UiOpenDocument,
         Self::AiComplete,
+        Self::AiKept,
         Self::NetFetch,
         Self::SecretsSet,
         Self::Notify,
@@ -141,6 +143,7 @@ impl Method {
             Self::EmbeddingsSignature => "embeddings.signature",
             Self::UiOpenDocument => "ui.openDocument",
             Self::AiComplete => "ai.complete",
+            Self::AiKept => "ai.kept",
             Self::NetFetch => "net.fetch",
             Self::SecretsSet => "secrets.set",
             Self::Notify => "notify",
@@ -214,6 +217,7 @@ pub(super) async fn run<H: Host>(
         Method::EmbeddingsSignature => embeddings::signature(host, auth, args).await,
         Method::UiOpenDocument => documents::open_document(host, auth, args).await,
         Method::AiComplete => ai::complete(host, auth, args).await,
+        Method::AiKept => ai::kept(host, auth, args),
         Method::NetFetch => net_fetch::fetch(host, auth, args).await,
         Method::SecretsSet => surface::key_slots_set(host, auth, args).await,
         Method::Notify => surface::notify(host, auth, args).await,
