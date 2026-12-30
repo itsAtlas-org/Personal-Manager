@@ -186,7 +186,7 @@ export function ServerMailConnection() {
           ),
         }}
         parts={parts}
-        add={() => <AddMailbox more={linked.length > 0} onLinked={linkedNow} />}
+        add={() => again === null && <AddMailbox more={linked.length > 0} onLinked={linkedNow} />}
         notes={
           <>
             {removed !== null && (
