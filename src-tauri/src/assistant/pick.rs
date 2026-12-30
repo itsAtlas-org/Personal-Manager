@@ -333,7 +333,7 @@ pub fn from_the_plan(
     keep(conn, day, at.map(|at| &lines[at]), None)
 }
 
-/// Pick without a plan. Answers whether there is a line now that wasn't there. With nothing but a quote to
+/// Pick without a plan. Answers whether it picked. With nothing but a quote to
 /// choose from nothing is kept, so that what is found later in the day still gets its place.
 pub fn by_itself(conn: &Connection, now: DateTime<Utc>, zone: Tz, day: NaiveDate) -> Result<bool> {
     if is_made(conn, now, day)? {
@@ -345,7 +345,7 @@ pub fn by_itself(conn: &Connection, now: DateTime<Utc>, zone: Tz, day: NaiveDate
     }
     let picked = choose(&lines, is_full(conn, day, zone)?).map(|at| &lines[at]);
     keep(conn, day, picked, None)?;
-    Ok(picked.is_some_and(|l| l.which != Which::Mods))
+    Ok(true)
 }
 
 // --- what the person does with it ---
