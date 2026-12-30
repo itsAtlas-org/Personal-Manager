@@ -124,6 +124,40 @@ async fn the_same_lines_again_move_the_time_and_not_in_a_loop() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_strip_may_hold_a_long_list_and_a_panel_only_a_screenful() {
+    let (host, s) = news(&["storage"]);
+    let lines = |n: usize| {
+        let all: Vec<Value> = (0..n)
+            .map(|i| json!({"id": i.to_string(), "text": "x"}))
+            .collect();
+        json!(all)
+    };
+    let refused = |r| code(r) == Code::BadArgs;
+    assert!(refused(
+        set(&host, &s, lines(limits::FOCUS_MAX_LINES + 1)).await
+    ));
+    let shape = |shape: Value| {
+        host.sql(|c| {
+            c.execute(
+                "UPDATE mods SET manifest = json_set(manifest, \
+                 '$.contributions.\"focus.panel\".shape', json(?1))",
+                [shape.to_string()],
+            )
+            .unwrap()
+        })
+    };
+    shape(json!("panel"));
+    assert!(refused(
+        set(&host, &s, lines(limits::FOCUS_MAX_LINES + 1)).await
+    ));
+    shape(json!("strip"));
+    let most = limits::FOCUS_STRIP_MAX_LINES;
+    value(set(&host, &s, lines(most)).await);
+    assert!(refused(set(&host, &s, lines(most + 1)).await));
+    assert_eq!(rows(&host, "atlas.news").len(), most);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mod_without_the_panel_is_refused_and_so_is_an_address_without_links() {
     for contributions in [&[][..], &["nav.tab"][..], &["calendar.overlay"][..]] {
         let (host, s) = world("atlas.news", true, "first", &["storage"], contributions);

@@ -318,6 +318,29 @@ export function writeFocusHiddenPanels(hidden: Set<FocusPanel>): void {
   announce();
 }
 
+// --- the line along the top (#1272) ---------------------------------------------------------------
+// Not a panel: it has one place, so it can be switched off but not moved.
+
+const STRIP_KEY = "pm.focus.strip";
+
+export function readFocusStripOn(): boolean {
+  try {
+    return localStorage.getItem(STRIP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function writeFocusStripOn(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(STRIP_KEY);
+    else localStorage.setItem(STRIP_KEY, "off");
+  } catch {
+    /* best-effort */
+  }
+  announce();
+}
+
 // --- where each panel sits ----------------------------------------------------------------------
 // Dragged into place on the tab, or stepped there from the keyboard. Stored whole once anything is
 // moved, and absent until then, so an untouched tab follows PM's own arrangement as that improves.
@@ -483,7 +506,7 @@ export function resetFocusPanels(): void {
 // the defaults they compare against, so the two can't drift.
 
 /** True when every Focus-tab view pref (layout, Upcoming mode / hour window / day count, which
- *  panels show and where) is untouched — drives whether Settings offers "Reset Focus". */
+ *  panels show and where, the line along the top) is untouched — drives whether Settings offers "Reset Focus". */
 export function focusViewPrefsAreDefault(): boolean {
   return (
     readFocusLayout() === "split" &&
@@ -494,6 +517,7 @@ export function focusViewPrefsAreDefault(): boolean {
     readFocusUpcomingDays() === FOCUS_UPCOMING_DEFAULT_DAYS &&
     Object.keys(readFocusUpcomingBounds()).length === 0 &&
     focusPanelsAreDefault() &&
+    readFocusStripOn() &&
     FOCUS_PAGES.every((page) => readFocusArrangement(page) === null)
   );
 }
@@ -508,5 +532,6 @@ export function resetFocusViewPrefs(): void {
   writeFocusUpcomingDays(FOCUS_UPCOMING_DEFAULT_DAYS);
   writeFocusUpcomingBounds({});
   resetFocusPanels();
+  writeFocusStripOn(true);
   FOCUS_PAGES.forEach((page) => writeFocusArrangement(page, null));
 }

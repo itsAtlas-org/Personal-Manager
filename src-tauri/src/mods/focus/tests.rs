@@ -11,7 +11,7 @@ use crate::mods::api::test_support::{insert_mod, store, ModRow};
 
 const AT: &str = "2026-12-01T09:00:00Z";
 
-fn install_as(conn: &Connection, row: &ModRow, contributions: Value) {
+pub(super) fn install_as(conn: &Connection, row: &ModRow, contributions: Value) {
     insert_mod(conn, row);
     let manifest: String = conn
         .query_row("SELECT manifest FROM mods WHERE id = ?1", [row.id], |r| {

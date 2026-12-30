@@ -1360,7 +1360,21 @@ export interface FocusModPanel {
   label: string;
   tab: string | null;
   updated_at: string | null;
-  lines: { id: string; text: string; detail: string | null; site: string | null }[];
+  lines: FocusLine[];
+}
+
+export interface FocusLine {
+  id: string;
+  text: string;
+  detail: string | null;
+  site: string | null;
+}
+
+/** The line along the top of Focus (#1272): one a day. `from` is the mod it is from, or null when it is
+ *  PM's own. A mod's words are never markup. */
+export interface FocusStripLine {
+  from: { mod_id: string; label: string; tab: string | null } | null;
+  line: FocusLine;
 }
 
 /** What a press on a line came to: `opened`, or PM's question first (`ask`), about the address that goes

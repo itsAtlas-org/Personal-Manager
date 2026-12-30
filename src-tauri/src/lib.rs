@@ -3162,6 +3162,7 @@ pub fn run() {
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
             mods::focus::focus_panels,
+            mods::focus::focus_strip,
             mods::focus::open_focus_line,
             mods::tab::commands::list_mods,
             mods::tab::commands::mod_icon,

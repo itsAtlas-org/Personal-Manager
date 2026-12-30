@@ -524,7 +524,7 @@ struct RawContributions {
     #[serde(rename = "calendar.overlay", default, deserialize_with = "present")]
     calendar_overlay: Option<RawLabel>,
     #[serde(rename = "focus.panel", default, deserialize_with = "present")]
-    focus_panel: Option<RawLabel>,
+    focus_panel: Option<RawFocusPanel>,
     #[serde(default)]
     help: Vec<HelpEntry>,
 }
@@ -533,6 +533,26 @@ struct RawContributions {
 #[serde(deny_unknown_fields)]
 struct RawLabel {
     label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFocusPanel {
+    label: String,
+    /// How PM draws it. It is read here only to be refused when PM doesn't know it: what draws the lines
+    /// asks the stored manifest (`mods::focus::is_strip`).
+    #[serde(default, rename = "shape", deserialize_with = "present")]
+    _shape: Option<FocusShape>,
+}
+
+/// The shapes a `focus.panel` may have.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FocusShape {
+    /// A panel with every line. What no `shape` means.
+    Panel,
+    /// One line a day along the top.
+    Strip,
 }
 
 #[derive(Deserialize)]
@@ -3216,6 +3236,12 @@ pub(crate) mod tests {
         refused_manifest("no why", Refusal::Manifest, |m| {
             m["permissions"][0]["why"] = json!("")
         });
+        for shape in [json!("banner"), json!("Strip"), json!(null), json!(1)] {
+            let what = format!("focus.panel shaped {shape}");
+            refused_manifest(&what, Refusal::Manifest, |m| {
+                m["contributions"]["focus.panel"] = json!({"label": "Lines", "shape": shape})
+            });
+        }
         refused_manifest("nav.tab without ui.tab", Refusal::Manifest, |m| {
             m["permissions"].as_array_mut().unwrap().remove(1);
         });

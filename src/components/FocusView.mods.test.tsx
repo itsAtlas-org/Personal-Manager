@@ -7,10 +7,11 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FocusModPanel } from "../lib/types";
+import type { FocusModPanel, FocusStripLine } from "../lib/types";
 
 const ipc = vi.hoisted(() => ({
   focusPanels: vi.fn(),
+  focusStrip: vi.fn(),
   openFocusLine: vi.fn(),
   onFocusPanelsChanged: vi.fn(),
 }));
@@ -35,7 +36,13 @@ vi.mock("../lib/briefing", () => ({
   useBriefing: () => ({ briefing: null, busy: false, refresh: vi.fn(async () => {}) }),
 }));
 
-import { FOCUS_PANELS, readFocusArrangement, readFocusHiddenPanels } from "../lib/focusPrefs";
+import {
+  FOCUS_PANELS,
+  focusViewPrefsAreDefault,
+  readFocusArrangement,
+  readFocusHiddenPanels,
+  resetFocusViewPrefs,
+} from "../lib/focusPrefs";
 import { ModRowsContext } from "../lib/modRows";
 import { ThemeProvider } from "../theme";
 import { FocusView } from "./FocusView";
@@ -61,7 +68,8 @@ const bins: FocusModPanel = {
 };
 
 const onOpenMod = vi.fn();
-let changed: () => void = () => {};
+const heard = new Set<() => void>();
+const changed = () => heard.forEach((h) => h());
 const mount = async () => {
   const rows = [mod({ id: "acme.news", name: "Acme News", tier: "third" })];
   render(
@@ -90,9 +98,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   ipc.focusPanels.mockResolvedValue([news, bins]);
+  ipc.focusStrip.mockResolvedValue(null);
   ipc.onFocusPanelsChanged.mockImplementation(async (h: () => void) => {
-    changed = h;
-    return () => {};
+    heard.add(h);
+    return () => void heard.delete(h);
   });
   window.matchMedia = ((query: string) => ({
     matches: true,
@@ -181,5 +190,74 @@ describe("mods' panels on Focus", () => {
     fireEvent.click(panel().getByRole("button", { name: "One with no address" }));
     expect(onOpenMod).toHaveBeenCalledWith("mod:acme.news");
     expect(ipc.openFocusLine).not.toHaveBeenCalled();
+  });
+});
+
+describe("the line of the day", () => {
+  const quote: FocusStripLine = {
+    from: { mod_id: "acme.news", label: "Quotes", tab: "News" },
+    line: { id: "q", text: "A <i>plain</i> thought", detail: "Someone", site: null },
+  };
+  const strip = () => screen.queryByRole("region", { name: "Line of the day" });
+  const show = (line: FocusStripLine | null) => {
+    ipc.focusStrip.mockResolvedValue(line);
+    return act(async () => changed());
+  };
+
+  it("stands over the panels as plain text, says whose it is and opens the mod's tab", async () => {
+    ipc.focusStrip.mockResolvedValue(quote);
+    await mount();
+    const bar = strip()!;
+    expect(bar.textContent).toMatch(/^A <i>plain<\/i> thoughtSomeone.*From.*Acme News/);
+    const first = document.querySelector("[data-focus-panel]")!;
+    expect(bar.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(bar).getByRole("button"));
+    expect(onOpenMod).toHaveBeenCalledWith("mod:acme.news");
+    await show(null);
+    expect(strip()).toBeNull();
+  });
+
+  it("asks first about another maker's address, like a line of a panel", async () => {
+    ipc.focusStrip.mockResolvedValue({ ...quote, line: { ...quote.line, site: "example.com" } });
+    ipc.openFocusLine.mockResolvedValue({
+      opened: false,
+      ask: { address: "https://example.com/", summary: "Open https://example.com/?" },
+    });
+    await mount();
+    await act(async () => {
+      fireEvent.click(within(strip()!).getByRole("button"));
+    });
+    expect(ipc.openFocusLine).toHaveBeenCalledWith("acme.news", "q", null);
+    expect(screen.getByText(/Open https:\/\/example\.com/)).toBeTruthy();
+  });
+
+  it("can be PM's own, which nobody is named for", async () => {
+    ipc.focusStrip.mockResolvedValue({ from: null, line: quote.line });
+    await mount();
+    expect(strip()!.textContent).toBe("A <i>plain</i> thoughtSomeone");
+    expect(within(strip()!).queryByRole("button")).toBeNull();
+  });
+
+  it("is switched off in the Panels list, which names it only while there is one", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: /^Panels/ }));
+    expect(screen.queryByRole("checkbox", { name: "Line of the day" })).toBeNull();
+    await show(quote);
+    fireEvent.click(box("Line of the day"));
+    expect(strip()).toBeNull();
+    expect(focusViewPrefsAreDefault()).toBe(false);
+    act(resetFocusViewPrefs);
+    expect(strip()).toBeTruthy();
+    expect(focusViewPrefsAreDefault()).toBe(true);
+  });
+
+  it("asks again when tomorrow comes in the person's zone", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-30T23:58:30Z") });
+    await mount();
+    const asked = ipc.focusStrip.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(ipc.focusStrip.mock.calls.length).toBe(asked);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(ipc.focusStrip.mock.calls.length).toBe(asked + 1);
   });
 });
