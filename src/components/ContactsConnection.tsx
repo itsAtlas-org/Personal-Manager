@@ -29,7 +29,9 @@ import {
   CONTACTS_BLURB,
   contactsWaiting,
   LIVE_SIGNS_IN_AGAIN,
-  MODE_WORDS,
+  MODE_SHORT,
+  GOOGLE_WILL_ASK,
+  consentShort,
   modeWords,
   needsReconnect,
   notSyncingWords,
@@ -51,7 +53,15 @@ import type {
 import { useBusyRun } from "../lib/useBusyRun";
 import { ContactsListsChoice } from "./ContactsListsChoice";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
-import { Button, Callout, Explain, Popover, RadioChoice, Skeleton, Toggle } from "./ui";
+import { contactsTile } from "./connectors/tiles";
+import { useOnBoard } from "./connectors/board";
+import {
+  AddByBrowser,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Button, Callout, Explain, Popover, RadioChoice, Toggle } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
@@ -71,6 +81,7 @@ export function ContactsConnection({
   onGrantOutcome?: (outcome: GoogleGrantOutcome | null) => void;
 }) {
   const contacts = useContactsState(refreshSignal);
+  const onBoard = useOnBoard();
   const { busy, error, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   // The mode a NEW link is made in. Copy once first: it leaves no standing access.
@@ -206,124 +217,110 @@ export function ContactsConnection({
         },
   );
 
+  const parts: AccountPart[] | null =
+    loaded || error
+      ? accounts.map((a) => ({
+          account: a.email,
+          ...contactsTile(a, statusOf(a), busy),
+          body: (
+            <AccountBlock
+              account={a}
+              status={statusOf(a)}
+              busy={busy}
+              configured={configured}
+              switchingToLive={busy === `link:${a.email}` && linkingMode === "live"}
+              onSwitchMode={(mode) =>
+                mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email)
+              }
+              onLink={(mode) => link(mode, a.email)}
+              onSendOn={() => asks.turnOn(a, a.sending === "paused")}
+              onAskAgain={() => asks.turnOn(a, false)}
+              onSendOff={() => asks.sendOff(a.email)}
+              onSync={() => syncNow(a.email)}
+              onPause={(paused) => asks.setPaused(a, paused)}
+              onLists={(mode) => asks.listsChosen(a, mode)}
+              onRemove={() => setRemoving(a)}
+              newMode={newMode}
+            />
+          ),
+        }))
+      : null;
+
   return (
     // The anchor People's Import… lands on (through App's `openSettings`).
-    <div id={CONNECTOR_ANCHORS.googleContacts} data-settings-section data-help="settings-contacts">
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Contacts</h4>
-        <Explain title="What does Contacts do?">
-          <p>{CONTACTS_BLURB}</p>
-        </Explain>
-      </div>
-
-      {!configured && (
-        <p className="mt-2 text-xs text-ink4">
-          Set up <span className="text-ink2">Google sign-in</span> above to link your contacts.
-        </p>
-      )}
-
-      {configured && !loaded && (
-        <div className="mt-3 flex flex-col gap-1.5">
-          <Skeleton className="h-7 w-full" />
-        </div>
-      )}
-
-      {accounts.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
-          {accounts.map((a) => (
-            <li key={`${a.provider}:${a.email}`} className="py-2">
-              <AccountBlock
-                account={a}
-                status={statusOf(a)}
-                busy={busy}
-                configured={configured}
-                switchingToLive={busy === `link:${a.email}` && linkingMode === "live"}
-                onSwitchMode={(mode) =>
-                  mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email)
-                }
-                onLink={(mode) => link(mode, a.email)}
-                onSendOn={() => asks.turnOn(a, a.sending === "paused")}
-                onAskAgain={() => asks.turnOn(a, false)}
-                onSendOff={() => asks.sendOff(a.email)}
-                onSync={() => syncNow(a.email)}
-                onPause={(paused) => asks.setPaused(a, paused)}
-                onLists={(mode) => asks.listsChosen(a, mode)}
-                onRemove={() => setRemoving(a)}
-                newMode={newMode}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {configured && (
-        <div className="mt-3 flex flex-col gap-1">
-          <p className="px-2 text-xs text-ink4">How should PM link the next account?</p>
-          <RadioChoice
-            name="contacts-new-mode"
-            value="once"
-            current={newMode}
-            onSelect={setNewMode}
-            label={MODE_WORDS.once.label}
-            detail={MODE_WORDS.once.detail}
-            disabled={anyBusy}
-          />
-          <RadioChoice
-            name="contacts-new-mode"
-            value="live"
-            current={newMode}
-            onSelect={setNewMode}
-            label={MODE_WORDS.live.label}
-            detail={MODE_WORDS.live.detail}
-            disabled={anyBusy}
-          />
-          <div className="mt-1">
-            <Button
-              variant={accounts.length === 0 ? "primary" : "secondary"}
-              onClick={() => void link(newMode)}
-              disabled={anyBusy}
-            >
-              {busy === "link:new"
-                ? "Waiting for Google…"
-                : accounts.length === 0
+    <div
+      id={onBoard ? undefined : CONNECTOR_ANCHORS.googleContacts}
+      data-settings-section={onBoard ? undefined : true}
+      data-help="settings-contacts"
+    >
+      <ServiceParts
+        service="contacts"
+        title="Contacts"
+        about={{ title: "What does Contacts do?", body: <p>{CONTACTS_BLURB}</p> }}
+        parts={parts}
+        add={(account) =>
+          !configured ? (
+            <SignInFirst company="Google" to="link your contacts" />
+          ) : (
+            <AddByBrowser
+              account={account}
+              company="Google"
+              label={
+                accounts.length === 0 || account !== null
                   ? "Link a Google account"
-                  : "Link another account"}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
-      <GoogleGrantNote outcome={grantOutcome?.service === "contacts" ? grantOutcome : null} />
-      {apiDisabled ? (
-        <Callout className="mt-2">
-          <p>
-            {linkFailed
-              ? "PM couldn't link your Google account yet: the"
-              : "Your Google account is linked, but the"}{" "}
-            <span className="font-medium">Google People API</span> isn&apos;t turned on in your
-            Google Cloud project yet.
-          </p>
-          <p className="mt-1">
-            <a
-              href={apiDisabled.enableUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-accent-text underline hover:brightness-110"
+                  : "Link another account"
+              }
+              waiting={busy === `link:${account ?? "new"}`}
+              disabled={anyBusy}
+              onAdd={() => void link(newMode, account ?? undefined)}
             >
-              Turn on the Google People API
-            </a>{" "}
-            (with your project selected), give it a minute, then{" "}
-            {linkFailed ? "link again." : "Sync now."}
-          </p>
-        </Callout>
-      ) : (
-        error && (
-          <Callout as="p" className="mt-2">
-            {error}
-          </Callout>
-        )
-      )}
+              <ContactsModeChoice
+                name="contacts-new-mode"
+                provider="google"
+                legend="How should PM use these contacts?"
+                current={newMode}
+                onSelect={setNewMode}
+                disabled={anyBusy}
+              />
+            </AddByBrowser>
+          )
+        }
+        notes={
+          <>
+            {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
+            <GoogleGrantNote outcome={grantOutcome?.service === "contacts" ? grantOutcome : null} />
+            {apiDisabled ? (
+              <Callout className="mt-2">
+                <p>
+                  {linkFailed
+                    ? "PM couldn't link your Google account yet: the"
+                    : "Your Google account is linked, but the"}{" "}
+                  <span className="font-medium">Google People API</span> isn&apos;t turned on in
+                  your Google Cloud project yet.
+                </p>
+                <p className="mt-1">
+                  <a
+                    href={apiDisabled.enableUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent-text underline hover:brightness-110"
+                  >
+                    Turn on the Google People API
+                  </a>{" "}
+                  (with your project selected), give it a minute, then{" "}
+                  {linkFailed ? "link again." : "Sync now."}
+                </p>
+              </Callout>
+            ) : (
+              error && (
+                <Callout as="p" className="mt-2">
+                  {error}
+                </Callout>
+              )
+            )}
+          </>
+        }
+      />
 
       {removing && (
         <ContactsRemoveDialog
@@ -339,6 +336,65 @@ export function ContactsConnection({
       )}
       {asks.dialogs}
     </div>
+  );
+}
+
+/** Copy once or Keep in sync, each in a line; what they do in full is behind the ?. */
+export function ContactsModeChoice({
+  name,
+  provider,
+  legend,
+  current,
+  onSelect,
+  liveNote,
+  busy,
+  disabled = false,
+  onceDisabled = disabled,
+  liveDisabled = disabled,
+}: {
+  name: string;
+  provider: string;
+  legend: string;
+  current: ContactsMode;
+  onSelect: (mode: ContactsMode) => void;
+  /** A further line under Keep in sync. */
+  liveNote?: string;
+  busy?: boolean;
+  disabled?: boolean;
+  onceDisabled?: boolean;
+  liveDisabled?: boolean;
+}) {
+  const words = modeWords(provider);
+  return (
+    <fieldset className="conn-group">
+      <legend className="flex items-center gap-1 text-sm text-ink2">
+        {legend}
+        <Explain title="Copy once or keep in sync?">
+          {(["once", "live"] as const).map((mode) => (
+            <p key={mode}>
+              <span className="font-medium text-ink">{words[mode].label}</span>:{" "}
+              {words[mode].detail}
+            </p>
+          ))}
+        </Explain>
+      </legend>
+      <div className="conn-choices">
+        {(["once", "live"] as const).map((mode) => (
+          <RadioChoice
+            key={mode}
+            name={name}
+            value={mode}
+            current={current}
+            onSelect={onSelect}
+            label={words[mode].label}
+            detail={MODE_SHORT[mode]}
+            note={mode === "live" ? liveNote : undefined}
+            busy={busy}
+            disabled={mode === "once" ? onceDisabled : liveDisabled}
+          />
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -397,7 +453,6 @@ export function AccountBlock({
   const labelId = `contacts-send-${a.provider}-${a.email}`;
   const sending = a.sending;
   const apple = a.provider === "icloud";
-  const words = modeWords(a.provider);
   const waitingFor = `Waiting for ${providerCompany(a.provider)}…`;
   // The two providers' rows at one address must not share a radio group.
   const radios = `contacts-mode-${apple ? "icloud-" : ""}${a.email}`;
@@ -405,10 +460,20 @@ export function AccountBlock({
   const syncId = `contacts-sync-${a.provider}-${a.email}`;
   return (
     <div>
-      <div className="flex items-center justify-between gap-2">
-        <span className={`min-w-0 truncate text-sm ${title ? "text-ink2" : "text-ink"}`}>
-          {title ?? a.email}
-        </span>
+      <div className="mt-1 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          {title && <span className="block truncate text-sm text-ink2">{title}</span>}
+          {/* Status lines are never folded: a sign-out or an offline account must be seen. */}
+          {line && (
+            <p
+              data-help={reconnect && !apple ? "connectors-google-multiaccount" : undefined}
+              className={`text-xs ${reconnect ? "text-st-due" : "text-ink3"}`}
+            >
+              {line}
+            </p>
+          )}
+          {changes > 0 && <p className="mt-0.5 text-xs text-ink3">{changesWords(changes)}</p>}
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           {reconnect && (
             <Button
@@ -475,16 +540,6 @@ export function AccountBlock({
         </div>
       </div>
 
-      {/* Status lines are never folded: a sign-out or an offline account must be seen. */}
-      {line && (
-        <p
-          data-help={reconnect && !apple ? "connectors-google-multiaccount" : undefined}
-          className={`mt-1 text-xs ${reconnect ? "text-st-due" : "text-ink3"}`}
-        >
-          {line}
-        </p>
-      )}
-      {changes > 0 && <p className="mt-0.5 text-xs text-ink3">{changesWords(changes)}</p>}
       {a.mode === null && (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 text-xs text-ink3">{notSyncingWords(a)}</p>
@@ -500,7 +555,7 @@ export function AccountBlock({
       )}
 
       {live && (
-        <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="conn-row">
           <span id={syncId} className="text-sm text-ink2">
             Sync
           </span>
@@ -520,52 +575,45 @@ export function AccountBlock({
       )}
 
       {a.mode !== null && (
-        <div className="mt-1.5 flex flex-col">
-          <RadioChoice
-            name={radios}
-            value="once"
-            current={a.mode}
-            onSelect={onSwitchMode}
-            label={words.once.label}
-            detail={words.once.detail}
-            busy={anyBusy}
-            disabled={reconnect && a.mode === "live"}
-          />
-          <RadioChoice
-            name={radios}
-            value="live"
-            current={a.mode}
-            onSelect={onSwitchMode}
-            label={words.live.label}
-            detail={words.live.detail}
-            // Only where the choice can be made: without Google sign-in set up it is disabled.
-            note={
-              a.mode === "once" && configured
-                ? switchingToLive
-                  ? waitingFor
-                  : apple
-                    ? passwordHeld
-                      ? undefined
-                      : APPLE_LIVE_NEEDS_PASSWORD
-                    : LIVE_SIGNS_IN_AGAIN
-                : undefined
-            }
-            busy={anyBusy}
-            disabled={!configured}
-          />
-        </div>
+        <ContactsModeChoice
+          name={radios}
+          provider={a.provider}
+          legend="How PM uses them"
+          current={a.mode}
+          onSelect={onSwitchMode}
+          // Only where the choice can be made: without Google sign-in set up it is disabled.
+          liveNote={
+            a.mode === "once" && configured
+              ? switchingToLive
+                ? waitingFor
+                : apple
+                  ? passwordHeld
+                    ? undefined
+                    : APPLE_LIVE_NEEDS_PASSWORD
+                  : LIVE_SIGNS_IN_AGAIN
+              : undefined
+          }
+          busy={anyBusy}
+          onceDisabled={reconnect && a.mode === "live"}
+          liveDisabled={!configured}
+        />
       )}
 
       {a.mode !== null && <ContactsListsChoice account={a} busy={anyBusy} onChoose={onLists} />}
 
       {live && a.signed_in && (
         <div
-          className="mt-2 flex flex-col gap-1.5"
+          className="conn-group"
           data-help={apple ? "settings-apple-writing" : "settings-contacts-writing"}
         >
           <div className="flex items-center justify-between gap-3">
-            <span id={labelId} className="text-sm text-ink2">
-              {sendSwitchWords(a.provider)}
+            <span className="flex min-w-0 items-center gap-1">
+              <span id={labelId} className="text-sm text-ink2">
+                {sendSwitchWords(a.provider)}
+              </span>
+              <Explain title="What does PM send?">
+                <p>{consentNote(a.provider)}</p>
+              </Explain>
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span className="text-xs text-ink3">{SENDING_WORDS[sending]}</span>
@@ -594,8 +642,12 @@ export function AccountBlock({
               </Button>
             </div>
           )}
-          {/* Beside the switch, never folded: it is what turning it on lets PM do. */}
-          <p className="text-xs text-ink4">{consentNote(a.provider)}</p>
+          {/* Beside the switch, never folded: it is what turning it on lets PM do. The whole list is
+              behind the ?. */}
+          <p className="text-xs text-ink3">
+            {!apple && sending !== "on" && `${GOOGLE_WILL_ASK} `}
+            {consentShort(a.provider)}
+          </p>
         </div>
       )}
     </div>
