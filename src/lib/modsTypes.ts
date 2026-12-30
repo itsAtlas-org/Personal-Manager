@@ -241,6 +241,10 @@ export interface ModInfo {
   calendarOverlay: string | null;
   /** Its panel on Focus, by the mod's words for it (#1309). */
   focusPanel: string | null;
+  /** It is the switch for PM's own voice input (#1268). */
+  voiceInput: boolean;
+  /** The same for PM's meeting recorder (#1271). */
+  voiceMeetings: boolean;
   /** Its tab can open on one of somebody's places now (`map.showPlace`): what "Show on map" on a record in
    *  People goes by (showPlace.ts). */
   showsPlaces: boolean;
@@ -403,6 +407,9 @@ export interface ConsentScreen {
   navTab: string | null;
   calendarOverlay: string | null;
   focusPanel: string | null;
+  voiceInput: boolean;
+  /** The same for PM's meeting recorder (#1271). */
+  voiceMeetings: boolean;
   /** What an update asks for that the installed version didn't. */
   widening: string[];
   /** Set for an unsigned file: the stark screen's extras. `null` for a signed mod. */
@@ -636,6 +643,9 @@ export interface UninstallPreview {
     navTab: string | null;
     calendarOverlay: string | null;
     focusPanel: string | null;
+    voiceInput: boolean;
+    /** The same for PM's meeting recorder (#1271). */
+    voiceMeetings: boolean;
   };
   /** What stays: the tasks, milestones and documents the mod made. `keptDocuments` are notes that are
    *  its own by an older name (the Pinboard's, from before it was a mod): listed as kept, and never

@@ -403,7 +403,7 @@ series, or the occurrence's slot as flags key one (`flags::occurrence_of`), neve
 change that makes Google give the event a new UID copies the link to it (`event_projects::carry`).
 
 Who is coming to an event and PM's reminder of it sign it in the same way (`event_people` and
-`event_reminders`, v86), and are carried beside it (`event_kept::carry`).
+`event_reminders`, v87), and are carried beside it (`event_kept::carry`).
 
 ### I-05 · Flags anchor only on durable ids — **Held**
 
@@ -573,6 +573,9 @@ model call — but a failed insert is **reported**, never silently swallowed.
 **Why.** A silent `let _ =` around a rejecting `CHECK` hid missing cost data for months. The rule
 now is: swallow the failure, print the reason.
 
+Speech sent to a company (#1268) is a model call too, `kind` `speech`: one row for each recording, and one for
+each live line, booked when the line is dropped however it ended (`speech/cloud.rs`).
+
 **Co-signers.** A new arm that calls a model routes through `log_usage` with its own `kind`. A new
 `kind` value goes in the column's `CHECK` list in the same PR.
 
@@ -603,6 +606,10 @@ in `contacts_sync/groups.rs`, and the label outbox's two operations in `people/o
 PM pins `zdr: true` and `data_collection: "deny"` on every OpenRouter request, and the catalogue is
 filtered to models with a ZDR endpoint. A model that cannot be served under ZDR is therefore not
 merely discouraged — it cannot be called at all through OpenRouter.
+
+Speech goes the same way (`openrouter::transcribe`): the same two pins on every request, and only the speech
+models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
+can't be read, or names none, offers none.
 
 A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
@@ -1813,6 +1820,9 @@ body is read (`cloud_openai::{stream, complete}`, `anthropic_direct::send_with_o
 `NeverLeft` is read from a wire mark that is fresh for the attempt (`llm_gateway::attempt`) and still
 counts on a mod's outer mark, so a nested attempt never hides a send from a mod's booking refund.
 
+A recording of speech is a request like any other: it is sent again only after `NeverLeft` or `Rejected`, twice
+at most, and always to the company and the model it was for (`speech/cloud.rs`, `may_ask_again`).
+
 A row that is not in the person's list for the role is never used. The list is theirs: nothing adds a
 row to it but their own edit (the editor, "Use … from now on", or the first-run setup, whose every
 step is one of those same list commands: the provider whose key was just saved, the Local AI cards' choice of where this computer
@@ -2144,6 +2154,55 @@ instructions.
 Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a
 model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
+
+---
+
+### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
+
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
+  Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+  no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
+  test reads the tree for another.
+- **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and Meetings the one for the
+  recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
+  mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
+  (`package::permission_fault`).
+- **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
+  shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
+- **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
+- **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
+  the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
+  of what was said. What couldn't be sent to a company stays in memory for "Try again", until the person closes that
+  message or speaks again, or PM locks (`Dictation::again`).
+- **It leaves this computer only for a company the person chose by name**, after a question that says so.
+  Settings → Voice has "This computer" until then, on each computer anew (`voice.json` is never synced or backed
+  up), and a stored word PM doesn't know is "This computer" (`By::from_setting`). The sign names the company
+  for as long as it hears them. Whether it is still their choice is asked again before each recording goes out
+  (`cloud::Still`). A key that is missing or refused ends the listening and says so: nothing falls back from this
+  computer to a company, or from one company to another.
+- **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
+  presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
+  ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
+  tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
+  (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
+  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. Its
+  sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
+  (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
+  (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
+- **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
+- **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
+  every mod's frame (`mods/engine.rs`).
+
+**Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
+the program that has it.
+
+**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+`speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
+`mods/engine.rs`, `tray.rs`, `DictationHost.tsx`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
+Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
+this entry on purpose, in the same pull request.
 
 ---
 

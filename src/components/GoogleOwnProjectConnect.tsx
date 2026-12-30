@@ -137,6 +137,7 @@ export function GoogleOwnProjectConnect({
             </div>
           )}
           <Input
+            data-dictation="off"
             type="text"
             autoComplete="off"
             value={clientId}

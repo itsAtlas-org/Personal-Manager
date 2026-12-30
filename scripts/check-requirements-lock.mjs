@@ -21,7 +21,9 @@
 //   * the resolution targets the MIN_PYTHON floor Rust actually enforces;
 //   * every entry is pinned with `==` — no range can slip in;
 //   * every entry carries at least one sha256, so `--require-hashes` has something to check;
-//   * the optional locks cover exactly the pins whose source of truth is sidecar.rs.
+//   * the optional locks cover exactly the pins whose source of truth is sidecar.rs;
+//   * the speech engine's lock, for a virtual environment of its own, is stamped for the current
+//     sidecar/requirements-voice.txt and covers its pins.
 //
 // What it does NOT prove: that the resolution is what uv would produce today. That needs the
 // network. `just lock-regen` + a clean `git status` is the check for that. Dependabot surfaces the
@@ -37,12 +39,15 @@ const BASE_INPUT = "sidecar/requirements.txt";
 const BASE_OVERRIDE = "sidecar/requirements-override.txt";
 const BASE_LOCK = "sidecar/requirements.lock";
 const OPTIONAL_INPUT = "sidecar/requirements-optional.txt";
+const VOICE_INPUT = "sidecar/requirements-voice.txt";
+const VOICE_LOCK = "sidecar/requirements-voice.lock";
 
 /** Fewest entries a lock may legitimately contain. A regex that quietly stops matching reports a
  *  clean scan of nothing; the floors turn that into a failure. Same guard as check-action-pins. */
 const ENTRY_FLOOR = {
   [BASE_LOCK]: 40,
   "sidecar/requirements-ocr.lock": 5,
+  [VOICE_LOCK]: 2,
 };
 
 /** PEP 503 name normalisation — uv writes `pi-heif`, a pin may say `pi_heif`. */
@@ -278,11 +283,13 @@ export function scan(root, read = (rel) => readFileSync(join(root, rel), "utf8")
   const baseOverride = read(BASE_OVERRIDE);
   const optionalInput = read(OPTIONAL_INPUT);
   const baseLock = read(BASE_LOCK);
+  const voiceInput = read(VOICE_INPUT);
   const inputs = {
     [BASE_INPUT]: baseInput,
     [BASE_OVERRIDE]: baseOverride,
     [OPTIONAL_INPUT]: optionalInput,
     [BASE_LOCK]: baseLock,
+    [VOICE_INPUT]: voiceInput,
   };
 
   const failures = [];
@@ -337,6 +344,25 @@ export function scan(root, read = (rel) => readFileSync(join(root, rel), "utf8")
     record(path, problemsForLock({ path, text, floor, inputs, expectedPins: expected }));
     entryCount += parseEntries(text).length;
   }
+
+  const voiceLock = read(VOICE_LOCK);
+  record(
+    VOICE_LOCK,
+    problemsForLock({
+      path: VOICE_LOCK,
+      text: voiceLock,
+      floor,
+      inputs,
+      expectedPins: parseRequirements(voiceInput),
+    }),
+  );
+  const stamped = parseHeader(voiceLock).input?.path;
+  if (stamped !== VOICE_INPUT) {
+    failures.push(
+      `${VOICE_LOCK}: \`# pm-input:\` names ${stamped ?? "nothing"}, not ${VOICE_INPUT}`,
+    );
+  }
+  entryCount += parseEntries(voiceLock).length;
   return { failures, entryCount };
 }
 
@@ -352,7 +378,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `✓ requirements-lock: ${entryCount} pinned, hashed entries across 2 locks, all stamped for the current ` +
+    `✓ requirements-lock: ${entryCount} pinned, hashed entries across 3 locks, all stamped for the current ` +
       `requirements and MIN_PYTHON floor`,
   );
 }

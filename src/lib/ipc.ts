@@ -28,6 +28,8 @@ import type {
   TimeZoneSetting,
   VaultFault,
   ComparedPlan,
+  DictationBegun,
+  DictationEvent,
   DayPlanState,
   MailAccount,
   MailAfter,
@@ -38,6 +40,7 @@ import type {
   MailReady,
   MailScope,
   MailToFile,
+  Meeting,
   OpenedMail,
 } from "./types";
 import type {
@@ -305,6 +308,9 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceBy,
+  VoiceCloudModel,
+  VoiceStatus,
   WebSearchState,
   WatchedEntry,
   Watching,
@@ -2870,6 +2876,83 @@ export const promoteIndexOnly = (docId: number) =>
 
 /** Whether the optional photo-OCR component (rapidocr + pi-heif) is installed. */
 export const optionalOcrStatus = () => invoke<OcrStatus>("optional_ocr_status");
+
+// ---- Settings → Voice: the speech engine on this computer. Each returns how things stand after it; what
+// takes long goes on by itself, and `voiceStatus` says how far it is. ----
+
+export const voiceStatus = () => invoke<VoiceStatus>("voice_status");
+
+/** Download the speech engine and this model, or what of them is missing. */
+export const installVoice = (model: string) => invoke<VoiceStatus>("install_voice", { model });
+
+/** Delete this model from this computer, and the engine with the last one. */
+export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
+
+/** Let the chosen model listen to its own recording and see whether this computer keeps up. */
+export const tryVoice = () => invoke<VoiceStatus>("try_voice");
+
+/** Stop the download or the try. */
+export const stopVoice = () => invoke<VoiceStatus>("stop_voice");
+
+export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_model", { model });
+
+export const setVoiceLanguage = (language: string) =>
+  invoke<VoiceStatus>("set_voice_language", { language });
+
+/** Who turns speech into words. Refused for a company there is no key for. */
+export const setVoiceBy = (by: VoiceBy) => invoke<VoiceStatus>("set_voice_by", { by });
+
+/** OpenRouter's speech models that keep nothing of what they are sent. */
+export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_models");
+
+export const setVoiceCloudModel = (model: string) =>
+  invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
+// ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
+// the sound stay in Rust; the page gets words. ----
+
+/** Whether text boxes have a microphone: the Voice mod runs. */
+export const voiceInputOn = () => invoke<boolean>("voice_input_on");
+/** Fires in every window when {@link voiceInputOn} may answer differently. */
+export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("voice://changed", () => handler());
+/** Opens the microphone. `onEvent` ends with `over`. */
+export const startDictation = (onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("start_dictation", { onEvent: channel });
+};
+/** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
+export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
+};
+/** Closes the microphone. The last words still come. */
+export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
+/** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
+export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+
+// ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
+// Rust. Each returns how the recording goes after it. ----
+
+/** Whether there is a Meetings tab: the Meetings mod runs. `onVoiceInputChanged` says when to ask again. */
+export const meetingsOn = () => invoke<boolean>("meetings_on");
+export const meetingStatus = () => invoke<Meeting>("meeting_status");
+/** Fires in every window, a few times a second while PM records. */
+export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
+  listen<Meeting>("meeting://status", (e) => handler(e.payload));
+/** Opens the microphone. An empty name becomes the date and time. */
+export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
+  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Closes the microphone. The document comes later. */
+export const stopMeeting = () => invoke<Meeting>("stop_meeting");
+/** Tries again to write it down. */
+export const writeMeeting = () => invoke<Meeting>("write_meeting");
+export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
+/** Saves the sound as `path`, and deletes PM's own copy. */
+export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
+export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */

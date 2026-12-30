@@ -387,6 +387,23 @@ describe("scan", () => {
     expect(entryCount).toBeGreaterThan(70);
   });
 
+  it("holds the speech engine's lock to its own requirements file", () => {
+    const real = (rel) => readFileSync(join(root, rel), "utf8");
+    const altered = (file, change) => (rel) => (rel === file ? change(real(rel)) : real(rel));
+    const failures = (file, change) => scan(root, altered(file, change)).failures.join("\n");
+    expect(failures("sidecar/requirements-voice.txt", (t) => t.replace("==2.", "==9."))).toMatch(
+      /requirements-voice\.lock: sidecar\/requirements-voice\.txt has changed[^]*pinned to 9\./,
+    );
+    expect(
+      failures("sidecar/requirements-voice.lock", (t) =>
+        t.replace(
+          /^# pm-input:.*$/m,
+          `# pm-input: sidecar/requirements.txt@sha256:${sha256(real("sidecar/requirements.txt"))}`,
+        ),
+      ),
+    ).toMatch(/requirements-voice\.lock: `# pm-input:` names sidecar\/requirements\.txt/);
+  });
+
   it("runs the override check on the real base lock", () => {
     // The real tree with only the base lock's override stamp removed: what a regeneration that
     // forgot `--override` would leave behind.

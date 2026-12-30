@@ -2514,7 +2514,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE person_details ADD COLUMN linked_person INTEGER REFERENCES people(id) ON DELETE SET NULL;
     CREATE INDEX idx_person_details_linked ON person_details(linked_person) WHERE linked_person IS NOT NULL;
     "#,
-    // v86: what the user keeps beside a calendar event, in PM alone (`event_kept.rs`): who is coming, which
+    // v86: `usage_log.kind` admits 'speech', what turning speech into words cost where a company does it
+    // (`speech/cloud.rs`, #1268). The same text patch as v36 and v72.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the kind's name.
+    r#"
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_master
+       SET sql = replace(sql, '''web_decide''', '''web_decide'',''speech''')
+     WHERE type = 'table' AND name = 'usage_log';
+    PRAGMA writable_schema = OFF;
+    "#,
+    // v87: what the user keeps beside a calendar event, in PM alone (`event_kept.rs`): who is coming, which
     // invites nobody, and how long before it PM reminds. Keyed as `event_projects` (v70) is, by the event's
     // iCal UID and `''` or one occurrence's slot, and off the mirror for the same reason. `coming` 0 and no
     // `days_before` are answers too: not this once, though the whole series says so. New tables only, so no
@@ -2967,7 +2979,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 86,
+            version, 87,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3017,8 +3029,8 @@ mod tests {
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
              which mail was filed where is v80, the lines a mod puts on Focus are v82, \
              what the person watches is v83, which lines Focus showed is v84, \
-             who a relation is is v85, \
-             who is coming to an event is v86)"
+             who a relation is is v85, usage_log's speech kind is v86, \
+             who is coming to an event is v87)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -4215,6 +4227,8 @@ mod tests {
             "chat_prefs",
             // v72's.
             "web_decide",
+            // v86's.
+            "speech",
         ] {
             conn.execute(
                 "INSERT INTO usage_log(model, kind) VALUES ('m', ?1)",
@@ -4225,7 +4239,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM usage_log", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 7, "all seven kinds persisted");
+        assert_eq!(count, 8, "all eight kinds persisted");
 
         // An unknown kind must still violate the relaxed CHECK — the constraint is narrowed, not dropped.
         assert!(

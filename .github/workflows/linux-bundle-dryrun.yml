@@ -107,7 +107,7 @@ jobs:
         # built package's Version tag back in the last step (release.yml doesn't need it).
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev libfuse2 rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libasound2-dev libdbus-1-dev libayatana-appindicator3-dev libfuse2 rpm
 
       - run: npm ci
 

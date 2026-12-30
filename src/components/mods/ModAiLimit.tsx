@@ -62,6 +62,7 @@ export function ModAiLimit({
         {(controlProps) => (
           <div className="flex flex-wrap items-center gap-2">
             <Input
+              data-dictation="off"
               {...controlProps}
               inputMode="decimal"
               autoComplete="off"

@@ -70,6 +70,10 @@ thiserror = "2"
 
 # Content hashing for document dedupe + stable vault filenames.
 sha2 = "0.11"
+# PM's microphone for voice input (src/speech/microphone.rs, #1268): WASAPI, CoreAudio and ALSA behind
+# one interface. Held on 0.16: from 0.18 on it needs macOS 14.2, and PM runs on 14.0. On Linux it links
+# the system's libasound.so.2 (LGPL, which every desktop has and the deb and rpm ask for). Apache-2.0.
+cpal = "0.16"
 # Best-effort wipe of raw key material (the DB key) from memory after use. The OS
 # keychain stays the real secret boundary; this just shrinks the in-memory window.
 zeroize = "1"
@@ -173,6 +177,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 # mio and socket2 are already in the lock through tauri and reqwest, so no package is added.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "io-util"] }
 futures-util = "0.3"
+# The frames of a WebSocket, for live words from OpenAI's own service (`openai_speech.rs`). reqwest makes the
+# connection, so the certificates and the proxy are the same as every other request's. MIT.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The DAV client's namespace-aware multistatus parser (`dav/xml.rs`, Apple iCloud's CardDAV). plist
 # (tauri-utils) still brings 0.42, so there are two copies until it moves: 0.43 is worth that, since it
 # turns away malformed namespace declarations that 0.42 let through. MIT, which both deny.toml and

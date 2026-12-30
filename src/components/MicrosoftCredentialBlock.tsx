@@ -76,6 +76,7 @@ export function MicrosoftCredentialBlock({
         onClear={() => setConfirmClear(true)}
       >
         <Input
+          data-dictation="off"
           type="text"
           autoComplete="off"
           aria-label="Application (client) ID"

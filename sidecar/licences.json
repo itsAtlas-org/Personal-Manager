@@ -574,6 +574,28 @@
       },
       "note": "Bundled natives read 2026-11-06 in the win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the locks). shapely is BSD-3-Clause; every wheel bundles GEOS 3.14.1 (libgeos, libgeos_c) as shared libraries under LGPL-2.1 (dist-info/licenses/LICENSE_GEOS; GEOS's COPYING is LGPL 2.1 and its headers name no later version, so -only is the honest reading). Windows adds msvcp140."
     },
+    "sherpa-onnx": {
+      "versions": ["2.0.4"],
+      "licence": "Apache-2.0 AND MIT AND BSD-3-Clause AND BSD-2-Clause AND MPL-2.0 AND Unicode-3.0 AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
+      "stamp": "ad4c73bee3740c1a7adee744d0571b3a",
+      "evidence": {
+        "expression": null,
+        "license": "Apache licensed, as found in the LICENSE file",
+        "classifiers": []
+      },
+      "note": "Bundled natives read 2026-12-30 in the cp312 win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the lock), and in the source archive's CMake files. sherpa-onnx is Apache-2.0 (its speech code, with MIT parts from Supertonic). Linked in statically: kaldi-native-fbank, kaldi-native-io, kaldi-decoder, kaldi-hmm-gmm, kaldifst, OpenFst and simple-sentencepiece (Apache-2.0), kissfft (BSD-3-Clause), hclust-cpp (BSD-2-Clause), nlohmann/json and utf8proc (MIT; its tables come from Unicode's data files, recorded as Unicode-3.0, the current text of that licence) and Eigen (MPL-2.0), and pybind11 (BSD-3-Clause). The Linux wheel adds ALSA's libasound 2.0.0 as a shared library (LGPL-2.1-or-later), which PM never calls: the microphone is Rust's, and the worker only turns sound into words. No espeak-ng (GPL): 2.x dropped it, the 1.x wheels carry it. No network code: no library imports a socket or name lookup, except libasound's own connection to a local sound server."
+    },
+    "sherpa-onnx-core": {
+      "versions": ["2.0.4"],
+      "licence": "Apache-2.0 AND MIT AND BSD-3-Clause AND BSD-2-Clause AND MPL-2.0 AND BSL-1.0 AND Unicode-3.0 AND GPL-3.0-or-later WITH GCC-exception-3.1",
+      "stamp": "a0b1d5750e930716843e29e5f83b2b4a",
+      "evidence": {
+        "expression": null,
+        "license": "Apache-2.0",
+        "classifiers": []
+      },
+      "note": "Bundled natives read 2026-12-30 in the win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the lock). The wheels hold no licence file, so this is from the libraries themselves and the source archive's CMake files. sherpa-onnx is Apache-2.0 (its speech code, with MIT parts from Supertonic). Linked in statically: kaldi-native-fbank, kaldi-native-io, kaldi-decoder, kaldi-hmm-gmm, kaldifst, OpenFst and simple-sentencepiece (Apache-2.0), kissfft (BSD-3-Clause), hclust-cpp (BSD-2-Clause), nlohmann/json and utf8proc (MIT; its tables come from Unicode's data files, recorded as Unicode-3.0, the current text of that licence) and Eigen (MPL-2.0). It also carries ONNX Runtime 1.28.2 (MIT) as a shared library, built by sherpa-onnx's author, with protobuf, onnx, abseil, flatbuffers, re2, Eigen, Boost.Mp11, SafeInt, GSL, cpuinfo and nlohmann/json linked in (Apache-2.0, BSD, MPL-2.0, BSL-1.0, MIT). This build has no telemetry uploader: no curl, Mbed TLS, SQLite or 1DS client, and no library imports a socket, a name lookup or a network framework on any of the three systems. The Windows one registers ONNX Runtime's ETW provider without Microsoft's telemetry group, so nothing collects it. Look at both again on every bump."
+    },
     "six": {
       "versions": ["1.17.0"],
       "licence": "MIT",

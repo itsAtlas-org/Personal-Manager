@@ -20,6 +20,8 @@
       "permissions": ["storage", "map.tiles"],
       "contributions": ["calendar.overlay"]
     },
+    { "tier": "first", "permissions": [], "contributions": ["voice.input", "help"] },
+    { "tier": "first", "permissions": [], "contributions": ["voice.meetings", "help"] },
     {
       "tier": "first",
       "permissions": ["storage", "ui.tab", "calendar.pick", "calendar.sync"],
@@ -89,6 +91,36 @@
       "permissions": ["storage", "people.places"],
       "contributions": ["focus.panel"],
       "says": "a mod that asks for \"people.places\" may not have a focus.panel"
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.places"],
+      "contributions": ["voice.input"],
+      "says": "a mod that asks for \"people.places\" may not have a voice.input"
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.places"],
+      "contributions": ["voice.meetings"],
+      "says": "a mod that asks for \"people.places\" may not have a voice.meetings"
+    },
+    {
+      "tier": "second",
+      "permissions": ["storage"],
+      "contributions": ["voice.input"],
+      "says": "only an Atlas mod may have a voice.input"
+    },
+    {
+      "tier": "third",
+      "permissions": [],
+      "contributions": ["voice.input"],
+      "says": "only an Atlas mod may have a voice.input"
+    },
+    {
+      "tier": "third",
+      "permissions": [],
+      "contributions": ["voice.meetings"],
+      "says": "only an Atlas mod may have a voice.meetings"
     }
   ]
 }

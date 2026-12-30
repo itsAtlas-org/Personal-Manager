@@ -634,6 +634,15 @@ fn remove_mod_files(data_dir: &Path, vault_id: &str) -> u64 {
     freed
 }
 
+/// Remove the sound of meetings that aren't a document yet, or that the user hasn't saved. It is
+/// encrypted, and its key was in the store.
+fn remove_recordings(data_dir: &Path) -> u64 {
+    let folder = crate::speech::recorder::dir(data_dir);
+    let freed = dir_size(&folder);
+    remove_dir_all_retrying(&folder);
+    freed
+}
+
 /// Union the vault ids a wipe must NAME, from its three best-effort sources. Pure, because this
 /// is the whole correctness surface — the keychain can't be enumerated, so an id missing here is
 /// a secret that survives "remove everything", silently and forever. Deduplicated, since deleting
@@ -1027,11 +1036,11 @@ fn arm_full_uninstall(app: &AppHandle, report: &mut WipeReport) {
             );
         }
     }
-    // The Windows AppContainer PM creates to confine its document worker. Nothing has ever removed
-    // it, so a profile folder and a registry mapping outlive "remove PM completely". Must run after
-    // the worker is stopped — the API refuses while a process is still using the container.
+    // The Windows AppContainers PM creates to confine its document and speech workers. Nothing else
+    // removes them, so a profile folder and a registry mapping would outlive "remove PM completely".
+    // Must run after the workers are stopped — the API refuses while a process still uses a container.
     #[cfg(windows)]
-    crate::sidecar_sandbox::remove_container_profile();
+    crate::sidecar_sandbox::remove_container_profiles();
     report.full_purge = true;
 }
 
@@ -1611,6 +1620,9 @@ pub async fn wipe_pm_data(
             .unwrap_or(0);
         report.freed_bytes += dir_size(&resolved.markdown_dir);
 
+        // Its microphone closes now, rather than when it finds the store gone.
+        app.state::<crate::speech::recorder::Recorder>().leave();
+
         // Drop the live connection (its `Drop` releases SQLite's file lock), then delete the store.
         // Its mods stop being served with it (I-30): a removal that fails below returns with the
         // store closed (here, or by the pointed vault's take above) and nothing re-engages it. The
@@ -1670,6 +1682,7 @@ pub async fn wipe_pm_data(
         let _mods = crate::mods::ledger::quiesce(&app);
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
         report.freed_bytes += remove_restore_staging(&data_dir);
+        report.freed_bytes += remove_recordings(&data_dir);
         let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
         erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);
         // `delete_vault_artifacts` spares `vault.lock` for its boot-recovery callers, and the wipe
@@ -1758,6 +1771,11 @@ pub async fn wipe_pm_data(
     // --- 4. Regenerable components. Stop the sidecar (releases the interpreter's locks), then remove. ---
     if selection.regenerable {
         state.sidecar.prepare_for_runtime_removal();
+        {
+            // Waits for a download or a try that runs, so not on the async runtime.
+            let speech = app.state::<crate::speech::Speech>().inner().clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || speech.end_everything()).await;
+        }
         let runtime = paths::data_dir(&app)?.join("runtime");
         report.freed_bytes += dir_size(&runtime);
         remove_dir_all_retrying(&runtime);

@@ -23,6 +23,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      speech-model:
+        description: Try the real speech model too (a 680 MB download, on each system)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,6 +110,14 @@ jobs:
       # Here and on macOS, because only their disks take two spellings of a name for one folder (#1212).
       - name: "cargo test (localfolder:: nesting — two spellings of one folder on a real case-insensitive volume)"
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml localfolder::tests::nesting_"
+      # The one test of the speech engine as this system runs it: its packages, its sandbox, and that it has
+      # no way to the network. The model itself is only tried when a run by hand asks for it. No runner has
+      # a microphone, so `by_hand` tests stay out.
+      - name: "cargo test (speech:: — the real engine, installed and confined)"
+        env:
+          PM_SPEECH_SMOKE_DATA: ${{ runner.temp }}/speech
+          PM_SPEECH_SMOKE_MODEL: ${{ inputs.speech-model && '1' || '' }}
+        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml speech:: -- --include-ignored --skip by_hand --nocapture"
       - name: "cargo test (--bin pm — the executable's header reserves the 8 MiB main-thread stack build.rs asks for)"
         run: "cargo test --bin pm --manifest-path src-tauri/Cargo.toml"
 
@@ -153,3 +166,11 @@ jobs:
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml update_delivery::"
       - name: "cargo test (localfolder:: nesting — two spellings of one folder on a real case-insensitive volume)"
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml localfolder::tests::nesting_"
+      # The one test of the speech engine as this system runs it: its packages, its sandbox, and that it has
+      # no way to the network. The model itself is only tried when a run by hand asks for it. No runner has
+      # a microphone, so `by_hand` tests stay out.
+      - name: "cargo test (speech:: — the real engine, installed and confined)"
+        env:
+          PM_SPEECH_SMOKE_DATA: ${{ runner.temp }}/speech
+          PM_SPEECH_SMOKE_MODEL: ${{ inputs.speech-model && '1' || '' }}
+        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml speech:: -- --include-ignored --skip by_hand --nocapture"

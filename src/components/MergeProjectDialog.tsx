@@ -170,6 +170,7 @@ export function MergeProjectDialog({
             Type <span className="font-medium text-ink2">{preview.into_canonical}</span> to confirm
           </label>
           <input
+            data-dictation="off"
             id="merge-confirm"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}

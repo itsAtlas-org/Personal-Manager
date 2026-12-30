@@ -32,7 +32,13 @@ import { acceptable } from "./check-npm-licenses.mjs";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const LICENCES_FILE = "sidecar/licences.json";
-export const LOCKS = ["sidecar/requirements.lock", "sidecar/requirements-ocr.lock"];
+export const LOCKS = [
+  "sidecar/requirements.lock",
+  "sidecar/requirements-ocr.lock",
+  "sidecar/requirements-voice.lock",
+];
+/** Locks for a virtual environment of their own: nothing they pin can move a package of the base's. */
+const OWN_VENV = new Set(["sidecar/requirements-voice.lock"]);
 
 /**
  * Licences accepted for the sidecar venv: the permissive base deny.toml and the npm gate share, plus,
@@ -169,11 +175,11 @@ export const PACKAGE_EXCEPTIONS = {
   ],
 };
 
-/** Fewest packages the two locks can plausibly resolve to; below this the parse broke. */
+/** Fewest packages the locks can plausibly resolve to; below this the parse broke. */
 const PACKAGE_FLOOR = 50;
 
 /**
- * The union of the two locks as `{name, versions}`, PEP 503-normalised and sorted.
+ * The union of the locks as `{name, versions}`, PEP 503-normalised and sorted.
  *
  * A package legitimately has SEVERAL pins. The locks are resolved `--universal`, so one file
  * covers every platform and every CPython from MIN_PYTHON up, and where the resolution forks the
@@ -185,6 +191,7 @@ const PACKAGE_FLOOR = 50;
  * `--constraint sidecar/requirements.lock` precisely so an on-demand OCR install cannot
  * move a package the base venv is already running on. So an optional lock may pin FEWER versions
  * than the base (its own markers are narrower), but never a version the base lock does not have.
+ * The speech engine's lock is outside that rule: it installs into a venv of its own.
  */
 export function lockedPackages(root, locks = LOCKS) {
   const [baseLock, ...optionalLocks] = locks;
@@ -201,7 +208,7 @@ export function lockedPackages(root, locks = LOCKS) {
 
   const conflicts = [];
   const base = perLock.get(baseLock);
-  for (const rel of optionalLocks) {
+  for (const rel of optionalLocks.filter((l) => !OWN_VENV.has(l))) {
     for (const [name, versions] of perLock.get(rel)) {
       const inBase = base.get(name);
       if (!inBase) continue; // OCR-only packages have no base pin to agree with.

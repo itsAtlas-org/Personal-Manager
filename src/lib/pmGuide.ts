@@ -74,6 +74,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["chat-", "tab/chat"],
   ["context-meter", "tab/chat"],
   ["calendar-", "tab/calendar"],
+  ["meetings-", "tab/meetings"],
   ["mail-", "tab/mail"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
@@ -145,6 +146,10 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-localai-machine", "settings/localai/sec-localai-machine"],
   // The switch itself, whose way back on is on this page while Local AI is off.
   ["settings-localai-", "settings/ai/sec-ai-models"],
+
+  ["settings-voice-by", "settings/voice/sec-voice-by"],
+  ["settings-voice-model", "settings/voice/sec-voice-model"],
+  ["settings-voice-try", "settings/voice/sec-voice-try"],
 
   ["settings-connected-apps", "settings/apps"],
   ["settings-app-lock", "settings/data/sec-data-applock"],

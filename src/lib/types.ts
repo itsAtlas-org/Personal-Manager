@@ -324,6 +324,124 @@ export interface WebSearchState {
   auto?: boolean;
 }
 
+/** A speech model PM can download (Rust `speech::ModelView`). */
+export interface VoiceModel {
+  id: string;
+  name: string;
+  maker: string;
+  about: string;
+  /** The publisher's own page. */
+  page: string;
+  licence: { name: string; url: string; open: boolean; summary: string };
+  memoryMb: number;
+  /** Whether it can tell by itself which language it hears (`"auto"`). */
+  detectsLanguage: boolean;
+  languages: { code: string; name: string; rough: boolean }[];
+  bytes: number;
+  /** How many of them are on this computer. */
+  here: number;
+  whole: boolean;
+}
+
+/** What the speech engine is busy with. One at a time. */
+export interface VoiceJob {
+  kind: "install" | "try" | "remove";
+  model: string;
+  phase: "engine" | "model" | "loading" | "listening";
+  /** How far the phase is, of how much: 0 of 0 for a phase that can't say. */
+  here: number;
+  of: number;
+  /** The words of a try so far. */
+  heard: string;
+  stopping: boolean;
+}
+
+/** What "Try it on this computer" came to (Rust `speech::trial::Trial`). */
+export interface VoiceTrial {
+  model: string;
+  /** YYYY-MM-DD. */
+  day: string;
+  verdict: "keeps_up" | "barely" | "too_slow" | "wrong_words";
+  loadMs: number;
+  firstWordMs: number | null;
+  delayMs: number;
+  longestDelayMs: number;
+  busyPercent: number;
+  coresTenths: number;
+  memoryBytes: number | null;
+  wordsWrong: number;
+  words: number;
+  rewrites: number;
+}
+
+/** This computer, or the company the user chose instead (Rust `speech::cloud::By`). */
+export type VoiceBy = "here" | "openrouter" | "openai";
+
+/** One of OpenRouter's speech models that keep nothing. */
+export interface VoiceCloudModel {
+  id: string;
+  name: string;
+}
+
+/** Settings → Voice as it stands (Rust `speech::Status`). */
+export interface VoiceStatus {
+  models: VoiceModel[];
+  /** The chosen one's id. */
+  model: string;
+  language: string;
+  /** Who turns speech into words. */
+  by: VoiceBy;
+  /** OpenRouter's id for its chosen speech model. */
+  cloudModel: string | null;
+  /** The chosen model and the engine are both on this computer. */
+  ready: boolean;
+  job: VoiceJob | null;
+  /** How the last job went wrong, until the next one begins. */
+  trouble: string | null;
+  trial: VoiceTrial | null;
+}
+
+/** Listening that has begun (Rust `commands::voice::Begun`). */
+export interface DictationBegun {
+  /** The number to end it by. */
+  id: number;
+  /** The company that hears it, or null when it stays on this computer. */
+  company: string | null;
+  /** Whether words come while the user speaks, or only after. */
+  live: boolean;
+}
+
+/** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
+export type DictationEvent =
+  | { kind: "open" }
+  | { kind: "level"; level: number }
+  | { kind: "nothing"; hint: string }
+  /** The passages that are done since the last time, and the one being said. */
+  | { kind: "words"; done: string[]; text: string }
+  /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
+   *  when Rust still has sound whose words never came. */
+  | { kind: "over"; why: string | null; again: number | null };
+
+/** How a meeting's recording goes (Rust `speech::recorder::View`). */
+export interface Meeting {
+  stage: "none" | "recording" | "writing" | "summing" | "saving" | "stuck" | "done";
+  title: string;
+  /** How long it is, in seconds, and how much of that has no words yet. */
+  seconds: number;
+  behind: number;
+  /** How loud it is, from 0 to 1. */
+  level: number;
+  /** The last passages, and the one being said. */
+  words: string[];
+  saying: string;
+  /** What is in the way, or why it ended by itself. */
+  why: string | null;
+  /** Its document, once it is there. */
+  document: number | null;
+  /** The sound is still here, for the user to save or to delete. */
+  sound: boolean;
+}
+
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
  *  Rust allows only while the setting says so. */
 export type WebChoice = "on" | "off" | "auto";

@@ -1,0 +1,304 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Settings → Voice: what each button asks for, that it follows a job to its end, and what a try is said to
+// have come to.
+
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const ipc = vi.hoisted(() => ({
+  voiceStatus: vi.fn(),
+  installVoice: vi.fn(),
+  removeVoice: vi.fn(),
+  tryVoice: vi.fn(),
+  stopVoice: vi.fn(),
+  setVoiceModel: vi.fn(),
+  setVoiceLanguage: vi.fn(),
+  setVoiceBy: vi.fn(),
+  setVoiceCloudModel: vi.fn(),
+  voiceCloudModels: vi.fn(),
+}));
+vi.mock("../../lib/ipc", () => ipc);
+vi.mock("../../kit/theme", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
+}));
+
+import type { VoiceJob, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
+import { figures, VoiceSettings } from "./VoiceSettings";
+
+const MB = 1024 * 1024;
+const model: VoiceModel = {
+  id: "m-1",
+  name: "Nemotron 3.5",
+  maker: "NVIDIA",
+  about: "Words appear quickly.",
+  page: "https://example.com/model",
+  licence: { name: "OpenMDW 1.1", url: "https://example.com/l", open: true, summary: "Open." },
+  memoryMb: 1000,
+  detectsLanguage: true,
+  languages: [
+    { code: "en-GB", name: "English (UK)", rough: false },
+    { code: "pl-PL", name: "Polish", rough: true },
+  ],
+  bytes: 650 * MB,
+  here: 0,
+  whole: false,
+};
+const nothing: VoiceStatus = {
+  models: [model],
+  model: "m-1",
+  language: "auto",
+  by: "here",
+  cloudModel: null,
+  ready: false,
+  job: null,
+  trouble: null,
+  trial: null,
+};
+const here: VoiceStatus = {
+  ...nothing,
+  ready: true,
+  models: [{ ...model, here: model.bytes, whole: true }],
+};
+const job = (over: Partial<VoiceJob>): VoiceJob => ({
+  kind: "install",
+  model: "m-1",
+  phase: "model",
+  here: 0,
+  of: 0,
+  heard: "",
+  stopping: false,
+  ...over,
+});
+const trial: VoiceTrial = {
+  model: "m-1",
+  day: "2020-03-04",
+  verdict: "keeps_up",
+  loadMs: 2000,
+  firstWordMs: 840,
+  delayMs: 100,
+  longestDelayMs: 249,
+  busyPercent: 40,
+  coresTenths: 11,
+  memoryBytes: 1024 * MB,
+  wordsWrong: 1,
+  words: 32,
+  rewrites: 0,
+};
+
+const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const press = (name: string) => act(async () => void fireEvent.click(button(name)));
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+const words = () => document.body.textContent!.replace(/\s+/g, " ");
+const open = async (status: VoiceStatus) => {
+  ipc.voiceStatus.mockResolvedValue(status);
+  render(<VoiceSettings />);
+  await act(async () => {});
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.resetAllMocks();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("Settings → Voice", () => {
+  it("downloads only on the press, and says how much that is", async () => {
+    await open(nothing);
+    expect(words()).toContain("By NVIDIA, 650 MB to download");
+    expect(button("Try it").disabled).toBe(true);
+    expect(words()).toContain("Download the model first.");
+    await wait(5000);
+    expect(ipc.installVoice).not.toHaveBeenCalled();
+    // With nothing running it asks once and leaves it at that.
+    expect(ipc.voiceStatus).toHaveBeenCalledTimes(1);
+
+    ipc.installVoice.mockResolvedValue({ ...nothing, job: job({ phase: "engine" }) });
+    await press("Download");
+    expect(ipc.installVoice).toHaveBeenCalledWith("m-1");
+    expect(words()).toContain("Setting up the speech engine");
+  });
+
+  it("follows a download to its end", async () => {
+    await open({ ...nothing, job: job({ here: 65 * MB, of: 650 * MB }) });
+    expect(words()).toContain("Downloading the model · 10%");
+    ipc.voiceStatus.mockRejectedValueOnce("busy");
+    await wait(500);
+    expect(words()).toContain("Downloading the model · 10%");
+    ipc.voiceStatus.mockResolvedValue(here);
+    await wait(500);
+    expect(words()).toContain("On this computer, 650 MB");
+    expect(button("Try it").disabled).toBe(false);
+    const asked = ipc.voiceStatus.mock.calls.length;
+    await wait(5000);
+    expect(ipc.voiceStatus).toHaveBeenCalledTimes(asked);
+  });
+
+  it("can stop, and goes on from what has come", async () => {
+    await open({ ...nothing, job: job({ here: 1, of: 2 }) });
+    ipc.stopVoice.mockResolvedValue({ ...nothing, job: job({ stopping: true }) });
+    await press("Stop");
+    expect(button("Stopping…").disabled).toBe(true);
+    ipc.voiceStatus.mockResolvedValue({
+      ...nothing,
+      models: [{ ...model, here: 130 * MB }],
+    });
+    await wait(500);
+    expect(words()).toContain("130 MB of 650 MB has come");
+    ipc.installVoice.mockResolvedValue(nothing);
+    await press("Go on");
+    expect(ipc.installVoice).toHaveBeenCalledWith("m-1");
+  });
+
+  it("offers to finish when the model is here and the engine isn't", async () => {
+    await open({ ...here, ready: false });
+    expect(button("Download").disabled).toBe(false);
+    expect(button("Try it").disabled).toBe(true);
+  });
+
+  it("asks before it removes anything", async () => {
+    await open(here);
+    await press("Remove");
+    expect(ipc.removeVoice).not.toHaveBeenCalled();
+    const asks = within(screen.getByRole("dialog"));
+    expect(asks.getByText(/It frees 650 MB/)).toBeTruthy();
+    ipc.removeVoice.mockResolvedValue(nothing);
+    await act(async () => void fireEvent.click(asks.getByRole("button", { name: "Remove" })));
+    expect(ipc.removeVoice).toHaveBeenCalledWith("m-1");
+    expect(words()).toContain("to download");
+  });
+
+  it("shows a try's words as they come, then what it came to", async () => {
+    await open(here);
+    ipc.tryVoice.mockResolvedValue({
+      ...here,
+      job: job({ kind: "try", phase: "listening", here: 1, of: 4, heard: "The tribal" }),
+    });
+    await press("Try it");
+    expect(screen.getByTestId("voice-heard").textContent).toBe("The tribal");
+    expect(words()).toContain("Listening to the recording · 25%");
+    // The model's own row isn't what is busy.
+    expect(button("Remove").disabled).toBe(true);
+    ipc.voiceStatus.mockResolvedValue({ ...here, trial });
+    await wait(200);
+    expect(screen.queryByTestId("voice-heard")).toBeNull();
+    expect(words()).toContain("This computer keeps up.");
+    expect(button("Try again")).toBeTruthy();
+  });
+
+  it.each([
+    ["barely", "only just keeps up"],
+    ["too_slow", "too slow for this model"],
+    ["wrong_words", "The words came out wrong"],
+  ] as const)("says a try that went %s plainly", async (verdict, says) => {
+    await open({ ...here, trial: { ...trial, verdict } });
+    expect(words()).toContain(says);
+  });
+
+  it("names the figures, and leaves out what the system doesn't say", () => {
+    expect(figures(trial)).toBe(
+      "04-03-2020 · first word after 0.8 s · at most 0.2 s behind · 1.1 processor cores · " +
+        "1.0 GB of memory · 1 of 32 words wrong",
+    );
+    expect(figures({ ...trial, firstWordMs: null, memoryBytes: null })).toBe(
+      "04-03-2020 · at most 0.2 s behind · 1.1 processor cores · 1 of 32 words wrong",
+    );
+  });
+
+  it("offers the languages by how well they work, and keeps the choice", async () => {
+    await open(nothing);
+    const language = screen.getByRole("combobox", { name: "Language" }) as HTMLSelectElement;
+    expect(language.value).toBe("auto");
+    expect([...language.querySelectorAll("optgroup")].map((g) => g.label)).toEqual([
+      "Accurate",
+      "Less accurate",
+    ]);
+    ipc.setVoiceLanguage.mockResolvedValue({ ...nothing, language: "pl-PL" });
+    await act(async () => void fireEvent.change(language, { target: { value: "pl-PL" } }));
+    expect(ipc.setVoiceLanguage).toHaveBeenCalledWith("pl-PL");
+    expect(language.value).toBe("pl-PL");
+  });
+
+  it("has nothing to choose between with one model, and a choice with two", async () => {
+    await open(here);
+    expect(screen.queryByText("In use")).toBeNull();
+    cleanup();
+    const second = { ...model, id: "m-2", name: "Small", here: model.bytes, whole: true };
+    await open({ ...here, models: [...here.models, second] });
+    expect(screen.getByText("In use")).toBeTruthy();
+    ipc.setVoiceModel.mockResolvedValue(here);
+    await press("Use this one");
+    expect(ipc.setVoiceModel).toHaveBeenCalledWith("m-2");
+  });
+
+  it("says what went wrong, from the job and from a press", async () => {
+    await open({ ...nothing, trouble: "Hugging Face is busy." });
+    expect(screen.getByRole("alert").textContent).toBe("Hugging Face is busy.");
+    ipc.installVoice.mockRejectedValue("The speech engine is already busy.");
+    await press("Download");
+    expect(screen.getByRole("alert").textContent).toBe("The speech engine is already busy.");
+  });
+
+  it("takes no other choice until PM has the last one", async () => {
+    await open({ ...nothing, by: "openai" });
+    let done: (s: VoiceStatus) => void = () => {};
+    ipc.setVoiceBy.mockReturnValue(new Promise((r) => (done = r)));
+    const here = () => screen.getByLabelText<HTMLInputElement>(/^This computer/);
+    await act(async () => void fireEvent.click(here()));
+    expect(ipc.setVoiceBy).toHaveBeenCalledWith("here");
+    expect(here().disabled).toBe(true);
+    await act(async () => done(nothing));
+    expect([here().disabled, here().checked]).toEqual([false, true]);
+  });
+
+  it("sends speech to a company only after a yes that says so", async () => {
+    await open(nothing);
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenAI/)));
+    expect(ipc.setVoiceBy).not.toHaveBeenCalled();
+    expect(words()).toContain("leave this computer: they go to OpenAI while you speak");
+    ipc.setVoiceBy.mockResolvedValue({ ...nothing, by: "openai" });
+    await press("Send it there");
+    expect(ipc.setVoiceBy).toHaveBeenCalledWith("openai");
+    expect(screen.getByLabelText<HTMLInputElement>(/^OpenAI/).checked).toBe(true);
+    // Back again needs no question.
+    ipc.setVoiceBy.mockResolvedValue(nothing);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    expect(ipc.setVoiceBy).toHaveBeenLastCalledWith("here");
+  });
+
+  it("stays on this computer when there is no key", async () => {
+    await open(nothing);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenRouter/)));
+    ipc.setVoiceBy.mockRejectedValue("PM has no key for OpenRouter.");
+    await press("Send it there");
+    expect(screen.getByRole("alert").textContent).toBe("PM has no key for OpenRouter.");
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+  });
+
+  it("lists OpenRouter's models once it is chosen, and tries again after a failure", async () => {
+    ipc.voiceCloudModels.mockRejectedValueOnce("The list didn't come.");
+    await open({ ...nothing, by: "openrouter", cloudModel: "a/one" });
+    expect(screen.getByRole("alert").textContent).toContain("The list didn't come.");
+    ipc.voiceCloudModels.mockResolvedValue([
+      { id: "a/one", name: "One" },
+      { id: "a/two", name: "Two" },
+    ]);
+    await press("Try again");
+    const select = screen.getByLabelText<HTMLSelectElement>("OpenRouter's model");
+    expect([select.value, ...[...select.options].map((o) => o.text)]).toEqual([
+      "a/one",
+      "One",
+      "Two",
+    ]);
+    ipc.setVoiceCloudModel.mockResolvedValue(nothing);
+    await act(async () => void fireEvent.change(select, { target: { value: "a/two" } }));
+    expect(ipc.setVoiceCloudModel).toHaveBeenCalledWith("a/two");
+  });
+});

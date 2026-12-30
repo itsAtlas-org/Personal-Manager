@@ -624,6 +624,24 @@ fn key_for(provider: CloudProvider, role: Role) -> Result<Option<Secret>> {
     }
 }
 
+/// The key that turns speech into words at `provider`, which the person chose by name (I-48), or what is
+/// missing. No role and no route: nothing else answers when this one can't.
+pub(crate) fn speech_key(app: &AppHandle, provider: CloudProvider) -> Result<Secret> {
+    let name = provider.display_name();
+    let on = !provider.is_direct()
+        || crate::direct_providers::opted_in(&*app.state::<AppState>().conn()?, provider)?;
+    if !on {
+        return Err(Error::Other(format!(
+            "{name} is off. Turn it on in Settings, under AI & Models."
+        )));
+    }
+    key_for(provider, Role::Chat)?.ok_or_else(|| {
+        Error::Other(format!(
+            "PM has no key for {name}. Add it in Settings, under AI & Models."
+        ))
+    })
+}
+
 /// Whether `candidate` is a key PM already holds for ANOTHER provider than `own`: an OpenRouter key
 /// (primary or background) or any other direct provider's saved key. The key check for a direct
 /// provider asks this BEFORE any request, so a key pasted into the wrong box is never sent to another
@@ -2538,25 +2556,44 @@ async fn cloud_complete_via(
 /// (and still counts on a mod's outer mark, [`crate::wire_mark::WireMark::nested`]), so "did this
 /// attempt send anything?" is about this attempt alone. `Rejected` comes from the HTTP-error sites in
 /// the adapters, and everything else stays `MaybeBilled`.
-async fn attempt<T>(
-    arm: &CloudArm,
+///
+/// A plain function: as an `async fn` it would hold the request twice (`future_size_tests`).
+fn attempt<'a, T: 'a>(
+    arm: &'a CloudArm,
+    call: impl std::future::Future<Output = Result<T>> + 'a,
+) -> impl std::future::Future<Output = Result<T>> + 'a {
+    // With auto-switch on there are several models and the error doesn't say which one failed: naming
+    // the first would put the wrong model in the headline, so none is named.
+    let model = match arm.models.as_slice() {
+        [only] => Some(only.as_str()),
+        _ => None,
+    };
+    attempt_on(arm.provider, model, call)
+}
+
+async fn attempt_on<T>(
+    provider: CloudProvider,
+    model: Option<&str>,
     call: impl std::future::Future<Output = Result<T>>,
 ) -> Result<T> {
     let mark = crate::wire_mark::WireMark::nested();
     let out = mark.scope(call).await;
-    out.map_err(|e| {
-        stamp_attempt(
-            e,
-            arm.provider,
-            // With auto-switch on there are several models and the error doesn't say which one
-            // failed: naming the first would put the wrong model in the headline, so none is named.
-            match arm.models.as_slice() {
-                [only] => Some(only.as_str()),
-                _ => None,
-            },
-            mark.may_have_reached_the_wire(),
-        )
+    out.map_err(|e| stamp_attempt(e, provider, model, mark.may_have_reached_the_wire()))
+}
+
+/// ONE request that turns speech into words (`speech/cloud.rs`). There are no messages and no list of
+/// models in it, so it is no arm: the person chose the company for their voice, and it goes to no other. It
+/// asks the same daily limit first, and a failure says what it proved in the same way.
+pub(crate) async fn speech_call<T>(
+    provider: CloudProvider,
+    model: &str,
+    call: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    attempt_on(provider, Some(model), async {
+        crate::daily_limit::gate(provider)?;
+        call.await
     })
+    .await
 }
 
 /// What a failed cloud attempt is, given whether anything of it may have reached the provider. PURE.

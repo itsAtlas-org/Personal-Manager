@@ -33,6 +33,43 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.323.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Record a meeting and get a document of what was said, with the time beside each paragraph. Turn on the Meetings mod, open its tab, tell everyone, and press Record. For now PM hears your microphone only, so in an online call the others are in it when they come out of your speakers.",
+      "You can go on working: the recording runs on every tab, and a red sign with the time and a Stop button stays at the top of the window. PM stops by itself when nobody has spoken for 15 minutes.",
+      "The sound is encrypted while PM needs it and deleted once the document is there, unless you ask to keep it. A summary at the top is up to you. If PM closes halfway, the next start offers to write down what there is.",
+    ],
+  },
+  {
+    version: "3.322.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "If your computer is too slow for the speech model, a company can turn speech into words instead: OpenRouter or OpenAI, with your own key. Choose it in Settings › Voice. It is off until you do, on each computer, and PM asks first, because then your voice leaves this computer.",
+      "With OpenRouter the words come when you stop, and PM asks for zero data retention every time. With OpenAI they come while you speak, under OpenAI's own terms.",
+      "The “Listening” sign names the company for as long as it hears you. What it costs is in Usage, and your daily limit counts it.",
+      "If a recording can't be sent, what you said isn't lost: PM keeps it until you press Try again or close the message.",
+    ],
+  },
+  {
+    version: "3.321.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing. Turn on the Voice mod, click into a text box, and press the small microphone at its end or Ctrl+Shift+D (⌘⇧D on a Mac). The words go in where the cursor is, while you speak. Hold the shortcut instead and it stops when you let go.",
+      "PM shows “Listening” beside the box for as long as the microphone is open. Typing, or going to another box, ends it. Nothing is ever sent for you.",
+      "There is no microphone on boxes for passwords, keys and addresses, and mods can't use it. The sound stays on this computer and isn't saved.",
+    ],
+  },
+  {
+    version: "3.320.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The first part of voice input: a speech model that runs on this computer. Settings › Voice downloads it (651 MB) and says who made it and under which licence. Nothing is downloaded before you ask.",
+      "Try it on this computer lets the model listen to its own recording and says plainly whether this computer keeps up, with the figures.",
+      "The speech engine runs in a locked-down process of its own that can't reach the internet. It uses about 1 GB of memory while it listens and gives it back a few minutes later.",
+    ],
+  },
+  {
     version: "3.314.0-alpha",
     date: "2026-12-30",
     highlights: [

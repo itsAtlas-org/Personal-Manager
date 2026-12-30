@@ -539,6 +539,7 @@ mod tests {
             include_str!("cloud_openai.rs"),
             include_str!("openrouter.rs"),
             include_str!("openai_direct.rs"),
+            include_str!("openai_speech.rs"),
             // Google's key goes in `x-goog-api-key`, which is fine; no attribution or User-Agent.
             include_str!("gemini_direct.rs"),
             // Anthropic's key goes in `x-api-key`, which is fine. Its own extra rules are below.

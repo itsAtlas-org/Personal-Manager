@@ -110,6 +110,7 @@ export function WorkLogPanel() {
           }}
         >
           <Input
+            data-dictation="off"
             className="min-w-48 flex-1"
             value={link}
             onChange={(e) => setLink(e.target.value)}

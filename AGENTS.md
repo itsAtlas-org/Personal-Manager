@@ -45,9 +45,9 @@ stored `settings` blob, background model, refreshed ~daily; module `briefing.rs`
 **Google Tasks was dropped from v1** — no iCal-feed equivalent, and OAuth is blocked
 on the user's Advanced-Protection account, so a live connector can't work (see the
 2026-06-19 Step 7 decision-log entry). **Voice input** to the chat bar shipped in v0.8.0
-(on-device `faster-whisper`) and has since been removed, until a better speech engine and
-architecture replace it alongside text-to-speech; git history keeps the old code, and PM
-takes the old engine and its model off installs that still have them.
+(on-device `faster-whisper`) and was later removed; PM takes the old engine and its model off
+installs that still have them. It is back for every text box since #1268, with another engine (**Speech**
+below).
 
 **With that, every v1 spec feature was built** — v1 shipped its first public release as
 `v2.0.1-alpha` (2026-06-23), and PM is now well into **Stage 3**, a large body of work past
@@ -436,6 +436,31 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+- **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
+  document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
+  sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
+  `src-tauri/src/speech/` owns it: the hand-written list of models (`speech_models.json`, checked by
+  `just model-licences`), their download from Hugging Face at a pinned revision and hash, listening
+  sessions, and "Try it on this computer". Nothing of it is on a computer until the user presses
+  Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
+  passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
+  **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
+  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
+  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
+  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
+  `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
+  development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
+  **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
+  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
+  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
+  one more `By` and one more `Listener`.
+  **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
+  (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
+  (`voice.meetings`).
 
 ## Design system (V2)
 
@@ -673,7 +698,7 @@ and which tools the machine lacks (`cargo`, `ruff`, `gitleaks`).
 `just check-fast`, `just frontend-test`, `just build-frontend`, and for mod work `just build-mods`
 and `just mods --base origin/main`. For a change to Rust, install the Linux packages CI uses (the
 session runs as root):
-`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev`,
+`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libasound2-dev libdbus-1-dev libayatana-appindicator3-dev`,
 then run `just clippy` and `just rust-test`. CI runs the whole gate on every pull
 request; name in its body each check you could not run here, and never call one green that did not
 finish.
