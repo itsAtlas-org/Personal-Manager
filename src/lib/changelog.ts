@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.308.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to change things. With the assistant on, type “add a task to renew the insurance by Friday”, “move everything from today to tomorrow” or “the draft is done”. PM shows what would change, with Yes, Edit and No, and Undo after.",
+      "Where a line fits several tasks, PM asks which one you mean.",
+      "After your first yes to something small you can let PM do small things at once, always with Undo. Deleting, several things at once and milestones still ask every time.",
+      "The next line can go on from it: “make it Friday”, or “add that as a task” after an answer.",
+      "It can't change your calendar yet, and says so.",
+    ],
+  },
+  {
     version: "3.307.0-alpha",
     date: "2026-12-30",
     highlights: [

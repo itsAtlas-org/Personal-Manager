@@ -13,6 +13,7 @@ import type {
   AssistantMode,
   AssistantOutcome,
   AssistantPart,
+  AssistantDraft,
   AssistantProposed,
   AssistantSwitches,
   ChatAccessRule,
@@ -159,6 +160,7 @@ import type {
   Flag,
   FlightEvidence,
   FocusExchange,
+  FocusOrdered,
   FocusRoute,
   FocusTalk,
   ForgotContactsLinks,
@@ -3122,6 +3124,14 @@ export const retryLookup = (id: number) => invoke<FocusTalk>("retry_lookup", { i
 /** What the assistant would search for, for a line that needs the web and something PM knows. Nothing is
  *  sent to the web. Null when PM can answer it alone. */
 export const wordsToLookUp = (text: string) => invoke<string | null>("words_to_look_up", { text });
+
+/** Turn a line into changes, which wait for a yes unless the person lets small ones happen at once. */
+export const changeFromFocus = (text: string, flag: number | null) =>
+  invoke<FocusOrdered>("change_from_focus", { text, flag });
+
+/** The one the person meant, where a line fitted several. */
+export const pickFocusChange = (text: string, draft: AssistantDraft) =>
+  invoke<FocusOrdered>("pick_focus_change", { text, draft });
 
 /** Fires when a lookup has ended by itself, with an answer or without one. */
 export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>

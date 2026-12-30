@@ -3276,6 +3276,8 @@ pub fn run() {
             commands::stop_lookup,
             commands::retry_lookup,
             commands::words_to_look_up,
+            commands::change_from_focus,
+            commands::pick_focus_change,
             commands::assistant_waiting,
             commands::assistant_log,
             commands::decide_assistant_changes,

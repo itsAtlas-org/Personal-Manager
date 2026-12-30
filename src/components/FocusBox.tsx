@@ -10,26 +10,38 @@ import { useState, useSyncExternalStore } from "react";
 import {
   addPreference,
   askAboutPm,
+  changeFromFocus,
   devModeState,
+  pickFocusChange,
   resolveFlag,
   routeFocusInput,
   setWebSearchAuto,
   wordsToLookUp,
 } from "../lib/ipc";
-import { ask, startLookup, useFocusTalk } from "../lib/focusTalk";
+import { ask, startLookup, useFocusTalk, withOurDates } from "../lib/focusTalk";
 import { useFocusReplies } from "../lib/focusPrefs";
-import type { FocusRoute } from "../lib/types";
+import type { AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { announceWebSearchChanged } from "../lib/webSearch";
 import { useTheme } from "../theme";
+import { AssistantAsk } from "./assistant/AssistantAsk";
 import { ConfirmRow } from "./ConfirmRow";
 import { FocusAnswer } from "./FocusAnswer";
 import { Button, Input, Textarea } from "./ui";
 
+/** A line that fits several things, to pick from. */
+type Which = {
+  kind: "which";
+  text: string;
+  options: Extract<FocusOrdered, { result: "which" }>["options"];
+};
+/** Changes that wait for a yes, or were made and can be undone here. */
+type Changes = { kind: "changes"; proposed: AssistantProposed };
+
 interface Draft {
   text: string;
   /** What PM asks before it goes on. "words": what the assistant would search for, to be read first. */
-  pending: FocusRoute | { kind: "words"; text: string; words: string } | null;
+  pending: FocusRoute | { kind: "words"; text: string; words: string } | Which | Changes | null;
   note: string | null;
   /** PM is placing the line, or doing what was confirmed. */
   busy: boolean;
@@ -76,6 +88,9 @@ async function answer(line: string, send?: Parameters<typeof ask>[1]) {
  *  goes to a chat, which can search the web, before a press or the person's yes to searches PM decides on.
  *  The chat looks it up while the box is free again, and its answer comes back under it. What the assistant
  *  writes for a search is always read first.
+ *
+ *  With the assistant on, a line that asks for a change gets it shown under the box, with Yes, Edit and No,
+ *  and Undo after. Where it fits several things the person picks one.
  *
  *  A line about PM itself (#1478) is answered under the box too, from what the page knows of PM.
  *
@@ -164,7 +179,7 @@ export function FocusBox({
           }
           break;
         case "change":
-          set({ note: "PM can't add or change things from this box yet." });
+          show(route.text, await changeFromFocus(route.text, route.flag));
           break;
         case "unclear":
           set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
@@ -172,6 +187,31 @@ export function FocusBox({
       }
     });
     await (mine as (() => Promise<void>) | null)?.();
+  }
+
+  /** What came of a line that asks for a change. The line stays where nothing did. */
+  function show(line: string, ordered: FocusOrdered) {
+    switch (ordered.result) {
+      case "proposed": {
+        const { proposed } = ordered;
+        const left = proposed.dropped;
+        set({
+          text: "",
+          pending: { kind: "changes", proposed },
+          note:
+            left > 0
+              ? `PM left out ${left === 1 ? "one change" : `${left} changes`}: not possible, or like that already.`
+              : null,
+        });
+        break;
+      }
+      case "which":
+        set({ pending: { kind: "which", text: line, options: ordered.options } });
+        break;
+      case "nothing":
+        set({ pending: null, note: ordered.why });
+        break;
+    }
   }
 
   const confirmPending = () =>
@@ -206,7 +246,7 @@ export function FocusBox({
     });
 
   // In the small window what PM asks takes the room of what it said before.
-  const asks = pending?.kind === "choose" || pending?.kind === "words";
+  const asks = ["choose", "words", "which", "changes"].includes(pending?.kind ?? "");
   const answers = !(compact && asks) && (
     <FocusAnswer talk={talk} compact={compact} texting={texting} />
   );
@@ -220,7 +260,9 @@ export function FocusBox({
             set({
               text: e.target.value,
               // Where to look was asked about the line as it was.
-              ...((pending?.kind === "choose" || pending?.kind === "words") && { pending: null }),
+              ...((pending?.kind === "choose" ||
+                pending?.kind === "words" ||
+                pending?.kind === "which") && { pending: null }),
             })
           }
           onKeyDown={(e) => {
@@ -277,6 +319,44 @@ export function FocusBox({
           onNo={() => set({ pending: null })}
           busy={busy}
           compact={compact}
+        />
+      )}
+      {pending?.kind === "which" && (
+        <div className="mt-2 text-sm text-ink3" role="group" aria-label="Which one do you mean?">
+          <p role="status">Which one do you mean?</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {pending.options.map((option, at) => (
+              <Button
+                key={at}
+                size="sm"
+                disabled={busy}
+                className="max-w-full text-left [overflow-wrap:anywhere] whitespace-normal"
+                onClick={() =>
+                  void run(async () =>
+                    show(pending.text, await pickFocusChange(pending.text, option.draft)),
+                  )
+                }
+              >
+                {withOurDates(option.label)}
+              </Button>
+            ))}
+            <Button
+              variant="tertiary"
+              size="sm"
+              disabled={busy}
+              onClick={() => set({ pending: null })}
+            >
+              None of these
+            </Button>
+          </div>
+        </div>
+      )}
+      {pending?.kind === "changes" && (
+        <AssistantAsk
+          key={pending.proposed.entries[0].batch}
+          proposed={pending.proposed}
+          onNow={(proposed) => set({ pending: { kind: "changes", proposed } })}
+          onDone={() => set({ pending: null, note: null })}
         />
       )}
       {pending?.kind === "choose" && pending.web !== "no" && (
@@ -349,7 +429,7 @@ export function FocusBox({
           compact={compact}
         />
       )}
-      {note && !pending && (
+      {note && (!pending || pending.kind === "changes") && (
         <p role="status" className="mt-2 text-sm text-ink2 [overflow-wrap:anywhere]">
           {note}
         </p>
