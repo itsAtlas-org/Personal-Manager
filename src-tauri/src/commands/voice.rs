@@ -30,6 +30,19 @@ async fn then_status(
     .map_err(|e| Error::Other(format!("speech task panicked: {e}")))?
 }
 
+/// The same, for what there is only a use for while the Voice mod runs.
+async fn while_on(
+    app: AppHandle,
+    what: impl FnOnce(&Speech) -> std::result::Result<(), Trouble> + Send + 'static,
+) -> Result<Status> {
+    let asked = app.clone();
+    crate::blocking::spawn_blocking_result("voice", move || {
+        voice::require_on(&asked.state::<AppState>())
+    })
+    .await?;
+    then_status(app, what).await
+}
+
 #[tauri::command]
 pub async fn voice_status(app: AppHandle) -> Result<Status> {
     then_status(app, |_| Ok(())).await
@@ -38,7 +51,7 @@ pub async fn voice_status(app: AppHandle) -> Result<Status> {
 /// Download the speech engine and `model`, or what of them is missing.
 #[tauri::command]
 pub async fn install_voice(app: AppHandle, model: String) -> Result<Status> {
-    then_status(app, move |speech| speech.install(&model)).await
+    while_on(app, move |speech| speech.install(&model)).await
 }
 
 /// Delete `model` from this computer, and the engine with the last one.
@@ -49,7 +62,7 @@ pub async fn remove_voice(app: AppHandle, model: String) -> Result<Status> {
 
 #[tauri::command]
 pub async fn try_voice(app: AppHandle) -> Result<Status> {
-    then_status(app, Speech::try_it).await
+    while_on(app, Speech::try_it).await
 }
 
 /// Stop the download or the try.
@@ -90,6 +103,9 @@ pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result
     crate::blocking::spawn_blocking_result("voice", move || {
         voice::require_on(&app.state::<AppState>())?;
         let speech = app.state::<Speech>().inner().clone();
+        speech
+            .require_here()
+            .map_err(|trouble| Error::Other(trouble.to_string()))?;
         let dictation = app.state::<Dictation>().inner().clone();
         Ok(dictation.begin(Microphone::open, move || speech.listen(), move |event| {
             if matches!(event, Event::Words { .. }) {

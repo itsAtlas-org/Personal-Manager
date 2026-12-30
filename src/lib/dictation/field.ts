@@ -15,7 +15,8 @@ export type Field = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
 /** On a box, or anything around it: no microphone here. For a key, a password, an id, and for the boxes
  *  that ask to type a name before something is deleted. */
 const OFF = '[data-dictation="off"]';
-const EDITABLE = '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+const EDITABLE =
+  '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
 
 const isInput = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement;
 const isTyped = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
@@ -36,7 +37,8 @@ export function fieldOf(target: EventTarget | null): Field | null {
 }
 
 /** Whether `before`, what stands left of the cursor, asks for a space before a word. */
-const asksForSpace = (before: string): boolean => before !== "" && !/[\s([{"'“‘«/\-—–@#]$/.test(before);
+const asksForSpace = (before: string): boolean =>
+  before !== "" && !/[\s([{"'“‘«/\-—–@#]$/.test(before);
 
 /** An editor may keep a space as one that doesn't break. */
 const plain = (text: string): string => text.replace(/\u00a0/g, " ");
@@ -127,12 +129,15 @@ export class Writer {
     }
     const at = this.cursor();
     if (!at || back > at.offset) return false;
-    this.field.ownerDocument.getSelection()?.setBaseAndExtent(at.node, at.offset - back, at.node, at.offset);
+    this.field.ownerDocument
+      .getSelection()
+      ?.setBaseAndExtent(at.node, at.offset - back, at.node, at.offset);
     return true;
   }
 
   private before(): string {
-    if (isTyped(this.field)) return this.field.value.slice(0, this.field.selectionStart ?? undefined);
+    if (isTyped(this.field))
+      return this.field.value.slice(0, this.field.selectionStart ?? undefined);
     const at = this.cursor();
     return at ? plain(at.node.data.slice(0, at.offset)) : "";
   }

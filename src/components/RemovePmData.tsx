@@ -585,6 +585,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
           you want to permanently remove the selected data.
         </p>
         <Input
+          data-dictation="off"
           value={confirmText}
           onChange={(e) => setConfirmText(e.target.value)}
           placeholder={CONFIRM_PHRASE}

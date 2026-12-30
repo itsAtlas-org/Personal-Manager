@@ -1,0 +1,308 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { DictationEvent } from "../lib/types";
+
+const ipc = vi.hoisted(() => ({
+  voiceInputOn: vi.fn(),
+  onVoiceInputChanged: vi.fn(),
+  onModsChanged: vi.fn(),
+  startDictation: vi.fn(),
+  stopDictation: vi.fn(),
+  dropDictation: vi.fn(),
+}));
+vi.mock("../lib/ipc", () => ipc);
+
+import { dictation, offerVoiceSettings } from "../lib/dictation/controller";
+import { DictationHost } from "./DictationHost";
+
+/** What Rust sends, for the last one that began. */
+let say: (event: DictationEvent) => void;
+let changed: () => void;
+let ids = 0;
+
+const rect = (left: number, top: number, width: number, height: number) =>
+  ({
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+  }) as DOMRect;
+
+beforeEach(() => {
+  ids = 0;
+  ipc.voiceInputOn.mockResolvedValue(true);
+  ipc.onVoiceInputChanged.mockImplementation((f: () => void) => {
+    changed = f;
+    return Promise.resolve(() => {});
+  });
+  ipc.onModsChanged.mockResolvedValue(() => {});
+  ipc.startDictation.mockImplementation((on: typeof say) => {
+    say = (event) => act(() => on(event));
+    return Promise.resolve(++ids);
+  });
+  ipc.stopDictation.mockResolvedValue(undefined);
+  ipc.dropDictation.mockResolvedValue(undefined);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  document.elementsFromPoint = () => (document.activeElement ? [document.activeElement] : []);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.id === "small" ? rect(10, 100, 90, 36) : rect(10, 100, 400, 36);
+  });
+});
+afterEach(() => {
+  act(() => dictation.drop());
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const sent = vi.fn();
+function Page() {
+  const [text, setText] = useState("");
+  return (
+    <>
+      <DictationHost />
+      <input
+        aria-label="Message"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && sent(text)}
+      />
+      <input aria-label="Other" />
+      <input aria-label="Small" id="small" />
+      <input aria-label="Key" type="password" />
+      <button>Elsewhere</button>
+    </>
+  );
+}
+
+const box = (name = "Message") => screen.getByLabelText<HTMLInputElement>(name);
+const go = async (name: string) => act(async () => box(name).focus());
+const open = async () => {
+  sent.mockClear();
+  render(<Page />);
+  await act(async () => {});
+  await go("Message");
+};
+const mic = () => screen.queryByRole("button", { name: /^(Speak|Stop listening)$/ });
+const key = (type: "keyDown" | "keyUp", init: KeyboardEventInit) =>
+  act(async () => void fireEvent[type](document.activeElement!, init));
+const SHORTCUT = { key: "D", code: "KeyD", ctrlKey: true, shiftKey: true };
+const begin = async () => {
+  await act(async () => fireEvent.click(mic()!));
+  say({ kind: "open" });
+};
+
+describe("the microphone on a text box", () => {
+  it("is on the box the cursor is in, and on none without the Voice mod", async () => {
+    await open();
+    expect(mic()).not.toBeNull();
+    await go("Small");
+    expect(mic()).toBeNull();
+    await go("Key");
+    expect(mic()).toBeNull();
+    await go("Other");
+    expect(mic()).not.toBeNull();
+
+    ipc.voiceInputOn.mockResolvedValue(false);
+    await act(async () => changed());
+    expect(mic()).toBeNull();
+    await key("keyDown", SHORTCUT);
+    expect(ipc.startDictation).not.toHaveBeenCalled();
+  });
+
+  it("writes what is said, says that PM listens, and sends nothing", async () => {
+    await open();
+    await begin();
+    expect(screen.getByRole("status").textContent).toContain("Listening");
+    expect(mic()!.getAttribute("aria-pressed")).toBe("true");
+    say({ kind: "words", done: [], text: "Call the" });
+    say({ kind: "words", done: [], text: "Call the bank" });
+    expect(box().value).toBe("Call the bank");
+
+    // Enter only stops, and the last words still come.
+    await key("keyDown", { key: "Enter" });
+    expect(sent).not.toHaveBeenCalled();
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    await key("keyDown", { key: "Enter" });
+    expect(sent).not.toHaveBeenCalled();
+    say({ kind: "words", done: ["Call the bank today."], text: "" });
+    say({ kind: "over", why: null });
+    expect(box().value).toBe("Call the bank today");
+    expect(screen.getByRole("status").textContent).toBe("");
+    await key("keyDown", { key: "Enter" });
+    expect(sent).toHaveBeenCalledWith("Call the bank today");
+  });
+
+  it("keeps the cursor in the box through a press, and the page hears nothing of it", async () => {
+    await open();
+    const heard = vi.fn();
+    document.addEventListener("mousedown", heard);
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    act(() => void mic()!.dispatchEvent(press));
+    document.removeEventListener("mousedown", heard);
+    expect(press.defaultPrevented).toBe(true);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("begins and stops by the shortcut, and by holding it", async () => {
+    await open();
+    const up = { key: "D", code: "KeyD", ctrlKey: true, shiftKey: true };
+    await key("keyDown", SHORTCUT);
+    await key("keyUp", up);
+    await key("keyUp", { key: "Control" });
+    expect(ipc.startDictation).toHaveBeenCalledTimes(1);
+    expect(ipc.stopDictation).not.toHaveBeenCalled();
+    await key("keyDown", SHORTCUT);
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    await key("keyUp", up);
+    say({ kind: "over", why: null });
+
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    await key("keyDown", SHORTCUT);
+    await key("keyDown", { ...SHORTCUT, repeat: true });
+    now.mockReturnValue(1600);
+    await key("keyUp", { key: "Shift", ctrlKey: true });
+    expect(ipc.stopDictation).toHaveBeenLastCalledWith(2);
+    expect(ipc.startDictation).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't type the shortcut's letter when Ctrl is let go first", async () => {
+    await open();
+    await key("keyDown", SHORTCUT);
+    say({ kind: "open" });
+    const again = new KeyboardEvent("keydown", {
+      key: "D",
+      code: "KeyD",
+      shiftKey: true,
+      // As WebKit on Linux has it: a press that goes on isn't told from a new one.
+      repeat: false,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => void box().dispatchEvent(again));
+    expect(again.defaultPrevented).toBe(true);
+    expect(ipc.dropDictation).not.toHaveBeenCalled();
+    // Let go and pressed again, it is a letter like any other.
+    await key("keyUp", { key: "D", code: "KeyD" });
+    await key("keyDown", { key: "d", code: "KeyD" });
+    expect(ipc.dropDictation).toHaveBeenCalled();
+  });
+
+  it("takes a second press on a Mac, which doesn't say that the letter was let go", async () => {
+    await open();
+    const cmd = { key: "d", code: "KeyD", metaKey: true, shiftKey: true };
+    await key("keyDown", cmd);
+    await key("keyDown", { ...cmd, repeat: true });
+    expect(ipc.stopDictation).not.toHaveBeenCalled();
+    await key("keyDown", cmd);
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    say({ kind: "over", why: null });
+    await key("keyUp", { key: "Meta" });
+    const typed = new KeyboardEvent("keydown", { key: "d", code: "KeyD", cancelable: true });
+    act(() => void window.dispatchEvent(typed));
+    expect(typed.defaultPrevented).toBe(false);
+  });
+
+  it.each<[string, () => unknown]>([
+    ["typing", () => key("keyDown", { key: "x" })],
+    [
+      "a press somewhere else",
+      () => act(async () => fireEvent.pointerDown(screen.getByText("Elsewhere"))),
+    ],
+    ["writing in another script", () => act(async () => fireEvent.compositionStart(box()))],
+    [
+      "going to another box",
+      async () => {
+        await go("Other");
+        await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+      },
+    ],
+  ])("ends at once by %s, and what comes later is left out", async (_, what) => {
+    await open();
+    await begin();
+    say({ kind: "words", done: [], text: "one" });
+    await what();
+    expect(ipc.dropDictation).toHaveBeenCalledWith(1);
+    say({ kind: "words", done: ["one two"], text: "" });
+    expect(box().value).toBe("one");
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("goes on through keys that write nothing", async () => {
+    await open();
+    await begin();
+    for (const name of ["Shift", "Control", "CapsLock"]) await key("keyDown", { key: name });
+    expect(ipc.dropDictation).not.toHaveBeenCalled();
+    expect(ipc.stopDictation).not.toHaveBeenCalled();
+  });
+
+  it("stops when PM is no longer in front, but not for the system's own question", async () => {
+    vi.useFakeTimers();
+    await open();
+    await begin();
+    const away = () =>
+      act(async () => {
+        fireEvent.blur(window);
+        await vi.advanceTimersByTimeAsync(5);
+      });
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    await away();
+    expect(ipc.stopDictation).not.toHaveBeenCalled();
+    say({ kind: "level", level: 0.3 });
+    await away();
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+  });
+
+  it("stops one that was ended before it had begun", async () => {
+    await open();
+    let answer: (id: number) => void = () => {};
+    ipc.startDictation.mockImplementation(() => new Promise((r) => (answer = r)));
+    await act(async () => fireEvent.click(mic()!));
+    await act(async () => fireEvent.click(mic()!));
+    expect(ipc.stopDictation).not.toHaveBeenCalled();
+    await act(async () => answer(7));
+    expect(ipc.stopDictation).toHaveBeenCalledWith(7);
+  });
+
+  it("says why it ended, with the way to the model", async () => {
+    await open();
+    const settings = vi.fn();
+    const back = offerVoiceSettings(settings);
+    ipc.startDictation.mockRejectedValue("The speech model isn't on this computer.");
+    await act(async () => fireEvent.click(mic()!));
+    expect(screen.getByText("The speech model isn't on this computer.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Voice settings" }));
+    expect(settings).toHaveBeenCalled();
+    expect(screen.queryByText("The speech model isn't on this computer.")).toBeNull();
+    back();
+  });
+
+  it("says that nothing comes from the microphone, until something does", async () => {
+    await open();
+    await begin();
+    say({ kind: "nothing", hint: "PM hears nothing." });
+    expect(screen.getAllByText(/PM hears nothing\./).length).toBeGreaterThan(0);
+    say({ kind: "level", level: 0.2 });
+    expect(screen.queryByText(/PM hears nothing\./)).toBeNull();
+  });
+});

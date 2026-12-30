@@ -19,12 +19,14 @@ use crate::AppState;
 /// Sent to every window when [`is_on`] may answer differently.
 pub const VOICE_CHANGED: &str = "voice://changed";
 
-/// Whether an Atlas mod that is the switch is installed, was agreed to, and isn't paused or parked.
+/// Whether an Atlas mod that is the switch is installed, was agreed to, and isn't paused or parked. A test
+/// folder's row says third party, whoever made it; one with this contribution was only loaded because it is
+/// Atlas's own, in a development build (`package::verify_folder`).
 pub fn is_on(conn: &Connection) -> Result<bool> {
     let path = format!("$.contributions.\"{VOICE_INPUT}\"");
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM mods
-             WHERE tier = 'first' AND state = ?1 AND consented_at IS NOT NULL
+             WHERE (tier = 'first' OR installed_from = 'folder') AND state = ?1 AND consented_at IS NOT NULL
                AND CASE WHEN typeof(manifest) = 'text' AND length(manifest) <= ?2
                         THEN CASE WHEN json_valid(manifest)
                                   THEN json_type(manifest, ?3) = 'object' END END)",

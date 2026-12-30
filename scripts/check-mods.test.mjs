@@ -359,6 +359,7 @@ describe("the manifest", () => {
     "nav.tab": { label: "Dates" },
     "calendar.overlay": { label: "Dates" },
     "focus.panel": { label: "Dates" },
+    "voice.input": {},
     help: [{ id: "dates", title: "Dates", body: "What it shows." }],
   };
   const treeAsking = ({ tier, permissions, contributions = [] }) => {
@@ -585,7 +586,7 @@ describe("rustConstants", () => {
     expect(c.peoplePlaces).toBe("people.places");
     expect(c.besidePeoplePlaces).toEqual(BESIDE_PEOPLE_PLACES);
     expect(c.contributionsBesidePeoplePlaces).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
-    expect(c.api).toEqual([1, 5]);
+    expect(c.api).toEqual([1, 7]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {

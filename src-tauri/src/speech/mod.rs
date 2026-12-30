@@ -566,13 +566,17 @@ impl Speech {
         self.manager().call(method, params).map_err(trouble)
     }
 
+    /// Refuses while the chosen model, or the engine, isn't on this computer: asked before the microphone
+    /// is opened, so that the system doesn't ask the user about it for nothing.
+    pub fn require_here(&self) -> Result<(), Trouble> {
+        self.is_here(self.model()).then_some(()).ok_or(Trouble::NotHere)
+    }
+
     /// Begin listening with the chosen model, in the chosen language. **Blocking**, for a few seconds when
     /// the model isn't loaded. What the user hasn't downloaded isn't fetched here.
     pub fn listen(&self) -> Result<Session, Trouble> {
+        self.require_here()?;
         let model = self.model();
-        if !self.is_here(model) {
-            return Err(Trouble::NotHere);
-        }
         self.set_up()?;
         self.listen_in(model, &self.language(model))
     }

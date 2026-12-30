@@ -88,6 +88,7 @@ export function PhoneField({ row, name, onChange, handle = false }: Props) {
       )}
       <div className="min-w-40 flex-1">
         <Input
+          data-dictation="off"
           ref={numberRef}
           aria-label={name}
           placeholder={handle ? "Username or phone number" : "Phone number"}

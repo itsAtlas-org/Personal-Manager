@@ -240,6 +240,7 @@ export function DeleteProjectDialog({
             Type <span className="font-medium text-ink2">{preview.canonical}</span> to confirm
           </label>
           <input
+            data-dictation="off"
             id="delete-confirm"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}

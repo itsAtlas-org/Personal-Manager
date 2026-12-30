@@ -22,12 +22,7 @@ import {
   type Dictating,
 } from "../lib/dictation/controller";
 import { fieldOf, type Field } from "../lib/dictation/field";
-import {
-  HOLD_MS,
-  isDictationKey,
-  isReleaseOf,
-  meansWhileListening,
-} from "../lib/dictation/keys";
+import { HOLD_MS, isDictationKey, isReleaseOf, meansWhileListening } from "../lib/dictation/keys";
 import { useVoiceInputOn } from "../lib/dictation/on";
 import { keepClear, spotFor, type Spot } from "../lib/dictation/place";
 import { isLetterKey } from "../lib/letterKey";
@@ -249,20 +244,23 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     /** When the shortcut that began this went down, until it is let go. */
     let held: number | null = null;
-    /** The shortcut's letter is still down: it would type itself once Ctrl is up. */
-    let letter = false;
+    /** The shortcut's letter is still down, and would type itself again and again once Ctrl is up. Only
+     *  `maybe` on a Mac, which doesn't say that a letter was let go while Cmd was down. */
+    let letter: "down" | "maybe" | null = null;
 
     const onKeyDown = (e: KeyboardEvent) => {
       const swallow = () => {
         e.preventDefault();
         e.stopImmediatePropagation();
       };
-      if (e.repeat && letter && isLetterKey(e, "d")) return swallow();
+      // WebKit on Linux doesn't always say that a press is the same one going on.
+      const again = e.repeat || (letter === "down" && !e.metaKey);
+      if (letter && again && isLetterKey(e, "d")) return swallow();
       if (isDictationKey(e)) {
         const field = fieldOf(document.activeElement);
         if (!dictation.isOn() && !field) return;
         swallow();
-        letter = true;
+        letter = "down";
         if (dictation.isOn()) {
           held = null;
           dictation.stop();
@@ -284,7 +282,8 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>) {
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (isLetterKey(e, "d") || e.key === "Meta") letter = false;
+      if (isLetterKey(e, "d")) letter = null;
+      else if (e.key === "Meta" && letter) letter = "maybe";
       if (held === null || !isReleaseOf(e)) return;
       if (Date.now() - held >= HOLD_MS) dictation.stop();
       held = null;
@@ -297,9 +296,12 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>) {
     // PM out of the front too, so before the first sound that ends nothing.
     const onLeave = () =>
       setTimeout(() => {
-        if (!dictation.isOn()) return;
         if (!document.hasFocus()) {
           held = null;
+          letter = null;
+        }
+        if (!dictation.isOn()) return;
+        if (!document.hasFocus()) {
           if (dictation.hasHeard()) dictation.stop();
         } else if (fieldOf(document.activeElement) !== dictation.field()) dictation.drop();
       });

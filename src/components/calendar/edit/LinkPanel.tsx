@@ -90,6 +90,7 @@ export function LinkPanel({
           Link
         </label>
         <Input
+          data-dictation="off"
           {...linkField.controlProps}
           // The address is what the panel is for: it takes focus first.
           autoFocus

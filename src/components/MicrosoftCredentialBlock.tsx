@@ -89,6 +89,7 @@ export function MicrosoftCredentialBlock({
           {showSetup && <ClientSetupGuide />}
           <div className="mt-2 space-y-2">
             <Input
+              data-dictation="off"
               type="text"
               autoComplete="off"
               value={clientId}

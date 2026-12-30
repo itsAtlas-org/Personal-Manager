@@ -284,6 +284,12 @@ function SignedConsentDialog({
             Its panel on Focus: &ldquo;{modText(screen.focusPanel)}&rdquo;
           </p>
         )}
+        {screen.voiceInput && (
+          <p className="text-xs text-ink3">
+            It puts a microphone on PM&rsquo;s text boxes. PM listens only when you press it, and
+            the mod gets neither the sound nor the words.
+          </p>
+        )}
         {screen.internetHosts.length > 0 && (
           <p className="break-words text-xs text-ink3">
             Sites it may reach: {screen.internetHosts.map(modText).join(", ")}

@@ -3258,6 +3258,7 @@ pub(crate) mod tests {
         for c in contributions {
             m["contributions"][*c] = match *c {
                 "help" => json!([{"id": "dates", "title": "Dates", "body": "What it shows."}]),
+                VOICE_INPUT => json!({}),
                 _ => json!({"label": "Dates"}),
             };
         }

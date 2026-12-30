@@ -318,6 +318,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
               </pre>
               <div className="flex gap-2">
                 <Input
+                  data-dictation="off"
                   placeholder="Account name or SID"
                   value={manualAccount}
                   onChange={(e) => setManualAccount(e.target.value)}

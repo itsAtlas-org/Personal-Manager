@@ -351,6 +351,7 @@ function ReminderRow({
         ))}
       </Select>
       <input
+        data-dictation="off"
         className={COUNT}
         inputMode="numeric"
         aria-label={`How many: ${words}`}

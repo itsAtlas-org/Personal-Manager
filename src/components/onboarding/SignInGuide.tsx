@@ -76,6 +76,7 @@ function Labelled({
     <label className="flex flex-col gap-1 text-sm text-ink3">
       {label}
       <Input
+        data-dictation="off"
         type={type}
         autoComplete="off"
         spellCheck={false}

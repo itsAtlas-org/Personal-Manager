@@ -271,6 +271,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
           placeholder="Label (optional, e.g. Work)"
         />
         <Input
+          data-dictation="off"
           type="text"
           autoComplete="off"
           value={feedUrl}

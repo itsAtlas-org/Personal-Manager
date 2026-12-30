@@ -1,0 +1,33 @@
+{
+  "id": "atlas.voice",
+  "name": "Voice",
+  "description": "Speak instead of typing: a microphone on PM's text boxes. The words are worked out on your computer.",
+  "version": "1.0.0",
+  "apiVersion": { "min": "1.7", "target": "1.7" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [],
+  "contributions": {
+    "voice.input": {},
+    "help": [
+      {
+        "id": "voice-speak",
+        "title": "Speak instead of typing",
+        "body": "Click into a text box and a small microphone appears at its end. Press it, or Ctrl+Shift+D (Cmd+Shift+D on a Mac), and speak. The words go in where the cursor is. Press again to stop, or hold the shortcut and let go when you are done.\nPM shows \"Listening\" beside the box for as long as the microphone is open. Escape and Enter stop it too, and typing or clicking somewhere else ends it at once. After a minute without a word it stops by itself.\nNothing is sent for you: read the words, then press Enter or the button as you always do."
+      },
+      {
+        "id": "voice-model",
+        "title": "The first time",
+        "body": "Speech is turned into words by a model on your own computer, which is a download of about 700 MB. Settings > Voice has it, and a test that says whether your computer keeps up.\nThe sound stays on your computer, and PM doesn't save it."
+      }
+    ]
+  },
+  "entry": { "page": "app/index.html" },
+  "engines": { "frame": true }
+}
