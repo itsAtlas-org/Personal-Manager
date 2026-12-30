@@ -7,8 +7,11 @@
 //! `mods/engine.rs`. The sound stays in memory, as the 16 kHz the speech engine takes, and is gone once
 //! it was heard, unless a recording is what was asked for.
 
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -18,6 +21,12 @@ use super::resample::Resampler;
 /// How many samples ALSA holds, in four parts: a part is a twentieth of a second at 44.1 kHz. A power of
 /// two, because some devices take nothing else.
 const BUFFER: u32 = 8192;
+
+/// Nothing at all for this long, not even silence, and the microphone is gone: macOS and Linux don't say
+/// so when it is unplugged.
+const GONE: Duration = Duration::from_secs(3);
+/// How many times as long the first sound may take: the system may be asking the user first.
+const FIRST: u32 = 20;
 
 /// What comes from the microphone.
 #[derive(Debug, PartialEq, Eq)]
@@ -78,7 +87,8 @@ impl Microphone {
         let thread = std::thread::Builder::new()
             .name("pm-microphone".into())
             .spawn(move || {
-                let stream = match stream(&give) {
+                let pieces = Arc::new(AtomicU64::new(0));
+                let stream = match stream(&give, &pieces) {
                     Ok(stream) => stream,
                     Err(deaf) => {
                         let _ = say.send(Err(deaf));
@@ -86,8 +96,12 @@ impl Microphone {
                     }
                 };
                 let _ = say.send(Ok(()));
-                let _ = kept.recv();
+                let lost = goes_quiet(&kept, &pieces, GONE);
+                // Before it is told: on Linux one that is gone keeps a whole core busy.
                 drop(stream);
+                if lost {
+                    let _ = give.send(Sound::Lost);
+                }
             })
             .map_err(|e| Deaf::Other(e.to_string()))?;
         opened
@@ -122,7 +136,22 @@ impl Drop for Microphone {
     }
 }
 
-fn stream(give: &Sender<Sound>) -> Result<cpal::Stream, Deaf> {
+/// Wait until nobody wants the microphone any more, which is false, or until no piece has come for `gone`.
+fn goes_quiet(kept: &Receiver<()>, pieces: &AtomicU64, gone: Duration) -> bool {
+    let mut before = 0;
+    let mut waited = 0;
+    while let Err(RecvTimeoutError::Timeout) = kept.recv_timeout(gone) {
+        let now = pieces.load(Ordering::Relaxed);
+        waited += 1;
+        if now == before && (now > 0 || waited >= FIRST) {
+            return true;
+        }
+        before = now;
+    }
+    false
+}
+
+fn stream(give: &Sender<Sound>, pieces: &Arc<AtomicU64>) -> Result<cpal::Stream, Deaf> {
     let device = cpal::default_host()
         .default_input_device()
         .ok_or(Deaf::None)?;
@@ -135,12 +164,12 @@ fn stream(give: &Sender<Sound>) -> Result<cpal::Stream, Deaf> {
     // words would come that much later. A device that refuses this one gets its own.
     if cfg!(target_os = "linux") {
         config.buffer_size = cpal::BufferSize::Fixed(BUFFER);
-        if let Ok(stream) = begin(&device, &config, supported.sample_format(), give) {
+        if let Ok(stream) = begin(&device, &config, supported.sample_format(), give, pieces) {
             return Ok(stream);
         }
         config.buffer_size = cpal::BufferSize::Default;
     }
-    begin(&device, &config, supported.sample_format(), give)
+    begin(&device, &config, supported.sample_format(), give, pieces)
 }
 
 fn begin(
@@ -148,6 +177,7 @@ fn begin(
     config: &cpal::StreamConfig,
     format: SampleFormat,
     give: &Sender<Sound>,
+    pieces: &Arc<AtomicU64>,
 ) -> Result<cpal::Stream, Deaf> {
     let stream = match format {
         SampleFormat::I8 => listen::<i8>(device, config, give),
@@ -176,27 +206,34 @@ fn listen<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     give: &Sender<Sound>,
+    pieces: &Arc<AtomicU64>,
 ) -> Result<cpal::Stream, Deaf>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let mut to = Resampler::new(config.sample_rate.0, config.channels);
-    let (give, lost) = (give.clone(), give.clone());
+    let (give, lost, pieces) = (give.clone(), give.clone(), pieces.clone());
     let heard = move |sound: &[T], _: &cpal::InputCallbackInfo| {
+        pieces.fetch_add(1, Ordering::Relaxed);
         let mut piece = Vec::new();
         to.take(sound.iter().map(|s| f32::from_sample(*s)), &mut piece);
         if !piece.is_empty() {
             let _ = give.send(Sound::Piece(piece));
         }
     };
+    let mut said = false;
     let trouble = move |e: cpal::StreamError| match e {
         cpal::StreamError::DeviceNotAvailable => {
             let _ = lost.send(Sound::Lost);
         }
-        // A gap in the sound, as when the computer was too busy for a moment: it goes on by itself.
+        // A gap in the sound, as when the computer was too busy for a moment, and it goes on by itself. Or
+        // the microphone is gone, and this comes without an end until [`goes_quiet`] notices.
         cpal::StreamError::BackendSpecific { err } => {
-            eprintln!("[speech] microphone: {}", err.description);
+            if !said {
+                eprintln!("[speech] microphone: {}", err.description);
+            }
+            said = true;
         }
     };
     device
@@ -227,6 +264,38 @@ mod tests {
         assert_eq!(deaf, Deaf::NotAllowed);
         assert!(deaf.to_string().ends_with(ALLOW));
         assert_eq!(refused("busy".into()), Deaf::Other("busy".into()));
+    }
+
+    #[test]
+    fn one_that_stops_giving_sound_is_gone() {
+        let gone = Duration::from_millis(40);
+        let pieces = Arc::new(AtomicU64::new(0));
+        let (keep, kept) = mpsc::channel::<()>();
+        let sound = pieces.clone();
+        let speaker = std::thread::spawn(move || {
+            for _ in 0..40 {
+                sound.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let began = std::time::Instant::now();
+        assert!(goes_quiet(&kept, &pieces, gone));
+        assert!(
+            began.elapsed() >= Duration::from_millis(200),
+            "it had sound"
+        );
+        speaker.join().unwrap();
+
+        // Before the first one the system may be asking the user, for a while.
+        pieces.store(0, Ordering::Relaxed);
+        let began = std::time::Instant::now();
+        assert!(goes_quiet(&kept, &pieces, Duration::from_millis(5)));
+        assert!(began.elapsed() >= Duration::from_millis(5) * FIRST);
+        drop(keep);
+        assert!(
+            !goes_quiet(&kept, &pieces, gone),
+            "nobody wants it any more"
+        );
     }
 
     /// The person opens the microphone, each time (I-48): one command does it for them, and nothing else in PM

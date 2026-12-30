@@ -33,6 +33,9 @@ export interface DictationState {
 
 /** Below this it is the room, or a microphone that isn't open yet. */
 const HEARD = 0.02;
+/** This long behind another window, once anything was heard. Shorter is the way back to PM after the
+ *  system's question whether it may use the microphone. */
+const AWAY_MS = 1000;
 
 let state: DictationState = { now: null, trouble: null };
 const listeners = new Set<() => void>();
@@ -53,6 +56,8 @@ class Session {
   private asked: "stop" | "drop" | null = null;
   /** The user's voice, or any sound, has been heard. */
   heard = false;
+  /** Since when PM hasn't been in front. */
+  private away: number | null = null;
   private readonly writer: Writer;
 
   constructor(field: Field) {
@@ -86,6 +91,8 @@ class Session {
 
   private on(event: DictationEvent): void {
     if (running !== this) return;
+    // Its box was taken off the page with the cursor in it, which WebKit says to nobody.
+    if (!this.writer.field.isConnected && !this.asked) return this.end("drop");
     switch (event.kind) {
       case "open":
         if (!this.asked) change({ phase: "listening" });
@@ -93,6 +100,7 @@ class Session {
       case "level":
         if (event.level > HEARD) this.heard = true;
         if (!this.asked) change({ level: event.level, ...(this.heard && { hint: null }) });
+        this.stayInFront();
         break;
       case "nothing":
         change({ hint: event.hint });
@@ -106,6 +114,14 @@ class Session {
         this.over(event.why);
         break;
     }
+  }
+
+  /** The user can go to another window before the first sound, and that ends nothing yet. PM doesn't
+   *  listen behind it. */
+  private stayInFront(): void {
+    if (!this.heard || document.hasFocus()) this.away = null;
+    else if (this.away === null) this.away = Date.now();
+    else if (Date.now() - this.away >= AWAY_MS) this.end("stop");
   }
 
   private over(why: string | null): void {

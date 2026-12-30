@@ -10,7 +10,8 @@
 //
 // Like the link notice it goes into the topmost dialog while one is open. It never takes the focus: the
 // box keeps its cursor through a press on the button. The press isn't passed on to the page either, or a
-// popover around the box would take it for a press outside and close.
+// popover around the box would take it for a press outside and close. It isn't marked as a popover itself:
+// it is there all the time, and the Calendar takes no press while one is open.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -127,7 +128,7 @@ function Host() {
   };
 
   const view = (
-    <div ref={host} data-popover-panel="" data-dictation-host="" className="contents">
+    <div ref={host} data-dictation-host="" className="contents">
       <VisuallyHidden role="status">
         {now ? `${WORDS[now.phase]} ${now.hint ?? ""}` : ""}
       </VisuallyHidden>
