@@ -2164,6 +2164,25 @@ impl SidecarManager {
         })
     }
 
+    /// One file with its formatting, for the document reader: `pm_view`'s answer as it is, which the
+    /// page checks as it draws it. `ext` says how to read it. Never indexed, never kept.
+    pub fn view(&self, path: &Path, ext: &str) -> Result<Value> {
+        guard_input_size(path)?;
+        self.request(
+            "view",
+            json!({ "path": path.to_string_lossy(), "ext": ext }),
+        )
+    }
+
+    /// Pages of a PDF, by number from 0, as pictures `width` pixels wide with their words and links.
+    pub fn view_pages(&self, path: &Path, pages: &[u32], width: u32) -> Result<Value> {
+        guard_input_size(path)?;
+        self.request(
+            "view_pages",
+            json!({ "path": path.to_string_lossy(), "pages": pages, "width": width }),
+        )
+    }
+
     /// Whether the OPTIONAL photo-OCR component is installed in this venv at the pinned versions.
     /// Cheap (a marker read) so the ingest path can check it per photo to decide whether to request
     /// OCR, and so Settings can show the install/remove state.

@@ -13,6 +13,7 @@
 @import "./styles/setup.css";
 @import "./styles/chat.css";
 @import "./styles/shell.css";
+@import "./styles/doc-view.css";
 @import "./styles/ruled.css";
 
 /* ── Design tokens (bootstrap) ───────────────────────────────────────────────

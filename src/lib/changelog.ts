@@ -35,6 +35,16 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.344.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents open looking like the file they are. Word files and Google Docs keep their headings, lists, tables and pictures, PDFs show their pages, presentations their slides, spreadsheets their cells, and photos are shown as photos. Text is one press away.",
+      "Zoom with − and + above the document, or hold Ctrl (⌘ on a Mac) and scroll. The window button beside the title opens the document in a large window.",
+      "The author, the dates and everything else PM knows about a document are now behind the ⓘ button, so the document has the whole height.",
+      "PM reads the file again each time you open it, from this computer, Google Drive or OneDrive, and keeps no copy of it.",
+    ],
+  },
+  {
     version: "3.338.0-alpha",
     date: "2026-12-30",
     highlights: [
