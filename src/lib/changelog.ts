@@ -24,6 +24,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.363.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Meetings: turn on “I wear headphones” in a call, and PM leaves your microphone at full volume while the others speak.",
+    ],
+  },
+  {
+    version: "3.362.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Events you move or add from Focus are in the assistant's list of changes now, and you can undo them there.",
+    ],
+  },
+  {
     version: "3.361.0-alpha",
     date: "2026-12-30",
     highlights: [

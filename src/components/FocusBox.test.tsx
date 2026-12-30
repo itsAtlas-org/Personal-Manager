@@ -326,7 +326,12 @@ describe("the Focus box", () => {
       expect(said).toMatch(/02-01-2031 .*3:30.* → 03-01-2031 .*10:00/);
       expect(onCalendar).not.toHaveBeenCalled();
       await act(async () => void fireEvent.click(yes));
-      expect(onCalendar).toHaveBeenCalledWith({ kind: "move", event: event("e1", "Dentist"), at });
+      expect(onCalendar).toHaveBeenCalledWith({
+        kind: "move",
+        event: event("e1", "Dentist"),
+        at,
+        said: "move the dentist to Friday at 10",
+      });
       expect(line().value).toBe("");
       expect(screen.queryByRole("button", { name: "Move it" })).toBeNull();
     });
@@ -349,7 +354,12 @@ describe("the Focus box", () => {
       await type("add an event lunch", change("add an event lunch"));
       const open = await screen.findByRole("button", { name: "Open in Calendar" });
       await act(async () => void fireEvent.click(open));
-      expect(onCalendar).toHaveBeenCalledWith({ kind: "add", title: "Lunch", at });
+      expect(onCalendar).toHaveBeenCalledWith({
+        kind: "add",
+        title: "Lunch",
+        at,
+        said: "add an event lunch",
+      });
     });
 
     it("sends the small window's person to PM's own", async () => {
