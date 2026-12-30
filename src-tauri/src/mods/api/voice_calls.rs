@@ -66,14 +66,18 @@ struct StopArgs {
     /// Forget what hasn't come yet.
     #[serde(default)]
     drop: bool,
+    /// The words are all there, and the page shows who tidies them up: go on.
+    #[serde(default)]
+    tidy: bool,
 }
 
-/// `voice.stop({id, drop?})` → `null`. The last words still come, unless they are to be dropped.
+/// `voice.stop({id, drop?, tidy?})` → `null`. The last words still come, unless they are to be dropped. PM has
+/// them tidied up only for a page that says `tidy` once it was told who does that.
 pub(super) fn stop(args: &Value) -> Result<Reply, ModError> {
-    let StopArgs { id, drop } = parse_object(args)?;
+    let StopArgs { id, drop, tidy } = parse_object(args)?;
     Ok(Reply::Page {
         action: PageAction::VoiceStop,
-        args: json!({ "id": id, "drop": drop }),
+        args: json!({ "id": id, "drop": drop, "tidy": tidy }),
     })
 }
 

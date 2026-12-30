@@ -336,6 +336,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceStatus,
+  VoiceTidiedBy,
   WebSearchState,
   WatchSorting,
   WatchedEntry,
@@ -3089,6 +3090,11 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
 
+/** Whether PM's Background model tidies up what was said into a text box. */
+export const setVoiceTidy = (on: boolean) => invoke<VoiceStatus>("set_voice_tidy", { on });
+/** The model that would do that now, or null when no Background model is chosen. */
+export const voiceTidiedBy = () => invoke<VoiceTidiedBy | null>("voice_tidied_by");
+
 /** Whether PM has ElevenLabs' key, and the daily limit for it. */
 export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
 /** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
@@ -3132,6 +3138,8 @@ export const startModDictation = (
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
 export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+/** The page shows who reads the words to tidy them up (`tidying`): PM asks them only after this. */
+export const tidyDictation = (id: number) => invoke<void>("tidy_dictation", { id });
 /** The frame it was for is gone. The last words come to `startModDictation`'s `onLeft`; false when there is
  *  nothing more to come, and then what PM still had of it goes too. */
 export const leaveDictation = (id: number) => invoke<boolean>("leave_dictation", { id });

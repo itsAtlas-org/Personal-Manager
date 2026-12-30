@@ -10,6 +10,7 @@ const ipc = vi.hoisted(() => ({
   stopDictation: vi.fn(),
   dropDictation: vi.fn(),
   leaveDictation: vi.fn(),
+  tidyDictation: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 
@@ -45,6 +46,7 @@ beforeEach(() => {
   ipc.leaveDictation.mockResolvedValue(true);
   ipc.stopDictation.mockResolvedValue(undefined);
   ipc.dropDictation.mockResolvedValue(undefined);
+  ipc.tidyDictation.mockResolvedValue(undefined);
   document.body.append(frame, around);
   frame.focus();
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
@@ -93,6 +95,8 @@ describe("listening for a mod's text box", () => {
 
     expect(voice.stop({ id: 2, drop: false })).toBeNull();
     expect(ipc.stopDictation).toHaveBeenCalledWith(2);
+    voice.stop({ id: 2, drop: false, tidy: true });
+    expect(ipc.tidyDictation.mock.calls).toEqual([[2]]);
     await voice.start({ again: 2 });
     expect(ipc.startModDictation).toHaveBeenLastCalledWith("session-1", 2, expect.any(Function));
     voice.stop({ id: 3, drop: true });
@@ -133,6 +137,16 @@ describe("when the user goes on outside the frame", () => {
     voice.leftFrame();
     expect(ipc.stopDictation.mock.calls).toEqual([[2]]);
     expect(ipc.dropDictation).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets go of the model that tidies up, as the clean text has no box to go into", async () => {
+    hears = { company: "OpenRouter", live: false };
+    await voice.start({});
+    voice.stop({ id: 1 });
+    voice.stop({ id: 1, tidy: true });
+    expect(ipc.tidyDictation.mock.calls).toEqual([[1]]);
+    voice.leftFrame();
+    expect(ipc.dropDictation.mock.calls).toEqual([[1]]);
   });
 
   it("ends one that PM was still opening the microphone for", async () => {

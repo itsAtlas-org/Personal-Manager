@@ -10,13 +10,21 @@
 //! **The microphone is closed the moment the user stops**, before the last words are worked out. It is also
 //! closed when a minute goes by without a word, and when the window it was for is gone. The sound is never
 //! written down.
+//!
+//! When the user wants that, a model then makes a clean text of the words ([`Tidy`]). They are in the box
+//! by then, as they were spoken, and stay so when nothing comes of it. The model is asked only once the page
+//! has said that it shows who reads them ([`Dictation::tidy`]): a user who has gone on, or a page that knows
+//! nothing of this, sends the words nowhere.
 
+use std::cell::RefCell;
+use std::convert::Infallible;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tokio::sync::oneshot;
 
 use super::microphone::{Deaf, Microphone, Sound, ALLOW};
 use super::{Heard, Trouble, SAMPLE_RATE};
@@ -26,6 +34,8 @@ const LEAST: usize = SAMPLE_RATE / 10;
 const MOST: usize = SAMPLE_RATE;
 /// How long the thread waits for sound before it looks at what else there is to do.
 const LOOK: Duration = Duration::from_millis(80);
+/// How long the page has to say that it shows who tidies up.
+const ANSWER: Duration = Duration::from_secs(2);
 /// This much sound without a word, and PM stops listening.
 const QUIET: usize = 60 * SAMPLE_RATE;
 /// This much sound without the least noise in it isn't a quiet room: a microphone that is off, or that
@@ -44,12 +54,54 @@ pub enum Event {
     Nothing { hint: &'static str },
     /// The passages that are done since the last time, and the one being said.
     Words { done: Vec<String>, text: String },
+    /// The last words are out and a model tidies them up: who reads them for that, unless that stays on
+    /// this computer.
+    Tidying { sent_to: Option<&'static str> },
+    /// The clean text, in place of all the words that were told.
+    Tidied { text: String },
     /// It is over, with why when the user didn't ask for it. Nothing comes after this. `again` is the
     /// number for [`Dictation::again`], when PM still has sound whose words never came.
     Over {
         why: Option<String>,
         again: Option<u64>,
     },
+}
+
+/// How it goes with the tidying up.
+enum Tidying {
+    /// The model could be asked now. The same as [`Event::Tidying`].
+    By(Option<&'static str>),
+    /// The clean text, or why there is none.
+    Done(Result<String, String>),
+}
+
+/// Makes a clean text of the words it is given, on a thread of its own, and says how that goes. One that
+/// says nothing leaves them as they are.
+pub type Tidy = Box<dyn FnOnce(String, Waiting) + Send>;
+
+/// Whoever waits for a clean text: the page, and the user in front of it.
+pub struct Waiting {
+    say: Sender<Tidying>,
+    shown: oneshot::Receiver<()>,
+    gone: oneshot::Receiver<Infallible>,
+}
+
+impl Waiting {
+    /// Say who will read the words, or `None` when they stay on this computer. True once the page shows
+    /// that. False when nobody wants a clean text any more, and then the words may go nowhere.
+    pub async fn show(&mut self, sent_to: Option<&'static str>) -> bool {
+        self.say.send(Tidying::By(sent_to)).is_ok() && (&mut self.shown).await.is_ok()
+    }
+
+    /// Ends when nobody waits any more.
+    pub async fn gone(&mut self) {
+        let _ = (&mut self.gone).await;
+    }
+
+    /// The clean text, or why there is none.
+    pub fn done(self, clean: Result<String, String>) {
+        let _ = self.say.send(Tidying::Done(clean));
+    }
 }
 
 /// Something that turns sound into words: a [`super::Session`], and in a test a made-up one.
@@ -108,8 +160,12 @@ impl Listener for super::Session {
 const GO_ON: u8 = 0;
 /// The user is done: the last words are still wanted.
 const STOP: u8 = 1;
+/// The page has been told who would tidy up,
+const ASKED: u8 = 2;
+/// and shows it.
+const SHOWN: u8 = 3;
 /// The user went on by hand: nothing more is wanted.
-const DROP: u8 = 2;
+const DROP: u8 = 4;
 
 #[derive(Default)]
 struct Running {
@@ -129,17 +185,19 @@ pub struct Dictation(Arc<Mutex<Running>>);
 impl Dictation {
     /// Begin, in place of whatever was being listened to. Returns at once, with the number to stop it by.
     ///
-    /// `open` opens the microphone and `listen` gets the engine ready; each may take its time. `tell` says
-    /// whether anybody is still there to be told.
+    /// `open` opens the microphone and `listen` gets the engine ready; each may take its time. `tidy` is
+    /// there when the user wants a clean text of it all, and `tell` says whether anybody is still there to be
+    /// told.
     pub fn begin<L: Listener + 'static>(
         &self,
         open: impl FnOnce() -> Result<Microphone, Deaf> + Send + 'static,
         listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
+        tidy: Option<Tidy>,
         tell: impl Fn(Event) -> bool + Send + 'static,
     ) -> u64 {
         let mut running = self.0.lock().unwrap();
         running.unsent = None;
-        self.go(&mut running, tell, move |tell, asked| {
+        self.go(&mut running, tidy, tell, move |tell, asked| {
             run(open, listen, tell, asked)
         })
     }
@@ -150,11 +208,12 @@ impl Dictation {
         &self,
         id: u64,
         listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
+        tidy: Option<Tidy>,
         tell: impl Fn(Event) -> bool + Send + 'static,
     ) -> Option<u64> {
         let mut running = self.0.lock().unwrap();
         let (_, sound) = running.unsent.take_if(|(whose, _)| *whose == id)?;
-        Some(self.go(&mut running, tell, move |tell, asked| {
+        Some(self.go(&mut running, tidy, tell, move |tell, asked| {
             let listener = match ready(&beside(listen), asked) {
                 Ok(Some(listener)) => listener,
                 Ok(None) => return Ok(()),
@@ -169,12 +228,13 @@ impl Dictation {
         }))
     }
 
-    /// Do `work` on a thread of its own, in place of whatever is going on.
-    fn go<T: Fn(Event) -> bool + Send + 'static>(
+    /// Do `work` on a thread of its own, in place of whatever is going on, and then tidy up.
+    fn go(
         &self,
         running: &mut Running,
-        tell: T,
-        work: impl FnOnce(&T, &AtomicU8) -> Result<(), End> + Send + 'static,
+        tidy: Option<Tidy>,
+        tell: impl Fn(Event) -> bool + Send + 'static,
+        work: impl FnOnce(&dyn Fn(Event) -> bool, &AtomicU8) -> Result<(), End> + Send + 'static,
     ) -> u64 {
         let asked = Arc::new(AtomicU8::new(GO_ON));
         if let Some((_, other)) = &running.now {
@@ -185,8 +245,20 @@ impl Dictation {
         running.now = Some((id, asked.clone()));
         let this = self.clone();
         std::thread::spawn(move || {
-            let end = work(&tell, &asked).err();
-            let (why, unsent) = end.map_or((None, Vec::new()), |end| (Some(end.why), end.unsent));
+            let said = RefCell::new(Vec::new());
+            let noting = |event: Event| {
+                if let Event::Words { done, .. } = &event {
+                    said.borrow_mut().extend_from_slice(done);
+                }
+                tell(event)
+            };
+            let end = work(&noting, &asked).err();
+            let (mut why, unsent) =
+                end.map_or((None, Vec::new()), |end| (Some(end.why), end.unsent));
+            // One that broke off may have ended in the middle of a passage, and what is here is no whole text.
+            if let Some(tidy) = tidy.filter(|_| why.is_none()) {
+                why = tidy_up(tidy, said.take().join(" "), &tell, &asked);
+            }
             let mut again = None;
             {
                 let mut running = this.0.lock().unwrap();
@@ -210,6 +282,15 @@ impl Dictation {
         self.ask(Some(id), STOP);
     }
 
+    /// The page shows who reads the words, as [`Event::Tidying`] said: they may go there now.
+    pub fn tidy(&self, id: u64) {
+        if let Some((now, asked)) = &self.0.lock().unwrap().now {
+            if id == *now {
+                let _ = asked.compare_exchange(ASKED, SHOWN, Ordering::SeqCst, Ordering::SeqCst);
+            }
+        }
+    }
+
     /// Close the microphone, and forget what wasn't told yet.
     pub fn drop_it(&self, id: u64) {
         self.ask(Some(id), DROP);
@@ -228,7 +309,9 @@ impl Dictation {
         let Some((_, asked)) = running.now.as_ref().filter(|(now, _)| *now == id) else {
             return false;
         };
-        if asked.fetch_max(STOP, Ordering::SeqCst) == DROP {
+        if asked.fetch_max(STOP, Ordering::SeqCst) >= ASKED {
+            // Every word is told by then, and a clean text of them has no box to go into any more.
+            asked.store(DROP, Ordering::SeqCst);
             return false;
         }
         running.left = Some(id);
@@ -282,7 +365,7 @@ fn told(
     listener: &mut impl Listener,
     heard: Result<Heard, Trouble>,
     before: &mut String,
-    tell: &impl Fn(Event) -> bool,
+    tell: &dyn Fn(Event) -> bool,
 ) -> Result<Option<bool>, End> {
     let (heard, trouble) = match heard {
         Ok(heard) => (Some(heard), listener.trouble()),
@@ -306,7 +389,7 @@ fn told(
 fn run<L: Listener + 'static>(
     open: impl FnOnce() -> Result<Microphone, Deaf>,
     listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
-    tell: &impl Fn(Event) -> bool,
+    tell: &dyn Fn(Event) -> bool,
     asked: &AtomicU8,
 ) -> Result<(), End> {
     let mic = open()?;
@@ -422,10 +505,10 @@ fn last_words(
     mut listener: impl Listener,
     sound: &[i16],
     mut before: String,
-    tell: &impl Fn(Event) -> bool,
+    tell: &dyn Fn(Event) -> bool,
     asked: &AtomicU8,
 ) -> Result<(), End> {
-    let still = |event| asked.load(Ordering::SeqCst) != DROP && tell(event);
+    let still = |event: Event| asked.load(Ordering::SeqCst) != DROP && tell(event);
     let mut done = 0;
     for piece in sound.chunks(MOST) {
         if asked.load(Ordering::SeqCst) == DROP {
@@ -443,6 +526,54 @@ fn last_words(
         told(&mut listener, heard, &mut before, &still)?;
     }
     Ok(())
+}
+
+/// Have `said` tidied up, for as long as the user waits for it. What is returned is why it didn't work.
+fn tidy_up(
+    tidy: Tidy,
+    said: String,
+    tell: &dyn Fn(Event) -> bool,
+    asked: &AtomicU8,
+) -> Option<String> {
+    if said.is_empty() || asked.load(Ordering::SeqCst) == DROP {
+        return None;
+    }
+    let (say, take) = std::sync::mpsc::channel();
+    let (show, shown) = oneshot::channel();
+    // Goes with this function, which says so to whoever tidies up.
+    let (_here, gone) = oneshot::channel();
+    std::thread::spawn(move || tidy(said, Waiting { say, shown, gone }));
+    let mut show = Some(show);
+    let mut since = None;
+    loop {
+        let step = take.recv_timeout(LOOK);
+        match asked.load(Ordering::SeqCst) {
+            DROP => return None,
+            SHOWN => {
+                if let Some(show) = show.take() {
+                    let _ = show.send(());
+                }
+            }
+            _ if since.is_some_and(|told: Instant| told.elapsed() >= ANSWER) => return None,
+            _ => {}
+        }
+        match step {
+            Ok(Tidying::By(sent_to)) => {
+                asked.fetch_max(ASKED, Ordering::SeqCst);
+                if !tell(Event::Tidying { sent_to }) {
+                    return None;
+                }
+                since = Some(Instant::now());
+            }
+            Ok(Tidying::Done(Ok(text))) => {
+                tell(Event::Tidied { text });
+                return None;
+            }
+            Ok(Tidying::Done(Err(why))) => return Some(why),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
 }
 
 /// Do `work` on a thread of its own, and give what it comes to. What nobody waits for any more is dropped,
@@ -571,7 +702,7 @@ mod tests {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
-        let id = dictation.begin(|| Ok(mic), echo, tell);
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         say(&speak, 1);
         assert_eq!(next(&told), said("word"));
@@ -603,6 +734,7 @@ mod tests {
                 wait.recv().unwrap();
                 echo()
             },
+            None,
             tell,
         );
         assert_eq!(next(&told), Event::Open);
@@ -621,7 +753,7 @@ mod tests {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
-        let id = dictation.begin(|| Ok(mic), echo, tell);
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         say(&speak, 1);
         assert_eq!(next(&told), said("word"));
@@ -637,11 +769,11 @@ mod tests {
         let (_speak, mic) = Microphone::scripted();
         let (tell, first) = telling();
         let dictation = Dictation::default();
-        dictation.begin(|| Ok(mic), echo, tell);
+        dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&first), Event::Open);
         let (_speak, mic) = Microphone::scripted();
         let (tell, second) = telling();
-        dictation.begin(|| Ok(mic), echo, tell);
+        dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&first), over(None));
         assert_eq!(next(&second), Event::Open);
         assert!(dictation.is_on());
@@ -652,12 +784,12 @@ mod tests {
     #[test]
     fn what_goes_wrong_is_said() {
         let (tell, told) = telling();
-        Dictation::default().begin(|| Err(Deaf::None), echo, tell);
+        Dictation::default().begin(|| Err(Deaf::None), echo, None, tell);
         assert_eq!(next(&told), over(Some(&Deaf::None.to_string())));
 
         let (_speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
-        Dictation::default().begin(|| Ok(mic), || Err::<Echo, _>(Trouble::NotHere), tell);
+        Dictation::default().begin(|| Ok(mic), || Err::<Echo, _>(Trouble::NotHere), None, tell);
         assert_eq!(next(&told), Event::Open);
         assert_eq!(next(&told), over(Some(&Trouble::NotHere.to_string())));
 
@@ -671,6 +803,7 @@ mod tests {
                     fail: true,
                 })
             },
+            None,
             tell,
         );
         assert_eq!(next(&told), Event::Open);
@@ -702,7 +835,7 @@ mod tests {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
-        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), None, tell);
         assert_eq!(next(&told), Event::Open);
         say(&speak, 3);
         dictation.stop(id);
@@ -714,20 +847,22 @@ mod tests {
 
         // Still no way out, and then there is one.
         let (tell, told) = telling();
-        assert!(dictation.again(id + 1, echo, |_| true).is_none());
-        let second = dictation.again(id, || Ok(Cut(Vec::new())), tell).unwrap();
+        assert!(dictation.again(id + 1, echo, None, |_| true).is_none());
+        let second = dictation
+            .again(id, || Ok(Cut(Vec::new())), None, tell)
+            .unwrap();
         assert_eq!(next(&told), failed(second));
         let (tell, told) = telling();
         let third = dictation
-            .again(second, || Err::<Echo, _>(Trouble::NotHere), tell)
+            .again(second, || Err::<Echo, _>(Trouble::NotHere), None, tell)
             .unwrap();
         assert!(matches!(next(&told), Event::Over { again: Some(id), .. } if id == third));
         let (tell, told) = telling();
-        dictation.again(third, echo, tell).unwrap();
+        dictation.again(third, echo, None, tell).unwrap();
         assert_eq!(next(&told), said("word word word"));
         assert!(matches!(next(&told), Event::Words { .. }));
         assert_eq!(next(&told), over(None));
-        assert!(dictation.again(third, echo, |_| true).is_none());
+        assert!(dictation.again(third, echo, None, |_| true).is_none());
     }
 
     #[test]
@@ -735,7 +870,7 @@ mod tests {
         let fail = |dictation: &Dictation| {
             let (speak, mic) = Microphone::scripted();
             let (tell, told) = telling();
-            let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+            let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), None, tell);
             assert_eq!(next(&told), Event::Open);
             say(&speak, 3);
             dictation.stop(id);
@@ -745,13 +880,146 @@ mod tests {
         let dictation = Dictation::default();
         let id = fail(&dictation);
         dictation.drop_it(id);
-        assert!(dictation.again(id, echo, |_| true).is_none());
+        assert!(dictation.again(id, echo, None, |_| true).is_none());
         let id = fail(&dictation);
         dictation.drop_any();
-        assert!(dictation.again(id, echo, |_| true).is_none());
+        assert!(dictation.again(id, echo, None, |_| true).is_none());
         let id = fail(&dictation);
         fail(&dictation);
-        assert!(dictation.again(id, echo, |_| true).is_none());
+        assert!(dictation.again(id, echo, None, |_| true).is_none());
+    }
+
+    /// Speak three tenths of a second, stop, and have that tidied up by `tidy`. What is told after the
+    /// last words.
+    fn tidied(
+        dictation: &Dictation,
+        tidy: impl FnOnce(String, Waiting) + Send + 'static,
+    ) -> (u64, Receiver<Event>) {
+        let (speak, mic) = Microphone::scripted();
+        let (tell, told) = telling();
+        let id = dictation.begin(|| Ok(mic), echo, Some(Box::new(tidy)), tell);
+        assert_eq!(next(&told), Event::Open);
+        say(&speak, 3);
+        assert_eq!(next(&told), said("word word word"));
+        dictation.stop(id);
+        assert!(matches!(next(&told), Event::Words { done, .. } if done == ["word word word."]));
+        (id, told)
+    }
+
+    /// `ask` on a thread that waits for it.
+    fn now<T>(ask: impl std::future::Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(ask)
+    }
+
+    #[test]
+    fn a_clean_text_comes_after_the_last_words() {
+        let dictation = Dictation::default();
+        let (id, told) = tidied(&dictation, |said, mut waiting| {
+            assert!(now(waiting.show(Some("OpenAI"))));
+            std::thread::sleep(LOOK * 3);
+            waiting.done(Ok(said.replace("word word", "Words,")));
+        });
+        let sent_to = Some("OpenAI");
+        assert_eq!(next(&told), Event::Tidying { sent_to });
+        dictation.tidy(id);
+        let text = "Words, word.".into();
+        assert_eq!(next(&told), Event::Tidied { text });
+        assert_eq!(next(&told), over(None));
+
+        // One that can't says why, and one with nothing to do says nothing.
+        let (_, told) = tidied(&dictation, |_, waiting| {
+            waiting.done(Err("too tired".into()))
+        });
+        assert_eq!(next(&told), over(Some("too tired")));
+        let (_, told) = tidied(&dictation, |_, _| {});
+        assert_eq!(next(&told), over(None));
+    }
+
+    /// The words go nowhere unless the page shows who reads them. One that doesn't know the question, or whose
+    /// user has gone on, never says that it does.
+    #[test]
+    fn nobody_reads_the_words_before_the_page_shows_who() {
+        let dictation = Dictation::default();
+        let asks = || {
+            let (sends, sent) = mpsc::channel();
+            let (go, wait) = mpsc::channel();
+            let (id, told) = tidied(&dictation, move |_, mut waiting| {
+                wait.recv().unwrap();
+                sends.send(now(waiting.show(Some("OpenAI")))).unwrap();
+            });
+            // Too early is no answer.
+            dictation.tidy(id);
+            go.send(()).unwrap();
+            assert!(matches!(next(&told), Event::Tidying { .. }));
+            (id, told, sent)
+        };
+        let (_, told, sent) = asks();
+        assert_eq!(next(&told), over(None));
+        assert!(!sent.recv().unwrap());
+        let (id, told, sent) = asks();
+        dictation.drop_it(id);
+        assert_eq!(next(&told), over(None));
+        assert!(!sent.recv().unwrap());
+        dictation.tidy(id);
+        assert!(!dictation.is_on());
+    }
+
+    /// The last passage may have been cut off: a clean text of the ones before it would take it away.
+    #[test]
+    fn what_broke_off_stays_as_it_was_spoken() {
+        let (speak, mic) = Microphone::scripted();
+        let (tell, told) = telling();
+        let tidy: Tidy = Box::new(|_, waiting| waiting.done(Ok("Never.".into())));
+        Dictation::default().begin(|| Ok(mic), echo, Some(tidy), tell);
+        assert_eq!(next(&told), Event::Open);
+        say(&speak, 2);
+        assert_eq!(next(&told), said("word word"));
+        speak.send(Sound::Lost).unwrap();
+        assert!(matches!(next(&told), Event::Words { .. }));
+        assert_eq!(next(&told), over(Some("The microphone is gone.")));
+    }
+
+    #[test]
+    fn nobody_waits_for_a_clean_text_once_the_user_goes_on() {
+        gone_while_it_tidies(false);
+    }
+
+    #[test]
+    fn nor_once_its_page_is_gone() {
+        gone_while_it_tidies(true);
+    }
+
+    fn gone_while_it_tidies(leaves: bool) {
+        let (speak, mic) = Microphone::scripted();
+        let (tell, told) = telling();
+        let (give, wait) = mpsc::channel::<()>();
+        let dictation = Dictation::default();
+        let tidy: Tidy = Box::new(move |_, mut waiting| {
+            assert!(now(waiting.show(None)));
+            // Heard at once by one that is still at work.
+            now(waiting.gone());
+            give.send(()).unwrap();
+            waiting.done(Ok("Too late.".into()));
+        });
+        let id = dictation.begin(|| Ok(mic), echo, Some(tidy), tell);
+        assert_eq!(next(&told), Event::Open);
+        say(&speak, 1);
+        assert_eq!(next(&told), said("word"));
+        dictation.stop(id);
+        assert!(matches!(next(&told), Event::Words { .. }));
+        assert_eq!(next(&told), Event::Tidying { sent_to: None });
+        dictation.tidy(id);
+        assert!(wait.recv_timeout(LOOK * 3).is_err());
+        assert!(dictation.is_on());
+        if leaves {
+            assert!(!dictation.leave(id), "there are no words to come");
+            assert!(!dictation.was_left(id));
+        } else {
+            dictation.drop_it(id);
+        }
+        assert_eq!(next(&told), over(None));
+        wait.recv().unwrap();
+        assert!(told.recv().is_err());
     }
 
     /// Unplugged in the middle: what was said before it is still told.
@@ -759,7 +1027,7 @@ mod tests {
     fn a_microphone_that_goes_away_leaves_the_words() {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
-        Dictation::default().begin(|| Ok(mic), echo, tell);
+        Dictation::default().begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         say(&speak, 2);
         assert_eq!(next(&told), said("word word"));
@@ -772,7 +1040,7 @@ mod tests {
     fn a_minute_without_a_word_ends_it_and_so_does_a_page_that_is_gone() {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
-        Dictation::default().begin(|| Ok(mic), echo, tell);
+        Dictation::default().begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         speak.send(Sound::Piece(vec![3; QUIET])).unwrap();
         assert!(matches!(next(&told), Event::Words { .. }));
@@ -782,7 +1050,7 @@ mod tests {
 
         let (_speak, mic) = Microphone::scripted();
         let dictation = Dictation::default();
-        dictation.begin(|| Ok(mic), echo, |_| false);
+        dictation.begin(|| Ok(mic), echo, None, |_| false);
         for _ in 0..100 {
             if !dictation.is_on() {
                 return;
@@ -798,7 +1066,7 @@ mod tests {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
-        let id = dictation.begin(|| Ok(mic), echo, tell);
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         say(&speak, 2);
         assert_eq!(next(&told), said("word word"));
@@ -813,14 +1081,14 @@ mod tests {
         // Nor is there anything to come of one that nobody wants, whether its thread has seen that or not.
         let (_speak, mic) = Microphone::scripted();
         let (tell, _told) = telling();
-        let id = dictation.begin(|| Ok(mic), echo, tell);
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
         dictation.drop_it(id);
         assert!(!dictation.leave(id));
         assert!(!dictation.was_left(id));
 
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
-        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), None, tell);
         assert!(!dictation.was_left(id));
         assert_eq!(next(&told), Event::Open);
         say(&speak, 3);
@@ -829,7 +1097,7 @@ mod tests {
         // Its page may still be there to try that again.
         assert!(!dictation.leave(id));
         assert!(!dictation.was_left(id));
-        assert!(dictation.again(id, echo, |_| true).is_some());
+        assert!(dictation.again(id, echo, None, |_| true).is_some());
     }
 
     #[test]
@@ -837,7 +1105,7 @@ mod tests {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let dictation = Dictation::default();
-        let id = dictation.begin(|| Ok(mic), echo, tell);
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
         assert_eq!(next(&told), Event::Open);
         for _ in 0..5 {
             speak.send(Sound::Piece(vec![0; NOTHING / 2])).unwrap();

@@ -1895,6 +1895,13 @@ reached the screen, and never from a row PM could not build (no key, not turned 
 person is, too long for the model's window, remembered as down), which is passed over and said, not
 sent to. So a list of any length bills at most the one attempt that was sent.
 
+Tidying up what the person dictated, which is off until they turn it on, is one request too: to the first model of
+their Background list that can answer, with no walk and no second attempt (`FirstAsked::ask`; `tidied` in
+`commands/voice.rs`). It holds the words they spoke into that box and nothing else of PM's, and it is made only once
+the page has said that its sign names who reads them (`Dictation::tidy`): no answer within two seconds, a box the
+person has left for another place in PM or a word they typed since, and nothing is sent. The answer is untrusted: PM takes it only when it
+still says what they did (`speech::tidy::kept`), and what they said stays one press away.
+
 Where the person lets PM decide when to search the web, a chat message makes one request of its own
 before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
 would ask first, with no walk, no fallback after a failure and nothing remembered about how it went.
@@ -2322,6 +2329,9 @@ yes) changes this entry on purpose, in the same pull request.
 - **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
   presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **A model rewrites what was said only when the person turned that on**, on each computer anew, and only what goes
+  into a text box. The words are in the box first, as they were spoken; the sign names whoever reads them for it
+  before they are sent, the tidy text takes their place, and one press brings them back (`speech/tidy.rs`, I-41).
 - **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
   tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
   (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
@@ -2347,7 +2357,7 @@ yes) changes this entry on purpose, in the same pull request.
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `speech/line.rs`,
+**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/tidy.rs`, `speech/cloud.rs`, `speech/line.rs`,
 `openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.

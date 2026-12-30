@@ -27,6 +27,7 @@ pub mod recorder;
 mod resample;
 pub mod system_sound;
 mod tape;
+pub mod tidy;
 pub mod trial;
 
 use std::collections::BTreeSet;
@@ -133,6 +134,8 @@ struct Settings {
     /// Who does the work ([`By`]), and OpenRouter's model for it.
     by: Option<String>,
     cloud_model: Option<String>,
+    /// Whether PM's Background model tidies up what was said into a text box ([`tidy`]).
+    tidy: bool,
 }
 
 /// What the engine is busy with that isn't listening. One at a time.
@@ -221,6 +224,8 @@ pub struct Status {
     by: By,
     /// OpenRouter's id for the chosen one, whether or not OpenRouter does the work now.
     cloud_model: Option<String>,
+    /// Whether what is said into a text box is tidied up.
+    tidy: bool,
     /// The chosen model and the engine are both here. An engine that an update of PM left behind counts: it
     /// is brought up to date the next time it is used.
     ready: bool,
@@ -365,6 +370,15 @@ impl Speech {
         self.change_settings(|s| s.cloud_model = Some(id.into()))
     }
 
+    /// Whether what is said into a text box is tidied up. Not unless the user asked for it.
+    pub fn tidies(&self) -> bool {
+        self.settings().tidy
+    }
+
+    pub fn choose_tidy(&self, on: bool) -> Result<(), Trouble> {
+        self.change_settings(|s| s.tidy = on)
+    }
+
     /// The chosen language as companies name it, in two or three letters, or `None` for whichever they hear.
     /// Norwegian is `no` to them: not each of them knows its two written forms apart.
     pub fn cloud_language(&self) -> Option<String> {
@@ -394,6 +408,7 @@ impl Speech {
             language: self.language(model),
             by: self.by(),
             cloud_model: self.cloud_model(),
+            tidy: self.tidies(),
             ready: self.is_here(model),
             job: job.map(|job| JobView {
                 kind: job.kind,

@@ -338,6 +338,7 @@ fn by_hand_spoken_into_a_microphone_becomes_words() {
     let id = dictation.begin(
         super::microphone::Microphone::open,
         move || listener.listen(),
+        None,
         move |event| tell.send((began.elapsed(), event)).is_ok(),
     );
     let mut words = Vec::new();

@@ -487,6 +487,11 @@ release remain the open post-v1 work.
   its messages look like and how long a passage may last, and nothing else about when they are sent. ElevenLabs
   answers no chat, so its key is kept from Settings → Voice (`commands/voice.rs`) and
   `CloudProvider::ElevenLabs` is in no list of models.
+  **Tidying up, when the user turned it on:** once the last words are in the box, the Background model is asked
+  once for a clean text of them (`speech/tidy.rs` has what it is asked and which answers PM takes, `tidier` in
+  `commands/voice.rs` sends it), and that takes their place. Rust says who would read them (`Event::Tidying`) and
+  asks only after the page has answered that it shows that (`tidy_dictation`, a mod's page with `voice.stop` and
+  `tidy`). It does it with the words it heard itself, so a mod's page can't have a text of its own rewritten that way.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

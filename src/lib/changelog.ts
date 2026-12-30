@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.361.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can tidy up what you say: it takes out the “um”s, mends broken sentences and puts in the punctuation. Turn it on in Settings › Voice. Your Background model does it, and the setting says when that one is in the cloud.",
+      "Your own words are one press away, with “Back to what I said” or Ctrl+Z (⌘Z).",
+    ],
+  },
+  {
     version: "3.360.0-alpha",
     date: "2026-12-30",
     highlights: [

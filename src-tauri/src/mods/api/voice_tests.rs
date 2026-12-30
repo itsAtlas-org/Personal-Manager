@@ -72,11 +72,24 @@ async fn starting_and_stopping_are_left_to_pms_page() {
     );
     assert_eq!(
         page(asked("voice.stop", json!({"id": 7})).await),
-        (PageAction::VoiceStop, json!({"id": 7, "drop": false}))
+        (
+            PageAction::VoiceStop,
+            json!({"id": 7, "drop": false, "tidy": false})
+        )
     );
     assert_eq!(
         page(asked("voice.stop", json!({"id": 7, "drop": true})).await),
-        (PageAction::VoiceStop, json!({"id": 7, "drop": true}))
+        (
+            PageAction::VoiceStop,
+            json!({"id": 7, "drop": true, "tidy": false})
+        )
+    );
+    assert_eq!(
+        page(asked("voice.stop", json!({"id": 7, "tidy": true})).await),
+        (
+            PageAction::VoiceStop,
+            json!({"id": 7, "drop": false, "tidy": true})
+        )
     );
     for (name, args) in [
         ("voice.start", json!({"again": -1})),

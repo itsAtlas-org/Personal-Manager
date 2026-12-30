@@ -56,6 +56,15 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 export class Writer {
   /** The passage that may still change, as it stands left of the cursor. */
   private tail = "";
+  /** All that went in, which ends with it. */
+  private all = "";
+  /** The same as it was spoken, once a clean text has its place. */
+  private spoken: string | null = null;
+  /** All that stood in the box right after that. */
+  private then = "";
+  /** Where it begins, in a typed box, and what stands before the first word. */
+  private readonly from: number;
+  private readonly first: string;
   /** What goes before the next word: a space, and a full stop held back. */
   private lead: string;
   private readonly isLine: boolean;
@@ -64,14 +73,17 @@ export class Writer {
 
   constructor(readonly field: Field) {
     this.isLine = isInput(field);
+    this.from = 0;
     if (isTyped(field)) {
       const at = field.selectionStart ?? field.value.length;
+      this.from = at;
       const end = field.selectionEnd ?? at;
       // The cursor away and back, so undo takes the spoken words and leaves what was typed before them.
       field.setSelectionRange(0, 0);
       field.setSelectionRange(at, end);
     }
-    this.lead = asksForSpace(this.before()) ? " " : "";
+    this.first = asksForSpace(this.before()) ? " " : "";
+    this.lead = this.first;
   }
 
   /** `done` won't change any more, `text` may. False when the words couldn't go in. */
@@ -85,14 +97,115 @@ export class Writer {
       this.lead = `${held} `;
     }
     const tail = saying && this.lead + this.hold(saying)[0];
-    if (!this.replace(settled + tail)) return false;
+    if (!this.replace(this.tail, settled + tail)) return false;
+    this.all = this.all.slice(0, this.all.length - this.tail.length) + settled + tail;
     this.tail = tail;
     return true;
   }
 
+  /** Puts a clean text in the place of all that was said. False when that isn't there any more, or was clean
+   *  already. */
+  tidy(text: string): boolean {
+    const clean = this.first + this.hold(oneLine(text))[0];
+    if (!this.wrote || clean === this.all || !this.fits(clean)) return false;
+    if (!this.replace(this.all, clean)) return false;
+    this.spoken = this.all;
+    this.all = clean;
+    this.tail = "";
+    this.then = this.text();
+    return true;
+  }
+
+  /** What was said, before a clean text took its place. */
+  get asSpoken(): string {
+    return (this.spoken ?? this.all).trim();
+  }
+
+  /** Whether the box's own undo has brought back what was said. */
+  get isUndone(): boolean {
+    const { spoken, all } = this;
+    if (spoken === null || this.places(spoken).length === 0) return false;
+    // The clean text may be a piece of the other.
+    return spoken.includes(all) || this.places(all).length === 0;
+  }
+
+  /** Nothing in the box has changed since the clean text went in. */
+  get isLatest(): boolean {
+    return this.spoken !== null && this.text() === this.then;
+  }
+
+  /** Puts back what was said, wherever the user is in the box by now, and leaves them there. False when the
+   *  clean text isn't there any more as it was, or stands there twice. */
+  untidy(): boolean {
+    const { field, spoken, all } = this;
+    const at = spoken !== null && this.fits(spoken) ? this.place() : null;
+    if (spoken === null || !at) return false;
+    const moved = (offset: number) => {
+      if (offset <= at.from) return offset;
+      return offset >= at.from + all.length ? offset + spoken.length - all.length : null;
+    };
+    if (isTyped(field)) {
+      const { selectionStart: start, selectionEnd: end } = field;
+      field.setSelectionRange(at.from, at.from + all.length);
+      this.insert(spoken);
+      const [from, to] = [moved(start ?? 0), moved(end ?? 0)];
+      if (from !== null && to !== null) field.setSelectionRange(from, to);
+    } else if (at.node) {
+      const selection = field.ownerDocument.getSelection();
+      const cursor = this.cursor();
+      const here = cursor?.node === at.node;
+      const to = cursor && here ? moved(cursor.offset) : (cursor?.offset ?? null);
+      const node = cursor?.node ?? at.node;
+      const length = node.length + (here ? spoken.length - all.length : 0);
+      selection?.setBaseAndExtent(at.node, at.from, at.node, at.from + all.length);
+      this.insert(spoken);
+      // Where the editor has kept that text as one.
+      if (to !== null && node.isConnected && node.length === length) selection?.collapse(node, to);
+    }
+    this.all = spoken;
+    this.spoken = null;
+    return true;
+  }
+
+  /** Whether `next` has room in place of what was said. A box cuts off what is too long for it. */
+  private fits(next: string): boolean {
+    if (!isTyped(this.field) || this.field.maxLength < 0) return true;
+    return this.field.value.length - this.all.length + next.length <= this.field.maxLength;
+  }
+
+  /** Everywhere `all` stands. */
+  private places(all: string): { node: Text | null; from: number }[] {
+    const { field } = this;
+    const found: { node: Text | null; from: number }[] = [];
+    if (!all) return found;
+    const look = (text: string, node: Text | null) => {
+      for (let from = text.indexOf(all); from >= 0; from = text.indexOf(all, from + 1)) {
+        found.push({ node, from });
+      }
+    };
+    if (isTyped(field)) look(field.value, null);
+    else {
+      const texts = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode())
+        look(plain((texts.currentNode as Text).data), texts.currentNode as Text);
+    }
+    return found;
+  }
+
+  /** Where the text that was put in last stands: where that was, right before the cursor, or the only place. */
+  private place(): { node: Text | null; from: number } | null {
+    const all = this.places(this.all);
+    const cursor = isTyped(this.field) ? null : this.cursor();
+    const from = cursor ? cursor.offset - this.all.length : this.from;
+    const mine = all.find((at) => at.node === (cursor?.node ?? null) && at.from === from);
+    return mine ?? (all.length === 1 ? all[0] : null);
+  }
+
   /** The words are over: a space, when they went in right before a word. */
   end(): void {
-    if (this.wrote && /^[\p{L}\p{N}]/u.test(this.after())) this.insert(" ");
+    // The user may have put the cursor somewhere else since.
+    const behind = this.wrote && this.before().endsWith(this.all);
+    if (behind && /^[\p{L}\p{N}]/u.test(this.after())) this.insert(" ");
   }
 
   /** In a box of one line (a title, a search) a full stop at the end is left out until more follows. */
@@ -100,16 +213,16 @@ export class Writer {
     return this.isLine && /[^.]\.$/.test(passage) ? [passage.slice(0, -1), "."] : [passage, ""];
   }
 
-  /** Puts `next` where the tail is, leaving alone what they begin with alike. */
-  private replace(next: string): boolean {
-    if (next === this.tail) return true;
+  /** Puts `next` where `now` stands left of the cursor, leaving alone what they begin with alike. */
+  private replace(now: string, next: string): boolean {
+    if (next === now) return true;
     // The first words take the place of a selection, as typing does.
-    if (this.wrote && !this.before().endsWith(this.tail)) return false;
+    if (this.wrote && !this.before().endsWith(now)) return false;
     let same = 0;
-    while (same < next.length && next[same] === this.tail[same]) same++;
+    while (same < next.length && next[same] === now[same]) same++;
     // Never through the middle of a character that takes two.
     if (/[\ud800-\udbff]/.test(next[same - 1] ?? "")) same--;
-    const back = this.tail.length - same;
+    const back = now.length - same;
     if (back > 0 && !this.select(back)) return false;
     this.wrote = true;
     this.insert(next.slice(same));
@@ -142,6 +255,10 @@ export class Writer {
       .getSelection()
       ?.setBaseAndExtent(at.node, at.offset - back, at.node, at.offset);
     return true;
+  }
+
+  private text(): string {
+    return isTyped(this.field) ? this.field.value : plain(this.field.textContent ?? "");
   }
 
   private before(): string {

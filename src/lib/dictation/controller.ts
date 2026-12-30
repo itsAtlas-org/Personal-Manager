@@ -4,13 +4,20 @@
 // Voice input of PM's own windows (#1268): the kit's dictation, asking Rust by PM's commands.
 
 import { Dictation } from "../../kit/dictation/controller";
-import { dropDictation, retryDictation, startDictation, stopDictation } from "../ipc";
+import {
+  dropDictation,
+  retryDictation,
+  startDictation,
+  stopDictation,
+  tidyDictation,
+} from "../ipc";
 
 export const dictation = new Dictation({
   start: (on) => startDictation(on),
   retry: (id, on) => retryDictation(id, on),
   stop: (id) => stopDictation(id),
   drop: (id) => dropDictation(id),
+  tidy: (id) => tidyDictation(id),
 });
 
 // ---- The way to Settings › Voice, from a window that has Settings ------------------------------

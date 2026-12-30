@@ -12,7 +12,13 @@
 // the frame goes while a company is still writing down what was said, the words come to PM's own page.
 
 import { dictation } from "../../lib/dictation/controller";
-import { dropDictation, leaveDictation, startModDictation, stopDictation } from "../../lib/ipc";
+import {
+  dropDictation,
+  leaveDictation,
+  startModDictation,
+  stopDictation,
+  tidyDictation,
+} from "../../lib/ipc";
 import type { DictationBegun } from "../../lib/types";
 import type { Late } from "../../kit/dictation/controller";
 import { PageRefusal } from "./modBridge";
@@ -27,6 +33,8 @@ interface Last {
   live: boolean;
   late: Late;
   ended: boolean;
+  /** All words are in the box, and a model is asked for a clean text of them. */
+  tidying?: boolean;
   /** Whether its last words come to PM's own page, once that was asked. */
   handed?: Promise<boolean>;
 }
@@ -88,9 +96,9 @@ export class FrameVoice {
   private end(): void {
     if (!this.last || this.last.ended) return;
     this.last.ended = true;
-    const { id, live } = this.last;
+    const { id, live, tidying } = this.last;
     // Without live words, all that was said is still to come.
-    void (live ? dropDictation(id) : stopDictation(id)).catch(() => {});
+    void (live || tidying ? dropDictation(id) : stopDictation(id)).catch(() => {});
   }
 
   /** The frame is about to go, and nobody sees what still comes into it. It may come back into view all the
@@ -124,12 +132,14 @@ export class FrameVoice {
   }
 
   stop(args: unknown): null {
-    const { id, drop } = (args ?? {}) as { id?: unknown; drop?: unknown };
+    const { id, drop, tidy } = (args ?? {}) as { id?: unknown; drop?: unknown; tidy?: unknown };
     if (!isNumber(id) || !this.own.has(id)) {
       throw new PageRefusal("badArgs", "PM isn't listening for this mod by that number.");
     }
     // It may have ended by itself in the meantime.
-    void (drop === true ? dropDictation(id) : stopDictation(id)).catch(() => {});
+    if (tidy === true && this.last?.id === id) this.last.tidying = true;
+    const tell = drop === true ? dropDictation : tidy === true ? tidyDictation : stopDictation;
+    void tell(id).catch(() => {});
     return null;
   }
 }
