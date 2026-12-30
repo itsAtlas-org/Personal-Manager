@@ -16,6 +16,8 @@
 //! map's four (`map.status`, `map.tile`, `ui.openMapData`, and the event `map.changed`), and API 1.3 the
 //! four of the people on it (`people.places`, `people.done`, `ui.openPerson`, and the event
 //! `people.changed`), and API 1.4 the event that says which of their places to show (`map.showPlace`).
+//! API 1.6 adds the person's own pick of their calendar's repeating events (`ui.pickCalendarEvents`, and the
+//! event `calendar.picked`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -130,7 +132,7 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
-/// 1.4 one event more, experimental too.
+/// 1.4 one event more, and 1.6 a call and an event for a pick from the calendar, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -266,6 +268,16 @@ pub const ROWS: &[Row] = &[
             Family::General,
         ),
     ),
+    // PM shows its own list of a calendar's repeating events, and the mod is told of the ticked ones only.
+    since(
+        (1, 6),
+        experimental_call(
+            "ui.pickCalendarEvents",
+            "calendar.pick",
+            Class::Read,
+            Family::General,
+        ),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -303,6 +315,11 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 4),
         experimental_event("map.showPlace", Some("people.places"), Class::Read),
+    ),
+    // The repeating events the person ticked, to the frame that asked for the list.
+    since(
+        (1, 6),
+        experimental_event("calendar.picked", Some("calendar.pick"), Class::Read),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -540,8 +557,8 @@ mod tests {
     }
 
     /// The only experimental rows the live table may ever carry are PR B's four calls, PR C3's two
-    /// calls and one event, the map's three calls and one event, and the three calls and two events of the
-    /// people on it, each under the family its limits are written for; every other row is
+    /// calls and one event, the map's three calls and one event, the three calls and two events of the
+    /// people on it, and the call and the event of a pick from the calendar, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -564,14 +581,17 @@ mod tests {
                         (Family::General, Kind::Call)
                     }
                     "people.changed" | "map.showPlace" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the sixteen"),
+                    "ui.pickCalendarEvents" => (Family::General, Kind::Call),
+                    "calendar.picked" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the eighteen"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4; the others were there from the first.
+                // 1.4, the pick from the calendar with 1.6; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("map.showPlace", _) => (1, 4),
                     (_, Some("map.tiles")) => (1, 2),
                     (_, Some("people.places")) => (1, 3),
+                    (_, Some("calendar.pick")) => (1, 6),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -586,7 +606,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these sixteen, in table order (the Developer tab lists them so).
+        // Exactly these eighteen, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -602,10 +622,12 @@ mod tests {
                 "people.places",
                 "people.done",
                 "ui.openPerson",
+                "ui.pickCalendarEvents",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
-                "map.showPlace"
+                "map.showPlace",
+                "calendar.picked"
             ]
         );
     }

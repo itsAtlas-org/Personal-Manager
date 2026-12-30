@@ -691,6 +691,45 @@ pub async fn mod_show_place(
     .map_err(|e| Error::Other(e.to_string()))
 }
 
+/// The repeating events of a calendar PM keeps, for PM's own list to tick from (`ui.pickCalendarEvents`).
+/// Async and off the runtime: it reads some years of the calendar.
+#[tauri::command]
+pub async fn mod_repeating_events(
+    webview: Webview,
+    calendar_id: String,
+) -> Result<Vec<crate::calendar_repeats::RepeatingEvent>> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<crate::AppState>();
+        let conn = state.conn()?;
+        let zone = crate::commands::resolve_zone(&conn);
+        let today = crate::clock::today_in_at(zone, chrono::Utc::now());
+        crate::calendar_repeats::repeating(&conn, &calendar_id, zone, today)
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+}
+
+/// The person ticked `ids` in that list and pressed the button: hand them to `session`'s frame, which asked
+/// for the list (`calendar.picked`). Answers whether it was told, so that the list can say when the mod
+/// wasn't there any more; it says nothing of why.
+#[tauri::command]
+pub async fn mod_hand_events(
+    webview: Webview,
+    session: String,
+    calendar_id: String,
+    ids: Vec<String>,
+) -> Result<bool> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        api::hand_events(&app, &session, &calendar_id, &ids).sent > 0
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
 /// End a frame's session (its frame unmounted, or navigated). Ending an ended one is fine.
 #[tauri::command]
 pub fn mod_frame_close(

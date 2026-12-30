@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.310.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can ask you for repeating events from your calendar. PM shows its own list: you pick the calendar and tick the events, yearly ones too, and the mod gets only those: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.",
+      "The new Finances mod uses it to bring in the subscriptions you already have in a calendar.",
+    ],
+  },
+  {
     version: "3.293.0-alpha",
     date: "2026-12-29",
     highlights: [

@@ -29,9 +29,9 @@ const callRows = new Map<string, string>(
   ).map((m) => [m[1], m[2]]),
 );
 const eventRows = new Map<string, string | null>(
-  Array.from(tableBody.matchAll(/\bevent\(\s*"([\w.]+)",\s*(?:Some\("([\w.]+)"\)|None)/g)).map(
-    (m) => [m[1], m[2] ?? null],
-  ),
+  Array.from(
+    tableBody.matchAll(/\b(?:experimental_)?event\(\s*"([\w.]+)",\s*(?:Some\("([\w.]+)"\)|None)/g),
+  ).map((m) => [m[1], m[2] ?? null]),
 );
 
 // ---- what the page's source names -----------------------------------------------------------------
@@ -63,14 +63,18 @@ const namedEvents = named(eventRows.keys());
 
 // ---- what the page does ---------------------------------------------------------------------------
 
-/** Every call of a run through the page: it opens on a subscription, which is stopped. */
+/** Every call of a run through the page: it opens on a subscription, which is stopped, and an event is
+ *  brought in from a calendar. */
 let run: MemoryPm;
 
 beforeAll(async () => {
   document.body.innerHTML = '<div id="root"></div>';
   run = await memoryPm({
     seed: { subscriptions: { v: 1, items: [sub()] } },
-    answers: { "theme.get": { vars: {}, mode: "dark" } },
+    answers: {
+      "theme.get": { vars: {}, mode: "dark" },
+      "ui.pickCalendarEvents": { opened: true },
+    },
   });
   await act(async () => {
     await boot({ doc: document, win: window, connect: async () => run.host });
@@ -78,6 +82,13 @@ beforeAll(async () => {
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Mark Example Music as stopped" }));
+    await run.quiet();
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Bring in from a calendar" }));
+    run.emit("calendar.picked", {
+      events: [{ uid: null, title: "Example Film", next: "2027-05-09", repeat: null }],
+    });
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -93,13 +104,19 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these four", () => {
-    expect(namedCalls).toEqual(["calendar.overlay.set", "storage.get", "storage.set", "theme.get"]);
+  it("the calls the source names are the calls a run makes, and these five", () => {
+    expect(namedCalls).toEqual([
+      "calendar.overlay.set",
+      "storage.get",
+      "storage.set",
+      "theme.get",
+      "ui.pickCalendarEvents",
+    ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
 
-  it("the events the source names are PM's word before it takes the page down, and a new theme", () => {
-    expect(namedEvents).toEqual(["lifecycle.suspend", "theme.changed"]);
+  it("the events the source names are what was picked, PM's word before it takes the page down, and a new theme", () => {
+    expect(namedEvents).toEqual(["calendar.picked", "lifecycle.suspend", "theme.changed"]);
     // PM waits for the last save only when the manifest says that the page answers.
     expect(manifest.answersSuspend).toBe(true);
   });
@@ -125,7 +142,10 @@ describe("what the page does is covered by what the manifest asks for", () => {
 
 it("the storage keys are the ones the page reads and writes, and are kept", () => {
   const keys = manifest.data.keys;
-  expect(keys).toEqual([{ key: "subscriptions", class: "content" }]);
+  expect(keys).toEqual([
+    { key: "subscriptions", class: "content" },
+    { key: "waiting", class: "content" },
+  ]);
   expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key));
   expect(given("storage.set", "key")).toEqual(keys.map((k) => k.key));
 });

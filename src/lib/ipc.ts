@@ -65,6 +65,7 @@ import type {
   NoteSaved,
   Reloaded,
   Repaired,
+  RepeatingEvent,
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
@@ -3494,6 +3495,15 @@ export const modThemeChanged = (session: string, theme: unknown) =>
  *  if its mod may know where people are, and answers nothing either way. */
 export const modShowPlace = (session: string, place: PlaceKeys) =>
   invoke<void>("mod_show_place", { session, place });
+
+/** The repeating events of a calendar PM keeps, for PM's own list to tick from (PickEventsWindow.tsx). */
+export const modRepeatingEvents = (calendarId: string) =>
+  invoke<RepeatingEvent[]>("mod_repeating_events", { calendarId });
+
+/** Hand the events of that list by those ids to `session`'s frame, which asked for it (`calendar.picked`).
+ *  False when the frame wasn't told: it is gone, or its mod is off by now. */
+export const modHandEvents = (session: string, calendarId: string, ids: string[]) =>
+  invoke<boolean>("mod_hand_events", { session, calendarId, ids });
 
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */

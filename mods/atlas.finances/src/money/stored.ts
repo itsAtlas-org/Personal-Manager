@@ -58,7 +58,10 @@ function readOne(raw: unknown): Subscription | null {
   const { id, stopped } = raw;
   if (typeof id !== "string" || !/^[a-z0-9-]{1,64}$/.test(id)) return null;
   if (stopped !== null && !isDay(stopped)) return null;
-  return { id, ...draft, stopped };
+  // Finances 1.0 had no `source`.
+  const source = raw.source ?? null;
+  if (source !== null && (typeof source !== "string" || source === "")) return null;
+  return { id, ...draft, stopped, source };
 }
 
 export function readSubscriptions(raw: unknown): Read<readonly Subscription[]> {

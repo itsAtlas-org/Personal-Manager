@@ -104,6 +104,9 @@ mod overlay_calls;
 mod overlay_tests;
 pub mod people_mark;
 pub mod permissions;
+mod pick_calls;
+#[cfg(test)]
+mod pick_tests;
 mod place_calls;
 #[cfg(test)]
 mod place_tests;
@@ -139,6 +142,7 @@ use tauri::{AppHandle, Manager};
 
 pub use error::{Code, ModError};
 pub use limits::Calls;
+pub use pick_calls::hand_events;
 pub use place_calls::show_place;
 
 #[cfg(test)]
@@ -395,11 +399,15 @@ pub enum PageAction {
     /// mod isn't told whether they are still there.
     #[serde(rename = "ui.openPerson")]
     UiOpenPerson,
+    /// PM's own list of the repeating events of a calendar, where the person ticks the ones the mod gets
+    /// (`ui.pickCalendarEvents`). The page answers at once; what was ticked comes as `calendar.picked`.
+    #[serde(rename = "ui.pickCalendarEvents")]
+    UiPickCalendarEvents,
 }
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 7] = [
+    pub const ALL: [PageAction; 8] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -407,6 +415,7 @@ impl PageAction {
         Self::UiOpenTaskEditor,
         Self::UiOpenMapData,
         Self::UiOpenPerson,
+        Self::UiPickCalendarEvents,
     ];
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -419,6 +428,7 @@ impl PageAction {
             Self::UiOpenTaskEditor => "ui.openTaskEditor",
             Self::UiOpenMapData => "ui.openMapData",
             Self::UiOpenPerson => "ui.openPerson",
+            Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
         }
     }
 }

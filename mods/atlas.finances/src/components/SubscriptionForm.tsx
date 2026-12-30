@@ -8,12 +8,13 @@ import { Button, DateField, Dialog, Input, Select } from "../../../../src/kit";
 import { amountText, currencies, currencyText, readAmount } from "../money/amount";
 import { nextCharge } from "../money/recur";
 import { CANCEL_MOST, NAME_MOST, NOTE_MOST } from "../money/stored";
-import type { Day, Subscription, SubscriptionDraft } from "../money/types";
+import type { Day, Subscription, SubscriptionDraft, Waiting } from "../money/types";
 import { RHYTHMS, rhythmKey, rhythmText, type Rhythm } from "./words";
 
 const WRONG = {
   name: "Give it a name.",
   amount: "Type an amount, such as 9.99.",
+  rhythm: "Choose how often.",
   from: "Type a date, such as 14-02-2027.",
   cancel: `Type a number of days from 0 to ${CANCEL_MOST}, or leave it empty.`,
 } as const;
@@ -21,6 +22,7 @@ type Fault = keyof typeof WRONG;
 
 export function SubscriptionForm({
   sub,
+  waiting,
   today,
   currency: startCurrency,
   onSave,
@@ -28,18 +30,25 @@ export function SubscriptionForm({
 }: {
   /** The one being changed, or null for a new one. */
   sub: Subscription | null;
+  /** What a new one starts from: an event that was brought in from a calendar. */
+  waiting?: Waiting;
   today: Day;
   /** The currency a new one starts with. */
   currency: string;
   onSave: (draft: SubscriptionDraft) => void;
   onClose: () => void;
 }) {
-  const [shown] = useState(() => (sub ? nextCharge(sub, today) : ""));
-  const [name, setName] = useState(sub?.name ?? "");
+  const [shown] = useState(() => (sub ? nextCharge(sub, today) : (waiting?.next ?? "")));
+  const [name, setName] = useState(sub?.name ?? waiting?.name ?? "");
   const [currency, setCurrency] = useState(sub?.currency ?? startCurrency);
   const [amount, setAmount] = useState(sub ? amountText(sub.amount, sub.currency) : "");
-  const [rhythm, setRhythm] = useState<Rhythm>(
-    sub ? { every: sub.every, unit: sub.unit } : { every: 1, unit: "month" },
+  // Null: PM couldn't tell how often the event repeats, and a guess would go by unseen.
+  const [rhythm, setRhythm] = useState<Rhythm | null>(
+    sub
+      ? { every: sub.every, unit: sub.unit }
+      : waiting
+        ? waiting.repeat
+        : { every: 1, unit: "month" },
   );
   const [from, setFrom] = useState<Day>(shown);
   const [dateRefused, setDateRefused] = useState(false);
@@ -53,6 +62,7 @@ export function SubscriptionForm({
   const faults: Record<Fault, boolean> = {
     name: name.trim() === "",
     amount: kept === null,
+    rhythm: rhythm === null,
     from: from === "" || dateRefused,
     cancel: days !== "" && !(/^\d{1,3}$/.test(days) && Number(days) <= CANCEL_MOST),
   };
@@ -61,7 +71,7 @@ export function SubscriptionForm({
   const save = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (kept === null || Object.values(faults).some(Boolean)) return;
+    if (kept === null || rhythm === null || Object.values(faults).some(Boolean)) return;
     // The date shown for one that is already there is its next charge. Left alone, the day it is counted
     // from stays too: one from the 31st that shows 28-02 is still the 31st's.
     const same =
@@ -77,9 +87,10 @@ export function SubscriptionForm({
     });
   };
 
-  const offered = RHYTHMS.some((r) => rhythmKey(r) === rhythmKey(rhythm))
-    ? RHYTHMS
-    : [rhythm, ...RHYTHMS];
+  const offered =
+    rhythm === null || RHYTHMS.some((r) => rhythmKey(r) === rhythmKey(rhythm))
+      ? RHYTHMS
+      : [rhythm, ...RHYTHMS];
   const { common, others } = currencies(currency);
   const option = (code: string) => (
     <option key={code} value={code}>
@@ -147,17 +158,22 @@ export function SubscriptionForm({
               </Select>
             )}
           </Field>
-          <Field label="How often">
+          <Field label="How often" fault={say("rhythm")}>
             {(field) => (
               <Select
                 {...field}
                 className="w-full"
-                value={rhythmKey(rhythm)}
+                value={rhythm === null ? "" : rhythmKey(rhythm)}
                 onChange={(e) => {
                   const next = offered.find((r) => rhythmKey(r) === e.target.value);
                   if (next) setRhythm(next);
                 }}
               >
+                {rhythm === null && (
+                  <option value="" disabled>
+                    Choose
+                  </option>
+                )}
                 {offered.map((r) => (
                   <option key={rhythmKey(r)} value={rhythmKey(r)}>
                     {rhythmText(r)}

@@ -75,6 +75,7 @@ const WORDS: Record<string, string> = {
   "map.tiles": "Show map data that PM downloads or streams when you choose it",
   "people.places":
     "Read the names, addresses and current places of the people in your address book",
+  "calendar.pick": "Ask you to pick repeating events from your calendar",
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -87,6 +88,8 @@ const NOTES: Record<string, string> = {
     "It also sees which areas of the map you downloaded and what they are called, but not where you keep them.",
   "people.places":
     "It can't read phone numbers, emails or notes, and it has no internet access of its own: PM refuses that to any mod that asks for this.",
+  "calendar.pick":
+    "PM shows you the list. The mod sees only the events you tick: their title, the day of the next one and how often they repeat.",
 };
 
 /** The permission ids this file has words for (the test compares them to the backend's). */

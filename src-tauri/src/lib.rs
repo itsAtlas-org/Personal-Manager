@@ -28,6 +28,7 @@ mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
 mod calendar_recur;
+mod calendar_repeats;
 mod calendar_write;
 mod chat;
 mod chat_index;
@@ -3136,6 +3137,8 @@ pub fn run() {
             mods::mod_events_ack,
             mods::mod_theme_changed,
             mods::mod_show_place,
+            mods::mod_repeating_events,
+            mods::mod_hand_events,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

@@ -64,7 +64,7 @@ pub const SIGNATURE: &str = "pmmod/signature.minisig";
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
-/// two. `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
+/// two, then 1.6's `calendar.pick`. `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
     "ui.tab",
@@ -84,6 +84,7 @@ pub const PERMISSIONS: &[&str] = &[
     "links",
     "map.tiles",
     "people.places",
+    "calendar.pick",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32

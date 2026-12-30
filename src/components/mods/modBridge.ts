@@ -110,6 +110,7 @@ export const PAGE_ACTIONS = [
   "ui.openTaskEditor",
   "ui.openMapData",
   "ui.openPerson",
+  "ui.pickCalendarEvents",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -131,6 +132,7 @@ export const MOD_EVENTS = [
   "map.changed",
   "people.changed",
   "map.showPlace",
+  "calendar.picked",
   "lifecycle.suspend",
 ] as const;
 

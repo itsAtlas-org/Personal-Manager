@@ -18,6 +18,7 @@
 //! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, an area of theirs began, ended, went missing, came back or was deleted, how near PM streams while people are shown changed, or the map's credit did, coalesced (experimental, API 1.2) |
 //! | `people.changed` | `people.places` | `{}` | [`app_people_changed`]: the address book's one announcement of a change (`people/mod.rs`), and a list of postcodes or towns that came or went, coalesced (experimental, API 1.3) |
 //! | `map.showPlace` | `people.places` | `{person, kind, id}` | [`super::place_calls::show_place`]: the person pressed "Show on map" beside an address, or beside where somebody is, on a record in People; to the one frame of the tab that opens (experimental, API 1.4) |
+//! | `calendar.picked` | `calendar.pick` | `{events: [{uid, title, next, repeat}]}` | [`super::pick_calls::hand_events`]: the person ticked repeating events in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.6) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For
@@ -109,6 +110,7 @@ pub const MAP_CHANGED: &str = "map.changed";
 /// Named so because `PEOPLE_CHANGED` is PM's own event, which one file may name (`just people-emit`).
 pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
 pub const MAP_SHOW_PLACE: &str = "map.showPlace";
+pub const CALENDAR_PICKED: &str = "calendar.picked";
 pub const LIFECYCLE_SUSPEND: &str = "lifecycle.suspend";
 
 /// Every event this PM sends: a table row each (a test holds the two together), and the names the
@@ -129,6 +131,7 @@ pub const EVENTS: &[&str] = &[
     MAP_CHANGED,
     MOD_PEOPLE_CHANGED,
     MAP_SHOW_PLACE,
+    CALENDAR_PICKED,
     LIFECYCLE_SUSPEND,
 ];
 

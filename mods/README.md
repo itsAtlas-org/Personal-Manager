@@ -90,6 +90,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `documents.text` | Read document text and search it. |
 | `calendar.read` | Read calendar events' time, title and place. |
 | `calendar.details` | Reserved. No call in API 1.0 uses it. |
+| `calendar.pick` | Ask the person to pick repeating events in a list PM shows them, and get only the ones they tick. |
 | `tasks.write`, `milestones.write`, `documents.write` | Change tasks, milestones, or save notes. |
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
@@ -97,7 +98,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
 
-The last two are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
+`map.tiles` and `people.places` are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
 as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
 it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
@@ -175,7 +176,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.4.
+This PM serves mod API 1.6.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -188,6 +189,8 @@ This PM serves mod API 1.4.
   lists of places need, and `ui.openMapData` opens on a country's list.
 - **1.4** added the way from a person's record to their pin (`map.showPlace`, below), again for PM's own
   mods. PM offers it only for a mod whose `target` is 1.4 or later.
+- **1.6** added the person's own pick of repeating calendar events (`ui.pickCalendarEvents` and
+  `calendar.picked`, below), for any mod, with a permission of its own (`calendar.pick`).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -235,7 +238,7 @@ at once.
 
 ## Experimental surfaces
 
-Sixteen surfaces are outside the API's stability promise. They may change in any minor version, and
+Eighteen surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -257,6 +260,8 @@ lasting on them yet:
 | `ui.openPerson` | `people.places` | Show PM's own People tab on somebody. |
 | `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
 | `map.showPlace` (event) | `people.places` | The person pressed "Show on map" beside an address on somebody's record; open your map on it. |
+| `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
+| `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -309,6 +314,27 @@ An event with an empty payload. PM raises it when a calendar sync or change chec
 when a calendar is ticked or unticked, at most about every quarter second. It says nothing about
 what changed: ask `calendar.agenda` again. A change the person makes by hand inside PM does not
 raise it, so also ask again when your tab is shown.
+
+### Picking repeating events
+
+`ui.pickCalendarEvents()` opens PM's own list. The person chooses a calendar there, ticks events and
+presses the button, or closes it. Ask on a click, and go on: the call answers `{ opened: true }` at once.
+While another of PM's dialogs is open it is refused with `MOD-3001`.
+
+What they ticked comes to the page that asked as `calendar.picked`, in one or more events:
+
+```
+{ events: [{ uid, title, next, repeat }] }
+```
+
+- `next` is the day of the next one (`YYYY-MM-DD`, today included). `repeat` is `{ every, unit }`, with
+  `unit` one of `week`, `month` and `year`, or `null` when PM can't tell how often from the days it knows:
+  ask the person then, and don't guess.
+- `uid` names the whole series, by the rule `calendar.agenda` has for it, and may be `null`.
+- A yearly event is in the list too. `calendar.agenda` looks 60 days ahead and would miss it.
+- You are told nothing of the calendar's name, of the events that weren't ticked, or that the person closed
+  the list. A page that is gone by then is told nothing either, and PM tells the person so.
+- Titles are cut at 200 characters and are untrusted, as above.
 
 ### The map
 

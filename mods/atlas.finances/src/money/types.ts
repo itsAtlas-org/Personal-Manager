@@ -30,12 +30,26 @@ export interface Subscription extends SubscriptionDraft {
   id: string;
   /** The day the person said they had stopped it, or null while it goes on. */
   stopped: Day | null;
+  /** The calendar's own id of the event it was brought in from, or null for one that was typed. */
+  source: string | null;
+}
+
+/** A repeating event brought in from a calendar, until the person has said what it costs. */
+export interface Waiting {
+  id: string;
+  source: string | null;
+  name: string;
+  next: Day;
+  /** Null when PM couldn't tell how often it repeats. */
+  repeat: { every: number; unit: Unit } | null;
 }
 
 export interface MoneyState {
   /** What is kept has been read. */
   ready: boolean;
   subscriptions: readonly Subscription[];
+  /** Brought in from a calendar, with something still to fill in. */
+  waiting: readonly Waiting[];
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
   locked: boolean;
   /** What went wrong, in words, until it is dismissed. */
@@ -52,6 +66,13 @@ export interface MoneyStore {
   change(id: string, draft: SubscriptionDraft): void;
   stop(id: string): void;
   remove(id: string): void;
+  /** Ask PM for its list of a calendar's repeating events. What is ticked there comes to `bringIn`. */
+  pick(): void;
+  bringIn(picked: readonly Omit<Waiting, "id">[]): void;
+  /** One that waited is a subscription now. */
+  finish(id: string, draft: SubscriptionDraft): void;
+  /** One that waited isn't a subscription. */
+  leaveOut(id: string): void;
   dismissNotice(): void;
   /** Resolves when nothing is on its way to PM any more. */
   idle(): Promise<void>;

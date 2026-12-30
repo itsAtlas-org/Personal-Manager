@@ -308,7 +308,10 @@ release remain the open post-v1 work.
     the keychain; bound to one host and header, never handed to the frame, stripped from backups and
     exports); and
     `src-tauri/src/doc_vectors.rs` is the document-vector assembly
-    `embeddings.documentVectors` (the Document Map's input) reads. `map.tiles` and `people.places` are
+    `embeddings.documentVectors` (the Document Map's input) reads. `calendar.pick` lets a mod ask for
+    repeating calendar events without reading the calendar: PM lists them itself
+    (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
+    the ticked ones again and tells the one frame that asked. `map.tiles` and `people.places` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
