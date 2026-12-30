@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe("the sync queue", () => {
-  it("runs calendars, contacts, mail and files side by side, and one at a time in each", async () => {
+  it("runs calendars, contacts, mail and files side by side, one at a time in each but all the mailboxes", async () => {
     const calendars = held<number>();
     const files = held<number>();
     const mail = held<void>();
@@ -76,17 +76,18 @@ describe("the sync queue", () => {
     vi.mocked(ipc.syncMailbox).mockReturnValueOnce(mail.promise).mockResolvedValue(undefined);
 
     enqueueSync([work, drive, folder, gmail, inbox]);
-    expect(ids(readSyncQueue().running)).toEqual(ids([work, drive, gmail]));
-    expect(ids(readSyncQueue().waiting)).toEqual(ids([folder, inbox]));
+    expect(ids(readSyncQueue().running)).toEqual(ids([work, drive, gmail, inbox]));
+    expect(ids(readSyncQueue().waiting)).toEqual(ids([folder]));
     expect(syncPhase(readSyncQueue(), folder.id)).toBe("waiting");
     expect(ipc.syncLocalFolder).not.toHaveBeenCalled();
 
     files.end(0);
     await settle();
     expect(ipc.syncLocalFolder).toHaveBeenCalledWith("notes");
+    expect(ipc.syncMailbox).toHaveBeenLastCalledWith("icloud:me@example.com");
+    expect(syncPhase(readSyncQueue(), inbox.id)).toBeNull();
     mail.end();
     await settle();
-    expect(ipc.syncMailbox).toHaveBeenLastCalledWith("icloud:me@example.com");
     calendars.end(3);
     await settle();
     expect(readSyncQueue()).toMatchObject({

@@ -1903,6 +1903,8 @@ export interface MailFolder {
   name: string;
   role: "inbox" | "sent" | "archive" | "other" | "all" | "drafts" | "junk" | "trash";
   unread: number;
+  /** PM hasn't had all of it yet. */
+  coming?: boolean;
 }
 
 /** A linked mailbox, in the Mail tab's list. */
@@ -1924,6 +1926,8 @@ export interface MailAccount {
     reading: boolean;
     /** PM hasn't all of it yet. */
     more: boolean;
+    /** How far PM is, while it copies what is there. The minutes are null until it can tell. */
+    copying?: { have: number; of: number; minutes_left: number | null };
     offline: boolean;
     error: string | null;
     /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
@@ -1936,8 +1940,10 @@ export type MailScope =
   | { kind: "inboxes" }
   | { kind: "everything" }
   | { kind: "folder"; id: number }
-  /** An account's mail with a star. */
-  | { kind: "flagged"; source_id: string };
+  /** Mail with a star: an account's, or without one everybody's. */
+  | { kind: "flagged"; source_id?: string }
+  /** The folders every account has for the same thing, together. */
+  | { kind: "role"; role: MailFolder["role"] };
 
 /** Where a page of the list ended. */
 export interface MailAfter {

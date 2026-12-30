@@ -10,7 +10,8 @@
 //!
 //! **What a pass does.** First what happened since the last one, from Gmail's own history: a few small
 //! questions however large the mailbox is. Then, as long as PM hasn't the whole mailbox, the mails it
-//! lacks: the recent ones in full, the inbox's first, and of the older ones who, what and when. Where
+//! lacks: the recent ones in full, the inbox's first, then spam, deleted mail and drafts, and of the older
+//! ones who, what and when. Where
 //! Gmail's history doesn't reach back to the last pass, PM compares the lists instead.
 
 use std::collections::{HashMap, HashSet};
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use super::parse::RawMail;
 use super::{Ask, Client, Event, Label, Much, Odd, Which};
+use crate::mail::copying::Progress;
 use crate::mail::imap::MailError;
 use crate::mail::store::{self, GmailMail, Labels};
 use crate::mail::sync::{stamp, LeftOut, Report, Step, Store, PASS_TIME};
@@ -87,6 +89,7 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
         labels,
         standing,
         report: Report::default(),
+        copying: None,
     };
     run.try_again()?;
     run.catch_up().await?;
@@ -111,6 +114,17 @@ struct Run<'a, S, A> {
     labels: Labels,
     standing: Standing,
     report: Report,
+    /// While PM hasn't the whole mailbox. The work is in what Gmail counts: a whole mail is three times
+    /// the headers of one.
+    copying: Option<Progress>,
+}
+
+/// The [`Progress::work`] in asking for a mail.
+fn work(much: Much) -> usize {
+    match much {
+        Much::Headers => 1,
+        Much::Whole => 3,
+    }
 }
 
 impl<S: Store, A: Ask> Run<'_, S, A> {
@@ -238,15 +252,23 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
     /// leaves out.
     async fn mails(&mut self) -> Step<Vec<String>> {
         let mut all = self.client.ids(Which::All).await?;
-        for label in ["SPAM", "TRASH"] {
-            all.extend(self.client.ids(Which::Label(label)).await?);
-        }
+        all.extend(self.out_of_the_way().await?);
         Ok(all)
+    }
+
+    async fn out_of_the_way(&mut self) -> Step<Vec<String>> {
+        let mut ids = self.client.ids(Which::Label("SPAM")).await?;
+        ids.extend(self.client.ids(Which::Label("TRASH")).await?);
+        Ok(ids)
     }
 
     /// The mails PM hasn't got yet.
     async fn the_rest(&mut self) -> Step<()> {
-        let there = self.mails().await?;
+        let mut there = self.client.ids(Which::All).await?;
+        let away = self.out_of_the_way().await?;
+        there.extend(away.iter().cloned());
+        let mut away: HashSet<String> = away.into_iter().collect();
+        away.extend(self.client.ids(Which::Label("DRAFT")).await?);
         let recent: HashSet<String> = self
             .client
             .ids(Which::Since(self.since.timestamp()))
@@ -260,6 +282,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             .into_iter()
             .collect();
         let known = self.store.with(|c| store::known(c, &self.labels))?;
+        let of = there.len();
         let mut missing: Vec<(String, Much)> = there
             .into_iter()
             .filter(|id| !known.contains(id) && !self.standing.left_out.contains(id))
@@ -272,18 +295,47 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 (id, much)
             })
             .collect();
-        // Newest first within each: the sort keeps the order of equals.
-        missing.sort_by_key(|(id, much)| (*much != Much::Whole, !inbox.contains(id)));
+        self.copying = Some(Progress {
+            have: of - missing.len(),
+            of,
+            work: missing.iter().map(|(_, much)| work(*much)).sum(),
+        });
+        self.copied(&[]);
+        // Newest first within each: the sort keeps the order of equals. The old mail comes last: there can
+        // be hours of it, and nobody waits for it.
+        let place = |id: &String, much: Much| match much {
+            Much::Whole => 0,
+            Much::Headers if away.contains(id) => 1,
+            Much::Headers => 2,
+        };
+        missing.sort_by_key(|(id, much)| (place(id, *much), !inbox.contains(id)));
+        let old = missing.split_off(missing.partition_point(|(id, much)| place(id, *much) < 2));
         self.fetch(missing).await?;
+        if self.report.more {
+            return Ok(());
+        }
+        self.stand(Standing {
+            away: true,
+            ..self.standing.clone()
+        })?;
+        self.fetch(old).await?;
         if !self.report.more {
-            let standing = Standing {
+            self.stand(Standing {
                 whole: true,
-                away: true,
                 ..self.standing.clone()
-            };
-            self.stand(standing)?;
+            })?;
         }
         Ok(())
+    }
+
+    /// These were asked for, whatever came of it.
+    fn copied(&mut self, these: &[(String, Much)]) {
+        if let Some(at) = &mut self.copying {
+            at.have += these.len();
+            let done: usize = these.iter().map(|(_, much)| work(*much)).sum();
+            at.work = at.work.saturating_sub(done);
+            self.store.copied(*at);
+        }
     }
 
     async fn fetch(&mut self, wanted: Vec<(String, Much)>) -> Step<()> {
@@ -333,6 +385,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             if self.report.more {
                 break;
             }
+            self.copied(batch);
         }
         Ok(())
     }

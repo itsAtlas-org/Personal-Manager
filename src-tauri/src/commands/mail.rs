@@ -148,12 +148,12 @@ pub fn sync_mail_now(window: tauri::Window, app: AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// Look for new mail in one mailbox, and answer when that is done, after a pass that is already
-/// running. What came of it is in [`mail_overview`].
+/// Look for new mail in one mailbox, and answer when that is done: old mail that is still being copied
+/// isn't waited for. What came of it is in [`mail_overview`].
 #[tauri::command]
 pub async fn sync_mailbox(window: tauri::Window, app: AppHandle, source_id: String) -> Result<()> {
     require_own_mail(&window, &app)?;
-    mail::read_now(&app, Some(&source_id)).await;
+    mail::look_now(&app, source_id).await;
     Ok(())
 }
 

@@ -3,7 +3,7 @@
 
 // What Settings › Connectors was asked to sync, and what has come of it. One queue for every kind of
 // connector: calendars, contacts, mail and files each have a lane, the lanes run side by side, and
-// inside a lane one thing goes at a time. Two calendars syncs would wait for each other in the backend
+// inside a lane one thing goes at a time, but for the mailboxes, which all go together. Two calendars syncs would wait for each other in the backend
 // anyway, and two file syncs would share one indexer and take as long as one after the other.
 //
 // It lives in the window, not in the page: leaving Settings stops nothing, and coming back shows how far
@@ -86,8 +86,9 @@ export const syncItem = (service: SyncService, target: string, name: string): Sy
 
 const serviceOf = (id: string) => id.slice(0, id.indexOf(":")) as SyncService;
 const targetOf = (id: string) => id.slice(id.indexOf(":") + 1);
-/** What an item waits behind: one lane runs beside another, never two things in one. */
 export const laneOf = (item: SyncItem) => LANES[serviceOf(item.id)];
+/** What an item waits behind: another of its lane. Each mailbox has its own server and its own reading. */
+const turnOf = (item: SyncItem) => (laneOf(item) === "mail" ? item.id : laneOf(item));
 
 /** What went wrong, by target; nothing for the ones that worked. */
 type Outcome = Record<string, string>;
@@ -182,13 +183,13 @@ function put(next: Partial<SyncQueueState>) {
   for (const listener of listeners) listener();
 }
 
-/** Start what can start: the first in line of every lane that has nothing running. */
+/** Start what can start: every mailbox, and the first in line of every other lane with nothing running. */
 function advance() {
-  const busy = new Set(state.running.map(laneOf));
+  const busy = new Set(state.running.map(turnOf));
   for (const first of state.waiting) {
     const lane = laneOf(first);
-    if (busy.has(lane)) continue;
-    busy.add(lane);
+    if (busy.has(turnOf(first))) continue;
+    busy.add(turnOf(first));
     // The calendars go together: the backend reads several at once by itself.
     const batch = lane === "calendar" ? state.waiting.filter((i) => laneOf(i) === lane) : [first];
     void start(batch);

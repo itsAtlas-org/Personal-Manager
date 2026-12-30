@@ -7,8 +7,11 @@
 // and Google do (#884, C14b): in the list, as the backend's agenda says (its rows carry no guest
 // list); in the days grid, read from the mirror's copies like the Calendar tab, so an occurrence
 // mirrored on two calendars is struck through only when every copy with the user's entry declined.
+//
+// And it shows the open tasks, milestones and mods' dates the Calendar tab lays over the events, in
+// both modes, each opening where it lives.
 
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgendaEvent, Attendee, Calendar, CalendarEvent } from "../lib/types";
 
@@ -38,7 +41,18 @@ vi.mock("../theme/UserTimeContext", async (importOriginal) => ({
 }));
 
 import { writeFocusUpcomingMode } from "../lib/focusPrefs";
+import { addDays, dayKey, startOfDay } from "../lib/calendar-layout";
+import { milestoneOverlayEvents, taskOverlayEvents } from "../lib/runway";
+import { upcomingRows, type UpcomingOverlays } from "../lib/upcoming";
+import { modOverlayEvents } from "../lib/calendarOverlays";
+import type { CalendarOverlay, Milestone, Task } from "../lib/types";
 import { FocusUpcoming } from "./FocusUpcoming";
+
+// Its own tests; here only that a task opens in it.
+vi.mock("./tasks/TaskEditor", () => ({
+  TaskEditor: ({ open, task }: { open: boolean; task: Task | null }) =>
+    open ? <div role="dialog" aria-label={`Edit ${task?.title}`} /> : null,
+}));
 
 beforeAll(() => {
   if (!("ResizeObserver" in globalThis)) {
@@ -109,13 +123,145 @@ const row = (over: Partial<CalendarEvent>): CalendarEvent => ({
   ...over,
 });
 
+const TODAY = startOfDay(new Date());
+const inDays = (n: number) => dayKey(addDays(TODAY, n));
+const NONE: UpcomingOverlays = { events: [], tasks: [], milestones: [], mods: [], today: TODAY };
+
+const task = (id: number, title: string, over: Partial<Task>) =>
+  ({
+    id,
+    title,
+    status: "todo",
+    parked: false,
+    project: null,
+    do_start: null,
+    effective_deadline: null,
+    ...over,
+  }) as Task;
+const milestone = (id: number, label: string, due: string, over: Partial<Milestone> = {}) =>
+  ({
+    id,
+    label,
+    project_name: "Garden",
+    due_date: due,
+    event_uid: null,
+    event_missing: false,
+    ...over,
+  }) as Milestone;
+
+function laid(tasks: Task[], milestones: Milestone[], mods: CalendarOverlay[]): UpcomingOverlays {
+  return {
+    events: [
+      ...milestoneOverlayEvents(milestones),
+      ...taskOverlayEvents(tasks, new Set(), TODAY),
+      ...modOverlayEvents(mods, true, new Set()),
+    ],
+    tasks,
+    milestones,
+    mods,
+    today: TODAY,
+  };
+}
+const BOARD = (date: string): CalendarOverlay =>
+  ({
+    source: "pm:pinboard",
+    label: "Pinboard",
+    tab: "Pinboard",
+    entries: [{ id: "x1", label: "Seeds arrive", date }],
+  }) as unknown as CalendarOverlay;
+
+describe("FocusUpcoming: tasks, milestones and mods' dates", () => {
+  const overlays = laid(
+    [
+      task(1, "Call the plumber", { do_start: inDays(0) }),
+      task(2, "Send the form", { effective_deadline: inDays(1) }),
+    ],
+    [milestone(7, "First harvest", inDays(1))],
+    [BOARD(inDays(2))],
+  );
+
+  it("lists them by day after that day's events, and says what each is", () => {
+    const listEvents: AgendaEvent[] = [{ ...row({}), ended: false, declined: false }];
+    render(<FocusUpcoming listEvents={listEvents} calendars={CALENDARS} overlays={overlays} />);
+    const said = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(said).toHaveLength(5);
+    expect(said[0]).toContain("Review");
+    expect(said[1]).toMatch(/Call the plumber.*Task/);
+    expect(said[2]).toMatch(/First harvest · Garden.*Milestone/);
+    expect(said[3]).toMatch(/Due: Send the form.*Task/);
+    expect(said[4]).toMatch(/Seeds arrive.*Pinboard/);
+  });
+
+  it("opens each where it lives, in the list and in the days", async () => {
+    ipc.listAllCalendarEvents.mockResolvedValue([]);
+    const onOpenProject = vi.fn();
+    const onOpenMod = vi.fn();
+    const props = { listEvents: [], calendars: CALENDARS, overlays, onOpenProject, onOpenMod };
+    const open = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    for (const mode of ["list", "week"] as const) {
+      writeFocusUpcomingMode(mode);
+      render(<FocusUpcoming {...props} />);
+      await act(async () => {});
+      open(/Call the plumber/);
+      expect(screen.getByRole("dialog", { name: "Edit Call the plumber" })).toBeTruthy();
+      open(/First harvest/);
+      expect(onOpenProject).toHaveBeenLastCalledWith("Garden");
+      open(/Seeds arrive/);
+      expect(onOpenMod).toHaveBeenLastCalledWith("mod:atlas.pinboard");
+      cleanup();
+    }
+    expect(onOpenProject).toHaveBeenCalledTimes(2);
+    expect(onOpenMod).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows ten rows, and the rest when asked", () => {
+    const many = Array.from({ length: 13 }, (_, i) =>
+      task(i + 1, `Job ${i + 1}`, { do_start: inDays(i) }),
+    );
+    render(<FocusUpcoming listEvents={[]} calendars={CALENDARS} overlays={laid(many, [], [])} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 more" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(13);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+  });
+});
+
+describe("upcomingRows", () => {
+  const names = (events: AgendaEvent[], o: UpcomingOverlays) =>
+    upcomingRows(events, o.events, TODAY).map((e) => e.summary);
+
+  it("leaves out what is over, met or past the days the events are read for", () => {
+    const o = laid(
+      [
+        task(1, "Late", { effective_deadline: inDays(-1) }),
+        task(2, "Last day", { do_start: inDays(21) }),
+        task(3, "Far off", { do_start: inDays(22) }),
+      ],
+      [milestone(7, "Met", inDays(3), { state: "met" })],
+      [],
+    );
+    expect(names([], o)).toEqual(["Last day"]);
+  });
+
+  it("puts an event that began before today first", () => {
+    const trip: AgendaEvent = {
+      ...row({ summary: "Trip", start: inDays(-2), end: inDays(3), all_day: true }),
+      ended: false,
+      declined: false,
+    };
+    const o = laid([task(1, "Pack", { do_start: inDays(0) })], [], []);
+    expect(names([trip], o)).toEqual(["Trip", "Pack"]);
+  });
+});
+
 describe("FocusUpcoming: declined events", () => {
   it("strikes a row through in the list as the agenda says", () => {
     const listEvents: AgendaEvent[] = [
       { ...row({}), ended: false, declined: true },
       { ...row({ id: "e2", uid: "u2", summary: "Plain" }), ended: false, declined: false },
     ];
-    render(<FocusUpcoming listEvents={listEvents} calendars={CALENDARS} />);
+    render(<FocusUpcoming listEvents={listEvents} calendars={CALENDARS} overlays={NONE} />);
     const struck = screen.getByRole("button", { name: /Review, declined/ });
     expect(within(struck).getByText("Review").className).toContain("line-through");
     const plain = screen.getByRole("button", { name: /Plain/ });
@@ -130,7 +276,7 @@ describe("FocusUpcoming: declined events", () => {
       row({ id: "e2", calendar_id: "theirs", attendees: [own("them@x.org", "accepted")] }),
       row({ id: "e3", uid: "u3", summary: "Dentist", attendees: [own("me@x.org", "declined")] }),
     ]);
-    render(<FocusUpcoming listEvents={[]} calendars={CALENDARS} />);
+    render(<FocusUpcoming listEvents={[]} calendars={CALENDARS} overlays={NONE} />);
     await act(async () => {});
     expect(screen.getByRole("button", { name: /^Dentist, .*, declined$/ })).toBeTruthy();
     const merged = screen.getByRole("button", { name: /^Review, / });

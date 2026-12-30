@@ -11,23 +11,14 @@
 // `tasks://changed`, and writes only through the task IPC: the tick, and the one TaskEditor every task
 // surface opens. Nothing here needs a calendar account.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  changeTaskStatus,
-  listAllMilestones,
-  listArchivedProjects,
-  listTasks,
-  listTaskStacks,
-  onTasksChanged,
-} from "../lib/ipc";
+import { useMemo, useState } from "react";
+import { changeTaskStatus } from "../lib/ipc";
 import { useAgendaHideDone, writeAgendaHideDone } from "../lib/calendarPrefs";
-import { dayKey, parseLocal, startOfDay } from "../lib/calendar-layout";
 import { milestoneDone, todayCards, type TodayCard } from "../lib/runway";
 import { runMutation } from "../lib/runMutation";
-import { subscribeUntilCleanup } from "../lib/subscribe";
 import { deadlineInfo, TONE_CLASS } from "../lib/tasks";
 import type { Milestone, Task, TaskInput, TaskStack, TaskStatus } from "../lib/types";
-import { useNowTick } from "../lib/useNowTick";
+import { useTodayTasks } from "../lib/useTodayTasks";
 import {
   DeadlineChip,
   MadeByChip,
@@ -38,73 +29,6 @@ import {
 import { newTaskDefaults, rolledWords } from "./calendar/views/runwayLogic";
 import { TaskEditor } from "./tasks/TaskEditor";
 import { Button, Callout, cn } from "./ui";
-
-/** What the panel is drawn from: CalendarView's task inputs. */
-interface TodayData {
-  tasks: Task[];
-  stacks: TaskStack[];
-  milestones: Milestone[];
-  archived: ReadonlySet<string>;
-}
-
-/** Today's lists, read the way CalendarView reads them: all together, only the newest read applied,
- *  each list keeping its last good value when its own read fails, and read again on every task
- *  change and when the window comes back. The last good read lives with the mounted panel, not the
- *  session: task titles are personal, so a locked or switched vault must not paint the last one's
- *  before the mount read lands (one empty frame on a revisit is the price). `today` is this
- *  computer's day, as on the Runway, and turns over at midnight while the tab is open. `failed` is a
- *  first read that brought no tasks. */
-function useTodayTasks(): {
-  data: TodayData | null;
-  failed: boolean;
-  today: Date;
-  reload: () => void;
-} {
-  const [data, setData] = useState<TodayData | null>(null);
-  const last = useRef<TodayData | null>(null);
-  const [failed, setFailed] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => void (alive.current = false);
-  }, []);
-  const reads = useRef(0);
-  const load = useCallback(async () => {
-    const n = ++reads.current;
-    const [tasks, stacks, milestones, archived] = await Promise.all([
-      listTasks(null).catch(() => null),
-      listTaskStacks().catch(() => null),
-      listAllMilestones().catch(() => null),
-      listArchivedProjects().catch(() => null),
-    ]);
-    if (!alive.current || n !== reads.current) return;
-    const prev = last.current;
-    setFailed(tasks === null && prev === null);
-    if (tasks === null && prev === null) return;
-    const next: TodayData = {
-      tasks: tasks ?? prev?.tasks ?? [],
-      stacks: stacks ?? prev?.stacks ?? [],
-      milestones: milestones ?? prev?.milestones ?? [],
-      archived: archived ? new Set(archived) : (prev?.archived ?? new Set()),
-    };
-    last.current = next;
-    setData(next);
-  }, []);
-
-  useEffect(() => {
-    void load();
-    const onFocus = () => void load();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [load]);
-  useEffect(() => subscribeUntilCleanup(() => onTasksChanged(() => void load())), [load]);
-
-  // Keyed on the day, not the minute tick, so the model is rebuilt only when the date turns.
-  const now = useNowTick();
-  const todayKey = dayKey(startOfDay(now));
-  const today = useMemo(() => parseLocal(todayKey, true) ?? startOfDay(new Date()), [todayKey]);
-  return { data, failed, today, reload: () => void load() };
-}
 
 /** The task the editor is open on, or a new one's starting values (from + New task). */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> } | null;
