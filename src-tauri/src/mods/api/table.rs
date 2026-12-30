@@ -19,7 +19,7 @@
 //! 1.5 the lines a mod has on Focus (`focus.panel.set`). API 1.6 adds the person's own pick of their
 //! calendar's repeating events (`ui.pickCalendarEvents`, and the event `calendar.picked`), and the list a mod
 //! keeps in their Google Calendar through PM (`calendar.sync.set`, `.get` and `.keep`,
-//! `ui.openCalendarSync`, and the event `calendar.syncChanged`). API 1.9 adds the answer that waited for
+//! `ui.openCalendarSync`, and the event `calendar.syncChanged`). API 1.10 adds the answer that waited for
 //! its mod (`ai.kept`).
 
 use super::limits::Family;
@@ -136,7 +136,7 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
 /// 1.4 one event more, 1.5 `focus.panel.set`, and 1.6 a call and an event for a pick from the calendar and
-/// five rows for a list kept in one, and 1.9 `ai.kept`, all experimental.
+/// five rows for a list kept in one, and 1.10 `ai.kept`, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -165,7 +165,7 @@ pub const ROWS: &[Row] = &[
     // The answer of an `ai.complete` whose frame closed first. Asks no model, so it is only counted
     // among the general calls: a page asks now and then while the answer is still being written.
     since(
-        (1, 9),
+        (1, 10),
         experimental_call("ai.kept", "ai", Class::Money, Family::General),
     ),
     // Fetches an https URL on a host the manifest lists, through PM's pinned, screened client; the
@@ -652,10 +652,10 @@ mod tests {
                     other => panic!("{other} is experimental but isn't one of the twenty-five"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6 and `ai.kept` with 1.9; the others were
+                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6 and `ai.kept` with 1.10; the others were
                 // there from the first.
                 let came = match (row.name, row.permission) {
-                    ("ai.kept", _) => (1, 9),
+                    ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
                     ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),

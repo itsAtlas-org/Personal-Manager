@@ -24,6 +24,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.343.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "You can leave News while a briefing is being written. PM keeps the answer, and the briefing is there when you open News again, unless PM was closed or locked in between.",
+      "News is version 1.4.0.",
+    ],
+  },
+  {
+    version: "3.342.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Watching a document costs less. PM still asks once an hour, but only whether the document changed, and downloads it when it did. For a document that changes once a day, that is one download a day instead of 24. The AI model never took part in these checks.",
+      "The work log on the Dev tab is read the same way.",
+    ],
+  },
+  {
     version: "3.333.0-alpha",
     date: "2026-12-30",
     highlights: [

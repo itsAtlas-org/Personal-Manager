@@ -399,9 +399,9 @@ mod tests {
     #[test]
     fn the_version_the_window_and_the_limits_are_the_build_constants() {
         let info = build(table::ROWS, sealed(), Vec::new());
-        assert_eq!(info.api.version, "1.9");
+        assert_eq!(info.api.version, "1.10");
         assert_eq!(info.api.oldest_major, MOD_API_OLDEST_MAJOR);
-        assert!(info.api.window.contains("1.9") && info.api.window.contains("older"));
+        assert!(info.api.window.contains("1.10") && info.api.window.contains("older"));
         // The live table's experimental surfaces, in its order: PR B's four calls and `ai.kept`, PR C3's two calls,
         // the map's three and its people's three, the pick from the calendar, the four of a list kept in one,
         // then PR C3's event, the map's, the people's two, the panel on Focus, what was picked and the
