@@ -1,26 +1,107 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The line along the top of Focus (#1272): one a day, from a mod's own list or put there by PM. PM draws
-// it as plain text, and which one it is was chosen in the backend (`mods::focus::strip`).
+// The line along the top of Focus: PM's own pick of the day (#1514), or else one of a mod's own list
+// (#1272). Which one it is was chosen in the backend (`commands::focus_line`). Whatever it is, its words are
+// outside text and drawn as plain text. It is mounted while there is no line too, for the Undo of the last one.
 
+import { useState } from "react";
+import { focusPickTask, sendFocusLineAway } from "../lib/ipc";
+import { openLink } from "../lib/linkFailure";
 import { useModRows } from "../lib/modRows";
 import type { ModView } from "../lib/nav";
-import type { FocusStripLine } from "../lib/types";
+import { openTarget } from "../lib/targets";
+import type { AssistantProposed, FocusStripLine } from "../lib/types";
+import { AssistantAsk } from "./assistant/AssistantAsk";
 import { ModName } from "./mods/ModName";
-import { Callout } from "./ui";
+import { UndoStrip, useUndoNotices } from "./people/UndoStrip";
+import { Button, Callout, cn } from "./ui";
 import { useOpenFocusLine } from "./useOpenFocusLine";
 
 export function FocusStrip({
-  shown: { from, line },
+  shown,
   onOpenMod,
+}: {
+  shown: FocusStripLine | null;
+  onOpenMod?: (view: ModView) => void;
+}) {
+  const undo = useUndoNotices();
+  const [error, setError] = useState<string | null>(null);
+
+  async function goAway(key: string, going: "later" | "for_good") {
+    setError(null);
+    try {
+      await sendFocusLineAway(key, going);
+      undo.push(
+        going === "later" ? "It can come back in a week." : "It won't be shown again.",
+        () => sendFocusLineAway(key, "back").catch((e) => setError(String(e))),
+        undefined,
+        "focus-strip",
+      );
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  return (
+    <>
+      {shown && <Strip key={shown.key} shown={shown} onOpenMod={onOpenMod} onAway={goAway} />}
+      {error && <Callout className="mb-4">{error}</Callout>}
+      <UndoStrip notices={undo.notices} onUndo={undo.undo} onDismiss={undo.dismiss} />
+    </>
+  );
+}
+
+function Strip({
+  shown: { from, line, key, pick },
+  onOpenMod,
+  onAway,
 }: {
   shown: FocusStripLine;
   onOpenMod?: (view: ModView) => void;
+  onAway: (key: string, going: "later" | "for_good") => Promise<void>;
 }) {
   const row = useModRows().rows.find((r) => r.id === from?.mod_id);
   const opener = useOpenFocusLine(from?.mod_id ?? null, from?.tab ?? null, onOpenMod);
-  const press = opener.press(line);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState<AssistantProposed | null>(null);
+
+  const { link, document } = pick ?? { link: null, document: null };
+  const openPick = link
+    ? { act: () => openLink(link), title: line.site ? `Open on ${line.site}` : "Open" }
+    : document
+      ? { act: () => openTarget(document), title: `Open ${pick?.place}` }
+      : undefined;
+  const press = pick ? openPick : opener.press(line);
+
+  async function run(work: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const makeTask = () =>
+    run(async () => {
+      const proposed = await focusPickTask(key);
+      if (proposed.entries.length === 0) setError("PM couldn't make a task of this.");
+      else setAsked(proposed);
+    });
+
+  const facts = pick
+    ? [
+        pick.why && `Why for me: ${pick.why}`,
+        pick.check && `Check: ${pick.check}`,
+        pick.source && `Source: ${pick.source}`,
+        `From ${pick.place}`,
+      ].filter(Boolean)
+    : [];
   const words = (
     <>
       {line.text}
@@ -28,7 +109,7 @@ export function FocusStrip({
     </>
   );
   return (
-    <section className="pm-focus-strip" aria-label="Line of the day">
+    <section className="pm-focus-strip group" aria-label="Line of the day" data-help="focus-strip">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         {press ? (
           <button
@@ -36,12 +117,12 @@ export function FocusStrip({
             onClick={press.act}
             disabled={opener.working}
             title={press.title}
-            className="min-w-0 break-words text-left hover:text-accent-text"
+            className="min-w-0 text-left [overflow-wrap:anywhere] hover:text-accent-text"
           >
             {words}
           </button>
         ) : (
-          <p className="min-w-0 break-words">{words}</p>
+          <p className="min-w-0 [overflow-wrap:anywhere]">{words}</p>
         )}
         {/* Whose words these are. One of Atlas's own mods is the person's own list. */}
         {from && row?.tier !== "first" && (
@@ -50,9 +131,49 @@ export function FocusStrip({
           </span>
         )}
       </div>
-      {opener.error && (
+      {facts.length > 0 && (
+        <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">{facts.join(" · ")}</p>
+      )}
+      <div
+        className={cn(
+          "-ml-2 mt-1 flex flex-wrap gap-1",
+          // A line of a mod's stays calm until it is pointed at.
+          !pick && "opacity-0 transition focus-within:opacity-100 group-hover:opacity-100",
+        )}
+      >
+        {pick && press && (
+          <Button size="sm" variant="tertiary" title={press.title} onClick={press.act}>
+            Open
+          </Button>
+        )}
+        {pick && !asked && (
+          <Button size="sm" variant="tertiary" disabled={busy} onClick={() => void makeTask()}>
+            Make it a task
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="tertiary"
+          disabled={busy}
+          onClick={() => void run(() => onAway(key, "later"))}
+        >
+          Later
+        </Button>
+        <Button
+          size="sm"
+          variant="tertiary"
+          disabled={busy}
+          onClick={() => void run(() => onAway(key, "for_good"))}
+        >
+          Don&apos;t show again
+        </Button>
+      </div>
+      {asked && (
+        <AssistantAsk key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
+      )}
+      {(error ?? opener.error) && (
         <Callout as="p" className="mt-2">
-          {opener.error}
+          {error ?? opener.error}
         </Callout>
       )}
       {opener.question}

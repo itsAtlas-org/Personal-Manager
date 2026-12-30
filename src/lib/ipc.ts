@@ -1463,6 +1463,14 @@ export const focusPanels = () => invoke<FocusModPanel[]>("focus_panels");
 /** The one line along the top of Focus today, a mod's or PM's own, or null. */
 export const focusStrip = () => invoke<FocusStripLine | null>("focus_strip");
 
+/** Send the line `key` away for a week (`later`) or for good, or bring it back. Another may take its place:
+ *  {@link onFocusPanelsChanged} says so. */
+export const sendFocusLineAway = (key: string, going: "later" | "for_good" | "back") =>
+  invoke<void>("send_focus_line_away", { key, going });
+
+/** Suggest PM's line of the day as a task. Nothing is added before the person's yes. */
+export const focusPickTask = (key: string) => invoke<AssistantProposed>("focus_pick_task", { key });
+
 /** Fires in the main window when {@link focusPanels} or {@link focusStrip} may answer differently: a mod sent its lines, or was
  *  installed, removed, paused or resumed. */
 export const onFocusPanelsChanged = (handler: () => void): Promise<UnlistenFn> =>

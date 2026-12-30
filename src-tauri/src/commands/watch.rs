@@ -137,6 +137,8 @@ pub async fn stop_watching(window: Window, watch: i64) -> Result<Watching> {
     require_main_window(&window)?;
     let app = window.app_handle();
     on_the_store(app, move |conn| watch::stop(conn, watch)).await?;
+    // The line on top of Focus may have been one of its entries.
+    crate::mods::focus::announce_changed(app);
     let _ = app.emit(WATCH_CHANGED, ());
     watching(app).await
 }

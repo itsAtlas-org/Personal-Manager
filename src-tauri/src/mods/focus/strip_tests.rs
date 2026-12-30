@@ -36,21 +36,11 @@ fn send(conn: &Connection, id: &str, lines: &[&str]) {
 
 fn on(conn: &Connection, day: u32) -> Option<String> {
     let shown = today(conn, true, &format!("2026-12-{day:02}")).unwrap()?;
-    let whose = shown.from.map_or("pm".to_owned(), |f| f.mod_id);
-    Some(format!("{whose}:{}", shown.line.text))
+    Some(format!("{}:{}", shown.from.mod_id, shown.line.text))
 }
 
 fn days(conn: &Connection, days: std::ops::RangeInclusive<u32>) -> Vec<String> {
     days.map(|d| on(conn, d).unwrap()).collect()
-}
-
-fn own(day: &str) -> Own {
-    Own {
-        day: day.into(),
-        id: "pick".into(),
-        text: "Read this".into(),
-        detail: Some("From your notes".into()),
-    }
 }
 
 #[test]
@@ -69,11 +59,11 @@ fn one_line_a_day_and_round_again_only_after_the_last() {
     let shown = today(&conn, true, "2026-12-12").unwrap().unwrap();
     assert_eq!(
         shown.from,
-        Some(From {
+        From {
             mod_id: "acme.quotes".into(),
             label: "Quotes".into(),
             tab: Some("Mine".into())
-        })
+        }
     );
     // It is the strip's and not a panel too.
     assert_eq!(panels(&conn, true).unwrap(), []);
@@ -118,19 +108,37 @@ fn several_mods_take_turns_and_one_that_is_paused_is_passed_over() {
 }
 
 #[test]
-fn pms_own_line_comes_first_on_its_day_and_costs_the_mods_nothing() {
+fn a_line_that_only_waits_keeps_its_turn() {
     let (_dir, conn) = store();
-    put_own(&conn, Some(own("2026-12-02"))).unwrap();
-    assert_eq!(on(&conn, 1), None);
     strip_mod(&conn, "acme.quotes", &["one", "two"]);
+    let waits = |day: &str| waiting(&conn, day).unwrap().unwrap().line.text;
+    assert_eq!(on(&conn, 1).as_deref(), Some("acme.quotes:one"));
+    assert_eq!([waits("2026-12-02"), waits("2026-12-03")], ["two", "two"]);
+    assert_eq!(on(&conn, 4).as_deref(), Some("acme.quotes:two"));
+}
+
+#[test]
+fn a_line_that_was_sent_away_makes_room_for_the_next() {
+    use crate::focus_shown::{hide, unhide, Away};
+    let (_dir, conn) = store();
+    strip_mod(&conn, "acme.quotes", &["one", "two", "three"]);
+    assert_eq!(days(&conn, 1..=2), ["acme.quotes:one", "acme.quotes:two"]);
+    let key = today(&conn, true, "2026-12-02").unwrap().unwrap().key;
+    hide(&conn, &key, Away::Until("2026-12-06".parse().unwrap())).unwrap();
     assert_eq!(
-        days(&conn, 1..=3),
-        ["acme.quotes:one", "pm:Read this", "acme.quotes:two"]
+        days(&conn, 2..=4),
+        ["acme.quotes:three", "acme.quotes:one", "acme.quotes:three"]
     );
-    put_own(&conn, Some(own("2026-12-03"))).unwrap();
-    assert_eq!(on(&conn, 3).as_deref(), Some("pm:Read this"));
-    put_own(&conn, None).unwrap();
-    assert_eq!(on(&conn, 3).as_deref(), Some("acme.quotes:two"));
+    // Taken back, it is the line of the day again.
+    unhide(&conn, &key).unwrap();
+    put_back(&conn, "2026-12-04", &key).unwrap();
+    assert_eq!(on(&conn, 4).as_deref(), Some("acme.quotes:two"));
+    // With all of them gone there is no line.
+    for text in ["one", "two", "three"] {
+        let key = crate::focus_shown::key_of(None, text);
+        hide(&conn, &key, Away::ForGood).unwrap();
+    }
+    assert_eq!(on(&conn, 5), None);
 }
 
 #[test]

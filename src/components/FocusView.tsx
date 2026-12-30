@@ -1041,7 +1041,7 @@ export function FocusView({
                 {error}
               </Callout>
             )}
-            {strip && stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
+            {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>
                 {lead}

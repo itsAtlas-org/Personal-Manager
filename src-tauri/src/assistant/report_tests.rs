@@ -39,8 +39,11 @@ const GOOD: &str = r#"{"focus":[{"about":["T1"],"action":"Send the budget","why"
 
 #[test]
 fn the_shapes_say_what_the_prompts_say() {
-    assert_fits(&day_shape(), GOOD);
-    assert_follows_the_prompt(&day_shape(), &ask_for_the_day("x"));
+    assert_fits(&day_shape(false), GOOD);
+    assert_follows_the_prompt(&day_shape(false), &ask_for_the_day("x", None));
+    let with_pick = GOOD.replace("}]}", "}],\"pick\":\"L2\"}");
+    assert_fits(&day_shape(true), &with_pick);
+    assert_follows_the_prompt(&day_shape(true), &ask_for_the_day("x", Some("[L1] y")));
     assert_fits(
         &project_shape(),
         r#"{"notes":[{"about":["T1"],"text":"Late."}]}"#,
@@ -53,12 +56,39 @@ fn the_shapes_say_what_the_prompts_say() {
 fn what_pm_asks_fits_beside_the_largest_bundle() {
     for window in [4_096, 8_192, 32_768] {
         let ceiling = crate::context_budget::prompt_ceiling(Some(window)).unwrap();
-        for ask in [ask_for_the_day(""), ask_for_a_project("")] {
+        for ask in [ask_for_the_day("", None), ask_for_a_project("")] {
             let own: i64 = ask.iter().map(|m| est_tokens_upper(&m.content)).sum();
             let room = Room::for_window(Some(window)).tokens();
             assert!(own + room <= ceiling, "{own} + {room} > {ceiling}");
         }
     }
+}
+
+/// The lines to pick from take their room from the bundle's, and a small window has none for them.
+#[test]
+fn the_lines_to_pick_from_fit_beside_the_bundle() {
+    let lines =
+        "[L1] A line that is as long as such a line is on most days, give or take.\n".repeat(11);
+    let more =
+        |ask: Vec<ChatMessage>| -> i64 { ask.iter().map(|m| est_tokens_upper(&m.content)).sum() };
+    let with = more(ask_for_the_day("x", Some(&lines))) - more(ask_for_the_day("x", None));
+    assert!(with <= pick_tokens(&lines) + 1, "{with}");
+    let room = |window| Room::for_window(Some(window)).beside(pick_tokens(&lines));
+    assert!(room(4_096).is_none());
+    let left = room(32_768).unwrap().tokens();
+    assert_eq!(
+        left + pick_tokens(&lines),
+        Room::for_window(Some(32_768)).tokens()
+    );
+}
+
+#[test]
+fn a_reply_names_a_line_or_none() {
+    let named = |reply: &str| read_pick(reply);
+    assert_eq!(named(r#"{"focus":[],"pick":"L2"}"#).as_deref(), Some("L2"));
+    assert_eq!(named(r#"Here: {"pick":""}"#).as_deref(), Some(""));
+    assert_eq!(named(r#"{"pick":["L2"]}"#), None);
+    assert_eq!(named(GOOD), None);
 }
 
 #[test]
