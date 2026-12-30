@@ -54,6 +54,15 @@ pub fn note(conn: &Connection, key: &str, day: &str) -> Result<()> {
     Ok(())
 }
 
+/// Take a [`note`] back.
+pub fn take_back(conn: &Connection, key: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE focus_shown SET shown_on = NULL WHERE key = ?1",
+        [key],
+    )?;
+    Ok(())
+}
+
 pub fn hide(conn: &Connection, key: &str, away: Away) -> Result<()> {
     let (again_on, never) = match away {
         Away::Until(day) => (Some(day.to_string()), false),

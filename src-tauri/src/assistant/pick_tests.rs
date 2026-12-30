@@ -240,6 +240,8 @@ fn another_takes_the_place_of_one_that_is_sent_away_until_undo() {
     assert!(put_back(&conn, now(), day(), &one).unwrap());
     assert_eq!(is(&conn).as_deref(), Some("One"));
     assert!(is_spent(&conn, &one, "2027-01-02", REST_DAYS).unwrap());
+    let two = focus_shown::key_of(None, "Two");
+    assert!(!is_spent(&conn, &two, "2027-01-02", REST_DAYS).unwrap());
 
     // With nothing left the day is the mods', and stays so.
     for title in ["One", "Two"] {

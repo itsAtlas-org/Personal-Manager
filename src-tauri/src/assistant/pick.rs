@@ -152,6 +152,8 @@ impl Line {
             }
         }
         let new = if self.fresh { "new | " } else { "" };
+        // No id but its own stands in a line.
+        let words = words.replace('[', "(").replace(']', ")");
         data_line(&format!("{new}{words}"), LINE_CHARS)
     }
 }
@@ -377,14 +379,18 @@ pub fn replace(
 
 /// Undo of that. Answers whether the line was PM's.
 pub fn put_back(conn: &Connection, now: DateTime<Utc>, day: NaiveDate, key: &str) -> Result<bool> {
-    let Some(was) = kept(conn, day)?.and_then(|k| k.was) else {
+    let Some((of, was)) = kept(conn, day)?.and_then(|k| Some((k.of, k.was?))) else {
         return Ok(false);
     };
-    let line = line_of(conn, &was, now)?.filter(|l| l.key == key);
-    if let Some(line) = &line {
-        keep(conn, day, Some(line), None)?;
+    let Some(line) = line_of(conn, &was, now)?.filter(|l| l.key == key) else {
+        return Ok(false);
+    };
+    // The one that took its place for a moment is still to come.
+    if let Some(instead) = line_of(conn, &of, now)? {
+        focus_shown::take_back(conn, &instead.key)?;
     }
-    Ok(line.is_some())
+    keep(conn, day, Some(&line), None)?;
+    Ok(true)
 }
 
 #[cfg(test)]
