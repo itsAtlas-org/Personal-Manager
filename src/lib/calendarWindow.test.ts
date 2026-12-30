@@ -8,12 +8,14 @@
 import { describe, expect, it } from "vitest";
 import {
   beyondLiveBand,
+  eventsNear,
   laterToLoad,
   nextWindow,
   rangeHintText,
   windowAround,
   windowRead,
 } from "./calendarWindow";
+import type { CalendarEvent } from "./types";
 
 const local = (y: number, m: number, d = 1) => new Date(y, m - 1, d);
 
@@ -57,6 +59,46 @@ describe("windowAround and nextWindow", () => {
     const { from, to } = windowRead(w);
     expect(new Date(from).getTime()).toBe(local(2026, 11).getTime() - 86_400_000);
     expect(new Date(to).getTime()).toBe(local(2026, 12).getTime() + 86_400_000);
+  });
+});
+
+describe("eventsNear", () => {
+  const ev = (id: string, start: string, end: string | null, all_day = false) =>
+    ({ id, start, end, all_day }) as CalendarEvent;
+  const near = (events: CalendarEvent[], ...days: Date[]) =>
+    eventsNear(events, days).map((e) => e.id);
+  const week = Array.from({ length: 7 }, (_, i) => new Date(2030, 4, 6 + i));
+
+  it("leaves out what is far from the days, on either side", () => {
+    const events = [
+      ev("before", "2030-04-20T09:00:00Z", "2030-04-20T10:00:00Z"),
+      ev("in", "2030-05-08T09:00:00Z", "2030-05-08T10:00:00Z"),
+      ev("after", "2030-05-20T09:00:00Z", "2030-05-20T10:00:00Z"),
+      ev("no end", "2030-05-09T09:00:00Z", null),
+      ev("old, no end", "2030-04-09T09:00:00Z", null),
+    ];
+    expect(near(events, ...week)).toEqual(["in", "no end"]);
+  });
+
+  it("keeps a long event that began before the days or runs past them", () => {
+    const events = [
+      ev("across", "2030-01-01", "2030-12-31", true),
+      ev("into", "2030-04-01T09:00:00Z", "2030-05-06T09:00:00Z"),
+      ev("out of", "2030-05-12T09:00:00Z", "2030-07-01T09:00:00Z"),
+    ];
+    expect(near(events, ...week)).toEqual(["across", "into", "out of"]);
+  });
+
+  it("keeps an event at the edges whatever offset its times are written in", () => {
+    const events = [
+      // The 6th in the furthest-ahead zone is still the 5th here, and the other way round.
+      ev("ahead", "2030-05-05T10:30:00Z", "2030-05-05T11:30:00Z"),
+      ev("behind", "2030-05-13T11:30:00Z", "2030-05-13T12:30:00Z"),
+      ev("written ahead", "2030-05-07T00:30:00+14:00", "2030-05-07T01:30:00+14:00"),
+      ev("written behind", "2030-05-05T23:30:00-12:00", "2030-05-05T23:45:00-12:00"),
+    ];
+    expect(near(events, ...week)).toHaveLength(4);
+    expect(near(events)).toEqual([]);
   });
 });
 

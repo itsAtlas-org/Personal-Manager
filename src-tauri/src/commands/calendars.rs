@@ -2343,7 +2343,10 @@ async fn check_one_calendar(
 /// Each row says whether PM could edit it (`edit_block`), delete it (`can_delete`) and reply to it
 /// (`can_respond`), as far as the mirror can tell; the editor asks Google again when it opens, and
 /// every write checks again on Google's copy.
-#[tauri::command]
+///
+/// `command(async)`: it goes over every kept event, and waits its turn for the store, which would
+/// hold the window still while it does.
+#[tauri::command(async)]
 pub fn list_all_calendar_events(
     state: State<'_, AppState>,
     from: Option<String>,
@@ -2385,8 +2388,9 @@ const SEARCH_MAX_HITS: u32 = 50;
 /// `hidden` calendars' (the Calendar tab's hidden set, a per-device view pref the client holds), at
 /// most `limit` (20 by default), each with its editing rights as [`list_all_calendar_events`] gives
 /// them, so the event popover a hit opens can edit it. All-day events are judged by the user's own
-/// date, in their chosen zone.
-#[tauri::command]
+/// date, in their chosen zone. `command(async)`, as [`list_all_calendar_events`]: it goes over every
+/// kept event too, while the user types.
+#[tauri::command(async)]
 pub fn search_calendar_events(
     state: State<'_, AppState>,
     query: String,

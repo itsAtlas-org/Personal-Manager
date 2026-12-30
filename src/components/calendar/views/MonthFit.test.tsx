@@ -138,7 +138,14 @@ describe("MonthView shows what fits", () => {
     expect(button.previousElementSibling?.textContent).toBe("13");
     resize(720);
     expect(document.querySelectorAll("[data-draft-event]")).toHaveLength(1);
-    expect([chips(), more()]).toEqual([2, "+3 more"]);
+    expect([chips(), more()]).toEqual([3, "+2 more"]);
+  });
+
+  it("draws every event of a busy day in a row with the room for them", () => {
+    paneH = 1000;
+    shared(five);
+    expect(chips()).toBe(5);
+    expect(screen.queryByRole("button", { name: new RegExp(`more on ${TUE}$`) })).toBeNull();
   });
 
   it("follows the Text size while it is open", () => {
