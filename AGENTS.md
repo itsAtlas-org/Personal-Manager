@@ -692,6 +692,7 @@ adding a holder needs no change to the script.
 ```bash
 npm install
 PM_DATA_DIR=/path/to/a/copy npm run tauri dev   # run the app (needs a desktop; GUI won't render headless)
+PM_DATA_DIR=/path/to/a/copy npm run dev:mods    # the same, with this checkout's mods in its Mods tab
 npm run build          # type-check + bundle the frontend
 cargo test  --manifest-path src-tauri/Cargo.toml   # backend tests (incl. the store)
 cargo build --manifest-path src-tauri/Cargo.toml   # compile the backend
