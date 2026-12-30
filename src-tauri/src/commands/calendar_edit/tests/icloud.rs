@@ -16,8 +16,8 @@ use crate::calendar_icloud::{self, Mirror};
 use crate::dav::client::fake::ScriptedHops;
 use crate::icloud_editing;
 
-const ME: &str = "ramit@example.org";
-const CAL: &str = "icloudcal:ramit@example.org:home";
+const ME: &str = "alex@example.org";
+const CAL: &str = "icloudcal:alex@example.org:home";
 const HERE: Tz = Tz::Europe__London;
 const LUNCH: &str = "LUNCH-1";
 const SERIES: &str = "SERIES-1";
@@ -40,7 +40,7 @@ fn lunch() -> String {
 fn lunch_with_a_guest() -> String {
     lunch().replace(
         "X-ODD:kept\r\n",
-        "ORGANIZER:mailto:ramit@example.org\r\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.com\r\n",
+        "ORGANIZER:mailto:alex@example.org\r\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.com\r\n",
     )
 }
 
@@ -93,7 +93,7 @@ impl calendar_icloud::Db for Store<'_> {
 /// What a sync would make of the calendar now: the copy, then every row from it.
 async fn sync(server: &Server, host: &TestHost) {
     let account = host
-        .with_conn(|conn| calendar_icloud::load_account(conn, "icloudcal:ramit@example.org"))
+        .with_conn(|conn| calendar_icloud::load_account(conn, "icloudcal:alex@example.org"))
         .unwrap()
         .unwrap();
     let url = account.collection_url("home").unwrap();

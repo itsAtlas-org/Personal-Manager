@@ -3,9 +3,9 @@
 
 // The Calendar part of one Apple account's block: turn it on, pick its calendars (the same list
 // Google's and Outlook's use), its editing switch, sync, remove. The switch is PM's alone: the
-// app-specific password can change calendars already, so nothing is asked of Apple. What the account's state means: `unreachable` is Apple refusing the password (or PM
-// having none), which a new app-specific password fixes; `error` is anything else, which never asks
-// for one.
+// app-specific password can change calendars already, so nothing is asked of Apple. What the account's
+// state means: `unreachable` is Apple refusing the password (or PM having none), which a new
+// app-specific password fixes; `error` is anything else, which never asks for one.
 
 import type { Ref } from "react";
 import type {
@@ -17,7 +17,7 @@ import type {
 } from "../lib/types";
 import { formatWhen } from "../lib/format";
 import { CalendarPicks } from "./CalendarPicks";
-import { Button, Skeleton } from "./ui";
+import { Button, Explain, Skeleton } from "./ui";
 
 export function AppleCalendarPart({
   apple,
@@ -115,18 +115,31 @@ export function AppleCalendarPart({
           ) : (
             !unread && <Skeleton className="mt-1.5 h-7 w-full" />
           )}
-          <div
-            className="mt-1.5 flex items-start justify-between gap-2"
-            data-help="settings-calendar-editing-apple"
-          >
-            <p className={`min-w-0 text-xs ${editing === "on" ? "text-ink3" : "text-ink4"}`}>
-              {editing === "on"
-                ? "Editing on: PM can create, change and delete events on this account’s calendars. Events with guests stay read-only."
-                : "Read-only. Turn on editing to create, change and delete this account’s events from PM."}
-            </p>
+          <div className="conn-row" data-help="settings-calendar-editing-apple">
+            <div className="min-w-0 flex-1 basis-56">
+              <span className="flex items-center gap-1 text-sm text-ink2">
+                Editing
+                <Explain title="What does editing do?">
+                  <p>
+                    With editing on, PM can create, change and delete events on this account&rsquo;s
+                    calendars. Apple asks for nothing more: the app-specific password PM has can
+                    change them already, so this switch is what keeps PM to reading.
+                  </p>
+                  <p>
+                    Events with guests stay read-only, because Apple may email the guests about a
+                    change. So do calendars you can only view.
+                  </p>
+                </Explain>
+              </span>
+              <p className="text-xs text-ink3">
+                {editing === "on"
+                  ? "PM can change this account’s events. Events with guests stay read-only."
+                  : "Off. PM only reads this account’s calendars."}
+              </p>
+            </div>
             <Button
-              variant="secondary"
               size="sm"
+              variant={editing === "on" ? "tertiary" : "secondary"}
               disabled={anyBusy}
               className="shrink-0"
               onClick={() => onEditing(editing !== "on")}
