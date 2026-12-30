@@ -98,6 +98,17 @@ async fn pass_until<S: Store, W: Wire>(
             break;
         }
     }
+    for folder in &folders {
+        // Nobody waits for an answer in Spam, the bin or Drafts.
+        if run.report.more || matches!(folder.role, Role::Junk | Role::Trash | Role::Drafts) {
+            continue;
+        }
+        match run.conversations(folder).await {
+            // The mail is there all the same, and the next pass asks again.
+            Ok(()) | Err(MailError::Gone | MailError::Failed(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
     Ok(run.report)
 }
 
@@ -230,6 +241,31 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
             }
         }
         Ok(())
+    }
+
+    /// Which mails come before each, for the mail PM had before it kept that.
+    async fn conversations(&mut self, folder: &Folder) -> Step<()> {
+        let mut open = false;
+        loop {
+            let owed = self
+                .store
+                .with(|c| store::threads_owed(c, folder.id, HEADS_AT_ONCE))?;
+            if owed.is_empty() || self.time_is_up() {
+                return Ok(());
+            }
+            if !open {
+                let validity = self.client.examine(&folder.path).await?;
+                self.store
+                    .with(|c| store::put_validity(c, folder.id, validity))?;
+                open = true;
+                continue;
+            }
+            let said = self.client.all_answering(&owed).await?;
+            let said = said.into_iter().map(|(uid, a)| (uid, a.before)).collect();
+            self.store
+                .with(|c| store::put_threads(c, folder.id, &owed, &said))?;
+            self.changed();
+        }
     }
 
     /// The texts PM keeps and hasn't got, newest first.

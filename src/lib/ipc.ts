@@ -39,6 +39,7 @@ import type {
   MailDraftKind,
   MailExpected,
   MailFiled,
+  MailLists,
   MailLook,
   MailLookOver,
   MailPage,
@@ -2122,6 +2123,13 @@ export const showPicturesFrom = (id: number, always: boolean) =>
  *  has there, or null when they changed their mind. PM never opens it. */
 export const saveMailFile = (mail: number, file: number) =>
   invoke<string | null>("save_mail_file", { mail, file });
+
+/** How much is in the lists PM makes itself: who waits for whom, and newsletters. No network. */
+export const mailLists = () => invoke<MailLists>("mail_lists");
+
+/** Say that nobody waits in this mail's conversation, until a newer mail comes in it, or take that back. */
+export const putMailWaiting = (id: number, waiting: boolean) =>
+  invoke<void>("put_mail_waiting", { id, waiting });
 
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>

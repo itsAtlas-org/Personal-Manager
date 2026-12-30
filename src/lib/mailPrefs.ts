@@ -27,6 +27,9 @@ export const ALL_FOLDERS = "folders:";
 /** The name one of those is hidden by. */
 export const allEntry = (what: MailFolder["role"] | "starred" | "everything") => `all:${what}`;
 
+/** The name one of the lists PM makes itself is hidden by. */
+export const listEntry = (list: "you" | "others" | "newsletters") => `list:${list}`;
+
 /** The name an account's starred mail is hidden by. */
 export const starredEntry = (account: Pick<MailAccount, "address">) =>
   `starred:${account.address.toLowerCase()}`;

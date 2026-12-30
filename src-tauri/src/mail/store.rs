@@ -14,6 +14,8 @@
 
 mod gmail;
 mod outlook;
+mod threads;
+mod waiting;
 
 use std::collections::{HashMap, HashSet};
 
@@ -29,6 +31,8 @@ use crate::contacts_accounts::key_of;
 use crate::error::Result;
 pub use gmail::*;
 pub use outlook::*;
+pub use threads::*;
+pub use waiting::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -644,10 +648,12 @@ pub fn put_messages(conn: &Connection, folder: i64, messages: Vec<NewMessage>) -
 }
 
 fn insert(conn: &Connection, folder: i64, m: NewMessage) -> Result<()> {
+    let thread = thread_of(conn, folder, m.head.message_id.as_deref(), &m.head.talk)?;
     conn.prepare_cached(
         "INSERT INTO mail_messages(folder_id, uid, message_id, list_id, from_name, from_address, \
-             recipients, subject, received_at, seen, flagged, answered, text_part, files, body, remote_id) \
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 \
+             recipients, subject, received_at, seen, flagged, answered, text_part, files, body, remote_id, \
+             thread) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 \
           WHERE NOT EXISTS (SELECT 1 FROM mail_filings WHERE from_folder_id = ?1 AND from_uid = ?2) \
          ON CONFLICT(folder_id, uid) DO NOTHING",
     )?
@@ -672,6 +678,7 @@ fn insert(conn: &Connection, folder: i64, m: NewMessage) -> Result<()> {
         // No text to fetch: said now, so it isn't asked for.
         m.shape.text.is_none().then_some(""),
         m.remote_id,
+        thread,
     ])?;
     Ok(())
 }
@@ -821,6 +828,12 @@ pub enum Scope {
     Folder {
         id: i64,
     },
+    /// The conversations in which somebody waits, by the last mail of each.
+    Waiting {
+        list: Waiting,
+    },
+    /// What came through a mailing list.
+    Newsletters,
 }
 
 /// Where the last page ended.
@@ -852,6 +865,8 @@ pub struct MailRow {
     /// The person's own Gmail labels on it.
     pub labels: Vec<String>,
     pub from: Party,
+    /// Of what the person sent or has a draft of, whom it is to: the first few. Of other mail, nobody.
+    pub to: Vec<Party>,
     pub subject: String,
     pub snippet: String,
     pub received_at: String,
@@ -883,7 +898,10 @@ const ROW: &str = "SELECT m.id, f.source_id, \
      json_array_length(m.files), \
      (SELECT json_group_array(name) FROM \
         (SELECT g.name FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
-          WHERE l.message_id = m.id AND g.role = 'other' ORDER BY g.name COLLATE NOCASE)) \
+          WHERE l.message_id = m.id AND g.role = 'other' ORDER BY g.name COLLATE NOCASE)), \
+     CASE WHEN f.role IN ('sent', 'drafts') OR EXISTS \
+        (SELECT 1 FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
+          WHERE l.message_id = m.id AND g.role IN ('sent', 'drafts')) THEN m.recipients ELSE '{}' END \
      FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id";
 
 /// A mail stands in one of the folders `which` names, or wears its label.
@@ -912,7 +930,13 @@ fn mail_row(r: &Row<'_>) -> rusqlite::Result<MailRow> {
         answered: r.get(11)?,
         files: r.get::<_, i64>(12)? as usize,
         labels: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
+        to: first_few(&r.get::<_, String>(14)?),
     })
+}
+
+fn first_few(recipients: &str) -> Vec<Party> {
+    let Recipients { to, cc } = serde_json::from_str(recipients).unwrap_or_default();
+    to.into_iter().chain(cc).take(4).collect()
 }
 
 pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
@@ -934,6 +958,16 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
         Scope::Role { role } => {
             sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
             with.extend((0..2).map(|_| role.word().to_string().into()));
+        }
+        Scope::Waiting { list } => {
+            let ids: Vec<String> = ids(conn, *list, chrono::Utc::now())?
+                .iter()
+                .map(i64::to_string)
+                .collect();
+            sql.push_str(&format!("m.id IN ({})", ids.join(", ")));
+        }
+        Scope::Newsletters => {
+            sql.push_str(&format!("m.list_id IS NOT NULL AND f.role NOT IN {AWAY}"));
         }
         Scope::Folder { id } => {
             sql.push_str(&stands_in("?"));

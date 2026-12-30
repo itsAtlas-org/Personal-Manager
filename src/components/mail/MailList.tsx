@@ -19,6 +19,11 @@ import type { MailAccount, MailRow } from "../../lib/types";
 import { Button } from "../ui";
 import { AccountDot } from "./MailBoxes";
 
+/** The one the mail is with: its sender, or whom the person wrote to. */
+const other = (m: MailRow) => m.to[0] ?? m.from;
+const withWhom = (m: MailRow) =>
+  m.to.length > 0 ? `To ${m.to.map(partyName).join(", ")}` : partyName(m.from);
+
 /** What is worth knowing of a mail before it is open. */
 const marksOf = (m: MailRow, account?: MailAccount) =>
   [
@@ -101,10 +106,10 @@ export function MailList(p: Props) {
             >
               <span
                 aria-hidden
-                style={{ background: personCircleBackground(m.from.address || m.from.name) }}
+                style={{ background: personCircleBackground(other(m).address || other(m).name) }}
                 className="pm-people-circle mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
               >
-                {personInitials(partyName(m.from))}
+                {personInitials(partyName(other(m)))}
               </span>
               <button
                 type="button"
@@ -118,7 +123,7 @@ export function MailList(p: Props) {
                     className={`min-w-0 flex-1 truncate text-sm text-ink ${m.unread ? "font-bold" : ""}`}
                   >
                     {m.unread && <span className="sr-only">Unread, </span>}
-                    {partyName(m.from)}
+                    {withWhom(m)}
                   </span>
                   <span className="shrink-0 text-xs text-ink3">{mailTime(m.received_at)}</span>
                 </span>

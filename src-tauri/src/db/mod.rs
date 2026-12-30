@@ -1628,6 +1628,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_not_waiting; \
+             DROP INDEX idx_mail_messages_thread; \
+             ALTER TABLE mail_messages DROP COLUMN thread; \
              DROP TABLE mail_draft_files; \
              DROP TABLE mail_drafts; \
              DROP TABLE event_people; \
@@ -1891,6 +1894,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_not_waiting; \
+             DROP INDEX idx_mail_messages_thread; \
+             ALTER TABLE mail_messages DROP COLUMN thread; \
              DROP TABLE mail_draft_files; \
              DROP TABLE mail_drafts; \
              DROP TABLE event_people; \

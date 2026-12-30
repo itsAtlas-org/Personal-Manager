@@ -15,10 +15,10 @@ use crate::mail::imap::TEXT_LIMIT;
 use crate::mail::shape::{
     choose, file as as_named, sent_name, MailFile, Shape, TextPart, MAX_DEPTH, MAX_FILES,
 };
-use crate::mail::text::{self, Answering, Head, Text};
+use crate::mail::text::{self, Answering, Head, Talk, Text};
 
 /// The headers PM reads.
-pub const HEADERS: [&str; 7] = [
+pub const HEADERS: [&str; 8] = [
     "From",
     "To",
     "Cc",
@@ -26,6 +26,7 @@ pub const HEADERS: [&str; 7] = [
     "Date",
     "Message-ID",
     "List-ID",
+    "List-Unsubscribe",
 ];
 
 /// And those an answer to it needs.
@@ -106,7 +107,10 @@ impl RawMail {
     }
 
     pub fn head(&self) -> Head {
-        text::head(self.lines(&HEADERS).as_bytes())
+        Head {
+            talk: self.thread_id.clone().map_or(Talk::Unknown, Talk::Named),
+            ..text::head(self.lines(&HEADERS).as_bytes())
+        }
     }
 
     /// What an answer to it needs. Only what was asked for [`ANSWERING`] says.

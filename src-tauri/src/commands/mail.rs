@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
-use crate::mail::store::{self, FolderRow, Mail, Page, Provider, Wanted};
+use crate::mail::store::{self, FolderRow, Lists, Mail, Page, Provider, Wanted};
 use crate::mail::{self, filed, Live};
 use crate::AppState;
 
@@ -93,6 +93,32 @@ pub fn list_mail(window: tauri::Window, app: AppHandle, wanted: Wanted) -> Resul
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     store::list(&conn, &wanted)
+}
+
+/// How much is in the lists that PM works out itself: who waits for whom, and newsletters.
+#[tauri::command(async)]
+pub fn mail_lists(window: tauri::Window, app: AppHandle) -> Result<Lists> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    store::lists(&conn, chrono::Utc::now())
+}
+
+/// Say that nobody waits in a mail's conversation until a newer mail comes, or (`waiting`) take that back.
+/// The mailbox isn't told.
+#[tauri::command(async)]
+pub fn put_mail_waiting(
+    window: tauri::Window,
+    app: AppHandle,
+    id: i64,
+    waiting: bool,
+) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    store::settle(&conn, id, waiting)?;
+    mail::announce(&app);
+    Ok(())
 }
 
 /// One mail, and that it was opened. A text PM hasn't got (it is older than PM keeps) is asked of the
@@ -190,7 +216,7 @@ mod tests {
             );
             found += 1;
         }
-        assert_eq!(found, 7);
+        assert_eq!(found, 9);
         let guard = shipped.split("fn require_own_mail").nth(1).unwrap();
         let guard = guard.split("\n}\n").next().unwrap();
         assert!(

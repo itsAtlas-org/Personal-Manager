@@ -2617,6 +2617,21 @@ const MIGRATIONS: &[&str] = &[
         bytes    BLOB NOT NULL
     );
     "#,
+    // v91: which mails belong to one conversation (`mail/store/threads.rs`), and the conversations the person
+    // said nobody waits in (`mail/store/waiting.rs`, I-47). `thread` is NULL for mail from before this: the
+    // next look at the mailbox asks for it. One new column, one index, one new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mail_messages ADD COLUMN thread TEXT;
+    CREATE INDEX idx_mail_messages_thread ON mail_messages(thread) WHERE thread <> '';
+    CREATE TABLE mail_not_waiting (
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        thread    TEXT NOT NULL,
+        up_to     TEXT NOT NULL,  -- when the last mail they saw there came: a newer one counts again
+        PRIMARY KEY (source_id, thread)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2720,6 +2735,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_not_waiting;
+             DROP INDEX idx_mail_messages_thread;
+             ALTER TABLE mail_messages DROP COLUMN thread;
              DROP TABLE mail_draft_files;
              DROP TABLE mail_drafts;
              DROP TABLE event_people;
@@ -3048,7 +3066,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 90,
+            version, 91,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3100,7 +3118,8 @@ mod tests {
              what the person watches is v83, which lines Focus showed is v84, \
              who a relation is is v85, usage_log's speech kind is v86, \
              who is coming to an event is v87, mails being written are v88, \
-             where new entries of a watched document go is v89, and the files of a mail being written are v90)"
+             where new entries of a watched document go is v89, the files of a mail being written are v90, \
+             and which mails are one conversation is v91)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6523,6 +6542,54 @@ mod tests {
                 assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
             }
         }
+    }
+
+    /// Conversations: a column more on the mail, empty for what is there, and a table that goes with the account.
+    #[test]
+    fn the_conversations_step_only_adds_and_asks_about_the_mail_there_is() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_not_waiting"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+        assert!(sql.contains("ALTER TABLE MAIL_MESSAGES ADD COLUMN THREAD TEXT;"));
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org'); \
+                 INSERT INTO mail_folders(id, source_id, path, name, role) \
+                     VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+                 INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                     received_at, seen, flagged, answered, files) \
+                     VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        let unasked = "SELECT COUNT(*) FROM mail_messages WHERE thread IS NULL";
+        assert_eq!(count(&conn, unasked), 1);
+        conn.execute_batch(
+            "INSERT INTO mail_not_waiting VALUES ('m', 'a', '2026-12-29T09:00:00Z'); \
+             DELETE FROM connector_sources WHERE id = 'm';",
+        )
+        .unwrap();
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_not_waiting"), 0);
     }
 
     /// The step only creates its table and its two indexes: nothing existing is changed.
