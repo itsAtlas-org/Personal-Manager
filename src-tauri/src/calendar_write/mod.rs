@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The pure core of changing a Google event (#884): every decision a save makes, with no HTTP, no
+//! The pure core of changing a calendar event (#884): every decision a save makes, with no HTTP, no
 //! keychain and no database, so each is table-tested on its own. The commands that do the I/O (C4)
-//! call into it; nothing here can reach Google by itself, which is why it needs no fence.
+//! call into it; nothing here can reach Google or Outlook by itself, which is why it needs no fence.
 //!
 //! - [`dto`]: what crosses the IPC boundary and what a save returns.
 //! - [`attendees`]: guests, as changes to Google's own guest list, and who a write would email
@@ -15,6 +15,8 @@
 //! - [`time`]: wall-clock times in a named zone, DST included, and Google's start/end shapes.
 //! - [`patch`]: the PATCH body built from a fresh copy of the event, and the rules for a changed one.
 //! - [`classify`]: what Google's answer means, and whether one retry is safe.
+//! - [`outlook`]: Outlook events translated into Google's shape and changes back, so every rule here
+//!   covers both.
 //! - [`plan`]: the requests themselves, ids percent-encoded and `sendUpdates` always explicit.
 //! - [`reconcile`]: keeping a just-saved event on screen until a sync shows it.
 //! - [`rsvp`]: replying to an invitation, by changing only the user's own entry on its guest list
@@ -32,9 +34,23 @@ pub mod classify;
 pub mod description;
 pub mod dto;
 pub mod gate;
+pub mod outlook;
 pub mod patch;
 pub mod plan;
 pub mod reconcile;
 pub mod rsvp;
 pub mod series;
 pub mod time;
+
+/// The services whose calendars PM can change. Their rules are one set; where a service lacks
+/// something, or does it its own way, the gate and the planners ask which it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Google,
+    Outlook,
+}
+
+/// Whether `event`, in Google's shape, is an Outlook event translated into it ([`outlook`]).
+pub(crate) fn is_outlook(event: &serde_json::Value) -> bool {
+    event.get(crate::outlook_calendar::ORIGINAL).is_some()
+}

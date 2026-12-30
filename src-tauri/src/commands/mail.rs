@@ -3,7 +3,7 @@
 
 //! The Mail tab: what is in the linked mailboxes, one mail, and a look for new mail. Thin commands over
 //! [`crate::mail`], which owns the rules. Linking an account is in `commands::icloud`, with the rest of
-//! what an Apple account can do, and in `commands::mail_google`.
+//! what an Apple account can do, and in `commands::mail_google` and `commands::mail_outlook`.
 //!
 //! **Every command belongs to the main window and the vault's owner.** A mailbox is one person's, also
 //! where the vault is shared, so somebody who joined it gets no mail from any of these. Nothing here
@@ -40,7 +40,7 @@ pub(super) fn require_own_mail(window: &tauri::Window, app: &AppHandle) -> Resul
 pub struct MailAccount {
     pub source_id: String,
     pub provider: Provider,
-    /// The Apple ID or the Google address whose sign-in opens it.
+    /// The Apple ID, or the Google or Microsoft address, whose sign-in opens it.
     pub owner: String,
     pub address: String,
     pub folders: Vec<FolderRow>,
@@ -72,7 +72,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             // The keychain after the guard is released: it can wait on an unlock prompt.
             needs_reconnect: a.refused || !mail::may_sign_in(&a),
             live: state.mail.live(&a.source_id, epoch),
-            can_file: filed::can_file(&a.source_id),
+            can_file: filed::can_file(&a),
             address: a.sign_in.address,
             source_id: a.source_id,
             provider: a.provider,

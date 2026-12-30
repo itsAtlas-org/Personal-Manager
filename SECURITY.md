@@ -30,7 +30,14 @@ app-specific password you made for PM, and, only if you turn on sending changes 
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
 what you press: a mail moved to a folder, a folder made),
-the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
+a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
+`graph.microsoft.com`; PM asks for no permission to change them),
+the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
+you turn on filing for that account; then PM also changes what you press: a mail moved to a label, a label made),
+the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
+the web pictures of a mail when you press Show pictures, or of every mail from a sender you said so for (from
+wherever the sender keeps them, over https, with no cookie and nothing about you or PM; that site sees your
+internet address and that the picture was fetched, which can tell the sender that you opened the mail),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -163,11 +170,23 @@ half an hour. An error says what went wrong in PM's words and never quotes Brave
 
 **Gmail.** Linking a Google account's mail asks Google for `gmail.readonly`'s narrower part,
 `gmail.messages.readonly` (your messages, not your mail settings), and `gmail.labels.readonly` (the names of your
-labels), besides the two sign-in scopes below. PM only ever asks: it sends Gmail nothing but reads. A stolen
-sign-in could read all of that account's mail, password-reset links included. It is its own keychain entry,
+labels), besides the two sign-in scopes below. With those PM sends Gmail nothing but reads. Only when you press
+**Turn on filing** for an account does it ask for two more: `gmail.messages.modify`, to change the labels of your
+mail, and `gmail.labels.create`, to make a label. None of them can delete a mail for good or send one, though
+leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
+sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
+from the inbox. To take filing back, remove the account under Gmail and link it again. The sign-in is its own keychain entry,
 `google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
+
+**Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
+mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
+signed in). PM only ever asks: it sends Microsoft Graph nothing but reads, and refuses to follow a link to any
+other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+`microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
+is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
+access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks
@@ -256,16 +275,26 @@ restored or joined vault shows Reconnect. Contacts are third parties' personal d
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
 
+**Outlook contacts.** Linking a Microsoft account for People asks Microsoft for `Contacts.Read`, in a sign-in
+of its own apart from OneDrive's and Outlook Calendar's, so PM can read that account's contacts and can't change
+one. The sign-in is kept only in your keychain, as `microsoft_oauth_token_contacts::<email>`, never in the
+database, a backup or a log, and a reply's body never reaches an error message or a log. Microsoft has no call
+that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
+Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
+(INVARIANTS.md I-40).
 **Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
-and leaves a mail you read in PM unread at Apple. A Gmail mailbox PM can't
-change at all. An iCloud one changes only when you press it in the Mail tab: PM
+and leaves a mail you read in PM unread at Apple and Google. A Gmail mailbox PM can't
+change at all until you turn on filing for it. A mailbox changes only when you press it in the Mail tab: PM
 can move a mail to another folder of the same account (and marks it read there if you read it in PM), undo that,
-and make a folder. It has no command that deletes, empties or sends. Which folder it offers is worked out on your
+and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
 computer by counting where mail like it went before, and nothing moves until you press. It keeps who
 wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open
-the mail. Junk, deleted mail and drafts are left alone. A mail is shown as plain text: no picture or page is loaded,
-so a sender can't tell that you read it, what a page hides from its reader is dropped, each link shows the address
-it really goes to, and files are only named. Mail is in no backup and no export, and no model, mod or connected app
+the mail. Spam, deleted mail and drafts are in folders of their own, and in no other list or search. How a mail looks is asked
+of the mailbox when you open it and is not stored. PM never gives a sender's page to a browser: it draws its own
+from a short list of elements and styles, with no script, form or frame in it. Pictures from the web stay off until
+you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
+sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
+files are only named. Mail is in no backup and no export, and no model, mod or connected app
 gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).

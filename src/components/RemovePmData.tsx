@@ -38,6 +38,7 @@ import {
 import { beforeLosingText, closeEditor } from "../lib/docEditor/shown";
 import { formatBytes } from "../lib/format";
 import { GOOGLE_PERMISSIONS_URL } from "../lib/googleGrantNote";
+import { MICROSOFT_APPS } from "../lib/providerPages";
 import { beginTeardown } from "../lib/teardown";
 import type { WipeReport } from "../lib/types";
 import { Button, Callout, Dialog, Explain, Input } from "./ui";
@@ -52,7 +53,6 @@ interface Props {
 const CONFIRM_PHRASE = "Delete PM Data";
 
 /** Where to finish revoking Microsoft access (no programmatic revoke for a public desktop client). */
-const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 // Where an Apple ID's app-specific passwords are listed and deleted: Apple has no revoke call.
 const APPLE_ACCOUNT_URL = "https://account.apple.com";
 
@@ -718,7 +718,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
                   <p className="text-st-due">
                     Finish removing PM&apos;s access to {report.microsoftAccounts.join(", ")} at{" "}
                     <a
-                      href={MICROSOFT_APPS_URL}
+                      href={MICROSOFT_APPS.personal}
                       target="_blank"
                       rel="noreferrer"
                       className="underline hover:brightness-110"

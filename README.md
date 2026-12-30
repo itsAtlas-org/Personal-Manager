@@ -86,17 +86,19 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   agenda — Month, Week, Day, Year and Agenda views, extra timezones down the side, and your
   own working hours — with schedule-aware chat answers and an automatic "Due soon" when a
   one-off event is linked to a project or names it. Your milestones and pinboard timelines show
-  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google account;
+  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google or Outlook account;
   then you can create events on its calendars (+ New event, or press c; Shift+C or a click on the
   calendar opens a quick box, and the new event shows as you type), change, drag and delete the
-  events you can edit (repeating ones and ones with guests included, asking before Google emails
-  anyone), give them a Google Meet call, a formatted description, notifications and a colour,
+  events you can edit (repeating ones and ones with guests included, asking before anyone is
+  emailed), give them a Google Meet call, a formatted description, notifications and a colour,
   duplicate them, move the ones you organise to another calendar you own there, answer
   invitations or remove them from your calendar, and change what Google allows on birthdays and
   events from Gmail; on a calendar
-  shared with you to view only, PM can open an email asking its owner for edit access. Every
-  change goes straight to Google, a save never overwrites a field someone changed there in the
-  meantime, and a new event whose save loses the connection is looked for in Google before it's
+  shared with you to view only, PM can open an email asking its owner for edit access. Outlook
+  events have no colours, Meet calls, moves between calendars or "this and following" in PM yet, and
+  Outlook always emails guests about a change, which PM says first. Every
+  change goes straight to Google or Outlook, a save never overwrites a field someone changed there in the
+  meantime, and a new event whose save loses the connection is looked for there before it's
   ever sent again.
 - **An address book of your own.** People are records with a permanent id, so two Sams never
   collide and a rename never loses anyone: names, emails, phones, addresses, socials, work and
@@ -107,6 +109,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   Link a Google account to copy its contacts in once, or keep them in sync: PM keeps its own
   copy, sends your changes back only after a separate switch, deletes a Google contact only when
   you tick the box, and asks you which side to keep when you and Google changed the same detail.
+  Outlook contacts, personal or Microsoft 365, come in the same way, and PM only reads those.
 - **Bring your own model.** Choose your model through OpenRouter — separate chat and
   background models, spend at a glance, and zero-data-retention requested on every call. The
   list offers only models a provider will actually serve on those terms, so a model can't
@@ -361,7 +364,8 @@ when your chat runs on a local model. If you turn on "Let PM decide when to sear
 asked before each answer whether the web would help, and search words taken from what you typed in the
 last few messages of the chat can go to Brave without you pressing Web), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
-for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
+for People (plus the changes you make in PM, if you turn on sending them for that account), a read of
+the contacts of a Microsoft account you link for People, the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
 area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
 place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect

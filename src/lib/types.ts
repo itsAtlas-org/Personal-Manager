@@ -1629,7 +1629,7 @@ export type ContactsMode = "once" | "live";
  *  permission to change contacts. Sending belongs to Keep in sync: any other mode reads `off`. */
 export type ContactsSending = "off" | "on" | "paused" | "needs_consent";
 
-/** What an account does with its lists (Google's contact groups, iCloud's lists), which are PM's
+/** What an account does with its lists (Google's contact groups, iCloud's lists, Outlook's categories), which are PM's
  *  labels: keep them in step, copy them once, or leave them alone. */
 export type ContactsListsMode = "keep" | "once" | "off";
 
@@ -1642,7 +1642,7 @@ export interface ContactsLists {
 
 /** One account Contacts knows (`contacts_accounts::ContactsAccount`). */
 export interface ContactsAccount {
-  /** The provider's word (`google`): with the address, the account's identity, since two providers
+  /** The provider's word (`google`, `icloud`, `microsoft`): with the address, the account's identity, since two providers
    *  can hold one address. */
   provider: string;
   /** Lowercased. */
@@ -1735,15 +1735,15 @@ export interface MailParty {
 export interface MailFolder {
   id: number;
   name: string;
-  role: "inbox" | "sent" | "archive" | "all" | "other";
+  role: "inbox" | "sent" | "archive" | "other" | "all" | "drafts" | "junk" | "trash";
   unread: number;
 }
 
 /** A linked mailbox, in the Mail tab's list. */
 export interface MailAccount {
   source_id: string;
-  provider: "icloud" | "gmail";
-  /** The Apple ID or the Google address whose sign-in opens it. */
+  provider: "icloud" | "gmail" | "outlook";
+  /** The Apple ID, or the Google or Microsoft address, whose sign-in opens it. */
   owner: string;
   /** The address its mail comes to. */
   address: string;
@@ -1751,7 +1751,7 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. */
+  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
   can_file: boolean;
   live: {
     /** PM is reading it right now. */
@@ -1767,7 +1767,11 @@ export interface MailAccount {
 
 /** Which mail to list. */
 export type MailScope =
-  { kind: "inboxes" } | { kind: "everything" } | { kind: "folder"; id: number };
+  | { kind: "inboxes" }
+  | { kind: "everything" }
+  | { kind: "folder"; id: number }
+  /** An account's mail with a star. */
+  | { kind: "flagged"; source_id: string };
 
 /** Where a page of the list ended. */
 export interface MailAfter {
@@ -1851,6 +1855,13 @@ export interface MailReady {
   received_at: string;
   guess: MailGuess;
 }
+/** One mail to one folder. `from` is the Gmail label it leaves, when one is open; else it leaves the
+ *  inbox. */
+export interface MailToFile {
+  id: number;
+  folder: number;
+  from?: number;
+}
 /** What a press on a folder came to. */
 export interface MailFiled {
   /** To take back with `undoMailFiling`; null when nothing moved. */
@@ -1864,6 +1875,29 @@ export interface MailFiled {
 export interface OpenedMail {
   mail: MailMessage;
   no_text: string | null;
+}
+
+/** One element of a mail as its sender made it (`mail::page::Element`): only what is on Rust's lists. */
+export interface MailElement {
+  tag: string;
+  attrs?: [string, string][];
+  style?: [string, string][];
+  /** The number of the picture it shows. */
+  picture?: number;
+  inside?: MailNode[];
+}
+export type MailNode = string | MailElement;
+
+/** How a mail looks (`commands::MailPage`). */
+export interface MailLook {
+  nodes: MailNode[];
+  sheet: string;
+  /** The pictures that came with it, by number, as `data:` addresses. */
+  pictures: Record<string, string>;
+  /** The numbers of those on the web. */
+  on_the_web: number[];
+  /** "ask": when the person presses it; "always": they said so for this sender; "never": it is Spam. */
+  web_pictures: "ask" | "always" | "never";
 }
 
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
@@ -2151,7 +2185,8 @@ export interface CalendarOverview {
    *  `mirror_start` shows everything there is. While false, the view says older events are still
    *  on their way. */
   history_ready: boolean;
-  /** Whether PM may edit each Google account's calendars, keyed by account id (`gcal:<email>`). */
+  /** Whether PM may edit each Google and Outlook account's calendars, keyed by account id
+   *  (`gcal:<email>`, `outlook:<email>`). */
   editing: Record<string, EditingStatus>;
   /** Google's default length for a new event, in minutes, keyed by account id like `editing`. An
    *  account missing here has none stored yet: a new event then lasts an hour. */
@@ -2181,9 +2216,9 @@ export type AccessAsk =
   | { outcome: "no_mail_app"; owner: string }
   | { outcome: "no_owner" };
 
-/** Calendar editing for one Google account (`calendar_editing::EditingStatus`). `paused` is the
- *  user's own "Turn off editing" in PM (Google still allows it); `needs_consent` means editing was
- *  turned on but the account's sign-in no longer carries Google's permission to change events. */
+/** Calendar editing for one Google or Outlook account (`calendar_editing::EditingStatus`). `paused` is
+ *  the user's own "Turn off editing" in PM (the service still allows it); `needs_consent` means editing was
+ *  turned on but the account's sign-in no longer carries the permission to change events. */
 export type EditingStatus = "off" | "on" | "paused" | "needs_consent";
 
 /** A subscribed iCal feed, without its secret URL (for display). `provider` tags it for grouping. */
@@ -3069,7 +3104,11 @@ export type ReadOnlyReason =
   | "reminders_unreadable"
   /** The event's video call is another service's, or a kind PM doesn't make: shown and kept
    *  (C18). */
-  | "other_call";
+  | "other_call"
+  /** What only Google Calendar has: a colour of its own, a Meet call, moving to another calendar. */
+  | "not_on_outlook"
+  /** An Outlook meeting's joining details live in its description, which PM leaves alone. */
+  | "meeting_text";
 
 export type ShowAs = "busy" | "free";
 
@@ -5165,11 +5204,11 @@ export interface LabelGained {
   people: number[];
 }
 
-/** One link from a person to a vCard file or a Google contact (`people::sources::SourceInfo`).
+/** One link from a person to a vCard file or an address book's contact (`people::sources::SourceInfo`).
  *  Never holds the contact's own copy. */
 export interface PersonSource {
   id: number;
-  provider: "vcard" | "google" | "icloud";
+  provider: "vcard" | "google" | "icloud" | "microsoft";
   /** The account the link belongs to (a lowercased address); empty for a file. */
   account: string;
   state: string;

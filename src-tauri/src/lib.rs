@@ -168,12 +168,14 @@ mod openai_compat;
 mod openai_direct;
 mod openrouter;
 mod outlook_calendar;
+mod outlook_editing;
 mod pathguard;
 mod paths;
 mod people;
 mod people_google;
 // Apple (iCloud) Contacts, the pure core: a card from iCloud's address book as a person or a list.
 mod people_icloud;
+mod people_microsoft;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
@@ -235,7 +237,9 @@ mod usage_keys;
 mod vault;
 mod versions;
 mod web_decide;
+mod web_picture;
 mod websearch;
+mod windows_zones;
 mod wipe;
 mod wire_mark;
 
@@ -1678,6 +1682,8 @@ impl AppState {
         // So is a search kept for a message in one of its chats, and the links under its answers.
         self.web_unanswered.vault_changed(self.store_epoch());
         self.web_links.vault_changed(self.store_epoch());
+        // And the mails that were on screen.
+        self.mail.pages.forget();
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -2919,8 +2925,13 @@ pub fn run() {
             commands::mail_ready_to_file,
             commands::link_google_mail,
             commands::unlink_google_mail,
+            commands::link_outlook_mail,
+            commands::unlink_outlook_mail,
             commands::list_mail,
             commands::open_mail,
+            commands::mail_page,
+            commands::mail_web_picture,
+            commands::show_pictures_from,
             commands::mark_mail_opened,
             commands::sync_mail_now,
             commands::sync_mail_if_due,
@@ -2930,6 +2941,11 @@ pub fn run() {
             commands::switch_icloud_contacts_to_copy_once,
             commands::switch_icloud_contacts_sending,
             commands::sync_icloud_contacts_now,
+            commands::link_outlook_contacts,
+            commands::switch_outlook_contacts_to_copy_once,
+            commands::stop_outlook_contacts,
+            commands::forget_outlook_contacts_links,
+            commands::sync_outlook_contacts_now,
             commands::calendar_overview,
             commands::request_calendar_access,
             commands::set_calendar_selected,
@@ -2957,6 +2973,8 @@ pub fn run() {
             commands::dev_series_report,
             commands::connect_outlook_calendar,
             commands::disconnect_outlook_calendar,
+            commands::enable_outlook_editing,
+            commands::set_outlook_editing_paused,
             commands::list_ics_feeds,
             commands::list_duplicate_feeds,
             commands::add_ics_feed,

@@ -508,7 +508,7 @@ pub struct ListRights {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReadOnlyReason {
-    /// An iCal subscription or an Outlook calendar.
+    /// An iCal subscription or an iCloud calendar: nothing PM can change.
     NotGoogle,
     /// Editing isn't on for the account (off, paused, or Google's permission is gone).
     EditingOff,
@@ -555,6 +555,11 @@ pub enum ReadOnlyReason {
     /// The event's video call is another service's, or a kind PM doesn't make, which PM shows and
     /// keeps (C18). A reason for the call alone ([`super::gate::reason_for`]).
     OtherCall,
+    /// An Outlook event's colour, video call or calendar, which PM doesn't change. The editor leaves
+    /// them out rather than showing this; it answers a change that arrives some other way.
+    NotOnOutlook,
+    /// An online meeting's description in Outlook, where its joining details are kept.
+    MeetingText,
 }
 
 /// What may change on one event, field by field, and why the rest can't. The backend is the

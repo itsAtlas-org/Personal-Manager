@@ -97,21 +97,26 @@ async fn file(
 ) -> (Filed, Step<()>) {
     let mails: Vec<Wanted> = what
         .iter()
-        .map(|(subject, to)| Wanted {
-            id: id_of(store, subject),
-            folder: folder(store, to),
-        })
+        .map(|(subject, to)| to_folder(id_of(store, subject), folder(store, to)))
         .collect();
     let groups = filed::groups(&store.conn, &mails).unwrap();
     run(store, mailbox, &groups, press).await
 }
 
 async fn undo(store: &TestStore, mailbox: &Mailbox, press: i64) -> Filed {
-    let (groups, stuck) = filed::groups_back(&store.conn, press).unwrap();
+    let filed::Back { groups, stuck, .. } = filed::groups_back(&store.conn, press).unwrap();
     assert_eq!(stuck, 0);
     let (done, end) = run(store, mailbox, &groups, press + 1).await;
     end.unwrap();
     done
+}
+
+fn to_folder(id: i64, folder: i64) -> Wanted {
+    Wanted {
+        id,
+        folder,
+        from: None,
+    }
 }
 
 /// PM's copy and the mailbox have the same mail in the same folders.
@@ -166,7 +171,10 @@ async fn a_press_moves_mail_at_the_server_and_here_and_undo_puts_it_back() {
         read(&store, &mailbox).await.unwrap();
         assert_alike(&store, &mailbox);
         // Taken back once, it isn't taken back again.
-        assert!(filed::groups_back(&store.conn, 7).unwrap().0.is_empty());
+        assert!(filed::groups_back(&store.conn, 7)
+            .unwrap()
+            .groups
+            .is_empty());
     }
 }
 
@@ -179,7 +187,7 @@ async fn a_server_that_doesnt_say_the_new_numbers_is_asked_by_the_next_pass() {
     assert_eq!(mailbox.holds("Trips").len(), 3);
     assert_eq!(in_folder(&store, "Trips").len(), 2);
     // Until then PM can't take it back, and says so.
-    assert_eq!(filed::groups_back(&store.conn, 7).unwrap().1, 1);
+    assert_eq!(filed::groups_back(&store.conn, 7).unwrap().stuck, 1);
     read(&store, &mailbox).await.unwrap();
     assert_alike(&store, &mailbox);
     undo(&store, &mailbox, 7).await;
@@ -406,31 +414,22 @@ async fn a_mail_goes_only_to_a_folder_of_its_own_account_and_not_to_sent() {
     )
     .unwrap();
     for to in [900, folder(&store, "Sent"), 901] {
-        assert!(
-            filed::groups(conn, &[Wanted { id, folder: to }]).is_err(),
-            "{to}"
-        );
+        assert!(filed::groups(conn, &[to_folder(id, to)]).is_err(), "{to}");
     }
     // Already there, not in PM, or named twice: nothing to ask the server.
     let here = folder(&store, "Inbox");
     let trips = folder(&store, "Trips");
-    assert!(filed::groups(conn, &[Wanted { id, folder: here }])
+    assert!(filed::groups(conn, &[to_folder(id, here)])
         .unwrap()
         .is_empty());
-    assert!(filed::groups(
-        conn,
-        &[Wanted {
-            id: 12_345,
-            folder: trips
-        }]
-    )
-    .unwrap()
-    .is_empty());
-    let twice = [Wanted { id, folder: trips }, Wanted { id, folder: trips }];
+    assert!(filed::groups(conn, &[to_folder(12_345, trips)])
+        .unwrap()
+        .is_empty());
+    let twice = [to_folder(id, trips), to_folder(id, trips)];
     assert_eq!(filed::groups(conn, &twice).unwrap()[0].items.len(), 1);
 }
 
-/// An account PM only reads (a new provider, before filing knows it): no folder is expected and a press is
+/// An account PM only reads (Gmail, until filing is turned on): no folder is expected and a press is
 /// refused before anything is asked of a server.
 #[tokio::test]
 async fn an_account_pm_cannot_file_in_offers_nothing() {
@@ -439,26 +438,27 @@ async fn an_account_pm_cannot_file_in_offers_nothing() {
     let conn = &store.conn;
     let id = id_of(&store, "The room");
     store::put_opened(conn, id, true).unwrap();
-    let wanted = [Wanted {
-        id,
-        folder: folder(&store, "Trips"),
-    }];
+    let wanted = [to_folder(id, folder(&store, "Trips"))];
     assert_eq!(filed::expected(conn, &[id]).unwrap().len(), 1);
     assert_eq!(filed::ready(conn).unwrap().len(), 1);
     assert_eq!(filed::groups(conn, &wanted).unwrap().len(), 1);
 
     conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
-    conn.execute("UPDATE connector_sources SET id = 'other:sam'", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE connector_sources SET id = 'other:sam', provider = 'google'",
+        [],
+    )
+    .unwrap();
     conn.execute("UPDATE mail_folders SET source_id = 'other:sam'", [])
         .unwrap();
     assert!(filed::expected(conn, &[id]).unwrap().is_empty());
     assert!(filed::ready(conn).unwrap().is_empty());
     assert!(filed::groups(conn, &wanted).is_err());
-    assert!(filed::must_file("other:sam").is_err());
-    // Gmail is one: PM may only read it (I-47).
-    assert!(!filed::can_file(&store::gmail_source_id("sam@example.org")));
-    assert!(filed::can_file(&store::icloud_source_id("sam@example.org")));
+    let refused = filed::must_file(conn, "other:sam").unwrap_err().to_string();
+    assert!(refused.contains("Turn on filing"), "{refused}");
+    // Outlook is one: PM may only read it (I-47).
+    store::link_outlook(conn, "sam@example.org").unwrap();
+    assert!(filed::must_file(conn, &store::outlook_source_id("sam@example.org")).is_err());
 }
 
 /// What was filed goes with the account, and says nothing in a folder's next life.
@@ -471,7 +471,8 @@ async fn what_was_filed_goes_with_the_account() {
         .1
         .unwrap();
     store::put_validity(&store.conn, folder(&store, "Trips"), 2).unwrap();
-    assert_eq!(filed::groups_back(&store.conn, 7).unwrap(), (vec![], 1));
+    let back = filed::groups_back(&store.conn, 7).unwrap();
+    assert_eq!((back.groups.len(), back.stuck), (0, 1));
     assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_filings"), 1);
     store::unlink(&store.conn, "sam@icloud.com").unwrap();
     assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_filings"), 0);

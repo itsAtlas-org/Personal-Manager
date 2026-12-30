@@ -17,6 +17,10 @@ pub enum Asked {
     Mail,
     Headers,
     LongText,
+    Picture,
+    /// Changing the labels of one mail or several, and making a label.
+    Change,
+    NewLabel,
 }
 
 /// What was wrong with it.
@@ -52,6 +56,9 @@ impl Asked {
             Asked::Mail => "a mail",
             Asked::Headers => "a mail's headers",
             Asked::LongText => "a long text",
+            Asked::Picture => "a picture of a mail",
+            Asked::Change => "a change of labels",
+            Asked::NewLabel => "a new label",
         };
         match query.iter().find(|(name, _)| *name == "labelIds") {
             Some((_, label)) if OWN.contains(label) => format!("{words} (label {label})"),
@@ -62,7 +69,9 @@ impl Asked {
 }
 
 /// Gmail's own labels, as far as PM asks for them.
-const OWN: [&str; 5] = ["INBOX", "SENT", "DRAFT", "UNREAD", "STARRED"];
+const OWN: [&str; 7] = [
+    "INBOX", "SENT", "DRAFT", "UNREAD", "STARRED", "SPAM", "TRASH",
+];
 
 /// The line PM's log gets of an answer that is no answer: which question, the status, and Google's reason
 /// codes. Nothing else of what Gmail said.
@@ -129,6 +138,9 @@ impl Odd {
             Asked::Mail => "mail",
             Asked::Headers => "headers",
             Asked::LongText => "longtext",
+            Asked::Picture => "picture",
+            Asked::Change => "change",
+            Asked::NewLabel => "newlabel",
         };
         match self.how {
             How::Status(status, None) => format!("{asked}-{status}"),

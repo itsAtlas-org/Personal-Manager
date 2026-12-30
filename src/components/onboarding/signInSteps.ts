@@ -16,8 +16,10 @@ export type Service =
   | "outlook-calendar"
   | "apple-calendar"
   | "google-contacts"
+  | "outlook-contacts"
   | "apple-contacts"
   | "google-mail"
+  | "outlook-mail"
   | "apple-mail"
   | "google-drive"
   | "onedrive";
@@ -50,6 +52,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     name: "Google Contacts",
     brings: "PM copies your contacts into People. It changes nothing in Google.",
   },
+  "outlook-contacts": {
+    provider: "microsoft",
+    name: "Outlook Contacts",
+    brings: "PM copies your contacts into People. It changes nothing in Outlook.",
+  },
   "apple-contacts": {
     provider: "apple",
     name: "iCloud Contacts",
@@ -58,12 +65,18 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   "google-mail": {
     provider: "google",
     name: "Gmail",
+    brings:
+      "PM shows your mail in its Mail tab and only reads it, unless you turn on filing there.",
+  },
+  "outlook-mail": {
+    provider: "microsoft",
+    name: "Outlook Mail",
     brings: "PM shows your mail in its Mail tab and only reads it.",
   },
   "apple-mail": {
     provider: "apple",
     name: "iCloud Mail",
-    brings: "PM shows your mail in its Mail tab and only reads it.",
+    brings: "PM shows your mail in its Mail tab, and moves one only when you press a folder.",
   },
   "google-drive": {
     provider: "google",
@@ -86,8 +99,8 @@ export const COMPANY: Record<Provider, string> = {
 /** The page's groups, by kind of thing. */
 export const GROUPS: { title: string; services: Service[] }[] = [
   { title: "Calendar", services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
-  { title: "Contacts", services: ["google-contacts", "apple-contacts"] },
-  { title: "Mail", services: ["google-mail", "apple-mail"] },
+  { title: "Contacts", services: ["google-contacts", "outlook-contacts", "apple-contacts"] },
+  { title: "Mail", services: ["google-mail", "outlook-mail", "apple-mail"] },
   { title: "Files", services: ["google-drive", "onedrive"] },
 ];
 

@@ -1178,10 +1178,11 @@ pub fn detect(
 /// Q15).
 ///
 /// - A series occurrence that says where it sits in the series is keyed by that, which moving it
-///   doesn't change: Google's `originalStartTime`, or an iCal override's `RECURRENCE-ID`.
+///   doesn't change: Google's `originalStartTime`, Outlook's `originalStart`, or an iCal override's
+///   `RECURRENCE-ID`.
 /// - Anything else is keyed by its start. When a one-off moves, [`detect_and_store`] finds its old
 ///   start gone from its calendar and moves its flags' key along with it.
-/// - An Outlook occurrence, or a whole series moved, gets new keys, so its prep can come back.
+/// - A whole series moved gets new keys, so its prep can come back.
 ///
 /// An event's project keys one occurrence by the same slot ([`crate::event_projects`]).
 pub(crate) fn occurrence_of(e: &CalendarEvent) -> (&str, bool) {
