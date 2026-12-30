@@ -2504,7 +2504,17 @@ const MIGRATIONS: &[&str] = &[
         never    INTEGER NOT NULL DEFAULT 0      -- "Don't show again"
     );
     "#,
-    // v85: `usage_log.kind` admits 'speech', what turning speech into words cost where a company does it
+    // v85: the person a relation is (#1406, `people/links.rs`, the only code that decides it). `value` stays
+    // the name, so whatever reads relations reads them as before. A name typed before this is linked to
+    // nobody and nothing guesses who it was, so no backfill. Deleting the person for good empties the link.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the column's name.
+    r#"
+    ALTER TABLE person_details ADD COLUMN linked_person INTEGER REFERENCES people(id) ON DELETE SET NULL;
+    CREATE INDEX idx_person_details_linked ON person_details(linked_person) WHERE linked_person IS NOT NULL;
+    "#,
+    // v86: `usage_log.kind` admits 'speech', what turning speech into words cost where a company does it
     // (`speech/cloud.rs`, #1268). The same text patch as v36 and v72.
     //
     // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
@@ -2941,7 +2951,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 85,
+            version, 86,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2991,7 +3001,7 @@ mod tests {
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
              which mail was filed where is v80, the lines a mod puts on Focus are v82, \
              what the person watches is v83, which lines Focus showed is v84, \
-             usage_log's speech kind is v85)"
+             who a relation is is v85, usage_log's speech kind is v86)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -4188,7 +4198,7 @@ mod tests {
             "chat_prefs",
             // v72's.
             "web_decide",
-            // v85's.
+            // v86's.
             "speech",
         ] {
             conn.execute(
@@ -6323,6 +6333,27 @@ mod tests {
             .to_uppercase();
         assert_eq!(sql.matches(" TABLE ").count(), 1);
         for forbidden in ["UPDATE ", "ALTER ", "DELETE ", "DROP ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Who a relation is: one column with nothing in it, and its index.
+    #[test]
+    fn the_linked_relation_step_only_adds_its_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN linked_person"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ADD COLUMN").count(), 1);
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "INSERT ",
+            "NOT NULL DEFAULT",
+        ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
     }

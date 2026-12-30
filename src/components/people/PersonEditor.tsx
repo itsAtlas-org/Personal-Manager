@@ -427,6 +427,7 @@ export function PersonEditor({
               name={rowName(r)}
               problems={shown}
               numbers={numbers}
+              self={person?.id}
               first={!up}
               last={!down}
               upWords={words(up, "up")}
@@ -652,10 +653,10 @@ export function PersonEditor({
       </>
     ),
     relations: (
-      <>
+      <div data-help="people-relations" className="flex flex-col gap-3">
         {rowsFor("relations")}
         {adders("relations")}
-      </>
+      </div>
     ),
     custom: (
       <>
