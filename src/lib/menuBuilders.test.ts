@@ -80,7 +80,7 @@ describe("documentMenuItems", () => {
     expect(askDelete).toHaveBeenCalledOnce();
   });
 
-  it("an indexed page offers Open source and Copy link; a local file says Reveal in file manager", () => {
+  it("an indexed page offers Open source and Copy link; a local file says Show in folder", () => {
     const web = doc({
       source_type: "index_only",
       external_ref: "https://x.test/p",
@@ -98,7 +98,7 @@ describe("documentMenuItems", () => {
       source_id: "local:9",
     });
     const labels = names(documentMenuItems(local, h));
-    expect(labels).toContain("Reveal in file manager");
+    expect(labels).toContain("Show in folder");
     expect(labels).not.toContain("Open source");
     expect(labels).not.toContain("Copy link"); // a path is not a link
   });

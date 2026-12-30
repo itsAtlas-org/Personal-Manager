@@ -852,6 +852,151 @@ async fn a_session_that_ends_after_the_booking_releases_it_unspent() {
     assert_eq!(ledger(&host), (Some(1.0), 0.0));
 }
 
+// --- an answer that waits for its mod (`keep`) ---------------------------------------------------
+
+fn ask_kept(name: &str) -> Value {
+    json!({"messages": [{"role": "user", "content": "hi"}], "maxTokens": 100, "keep": name})
+}
+
+async fn kept(host: &TestHost, session: &str, name: &str) -> Reply {
+    dispatch(
+        host,
+        frame(session),
+        "ai.kept",
+        &json!({"keep": name}).to_string(),
+    )
+    .await
+}
+
+/// Closes the mod's frame, as going to another tab does, and opens it again.
+fn reopened(host: &TestHost, session: &str) -> String {
+    host.runtime().close(session);
+    live_session(host, MOD, crate::mods::outbox::testing::discarding())
+}
+
+/// A frame that closes while the model answers loses nothing it asked to have kept: the call is
+/// settled as always, and the mod's next frame is told that it runs, and then gets it. The same call
+/// with no name for its answer ends with its frame.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kept_answer_is_there_when_the_mod_comes_back() {
+    for keep in [true, false] {
+        let (host, s) = setup();
+        set_cap(&host, Some(1.0));
+        host.model().set_plan(PlanSpec::Cloud(CLOUD));
+        host.model()
+            .set_answer(Answer::cloud("the answer", "a/cheap", 0.0004));
+        let (gone, closing) = (host.clone(), s.clone());
+        let next = Arc::new(std::sync::Mutex::new(None));
+        let opened = Arc::clone(&next);
+        *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || {
+            let session = reopened(&gone, &closing);
+            let ticket = gone.runtime().begin_call(&session).unwrap();
+            let running = gone.runtime().kept_answer(&ticket, "one");
+            assert_eq!(running.is_some(), keep);
+            *opened.lock().unwrap() = Some(session);
+        }));
+        let args = if keep {
+            ask_kept("one")
+        } else {
+            ask("hi", 100)
+        };
+        let first = dispatched(&host, &s, args).await;
+        let session = next.lock().unwrap().clone().unwrap();
+        let answer = value(kept(&host, &session, "one").await);
+        if keep {
+            assert_eq!(answer["text"], "the answer");
+            assert_eq!(answer, value(first));
+            // It stays until something takes its place, under its own name only.
+            assert_eq!(value(kept(&host, &session, "one").await), answer);
+            assert_eq!(value(kept(&host, &session, "two").await), Value::Null);
+        } else {
+            assert_eq!(error(first).code, Code::SessionEnded);
+            assert_eq!(answer, Value::Null);
+        }
+        assert!(close(ledger(&host).1, 0.0004));
+        assert!(close(booked(&host), 0.0));
+        assert_eq!(host.model().entered(), 1);
+    }
+}
+
+/// While the model answers, the mod's next frame is told so. A frame that closed before the money was
+/// booked changes nothing for a kept call either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kept_call_goes_on_when_its_frame_closes_early() {
+    let (host, s) = setup();
+    set_cap(&host, Some(1.0));
+    host.model().set_plan(PlanSpec::Cloud(CLOUD));
+    host.model().set_answer(Answer::Hang);
+    let (gone, closing) = (host.clone(), s.clone());
+    *host.model().on_resolve.lock().unwrap() =
+        Some(Arc::new(move || gone.runtime().close(&closing)));
+    let auth = authorised(&host, &s);
+    let running = {
+        let host = host.clone();
+        tokio::spawn(async move {
+            let limit = Duration::from_millis(400);
+            ai::run(&host, &auth, &ask_kept("one"), limit).await
+        })
+    };
+    while host.model().entered() == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let session = live_session(&host, MOD, crate::mods::outbox::testing::discarding());
+    let answer = value(kept(&host, &session, "one").await);
+    assert_eq!(answer, json!({"running": true}));
+    // It ends as it would have for an open frame, and that is what the mod is told.
+    assert_eq!(
+        running.await.unwrap().unwrap_err(),
+        ModError::call_timed_out()
+    );
+    let e = error(kept(&host, &session, "one").await);
+    assert_eq!(e, ModError::call_timed_out());
+    assert!(close(ledger(&host).1, WORST));
+}
+
+/// Whatever takes the mod or the store away takes the kept answer too; a question for the person
+/// keeps nothing; and a mod that may no longer use AI is not given an answer it paid for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kept_answer_goes_with_the_mod_and_its_permission() {
+    let (host, s) = setup();
+    host.model().set_plan(PlanSpec::Cloud(CLOUD));
+    host.model()
+        .set_answer(Answer::cloud("the answer", "a/cheap", 0.0004));
+    // No monthly limit yet: PM asks first.
+    let e = error(dispatched(&host, &s, ask_kept("one")).await);
+    assert_eq!(e.code, Code::NeedsPrompt);
+    assert_eq!(value(kept(&host, &s, "one").await), Value::Null);
+    set_cap(&host, Some(1.0));
+    let locks = host.clone();
+    *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || locks.runtime().bump_all()));
+    let e = error(dispatched(&host, &s, ask_kept("one")).await);
+    assert_eq!(e.code, Code::SessionEnded);
+    assert_eq!(value(kept(&host, &s, "one").await), Value::Null);
+    *host.model().on_complete.lock().unwrap() = None;
+    value(dispatched(&host, &s, ask_kept("one")).await);
+    let s = reopened(&host, &s);
+    assert_eq!(value(kept(&host, &s, "one").await)["text"], "the answer");
+    host.sql(|c| {
+        c.execute("UPDATE mod_grants SET decision = 'denied'", [])
+            .unwrap();
+    });
+    assert_eq!(error(kept(&host, &s, "one").await).code, Code::NotGranted);
+}
+
+/// A name for an answer is short and plain, in both calls.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_for_a_kept_answer_is_held_to_its_shape() {
+    let (host, s) = setup();
+    host.model().set_plan(PlanSpec::Cloud(CLOUD));
+    let long = "a".repeat(limits::MAX_AI_KEEP_NAME + 1);
+    for bad in ["", "a b", "a/b", "é", long.as_str()] {
+        let asked = error(dispatched(&host, &s, ask_kept(bad)).await);
+        assert_eq!(asked.code, Code::BadArgs, "{bad}");
+        assert_eq!(error(kept(&host, &s, bad).await).code, Code::BadArgs);
+    }
+    assert_eq!(host.model().entered(), 0);
+}
+
 // --- a request that never left costs nothing (D-19) ---------------------------------------------
 
 /// Every way a call can end with no answer before a request reached the provider gives the booking

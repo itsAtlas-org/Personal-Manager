@@ -48,11 +48,32 @@ impl Span {
         (self.to - self.from).num_days() + 1
     }
 
-    /// Whether `line` says a day in it, written as every line of the bundle writes one.
+    pub fn meets(&self, other: Span) -> bool {
+        self.from <= other.to && self.to >= other.from
+    }
+
+    /// Whether `line` says a day in it, written as every line of the bundle writes one. "2026-12-27 to
+    /// 2026-12-30" is each day from the first to the last.
     pub fn is_in(&self, line: &str) -> bool {
-        line.split(|c: char| !(c.is_ascii_digit() || c == '-'))
-            .filter_map(|word| NaiveDate::parse_from_str(word, "%Y-%m-%d").ok())
-            .any(|day| (self.from..=self.to).contains(&day))
+        let read = |word: &str| {
+            let bare = word.trim_matches(|c: char| !c.is_ascii_digit());
+            NaiveDate::parse_from_str(bare, "%Y-%m-%d").ok()
+        };
+        let words: Vec<&str> = line.split_whitespace().collect();
+        words.iter().enumerate().any(|(at, word)| {
+            let dates = word
+                .split(|c: char| !(c.is_ascii_digit() || c == '-'))
+                .filter_map(read);
+            let to = match words.get(at + 1..).unwrap_or_default() {
+                ["to", day, ..] if read(day).is_some() => read(day),
+                ["to", weekday, day, ..] if weekday.parse::<Weekday>().is_ok() => read(day),
+                _ => None,
+            };
+            dates.into_iter().any(|from| {
+                let to = to.filter(|to| *to >= from).unwrap_or(from);
+                self.meets(Span { from, to })
+            })
+        })
     }
 }
 
@@ -78,6 +99,8 @@ pub struct Question {
     pub everything: bool,
     /// It asks after what is done.
     pub finished: bool,
+    /// It asks after what was: "what did I have this week?". Else what is over already isn't meant.
+    pub past: bool,
     pub listing: Option<Listing>,
     /// The words that name something, folded and without their endings.
     pub words: Vec<String>,
@@ -356,6 +379,28 @@ const EVERYTHING: &[&str] = &[
     "whats new",
 ];
 
+/// What asks which of their things comes first, but only where it is said of oneself: "the most important city
+/// in Peru" is no such question.
+const WHAT_FIRST: &[&str] = &[
+    "most important",
+    "important thing",
+    "important things",
+    "most urgent",
+    "first priority",
+    "top priority",
+    "biggest priority",
+    "to get done",
+    "to be done",
+    "should i start",
+    "do i start",
+    "should i do first",
+    "should i do next",
+    "do i do first",
+    "do i do next",
+];
+
+const ONESELF: &[&str] = &["i", "my", "me", "we", "our"];
+
 /// Said of one's own things, whatever they are.
 const OWN: &[&str] = &[
     "do i have",
@@ -426,6 +471,25 @@ const FINISHED: &[&str] = &[
     "have i done",
     "did i finish",
     "did i complete",
+];
+
+/// Said of what isn't done yet, so "done" in it doesn't ask after what is.
+const STILL_TO_DO: &[&str] = &[
+    "to get done",
+    "to be done",
+    "have to get",
+    "need to get",
+    "must get",
+    "should get",
+    "can i get done",
+    "isn t done",
+    "not done",
+    "not yet done",
+];
+
+/// Said of what was. "What have I got on this week?" isn't among them.
+const WHAT_WAS: &[&str] = &[
+    "did", "was", "were", "had", "happened", "so far", "been", "earlier", "attended", "went",
 ];
 
 const LEANING: &[&str] = &[
@@ -546,7 +610,20 @@ impl Question {
             }
         }
 
-        let own = own_among(&about, span.is_some(), &tokens, &spaced);
+        let mut own = own_among(&about, span.is_some(), &tokens, &spaced);
+        // Which comes first is in no single part, and a small model has room for few.
+        if says_any(&spaced, WHAT_FIRST) && says_any(&spaced, ONESELF) {
+            for kind in [Kind::Tasks, Kind::Flags, Kind::Milestones, Kind::Calendar] {
+                if !about.contains(&kind) {
+                    about.push(kind);
+                }
+            }
+            for kind in [Kind::Tasks, Kind::Calendar] {
+                if !own.contains(&kind) {
+                    own.push(kind);
+                }
+            }
+        }
 
         let empty: HashSet<&str> = EMPTY_WORDS.split_whitespace().collect();
         let topical: HashSet<&str> = TOPICS
@@ -576,7 +653,8 @@ impl Question {
         let people = about.contains(&Kind::People);
         Self {
             everything: says_any(&spaced, EVERYTHING),
-            finished: says_any(&spaced, FINISHED),
+            finished: says_any(&spaced, FINISHED) && !says_any(&spaced, STILL_TO_DO),
+            past: says_any(&spaced, WHAT_WAS),
             listing: people.then(|| listing(&spaced)).flatten(),
             leans: says_any(&spaced, LEANING)
                 || spaced.starts_with(" and ")
@@ -602,6 +680,7 @@ impl Question {
         if !own_topic {
             // "And on Thursday?" after "what did I finish on Wednesday?" is about what is finished too.
             self.finished |= before.finished;
+            self.past |= before.past;
             for kind in before.about {
                 if !self.about.contains(&kind) {
                     self.about.push(kind);

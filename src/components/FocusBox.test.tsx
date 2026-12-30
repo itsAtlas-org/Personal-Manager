@@ -664,7 +664,7 @@ describe("a question for the assistant", () => {
     show();
     await screen.findByText("Rest.");
     expect(screen.queryByRole("log")).toBeNull();
-    // As the Assistant tab does it, with this box still on the page.
+    // As the Assistant page in Settings does it, with this box still on the page.
     act(() => writeFocusReplies("texting"));
     const messages = screen.getByRole("log");
     expect(messages.textContent).toMatch(/what is due\?.*The budget\..*and then\?.*Rest\./);

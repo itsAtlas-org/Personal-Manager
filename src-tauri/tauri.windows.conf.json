@@ -9,6 +9,7 @@
     },
     "resources": {
       "../sidecar/pm_sidecar.py": "sidecar/pm_sidecar.py",
+      "../sidecar/pm_view.py": "sidecar/pm_view.py",
       "../sidecar/pm_voice.py": "sidecar/pm_voice.py",
       "../sidecar/requirements.txt": "sidecar/requirements.txt",
       "python": "python"

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Assistant tab: its switches show what PM said back, the contacts switch follows the assistant's, and
+// Settings, Assistant: its switches show what PM said back, the contacts switch follows the assistant's, and
 // the notice about contacts and the cloud is on screen before anything is switched on.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -39,7 +39,7 @@ vi.mock("../../lib/capabilities", () => ({ useDevMode: () => ({ devMode }) }));
 vi.mock("./DailyPlan", () => ({ DailyPlan: () => null }));
 
 import { localRow, orRow, routeView } from "../../lib/routeFixture";
-import { AssistantView } from "./AssistantView";
+import { AssistantSettings } from "./AssistantSettings";
 
 beforeEach(() => {
   devMode = false;
@@ -55,9 +55,9 @@ const assistant = () => screen.getByRole("switch", { name: "Assistant" });
 const contacts = () => screen.getByRole("switch", { name: "Let the assistant read contacts" });
 const checked = (el: HTMLElement) => el.getAttribute("aria-checked");
 
-describe("AssistantView", () => {
+describe("AssistantSettings", () => {
   it("says before it is on that contacts are read and may go to the cloud", async () => {
-    render(<AssistantView />);
+    render(<AssistantSettings />);
     await waitFor(() => expect(assistant().hasAttribute("disabled")).toBe(false));
     expect(checked(assistant())).toBe("false");
     const notice = screen.getByText(/your contacts too/);
@@ -76,7 +76,7 @@ describe("AssistantView", () => {
   it("switches the assistant on with contacts, and contacts off on their own", async () => {
     setOn.mockResolvedValue({ on: true, contacts: true, small: "not_said" });
     setContacts.mockResolvedValue({ on: true, contacts: false, small: "not_said" });
-    render(<AssistantView />);
+    render(<AssistantSettings />);
     await waitFor(() => expect(assistant().hasAttribute("disabled")).toBe(false));
     fireEvent.click(assistant());
     expect(setOn).toHaveBeenCalledWith(true);
@@ -93,7 +93,7 @@ describe("AssistantView", () => {
 
   it("stays where it was and says why when PM refuses", async () => {
     setOn.mockRejectedValue("The store is locked.");
-    render(<AssistantView />);
+    render(<AssistantSettings />);
     await waitFor(() => expect(assistant().hasAttribute("disabled")).toBe(false));
     fireEvent.click(assistant());
     expect((await screen.findByRole("alert")).textContent).toContain("locked");
@@ -103,7 +103,7 @@ describe("AssistantView", () => {
   it("keeps the choice about small changes, which asks until it is changed", async () => {
     state.mockResolvedValue({ on: true, contacts: true, small: "not_said" });
     setSmall.mockResolvedValue({ on: true, contacts: true, small: "at_once" });
-    render(<AssistantView />);
+    render(<AssistantSettings />);
     const atOnce = await screen.findByRole("button", { name: "Just do it" });
     await waitFor(() => expect(atOnce.hasAttribute("disabled")).toBe(false));
     const pressed = (el: HTMLElement) => el.getAttribute("aria-pressed");
@@ -114,7 +114,7 @@ describe("AssistantView", () => {
   });
 
   it("shows what it changed while it is off, and asks about nothing", async () => {
-    render(<AssistantView />);
+    render(<AssistantSettings />);
     expect(await screen.findByText(/Nothing yet/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "What it changed" })).toBeTruthy();
     expect(waiting).not.toHaveBeenCalled();
@@ -122,12 +122,12 @@ describe("AssistantView", () => {
 
   it("offers the try-out in developer mode only", async () => {
     state.mockResolvedValue({ on: true, contacts: true, small: "ask" });
-    const { unmount } = render(<AssistantView />);
+    const { unmount } = render(<AssistantSettings />);
     await waitFor(() => expect(waiting).toHaveBeenCalled());
     expect(screen.queryByText("Try the changes")).toBeNull();
     unmount();
     devMode = true;
-    render(<AssistantView />);
+    render(<AssistantSettings />);
     expect(await screen.findByText("Try the changes")).toBeTruthy();
   });
 
@@ -140,7 +140,7 @@ describe("AssistantView", () => {
       assistant_own: true,
     });
     const open = vi.fn();
-    render(<AssistantView onOpenModels={open} />);
+    render(<AssistantSettings onOpenModels={open} />);
     expect(await screen.findByText("llama3.2 on this computer")).toBeTruthy();
     expect(screen.getByText(/stays on this computer/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Change it in AI & Models/ }));

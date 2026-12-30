@@ -24,13 +24,9 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Chats",
     body: "Ask questions in plain words. A chat sees nothing of what you keep in PM until you allow it: PM asks when a question needs your files, calendar, projects or contacts. Open a project to chat about that project only.",
   },
-  "nav-assistant": {
-    title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, set what chats can see, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
-  },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
+    body: "Turn the assistant on or off here; you talk to it in the box on Focus. It is off by default, and nothing is sent to an AI model before you ask for something. It reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
@@ -46,7 +42,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching": {
     title: "Watching",
-    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads them about once an hour and lists what was added since you began. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM asks about once an hour whether they changed, reads the ones that did, and lists what was added since you began. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
   },
   "assistant-try": {
     title: "Try the changes",
@@ -541,6 +537,14 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Edit",
     body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. Files in Google Drive, OneDrive or watched folders are edited there.",
   },
+  "document-view": {
+    title: "How the document is shown",
+    body: "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. Zoom with − and +, or with Ctrl (⌘) and the wheel, + or -; the percentage goes back to 100%. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
+  },
+  "document-info": {
+    title: "Information about this document",
+    body: "Shows who wrote it, its dates, where the file is and why PM can or can't edit it. Press again to hide it. The button beside it opens the document in a large window; press it again, or Escape, to put it back at the side.",
+  },
   "document-editor": {
     title: "The document",
     body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
@@ -708,7 +712,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-access": {
     title: "PM data",
-    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use the Assistant tab.",
+    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use Settings, under Assistant.",
   },
   "chat-access-ask": {
     title: "Let this chat see it?",
@@ -1053,7 +1057,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in the Assistant tab with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in Settings, under Assistant with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",

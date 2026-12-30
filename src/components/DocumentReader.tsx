@@ -5,7 +5,9 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -17,7 +19,8 @@ import type {
   DocumentLocation,
   ImageData,
 } from "../lib/types";
-import { Button, IconButton, Popover } from "./ui";
+import { Button, IconButton, Modal, Popover } from "./ui";
+import { GrowIcon, InfoIcon } from "./ui/ActionIcons";
 import { intoPanel, outOfPanel } from "./ui/panelKeys";
 import {
   documentChunkSpans,
@@ -31,21 +34,28 @@ import {
 } from "../lib/ipc";
 import { Markdown } from "../lib/markdown";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
+import { useDocZoom } from "../lib/docZoom";
 import { formatDate } from "../lib/format";
+import { isPlainText } from "../lib/docView";
 import { isPinboardNote } from "../lib/documentFolders";
 import { placeToOpen } from "../lib/placeToOpen";
 import { sourceFacts } from "../lib/sourceFacts";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentPlaces } from "./DocumentPlaces";
 import { DocumentVersion } from "./DocumentVersion";
+import { DocView } from "./docView/DocView";
+import { useDocumentView } from "./docView/useDocumentView";
+import { ViewBar, type Shown } from "./docView/ViewBar";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
 import { editDocument } from "../lib/docEditor/shown";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 
 // The document reader: a read-only, docked view onto already-indexed state. It dispatches on
-// `source_type` (a new type later = a new case), renders content through the app's single sanitizing
-// Markdown boundary, and — for power users — paints the splitter's chunk boundaries over the body.
+// `source_type` (a new type later = a new case) and shows it in one of two ways: with its formatting, as
+// its file has it (components/docView, for the kinds of file that have any), or as the text PM took from
+// it, through the app's single sanitizing Markdown boundary. Over the text — for power users — it paints
+// the splitter's chunk boundaries.
 // It never mutates the store: no re-chunking, no boundary editing, and its Edit opens the document
 // editor (components/docEditor), which does the writing. Mounted once at app scope (see
 // lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat citation.
@@ -139,7 +149,43 @@ export function DocumentReader({
   const known = KNOWN_TYPES.has(doc.source_type);
   const isIndexOnly = doc.source_type === "index_only";
 
-  // Load the body (or image) whenever the selected document changes.
+  // With its formatting, where its file has any; the text is read when it is asked for, or when there is
+  // nothing else. Text changed in PM is newer than the file, so that document opens with it.
+  const viewed = useDocumentView(doc.id, written);
+  const [choice, setChoice] = useState<{ doc: number; shown: Shown } | null>(null);
+  const chosen = choice?.doc === doc.id ? choice.shown : null;
+  const shown: Shown =
+    viewed.state === "none" ? "text" : (chosen ?? (viewed.changed ? "text" : "formatted"));
+  const wantsText = shown === "text";
+  // Once asked for it stays: going back and forth doesn't fetch it again.
+  const [textOf, setTextOf] = useState<number | null>(null);
+  useEffect(() => {
+    if (wantsText) setTextOf(doc.id);
+  }, [wantsText, doc.id]);
+  const readText = textOf === doc.id;
+  const viewFailed = viewed.failed;
+
+  // In a window of its own, as large as the editor's, or docked at the side.
+  const [windowed, setWindowed] = useState(false);
+  // What PM knows about the document takes the height the document needs, so it waits behind a button.
+  const [showInfo, setShowInfo] = useState(false);
+  const titleId = useId();
+  const infoId = useId();
+  const zoom = useDocZoom(doc.id);
+  const setScroller = zoom.scroller;
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const atScroller = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroller.current = el;
+      setScroller(el);
+    },
+    [setScroller],
+  );
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [doc.id]);
+
+  // Load the text whenever the selected document changes and its text is wanted.
   useEffect(() => {
     let cancelled = false;
     setBody(null);
@@ -157,15 +203,13 @@ export function DocumentReader({
     setLoading(true);
     void (async () => {
       try {
-        if (!known) return;
-        if (doc.source_type === "photo") {
+        if (!known || !readText) return;
+        if (doc.source_type === "photo" && viewFailed) {
+          // PM couldn't turn it into a picture every computer shows; this one's web engine may.
           const img = await readDocumentImage(doc.id);
           if (cancelled) return;
-          if (img) {
-            setImage(img);
-            return;
-          }
-          // No saved original — fall through to the OCR/synthetic Markdown body.
+          if (img) setImage(img);
+          // Its text too, for when it doesn't.
         }
         if (isIndexOnly) {
           // An index-only body is never stored offline — fetch the full live copy so it reads like any
@@ -202,7 +246,7 @@ export function DocumentReader({
     return () => {
       cancelled = true;
     };
-  }, [doc.id, doc.source_type, known, isIndexOnly, written]);
+  }, [doc.id, doc.source_type, known, isIndexOnly, written, readText, viewFailed]);
 
   // Whether the document can be edited here, and how. The last answer stays up until the next one: the
   // editor hands focus back to the Edit button, so it can't go while the editor is open over it.
@@ -264,7 +308,7 @@ export function DocumentReader({
   // The overlay only applies where the body is the full text the offsets index — never over an image,
   // and never over an index-only summary fallback (whose text the offsets don't align to).
   const renderedAsMarkdown = body != null && image == null && (!isIndexOnly || bodyFull);
-  const canOverlay = renderedAsMarkdown && showPower;
+  const canOverlay = renderedAsMarkdown && showPower && shown === "text";
 
   // Load the chunk spans for the current doc, tracking a loading/error state so the overlay panel can
   // say what's happening instead of silently rendering plain text (the old catch just turned the
@@ -329,24 +373,11 @@ export function DocumentReader({
     raw: devMode,
   };
 
-  return (
-    // Docked to the right, starting *below* the custom title bar (`top-9` = its `h-9`) so its drag
-    // region and window controls stay reachable — the reader never covers the window chrome.
-    <aside
-      className="pm-reader fixed bottom-0 right-0 top-9 z-40 flex flex-col border-l border-border bg-panel shadow-2xl"
-      style={{ width, maxWidth: "50vw", minWidth: `${READER_MIN_WIDTH}px` }}
-    >
-      {/* Left-edge grip: drag to resize up to half the window. */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize reader"
-        onPointerDown={startResize}
-        className="absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize bg-transparent transition-colors hover:bg-accent-soft"
-      />
+  const page = (
+    <>
       <div className="flex items-start gap-2 border-b border-rule px-4 py-3">
         <div className="min-w-0 flex-1">
-          <div className="pm-h2 truncate" title={doc.title}>
+          <div id={titleId} className="pm-h2 truncate" title={doc.title}>
             {doc.title}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink3">
@@ -364,34 +395,8 @@ export function DocumentReader({
               ) : (
                 <span>· {doc.project}</span>
               ))}
-            <span>· {formatDate(doc.ingested_at)}</span>
           </div>
-          {/* What the SOURCE knows (#701), on the surface where there is room to read it properly.
-              A wrapping row of label/value pairs rather than a table: the header is already narrow
-              and resizable, and this must not push the document itself down the panel. All four
-              always render — an "Unknown" is information, and a field that vanished when empty
-              would make the reader look like it renders different things for different files. */}
-          <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
-            {sourceFacts(doc).map((fact) => (
-              <div key={fact.key} className="flex items-baseline gap-1">
-                <dt className="text-ink3" title={fact.note}>
-                  {fact.label}
-                </dt>
-                <dd className={fact.known ? "text-ink2" : "text-ink3"}>{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {/* Where the file actually is, as folders (#736). Its own line rather than a fifth pair in
-              the `dl` above: those are short values on one wrapping row and a trail would blow it
-              out. The URL that used to sit here has moved to the Open source button below, which is
-              where it is actually actionable — and stays copyable from the caret beside it. */}
-          <DocumentBreadcrumb doc={doc} className="mt-1" />
-          {/* Every place this file lives (#710/#711). Renders nothing at all for a document with
-              one place, which is nearly all of them — the source line above already said where it
-              is, and "In 1 place" beneath it would be chrome restating the header. */}
-          <DocumentPlaces docId={doc.id} />
-          <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />
-          {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
+          {doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
           {onOpenPinboard && isPinboardNote(doc) && (
             <button
               type="button"
@@ -423,36 +428,173 @@ export function DocumentReader({
             {showChunks ? "Hide chunks" : "Show chunks"}
           </button>
         )}
+        <IconButton
+          label="Information about this document"
+          variant="subtle"
+          aria-expanded={showInfo}
+          aria-controls={infoId}
+          data-help="document-info"
+          onClick={() => setShowInfo(!showInfo)}
+          className={showInfo ? "shrink-0 text-accent-text" : "shrink-0"}
+        >
+          <InfoIcon />
+        </IconButton>
+        <IconButton
+          label={windowed ? "Back to the side" : "Open in a window"}
+          variant="subtle"
+          onClick={() => setWindowed(!windowed)}
+          className="shrink-0"
+        >
+          <GrowIcon back={windowed} />
+        </IconButton>
         <IconButton label="Close reader" variant="subtle" onClick={onClose} className="shrink-0">
           ✕
         </IconButton>
       </div>
 
-      <div className="flex-1 overflow-auto px-4 py-3">
-        {loading ? (
+      {showInfo && (
+        <div
+          id={infoId}
+          role="region"
+          aria-label="Information about this document"
+          className="max-h-[40%] shrink-0 overflow-y-auto border-b border-rule px-4 py-2"
+        >
+          {/* What the SOURCE knows (#701), on the surface where there is room to read it properly.
+              A wrapping row of label/value pairs rather than a table: the panel is narrow. All four
+              always render — an "Unknown" is information, and a field that vanished when empty
+              would make the reader look like it renders different things for different files. */}
+          <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
+            <div className="flex items-baseline gap-1">
+              <dt className="text-ink3">Added to PM</dt>
+              <dd className="text-ink2">{formatDate(doc.ingested_at)}</dd>
+            </div>
+            {sourceFacts(doc).map((fact) => (
+              <div key={fact.key} className="flex items-baseline gap-1">
+                <dt className="text-ink3" title={fact.note}>
+                  {fact.label}
+                </dt>
+                <dd className={fact.known ? "text-ink2" : "text-ink3"}>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {/* Where the file actually is, as folders (#736). Its own line rather than a fifth pair in
+              the `dl` above: those are short values on one wrapping row and a trail would blow it
+              out. The URL that used to sit here has moved to the Open source button below, which is
+              where it is actually actionable — and stays copyable from the caret beside it. */}
+          <DocumentBreadcrumb doc={doc} className="mt-1" />
+          {/* Every place this file lives (#710/#711). Renders nothing at all for a document with
+              one place, which is nearly all of them — the source line above already said where it
+              is, and "In 1 place" beneath it would be chrome restating the header. */}
+          <DocumentPlaces docId={doc.id} />
+          {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
+          {!doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
+        </div>
+      )}
+
+      {known && (
+        <ViewBar
+          shown={viewed.state === "ready" ? shown : undefined}
+          photo={viewed.view?.kind === "image"}
+          onShown={(next) => setChoice({ doc: doc.id, shown: next })}
+          zoom={zoom}
+        >
+          {isIndexOnly && <SourceButton doc={doc} />}
+        </ViewBar>
+      )}
+
+      <div
+        ref={atScroller}
+        className={`min-h-0 flex-1 px-4 py-3 ${
+          shown === "formatted" && viewed.view?.kind === "sheets"
+            ? "overflow-hidden" // A grid scrolls in itself, under its own headings.
+            : "overflow-auto"
+        }`}
+      >
+        {!known ? (
+          <Placeholder type={doc.source_type} />
+        ) : shown === "formatted" ? (
+          viewed.view ? (
+            <>
+              {viewed.changed && (
+                <p className="mb-2 text-xs text-ink3">
+                  This is the file you added. What you changed in PM is under Text.
+                </p>
+              )}
+              <DocView
+                key={`${doc.id}:${written}`}
+                view={viewed.view}
+                docId={doc.id}
+                title={doc.title}
+                zoom={zoom.zoom}
+              />
+            </>
+          ) : (
+            <p className="text-sm text-ink3">
+              Opening…{" "}
+              <button
+                type="button"
+                className="text-accent-text hover:brightness-110"
+                onClick={() => setChoice({ doc: doc.id, shown: "text" })}
+              >
+                Show only the text
+              </button>
+            </p>
+          )
+        ) : loading || !readText ? (
           <p className="text-sm text-ink3">Loading…</p>
         ) : error ? (
           <p className="text-sm text-st-due">{error}</p>
-        ) : !known ? (
-          <Placeholder type={doc.source_type} />
         ) : image ? (
           <img
             src={`data:${image.mime};base64,${image.base64}`}
             alt={doc.title}
             className="max-w-full rounded-[var(--radius-sm)]"
-          />
-        ) : isIndexOnly ? (
-          <IndexOnlyBody
-            doc={doc}
-            body={body ?? ""}
-            full={bodyFull}
-            fallbackReason={indexOnlyFallback}
-            chunk={chunk}
+            onError={() => setImage(null)}
           />
         ) : body != null ? (
-          <BodyView body={body} chunk={chunk} />
+          <div style={{ zoom: zoom.zoom }}>
+            {viewed.note && bodyFull && <p className="mb-3 text-xs text-ink3">{viewed.note}</p>}
+            {isIndexOnly && !bodyFull ? (
+              <Summary body={body} fallbackReason={indexOnlyFallback} />
+            ) : (
+              <BodyView body={body} chunk={chunk} plain={isPlainText(doc)} />
+            )}
+          </div>
         ) : null}
       </div>
+    </>
+  );
+
+  if (windowed)
+    return (
+      <Modal
+        open
+        onClose={() => setWindowed(false)}
+        labelledBy={titleId}
+        widthClassName="max-w-7xl"
+        heightClassName="h-full"
+        overflowClassName="overflow-hidden"
+        className="pm-reader flex flex-col"
+      >
+        {page}
+      </Modal>
+    );
+  return (
+    // Docked to the right, starting *below* the custom title bar (`top-9` = its `h-9`) so its drag
+    // region and window controls stay reachable — the reader never covers the window chrome.
+    <aside
+      className="pm-reader fixed bottom-0 right-0 top-9 z-40 flex flex-col border-l border-border bg-panel shadow-2xl"
+      style={{ width, maxWidth: "50vw", minWidth: `${READER_MIN_WIDTH}px` }}
+    >
+      {/* Left-edge grip: drag to resize up to half the window. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize reader"
+        onPointerDown={startResize}
+        className="absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize bg-transparent transition-colors hover:bg-accent-soft"
+      />
+      {page}
     </aside>
   );
 }
@@ -479,8 +621,15 @@ interface ChunkPanel {
 
 /** A rendered document body, overlaid with the splitter's chunk boundaries when the user asks for
  *  them (and they can be drawn honestly). */
-function BodyView({ body, chunk }: { body: string; chunk: ChunkPanel }) {
-  if (!chunk.showChunks) return <Markdown>{body}</Markdown>;
+function BodyView({ body, chunk, plain }: { body: string; chunk: ChunkPanel; plain: boolean }) {
+  if (!chunk.showChunks) {
+    if (!plain) return <Markdown>{body}</Markdown>;
+    return (
+      <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink2">
+        {body}
+      </pre>
+    );
+  }
   return <ChunkArea body={body} chunk={chunk} />;
 }
 
@@ -642,7 +791,7 @@ function OpenSourceButton({
       <button
         type="button"
         onClick={() => void openSource(docId).catch(() => {})}
-        className="rounded-l-[var(--radius-sm)] bg-accent px-3 py-1.5 text-sm text-accent-ink hover:brightness-110"
+        className="rounded-l-[var(--radius-sm)] bg-accent px-2 py-1 text-xs text-accent-ink hover:brightness-110"
       >
         {label}
       </button>
@@ -668,7 +817,7 @@ function OpenSourceButton({
             aria-expanded={open}
             aria-label={isLocal ? "Show the full file path" : "Show the full address"}
             title={isLocal ? "Show the full file path" : "Show the full address"}
-            className="ml-px rounded-r-[var(--radius-sm)] bg-accent px-2 py-1.5 text-sm text-accent-ink hover:brightness-110"
+            className="ml-px min-w-[var(--tap-min,24px)] rounded-r-[var(--radius-sm)] bg-accent px-1.5 py-1 text-xs text-accent-ink hover:brightness-110"
           >
             <span aria-hidden>▾</span>
           </button>
@@ -715,21 +864,8 @@ function OpenSourceButton({
   );
 }
 
-/** Index-only reader: the live-fetched full body when the source is reachable (so it reads like any
- *  local document), otherwise the offline summary — always with one button to open the real source. */
-function IndexOnlyBody({
-  doc,
-  body,
-  full,
-  fallbackReason,
-  chunk,
-}: {
-  doc: Document;
-  body: string;
-  full: boolean;
-  fallbackReason: string | null;
-  chunk: ChunkPanel;
-}) {
+/** The button that opens the real file or page of a document PM only has an index of. */
+function SourceButton({ doc }: { doc: Document }) {
   // Where the button goes. The document carries its first copy's address, but a file kept in several
   // places is opened, and read, from one that is still there.
   const [place, setPlace] = useState<DocumentLocation | null>(null);
@@ -747,35 +883,32 @@ function IndexOnlyBody({
   }, [doc.id]);
   const address = place?.external_ref ?? doc.external_ref;
   const isLocal = (place?.source_id ?? doc.source_id)?.startsWith("local:") ?? false;
+  if (!address) return null;
   return (
-    <div>
-      {address && (
-        <OpenSourceButton
-          docId={doc.id}
-          location={address}
-          label={isLocal ? "Reveal in file manager" : "Open source"}
-          isLocal={isLocal}
-        />
-      )}
-      {full ? (
-        <div className="mt-3">
-          <BodyView body={body} chunk={chunk} />
+    <OpenSourceButton
+      docId={doc.id}
+      location={address}
+      label={isLocal ? "Show in folder" : "Open source"}
+      isLocal={isLocal}
+    />
+  );
+}
+
+/** What PM keeps offline of an index-only document, when its source can't be read right now. */
+function Summary({ body, fallbackReason }: { body: string; fallbackReason: string | null }) {
+  return (
+    <>
+      <p className="text-xs text-ink3">
+        {fallbackReason
+          ? "PM couldn't fetch the full text right now — the source may be offline, removed, or need re-authorising. Showing the summary it keeps offline."
+          : "No offline summary is stored for this item."}
+      </p>
+      {body && (
+        <div className="mt-2">
+          <Markdown>{body}</Markdown>
         </div>
-      ) : (
-        <>
-          <p className="mt-3 text-xs text-ink3">
-            {fallbackReason
-              ? "PM couldn't fetch the full text right now — the source may be offline, removed, or need re-authorising. Showing the summary it keeps offline."
-              : "No offline summary is stored for this item."}
-          </p>
-          {body && (
-            <div className="mt-2">
-              <Markdown>{body}</Markdown>
-            </div>
-          )}
-        </>
       )}
-    </div>
+    </>
   );
 }
 

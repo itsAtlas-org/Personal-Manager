@@ -35,6 +35,49 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.344.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents open looking like the file they are. Word files and Google Docs keep their headings, lists, tables and pictures, PDFs show their pages, presentations their slides, spreadsheets their cells, and photos are shown as photos. Text is one press away.",
+      "Zoom with − and + above the document, or hold Ctrl (⌘ on a Mac) and scroll. The window button beside the title opens the document in a large window.",
+      "The author, the dates and everything else PM knows about a document are now behind the ⓘ button, so the document has the whole height.",
+      "PM reads the file again each time you open it, from this computer, Google Drive or OneDrive, and keeps no copy of it.",
+    ],
+  },
+  {
+    version: "3.343.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "You can leave News while a briefing is being written. PM keeps the answer, and the briefing is there when you open News again, unless PM was closed or locked in between.",
+      "News is version 1.4.0.",
+    ],
+  },
+  {
+    version: "3.342.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Watching a document costs less. PM still asks once an hour, but only whether the document changed, and downloads it when it did. For a document that changes once a day, that is one download a day instead of 24. The AI model never took part in these checks.",
+      "The work log on the Dev tab is read the same way.",
+    ],
+  },
+  {
+    version: "3.341.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Assistant tab moved into Settings, under AI: its switches, the daily plan, what waits for your yes, what it changed and what apps asked it. You still talk to it in the box on Focus.",
+    ],
+  },
+  {
+    version: "3.340.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM's assistant gives one finished answer when another app asks it something: no corrections in the middle, no missing names, planned days as a range, and only what was asked for.",
+      "Ask a chat or the Focus box what is on this week, and events that are over stay out. The next question no longer takes back what PM just told you.",
+      "“What is the most important thing I have to get done” now looks at every open task.",
+      "With web on Auto, a chat searches for trains, flights and the weather, and tells you how to have it search when it didn't.",
+    ],
+  },
+  {
     version: "3.338.0-alpha",
     date: "2026-12-30",
     highlights: [
