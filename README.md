@@ -176,8 +176,8 @@ For a full tour of the architecture and the rules for working in this repo, see
   - Windows: Microsoft C++ Build Tools + WebView2 (preinstalled on Win 11)
   - macOS: Xcode Command Line Tools
   - Linux (dev, Debian/Ubuntu names): `libwebkit2gtk-4.1-dev`, `librsvg2-dev`, `libssl-dev`,
-    `build-essential`, `libayatana-appindicator3-dev`, `libdbus-1-dev`
-    (Fedora: `webkit2gtk4.1-devel gtk3-devel librsvg2-devel openssl-devel dbus-devel`).
+    `build-essential`, `libayatana-appindicator3-dev`, `libdbus-1-dev`, `libasound2-dev`
+    (Fedora: `webkit2gtk4.1-devel gtk3-devel librsvg2-devel openssl-devel dbus-devel alsa-lib-devel`).
     On a fresh Windows or Linux clone, run `just fetch-python` (or any `just` compile
     recipe) once before `npm run tauri dev` or a raw `cargo check` — the Tauri build
     script requires the bundled-interpreter resource (`src-tauri/python/`) to exist.

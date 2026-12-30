@@ -369,6 +369,7 @@ export function LocalAiEndpoint({
               Endpoint URL
             </label>
             <Input
+              data-dictation="off"
               {...urlField.controlProps}
               value={urlInput}
               onChange={(e) => {

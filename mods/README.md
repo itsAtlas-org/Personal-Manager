@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `voice.input` (`{}`, PM's own mods only), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). PM's assistant may read what is in them, and may use a model in the cloud: begin a key with `private-` to keep it from that. |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -103,7 +103,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
 it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
-`calendar.overlay` or `focus.panel`. Anything added later is refused beside it too, until it is put on those short lists.
+`calendar.overlay`, `focus.panel` or `voice.input`. Anything added later is refused beside it too, until it is put on those short lists.
 They hold for later versions as well: an update of a mod that has had `people.places` may ask for
 nothing outside them, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
@@ -177,7 +177,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.6.
+This PM serves mod API 1.7.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -196,6 +196,9 @@ This PM serves mod API 1.6.
   `calendar.picked`, below), for any mod, with a permission of its own (`calendar.pick`).
   And, for PM's own mods, a list PM keeps in Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
   `calendar.syncChanged`, below).
+- **1.7** added `voice.input` in the manifest, for PM's own Voice mod: while it runs, PM's text boxes have a
+  microphone. PM listens and writes the words itself. No mod is given the sound or the words, and there is
+  no call for them.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked

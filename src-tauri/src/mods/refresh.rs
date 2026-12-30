@@ -530,6 +530,7 @@ pub struct ModsChanged {
 /// them may have, and every window that what the Calendar draws for them may have: the pop-out Calendar holds no list of mods to follow.
 pub fn emit_changed(app: &AppHandle, cause: &'static str) {
     super::overlay::announce_changed(app);
+    super::voice::announce_changed(app);
     super::focus::announce_changed(app);
     if let Err(e) = app.emit_to(super::MAIN_LABEL, CHANGED_EVENT, ModsChanged { cause }) {
         eprintln!("mods: a change notice wasn't delivered ({e})");

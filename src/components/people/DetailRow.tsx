@@ -334,6 +334,7 @@ export function DetailRow({
         ) : (
           <div className="min-w-40">
             <Input
+              data-dictation="off"
               aria-label={name}
               placeholder={network ? "Username or profile link" : "Link or handle"}
               value={row.value}

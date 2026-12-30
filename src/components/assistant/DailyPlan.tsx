@@ -187,6 +187,7 @@ function Choices({
       <label className="flex items-center gap-2">
         <span className="shrink-0">At most, in dollars a month</span>
         <Input
+          data-dictation="off"
           style={{ width: "6rem" }}
           inputMode="decimal"
           placeholder="No limit"

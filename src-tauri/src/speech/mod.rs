@@ -13,7 +13,10 @@
 //! and whether it has the model, is about the computer.
 
 pub mod catalogue;
+pub mod dictation;
 pub mod download;
+pub mod microphone;
+mod resample;
 pub mod trial;
 
 use std::collections::BTreeSet;
@@ -577,14 +580,19 @@ impl Speech {
         self.manager().call(method, params).map_err(trouble)
     }
 
+    /// Refuses while the chosen model, or the engine, isn't on this computer: asked before the microphone
+    /// is opened, so that the system doesn't ask the user about it for nothing.
+    pub fn require_here(&self) -> Result<(), Trouble> {
+        self.is_here(self.model())
+            .then_some(())
+            .ok_or(Trouble::NotHere)
+    }
+
     /// Begin listening with the chosen model, in the chosen language. **Blocking**, for a few seconds when
     /// the model isn't loaded. What the user hasn't downloaded isn't fetched here.
-    #[allow(dead_code)] // PM's microphone is the next step of #1268.
     pub fn listen(&self) -> Result<Session, Trouble> {
+        self.require_here()?;
         let model = self.model();
-        if !self.is_here(model) {
-            return Err(Trouble::NotHere);
-        }
         self.set_up()?;
         self.listen_in(model, &self.language(model))
     }

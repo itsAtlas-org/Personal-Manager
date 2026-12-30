@@ -109,6 +109,12 @@ export function UninstallDialog({
   if (leaves.navTab) goes.push(`Its tab in the sidebar, “${modText(leaves.navTab)}”`);
   if (leaves.calendarOverlay) goes.push("Its calendar overlay");
   if (leaves.focusPanel) goes.push(`Its panel on Focus, “${modText(leaves.focusPanel)}”`);
+  // The model isn't the mod's, and is a long download.
+  if (leaves.voiceInput) {
+    goes.push(
+      "The microphone on PM's text boxes. A speech model stays: Settings → Storage removes it",
+    );
+  }
 
   function uninstall(name: string, kept: string | null) {
     const map = preview?.map != null && alsoMap;

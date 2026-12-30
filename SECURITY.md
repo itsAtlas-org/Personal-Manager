@@ -47,7 +47,8 @@ no nearer than a town, until it shows them no more or you say otherwise), the li
 `download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
 addresses up in them on your computer and sends none), the speech model you press Download for in
 Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
-you; what you say stays on your computer), a read-only sync of the
+you; what you say stays on your computer, PM opens the microphone only when you press its button or shortcut
+and shows it while it is open, and doesn't save the sound), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,

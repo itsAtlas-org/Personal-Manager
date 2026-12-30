@@ -118,7 +118,12 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
 /// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
+/// `voice.input` gives the mod nothing at all; it has no business beside people's homes, so it isn't one.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES: &[&str] = &["nav.tab", "help"];
+
+/// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
+/// it: what it turns on is PM's microphone.
+pub const VOICE_INPUT: &str = "voice.input";
 
 /// What may not stand beside [`PEOPLE_PLACES`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -376,6 +381,9 @@ pub struct Contributions {
     pub calendar_overlay: Option<String>,
     /// The heading of the panel PM draws for it on Focus.
     pub focus_panel: Option<String>,
+    /// The mod is the switch for PM's own voice input (#1268). It is given nothing for it: no sound and no
+    /// words. An Atlas mod only.
+    pub voice_input: bool,
     pub help: Vec<HelpEntry>,
 }
 
@@ -388,12 +396,14 @@ impl Contributions {
             nav_tab,
             calendar_overlay,
             focus_panel,
+            voice_input,
             help,
         } = self;
         [
             ("nav.tab", nav_tab.is_some()),
             ("calendar.overlay", calendar_overlay.is_some()),
             ("focus.panel", focus_panel.is_some()),
+            (VOICE_INPUT, *voice_input),
             ("help", !help.is_empty()),
         ]
         .into_iter()
@@ -528,9 +538,16 @@ struct RawContributions {
     calendar_overlay: Option<RawLabel>,
     #[serde(rename = "focus.panel", default, deserialize_with = "present")]
     focus_panel: Option<RawFocusPanel>,
+    #[serde(rename = "voice.input", default, deserialize_with = "present")]
+    voice_input: Option<RawVoiceInput>,
     #[serde(default)]
     help: Vec<HelpEntry>,
 }
+
+/// `{}`: there is nothing to say about it yet.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVoiceInput {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1429,6 +1446,9 @@ fn permission_fault(tier: Tier, asked: &BTreeSet<&str>, contributions: &[&str]) 
         if let Some(p) = FIRST_PARTY_PERMISSIONS.iter().find(|p| asked.contains(*p)) {
             return Some(format!("only an Atlas mod may ask for {}", quote(p)));
         }
+        if contributions.contains(&VOICE_INPUT) {
+            return Some(format!("only an Atlas mod may have a {VOICE_INPUT}"));
+        }
     }
     if !asked.contains(PEOPLE_PLACES) {
         return None;
@@ -1786,6 +1806,7 @@ fn parse_contributions(
         nav_tab: raw.nav_tab.map(|t| t.label),
         calendar_overlay: raw.calendar_overlay.map(|o| o.label),
         focus_panel: raw.focus_panel.map(|p| p.label),
+        voice_input: raw.voice_input.is_some(),
         help: raw.help,
     })
 }
@@ -3266,6 +3287,7 @@ pub(crate) mod tests {
         for c in contributions {
             m["contributions"][*c] = match *c {
                 "help" => json!([{"id": "dates", "title": "Dates", "body": "What it shows."}]),
+                VOICE_INPUT => json!({}),
                 _ => json!({"label": "Dates"}),
             };
         }
@@ -3476,6 +3498,7 @@ pub(crate) mod tests {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
             focus_panel: Some("Lines".into()),
+            voice_input: true,
             help: vec![HelpEntry {
                 id: "a".into(),
                 title: "A".into(),
@@ -3484,7 +3507,13 @@ pub(crate) mod tests {
         };
         assert_eq!(
             all.names(),
-            ["nav.tab", "calendar.overlay", "focus.panel", "help"]
+            [
+                "nav.tab",
+                "calendar.overlay",
+                "focus.panel",
+                "voice.input",
+                "help"
+            ]
         );
         assert!(Contributions::default().names().is_empty());
         let mut stay = Vec::new();

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Bobby Yu -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Merged by Tauri into the app's own Info.plist. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- What macOS shows when it asks the user, the first time PM opens the microphone. Without it macOS
+       ends the app instead of asking. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>PM listens only while you use voice input, and shows it while it does.</string>
+</dict>
+</plist>

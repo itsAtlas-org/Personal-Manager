@@ -388,6 +388,16 @@ export interface VoiceStatus {
   trial: VoiceTrial | null;
 }
 
+/** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
+export type DictationEvent =
+  | { kind: "open" }
+  | { kind: "level"; level: number }
+  | { kind: "nothing"; hint: string }
+  /** The passages that are done since the last time, and the one being said. */
+  | { kind: "words"; done: string[]; text: string }
+  /** The last one. `why` when the user didn't ask for it. */
+  | { kind: "over"; why: string | null };
+
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
  *  Rust allows only while the setting says so. */
 export type WebChoice = "on" | "off" | "auto";

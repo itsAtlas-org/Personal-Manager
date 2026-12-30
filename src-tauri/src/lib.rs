@@ -2381,6 +2381,7 @@ pub fn run() {
             });
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
+            app.manage(speech::dictation::Dictation::default());
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
@@ -2632,6 +2633,10 @@ pub fn run() {
             commands::stop_voice,
             commands::set_voice_model,
             commands::set_voice_language,
+            commands::voice_input_on,
+            commands::start_dictation,
+            commands::stop_dictation,
+            commands::drop_dictation,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,

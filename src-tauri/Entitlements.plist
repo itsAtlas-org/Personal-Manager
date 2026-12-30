@@ -8,9 +8,8 @@
   signing is switched on.
 
   PM is distributed with Developer ID + notarization (NOT the App Store), so it is NOT
-  sandboxed. Only the hardened-runtime opt-outs below are needed; App-Sandbox keys
-  (com.apple.security.network.client / files.* / device.audio-input) are inert when
-  un-sandboxed.
+  sandboxed. Only the hardened-runtime opt-outs and the microphone below are needed; App-Sandbox
+  keys (com.apple.security.network.client / files.*) are inert when un-sandboxed.
 
   If the Python sidecar later fails to load under the hardened runtime, the next entitlement
   to try is com.apple.security.cs.allow-dyld-environment-variables (verify on a Mac).
@@ -27,6 +26,10 @@
        components' libraries) that pip installs at runtime and are therefore not signed by us;
        library validation would refuse to load them under the hardened runtime without this. -->
   <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <!-- PM's microphone (voice input, #1268). Not only an App-Sandbox key: the hardened runtime refuses
+       the microphone without it, before macOS ever asks the user. -->
+  <key>com.apple.security.device.audio-input</key>
   <true/>
 </dict>
 </plist>

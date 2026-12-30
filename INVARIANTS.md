@@ -2144,6 +2144,35 @@ yes) changes this entry on purpose, in the same pull request.
 
 ---
 
+### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
+
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut. Nothing in PM
+  opens it by itself: no schedule, model, chat, mod or connected app can, and there is no word it waits for.
+  `Microphone::open` has one caller, `commands/voice.rs`, and a test reads the tree for another.
+- **Only while the Voice mod runs, and PM is unlocked.** Rust asks before it opens the microphone
+  (`mods::voice::require_on`), and closes an open one when the mod is paused or removed. The mod is a switch: it
+  gets no sound and no words, and only an Atlas mod may be it (`package::permission_fault`).
+- **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
+  shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
+- **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
+- **The sound is never written down.** It goes from the microphone to the engine in memory, and the engine is a
+  process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word of what was said.
+- **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
+  presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
+  ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
+  every mod's frame (`mods/engine.rs`).
+
+**Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
+the program that has it.
+
+**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `commands/voice.rs`, `mods/voice.rs`,
+`mods/engine.rs`, `DictationHost.tsx`, `lib/dictation/`. Whatever comes to listen for another reason (a meeting
+recorder), or sends sound to a service, changes this entry on purpose, in the same pull request.
+
+---
+
 ## 6. Build tooling and dependencies
 
 ### I-18 · `scripts/` is zero-dependency, and each exception is a recorded decision — **Enforced**

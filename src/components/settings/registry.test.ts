@@ -20,13 +20,13 @@ const ids = (groups: ReturnType<typeof visibleGroups>) =>
 
 describe("the Settings rail and the Local AI switch", () => {
   it("shows every tab, in order, while Local AI is on", () => {
-    expect(ids(visibleGroups(SETTINGS_GROUPS, { localAi: true, apps: true }))).toEqual(
+    expect(ids(visibleGroups(SETTINGS_GROUPS, { localAi: true, apps: true, voice: true }))).toEqual(
       SETTINGS_TABS.map((t) => t.id),
     );
   });
 
   it("leaves only the Local AI tab out while it is off, keeping the AI group and its order", () => {
-    const off = visibleGroups(SETTINGS_GROUPS, { localAi: false, apps: true });
+    const off = visibleGroups(SETTINGS_GROUPS, { localAi: false, apps: true, voice: true });
     expect(ids(off)).toEqual(SETTINGS_TABS.map((t) => t.id).filter((id) => id !== "localai"));
     const ai = off.find((g) => g.header === "AI");
     expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "search", "voice"]);
@@ -38,29 +38,37 @@ describe("the Settings rail and the Local AI switch", () => {
       { header: "Only local", tabs: SETTINGS_TABS.filter((t) => t.id === "localai") },
       { header: "Other", tabs: SETTINGS_TABS.filter((t) => t.id === "general") },
     ];
-    expect(visibleGroups(groups, { localAi: false, apps: true }).map((g) => g.header)).toEqual([
-      "Other",
-    ]);
+    expect(
+      visibleGroups(groups, { localAi: false, apps: true, voice: true }).map((g) => g.header),
+    ).toEqual(["Other"]);
   });
 
   it("moves a reader off the vanished tab to AI & Models, where the switch's way back on is", () => {
-    expect(fallbackTab("localai", SETTINGS_GROUPS, { localAi: false, apps: true })).toBe("ai");
+    expect(
+      fallbackTab("localai", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true }),
+    ).toBe("ai");
     // A tab that is still shown stays put, and so does Local AI while it is on.
-    expect(fallbackTab("localai", SETTINGS_GROUPS, { localAi: true, apps: true })).toBe("localai");
-    expect(fallbackTab("storage", SETTINGS_GROUPS, { localAi: false, apps: true })).toBe("storage");
-    expect(tabShown("ai", { localAi: false, apps: true })).toBe(true);
+    expect(
+      fallbackTab("localai", SETTINGS_GROUPS, { localAi: true, apps: true, voice: true }),
+    ).toBe("localai");
+    expect(
+      fallbackTab("storage", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true }),
+    ).toBe("storage");
+    expect(tabShown("ai", { localAi: false, apps: true, voice: true })).toBe(true);
   });
 
   it("falls back to Look when nothing is left in the vanished tab's group", () => {
     const groups = [
       { header: "Only local", tabs: SETTINGS_TABS.filter((t) => t.id === "localai") },
     ];
-    expect(fallbackTab("localai", groups, { localAi: false, apps: true })).toBe("look");
+    expect(fallbackTab("localai", groups, { localAi: false, apps: true, voice: true })).toBe(
+      "look",
+    );
   });
 });
 
 describe("Settings search", () => {
-  const all = { localAi: true, apps: true };
+  const all = { localAi: true, apps: true, voice: true };
   const found = (query: string, features = all) =>
     searchSettings(query, features).map((h) => h.section ?? h.tab);
 
@@ -81,10 +89,12 @@ describe("Settings search", () => {
   });
 
   it("never offers a page the rail leaves out", () => {
-    const none = { localAi: false, apps: false };
+    const none = { localAi: false, apps: false, voice: false };
     expect(found("ollama", none)).toEqual([]);
     expect(found("MCP", none)).toEqual([]);
+    expect(found("dictation", none)).toEqual([]);
     expect(found("ollama")).toContain("sec-localai-start");
+    expect(found("dictation")).toEqual(["voice"]);
   });
 
   it("offers nothing for words no setting answers to, or for nothing typed", () => {

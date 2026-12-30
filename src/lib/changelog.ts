@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.321.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing. Turn on the Voice mod, click into a text box, and press the small microphone at its end or Ctrl+Shift+D (⌘⇧D on a Mac). The words go in where the cursor is, while you speak. Hold the shortcut instead and it stops when you let go.",
+      "PM shows “Listening” beside the box for as long as the microphone is open. Typing, or going to another box, ends it. Nothing is ever sent for you.",
+      "There is no microphone on boxes for passwords, keys and addresses, and mods can't use it. The sound stays on this computer and isn't saved.",
+    ],
+  },
+  {
     version: "3.320.0-alpha",
     date: "2026-12-30",
     highlights: [

@@ -25,7 +25,7 @@ use crate::mods::autoinstall::{self, Pilot};
 use crate::mods::index::Index;
 use crate::mods::ledger::{self, Resumed, Waiting, WaitingKind};
 use crate::mods::own_key;
-use crate::mods::package::{ApiRange, PEOPLE_PLACES};
+use crate::mods::package::{ApiRange, PEOPLE_PLACES, VOICE_INPUT};
 use crate::mods::policy;
 use crate::mods::secrets::{self, SlotStatus};
 use crate::mods::store;
@@ -86,6 +86,8 @@ pub struct ModDto {
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
     pub focus_panel: Option<String>,
+    /// It is the switch for PM's voice input.
+    pub voice_input: bool,
     /// Whether the mod's tab can open on one of somebody's places now (`map.showPlace`): it is running and
     /// has a tab, it may know where people are, and it was built for an API that has the event. What
     /// "Show on map" on a record in People goes by.
@@ -341,6 +343,7 @@ fn pending_dto(pilot: &Pilot) -> ModDto {
         nav_tab: Some(pilot.tab_label.to_owned()),
         calendar_overlay: None,
         focus_panel: None,
+        voice_input: false,
         shows_places: false,
         help: Vec::new(),
         has_icon: false,
@@ -402,6 +405,7 @@ pub struct ManifestView {
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
     pub focus_panel: Option<String>,
+    pub voice_input: bool,
     pub help: Vec<HelpDto>,
     pub api: Option<ApiRange>,
 }
@@ -450,6 +454,7 @@ pub fn read_manifest(manifest: &str) -> ManifestView {
         nav_tab: text(&v["contributions"]["nav.tab"]["label"]),
         calendar_overlay: text(&v["contributions"]["calendar.overlay"]["label"]),
         focus_panel: text(&v["contributions"]["focus.panel"]["label"]),
+        voice_input: v["contributions"][VOICE_INPUT].is_object(),
         help: list(&v["contributions"]["help"])
             .iter()
             .filter_map(|h| {
@@ -677,6 +682,7 @@ fn dto(
         nav_tab: m.nav_tab.clone(),
         calendar_overlay: m.calendar_overlay.clone(),
         focus_panel: m.focus_panel.clone(),
+        voice_input: m.voice_input,
         shows_places,
         help: m.help.clone(),
         has_icon: icon_path(m.icon.as_deref(), &row.files).is_some(),
@@ -750,7 +756,7 @@ mod tests {
                 "permissions": [{"id": "documents.meta", "why": "to draw them"}, {"nope": 1}],
                 "internetHosts": ["example.com", 7],
                 "contributions": {"nav.tab": {"label": "Map"}, "calendar.overlay": {"label": "Dates"},
-                    "focus.panel": {"label": "Lines"}},
+                    "focus.panel": {"label": "Lines"}, "voice.input": {}},
                 "apiVersion": {"min": "1.0", "target": "1.0"},
             })
             .to_string(),
@@ -764,6 +770,7 @@ mod tests {
         assert_eq!(m.nav_tab.as_deref(), Some("Map"));
         assert_eq!(m.calendar_overlay.as_deref(), Some("Dates"));
         assert_eq!(m.focus_panel.as_deref(), Some("Lines"));
+        assert!(m.voice_input);
         assert_eq!(
             m.api,
             Some(ApiRange {

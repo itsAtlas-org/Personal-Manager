@@ -94,6 +94,7 @@ import { useProjectChat } from "./lib/useProjectChat";
 import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
 import { answering, whileAnswering } from "./lib/chatAnswering";
+import { offerVoiceSettings } from "./lib/dictation/controller";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
@@ -252,6 +253,8 @@ export default function App() {
     setShowSettings(true);
   };
   useEffect(() => readPreviewFontsWhenQuiet(), []);
+  // Voice input in a text box, without a speech model yet: the way to where one is downloaded.
+  useEffect(() => offerVoiceSettings(() => openSettings("voice")), []);
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();
