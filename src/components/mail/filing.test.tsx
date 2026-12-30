@@ -215,6 +215,138 @@ describe("one mail", () => {
   });
 });
 
+describe("Ctrl+Z", () => {
+  const undoKey = async (on: Element | Window = window) => {
+    fireEvent.keyDown(on, { key: "z", code: "KeyZ", ctrlKey: true });
+    await act(async () => {});
+  };
+
+  it("takes back one press after the other, the newest first", async () => {
+    let press_ = 70;
+    ipc.fileMail.mockImplementation(async (mails: { id: number }[]) => {
+      inbox = inbox.filter((r) => r.id !== mails[0].id);
+      return { press: press_++, moved: [mails[0].id], missing: 0, stopped: null };
+    });
+    ipc.undoMailFiling.mockResolvedValue({ press: null, moved: [1], missing: 0, stopped: null });
+    await show();
+    await undoKey();
+    expect(ipc.undoMailFiling).not.toHaveBeenCalled();
+    await openRow(1);
+    await press("Move to Trips");
+    await openRow(3);
+    await press("Move to Trips");
+    // In a field it is the field's own.
+    await undoKey(screen.getByRole("searchbox", { name: "Search all mail" }));
+    expect(ipc.undoMailFiling).not.toHaveBeenCalled();
+    await undoKey();
+    await undoKey();
+    await undoKey();
+    expect(ipc.undoMailFiling.mock.calls).toEqual([[71], [70]]);
+  });
+
+  it("can try again what the server didn't take back", async () => {
+    await show();
+    await openRow(1);
+    await press("Move to Trips");
+    ipc.undoMailFiling.mockRejectedValueOnce("PM couldn't reach iCloud Mail.");
+    await undoKey();
+    expect(screen.getByText("PM couldn't reach iCloud Mail.")).toBeTruthy();
+    ipc.undoMailFiling.mockResolvedValue({ press: null, moved: [1], missing: 0, stopped: null });
+    await undoKey();
+    expect(ipc.undoMailFiling.mock.calls).toEqual([[70], [70]]);
+    expect(screen.getByText("Put back.")).toBeTruthy();
+  });
+});
+
+describe("the archive and the inbox", () => {
+  const ARCHIVE = 5;
+  const INBOX = 1;
+  const opens = (over: Partial<MailRow>) => {
+    inbox = [row(1, over)];
+    ipc.openMail.mockResolvedValue({
+      mail: { row: row(1, over), to: [], cc: [], files: [], text: "Hi", links: [], cut: false },
+      no_text: null,
+    });
+  };
+  const withArchive = (over: Partial<MailAccount>, archive: MailAccount["folders"][number]) => {
+    const a = account(SAM, INBOX);
+    ipc.mailOverview.mockResolvedValue([{ ...a, ...over, folders: [...a.folders, archive] }]);
+  };
+  const gmail = () =>
+    withArchive({ provider: "gmail" }, { id: ARCHIVE, name: "All mail", role: "all", unread: 0 });
+
+  it("archives with one press, in iCloud's folder and in Gmail's All mail", async () => {
+    withArchive({}, { id: ARCHIVE, name: "Archive", role: "archive", unread: 0 });
+    await show();
+    await openRow(1);
+    expect(pane().queryByRole("button", { name: "Move to inbox" })).toBeNull();
+    await press("Archive", pane());
+    expect(ipc.fileMail).toHaveBeenCalledWith([{ id: 1, folder: ARCHIVE }]);
+    expect(screen.getByText("Archived.")).toBeTruthy();
+    cleanup();
+
+    gmail();
+    await show();
+    await press(/Trips/, within(screen.getByRole("complementary")));
+    await openRow(2);
+    await press("Archive", pane());
+    // Out of the inbox only: it keeps the label that is open.
+    expect(ipc.fileMail).toHaveBeenLastCalledWith([{ id: 2, folder: ARCHIVE, from: undefined }]);
+  });
+
+  it("has no button where the mailbox has no archive", async () => {
+    await show();
+    await openRow(1);
+    expect(pane().queryByRole("button", { name: "Archive" })).toBeNull();
+  });
+
+  it("goes back to the inbox, out of the label it was put in", async () => {
+    gmail();
+    opens({ folder: "Bills", labels: ["Bills"] });
+    await show();
+    // No label is open: it leaves the only one it has.
+    await openRow(1);
+    expect(pane().queryByRole("button", { name: "Archive" })).toBeNull();
+    await press("Move to inbox", pane());
+    expect(ipc.fileMail).toHaveBeenLastCalledWith([{ id: 1, folder: INBOX, from: BILLS }]);
+    cleanup();
+
+    // With several, PM can't know which was the mistake, and only the inbox comes back.
+    opens({ folder: "Bills", labels: ["Bills", "Trips"] });
+    await show();
+    await openRow(1);
+    await press("Move to a folder", pane());
+    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(names).toEqual(["Trips", "Inbox"]);
+    fireEvent.click(screen.getByRole("option", { name: "Inbox" }));
+    await act(async () => {});
+    expect(ipc.fileMail).toHaveBeenLastCalledWith([{ id: 1, folder: INBOX, from: undefined }]);
+  });
+});
+
+describe("a nested folder", () => {
+  it("shows the end of its name, and all of it in the list and when pointed at", async () => {
+    const deep = "Clients/North/2026/Harbour works";
+    const a = account(SAM, 1);
+    a.folders[1] = { ...a.folders[1], name: deep };
+    ipc.mailOverview.mockResolvedValue([a]);
+    await show();
+    await openRow(1);
+    const button = pane().getByRole("button", { name: `Move to ${deep}` });
+    expect(button.textContent).toBe("Move to Harbour works");
+    expect(button.getAttribute("title")).toBe(
+      `${deep}. You put mail from this sender there before.`,
+    );
+    expect(list().getAllByRole("button", { name: /^Move Subject/ })[0].textContent).toBe(
+      "To Harbour works",
+    );
+    await press("Other folder");
+    const option = screen.getByRole("option", { name: deep });
+    expect(within(option).getByText("Harbour works")).toBeTruthy();
+    expect(within(option).getByText("Clients / North / 2026")).toBeTruthy();
+  });
+});
+
 describe("another folder", () => {
   const field = () => screen.getByRole("combobox", { name: "Find or name a folder" });
   const names = () => screen.getAllByRole("option").map((o) => o.textContent);
