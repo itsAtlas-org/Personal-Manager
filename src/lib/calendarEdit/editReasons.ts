@@ -39,6 +39,10 @@ const NOT_ORGANISER = "Someone else organises this event.";
 export const notKeptText = (title: string) =>
   `PM couldn't keep the people and reminder of “${title.trim() || "(no title)"}”. Open the event to add them again.`;
 
+/** A change the Focus box asked for stands, and the assistant's list couldn't be told of it (#1447). */
+export const notListedText = (title: string) =>
+  `The calendar is as you see it, but PM couldn't update the assistant's list of changes${title.trim() ? ` for “${title.trim()}”` : ""}.`;
+
 /** What stays the organiser's on an event they haven't let guests change (C14c), its video call
  *  (C18) and its calendar (C18d) among it. */
 const THEIRS =

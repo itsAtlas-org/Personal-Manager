@@ -3407,6 +3407,8 @@ pub fn run() {
             commands::decide_assistant_changes,
             commands::revise_assistant_change,
             commands::undo_assistant_changes,
+            commands::note_event_change,
+            commands::set_event_undone,
             commands::undo_last_assistant_change,
             commands::assistant_try,
             commands::chat_access,

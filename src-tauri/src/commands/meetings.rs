@@ -235,7 +235,8 @@ pub async fn meeting_status(app: AppHandle) -> Result<View> {
 }
 
 /// Open the microphone and record, until [`stop_meeting`]. With `computer` what this computer plays goes in
-/// too: the others in an online call.
+/// too: the others in an online call. Unless the user wears `headphones` the microphone hears them as well,
+/// and is turned down meanwhile.
 #[tauri::command]
 pub async fn start_meeting(
     app: AppHandle,
@@ -243,6 +244,7 @@ pub async fn start_meeting(
     keep_sound: bool,
     summary: bool,
     computer: bool,
+    headphones: bool,
 ) -> Result<View> {
     // What an earlier one left has to be settled first.
     meeting_status(app.clone()).await?;
@@ -259,7 +261,7 @@ pub async fn start_meeting(
         };
         let kept = Kept::new(began, name, keep_sound, summary).map_err(other)?;
         app.state::<Dictation>().drop_any();
-        let computer = computer.then_some(SystemSound::open);
+        let computer = computer.then_some(move || SystemSound::open(headphones));
         recorder
             .begin(&dir(app)?, kept, Arc::new(desk), Microphone::open, computer)
             .map_err(other)
