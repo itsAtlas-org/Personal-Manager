@@ -7,7 +7,14 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FocusExchange, FocusRoute, FocusTalk, PmGuide, PmOffer } from "../lib/types";
+import type {
+  AssistantProposed,
+  FocusExchange,
+  FocusRoute,
+  FocusTalk,
+  PmGuide,
+  PmOffer,
+} from "../lib/types";
 
 const m = vi.hoisted(() => ({
   route: null as unknown,
@@ -29,6 +36,11 @@ const m = vi.hoisted(() => ({
   auto: vi.fn(async () => {}),
   /** What went to the web: the line, the words the assistant wrote, whether there was a press. */
   lookUp: vi.fn(),
+  /** What comes of a line that asks for a change. */
+  ordered: null as unknown,
+  change: vi.fn(),
+  pick: vi.fn(),
+  decide: vi.fn(),
   endLookup: vi.fn(),
   again: vi.fn(),
 }));
@@ -63,6 +75,19 @@ vi.mock("../lib/ipc", () => ({
   },
   continueFocusInChat: m.intoChat,
   setWebSearchAuto: m.auto,
+  changeFromFocus: async (text: string, flag: number | null) => {
+    m.change(text, flag);
+    return m.ordered;
+  },
+  pickFocusChange: async (text: string, draft: unknown) => {
+    m.pick(text, draft);
+    return m.ordered;
+  },
+  decideAssistantChanges: async (ids: number[], yes: boolean, anyway: boolean) => {
+    m.decide(ids, yes, anyway);
+    return ids.map((id) => ({ result: "done", id }));
+  },
+  undoAssistantChanges: async (ids: number[]) => ids.map((id) => ({ result: "done", id })),
   wordsToLookUp: async () => m.words,
   lookUp: async (text: string, words: string | null, pressed: boolean) => {
     m.lookUp(text, words, pressed);
@@ -157,6 +182,39 @@ afterEach(() => {
   cleanup();
 });
 
+let batch = 0;
+const proposed = (title: string, dropped = 0) => {
+  batch += 1;
+  const one: AssistantProposed["entries"][number] = {
+    id: batch,
+    batch,
+    origin: { from: "focus", conversation: null, message: null },
+    said: title,
+    small: true,
+    state: "proposed",
+    change: {
+      kind: "add_task",
+      title,
+      why: null,
+      project: null,
+      milestone_id: null,
+      do_start: null,
+      do_end: null,
+      deadline: null,
+    },
+    about: title,
+    project: null,
+    fields: [],
+    becomes: { title },
+    reason: "",
+    based_on: [],
+    since: [],
+    at: "2026-12-29T10:00:00.000Z",
+    undone_at: null,
+  };
+  return { result: "proposed" as const, proposed: { entries: [one], dropped, offer: false } };
+};
+
 describe("the Focus box", () => {
   it("marks nothing done before the yes, and says so once it has", async () => {
     show();
@@ -179,12 +237,63 @@ describe("the Focus box", () => {
     expect(line().value).toBe("");
   });
 
-  it("keeps a line that asks for a change, and says that it can't yet", async () => {
-    show();
-    await type("add a task to buy bread", { kind: "change", text: "add a task to buy bread" });
+  const change = (text: string, flag: number | null = null): FocusRoute => ({
+    kind: "change",
+    text,
+    flag,
+  });
+
+  it("shows what a line would change, and still has it after a tab switch, with Undo", async () => {
+    const first = show();
+    m.ordered = proposed("Buy bread");
+    await type("add a task to buy bread", change("add a task to buy bread"));
+    expect(m.change).toHaveBeenCalledWith("add a task to buy bread", null);
     expect(onAsk).not.toHaveBeenCalled();
-    expect(line().value).toBe("add a task to buy bread");
-    expect(screen.getByRole("status").textContent).toMatch(/can't add or change things/);
+    expect(line().value).toBe("");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Yes" })));
+    expect(m.decide).toHaveBeenCalledWith([batch], true, false);
+    first.unmount();
+    show();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  });
+
+  it("keeps the line where nothing came of it, and says why", async () => {
+    show();
+    m.ordered = { result: "nothing", why: "PM didn't find what to change." };
+    await type("tick off the thing", change("tick off the thing"));
+    expect(line().value).toBe("tick off the thing");
+    expect(screen.getByRole("status").textContent).toBe("PM didn't find what to change.");
+  });
+
+  it("asks which one, where a line fits several", async () => {
+    show(true);
+    const drafts = [1, 2].map((id) => ({
+      change: { kind: "task_status" as const, id, status: "done" as const },
+      reason: "",
+      based_on: [],
+    }));
+    m.ordered = {
+      result: "which",
+      options: [
+        { label: "Write the draft for Harbour", draft: drafts[0] },
+        { label: "Send the draft for Harbour, due 2031-01-04", draft: drafts[1] },
+      ],
+    };
+    await type("the draft is done", change("the draft is done"));
+    m.ordered = proposed("Send the draft", 1);
+    await act(
+      async () =>
+        void fireEvent.click(screen.getByRole("button", { name: /^Send the draft.*04-01-2031$/ })),
+    );
+    expect(m.pick).toHaveBeenCalledWith("the draft is done", drafts[1]);
+    expect(screen.getByRole("button", { name: "Yes" })).toBeTruthy();
+    expect(screen.getByText(/left out one change/)).toBeTruthy();
+    // The next line takes its place.
+    m.ordered = proposed("Something else");
+    await type("add something else", change("add something else"));
+    expect(screen.getByRole("group", { name: /Something else/ })).toBeTruthy();
+    expect(screen.queryByText(/left out/)).toBeNull();
   });
 
   it("keeps the line, and says why, when the question was refused", async () => {

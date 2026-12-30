@@ -442,9 +442,15 @@ pub enum FocusRoute {
     /// About PM itself (#1478), answered under the box whether the assistant is on or not: a question about how
     /// it works or, with `idea`, something the user wants of it. `commands/assistant_about_pm.rs`.
     AboutPm { text: String, idea: bool },
-    /// Something is to be added, moved or deleted. The box can't do that yet, and says so: asked for it, a
-    /// small model answers as if it had.
-    Change { text: String },
+    /// Something is to be added, moved, ticked off or deleted: `commands/assistant_orders.rs` works out what.
+    /// `flag` is the reminder it is about, where the router knows.
+    Change {
+        text: String,
+        flag: Option<i64>,
+        /// The line says that something is done. PM doesn't know what: it is among no reminders.
+        #[serde(skip)]
+        told: bool,
+    },
     /// The router couldn't confidently place the input — the frontend nudges the user to rephrase.
     Unclear,
 }
@@ -497,14 +503,46 @@ impl FocusRoute {
         }
     }
 
+    /// A line that asks for a change, of what the assistant will say.
+    pub fn change(typed: &str) -> Self {
+        FocusRoute::Change {
+            text: typed.trim().to_string(),
+            flag: None,
+            told: false,
+        }
+    }
+
+    /// The route for a line that says little alone ("make it Friday") behind one that changed something. What
+    /// asks a question still does.
+    pub fn after_a_change(self, typed: &str) -> Self {
+        match self {
+            FocusRoute::Choose { .. } | FocusRoute::Edit { .. } | FocusRoute::Unclear
+                if !typed.trim_end().ends_with('?') =>
+            {
+                FocusRoute::change(typed)
+            }
+            other => other,
+        }
+    }
+
     /// The route for a line typed while the assistant is `on` or off. Off, every question goes to a chat, as
     /// it did before there was an assistant.
     pub fn with_assistant(self, on: bool, typed: &str) -> Self {
         match self {
             FocusRoute::Ask { text } if on => FocusRoute::Answer { text },
+            // With the assistant on, every change goes one way: shown first, kept in its log, with Undo.
+            FocusRoute::Resolve { flag_id, .. } if on => FocusRoute::Change {
+                text: typed.trim().to_string(),
+                flag: Some(flag_id),
+                told: true,
+            },
+            FocusRoute::Edit { project } if on && !only_opens(typed, project.as_deref()) => {
+                FocusRoute::change(typed)
+            }
+            FocusRoute::Change { told: true, .. } if !on => FocusRoute::Unclear,
             FocusRoute::Choose { text, .. }
             | FocusRoute::Both { text }
-            | FocusRoute::Change { text }
+            | FocusRoute::Change { text, .. }
                 if !on =>
             {
                 FocusRoute::Ask { text }
@@ -595,7 +633,8 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
      - \"edit\": the user wants to open a project (\"open Harbour\"), or to change a project or \
        milestone (a date, a status, a blocker). Set project to the named project if any.\n\
      - \"change\": the user wants a task, an event, a reminder or a note added, moved, changed or \
-       deleted (\"add a task to buy bread\"). This is about what the user keeps in PM. A wish for \
+       deleted (\"add a task to buy bread\"), or says that a task is done which is not one of the \
+       flags. This is about what the user keeps in PM. A wish for \
         how PM itself works is \"idea\".\n\
      - \"unclear\": none of the above fits confidently.\n\
      The next message lists the flags you may resolve (ONLY these ids), one per line as \
@@ -775,7 +814,11 @@ pub fn parse_route(
                 flag_id: c.id,
                 label: c.label.clone(),
             },
-            None => FocusRoute::Unclear,
+            None => FocusRoute::Change {
+                text: original.trim().to_string(),
+                flag: None,
+                told: true,
+            },
         },
         Some("prefer") => match preferences::draft_from_fields(
             r.scope.as_deref(),
@@ -808,9 +851,7 @@ pub fn parse_route(
         },
         // A small model picks any project for "add a task to buy bread". Nothing of its name is in the line.
         Some("edit") if r.project.as_deref().is_some_and(|p| !hints_at(p, original)) => {
-            FocusRoute::Change {
-                text: original.trim().to_string(),
-            }
+            FocusRoute::change(original)
         }
         Some("edit") => FocusRoute::Edit {
             project: r
@@ -818,9 +859,7 @@ pub fn parse_route(
                 .map(|p| p.trim().to_string())
                 .filter(|p| !p.is_empty()),
         },
-        Some("change") => FocusRoute::Change {
-            text: original.trim().to_string(),
-        },
+        Some("change") => FocusRoute::change(original),
         _ => FocusRoute::Unclear,
     }
 }
@@ -832,6 +871,20 @@ fn asks_what(line: &str) -> bool {
     line.ends_with('?')
         && first
             .is_some_and(|w| ["why", "what", "when", "who", "where", "which", "how"].contains(&w))
+}
+
+/// Whether the line only wants to see something ("open Harbour", or just "Harbour").
+fn only_opens(line: &str, project: Option<&str>) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        let text = fold(text);
+        let each = text.split(|c: char| !c.is_alphanumeric());
+        each.filter(|w| !w.is_empty()).map(str::to_owned).collect()
+    };
+    let line = words(line);
+    let name = project.map(words).unwrap_or_default();
+    let opens = ["open", "show", "go", "take", "view", "see"];
+    line.first().is_some_and(|w| opens.contains(&w.as_str()))
+        || (!name.is_empty() && line.iter().all(|w| name.contains(w)))
 }
 
 /// Whether the line has a word of `project`'s name. An empty name hints at nothing in particular.
@@ -3294,7 +3347,8 @@ mod tests {
             FocusRoute::Unclear
         );
         let edit = FocusRoute::Edit { project: None };
-        assert_eq!(edit.clone().with_assistant(true, "q"), edit);
+        assert_eq!(edit.clone().with_assistant(true, "open harbour"), edit);
+        assert_eq!(edit.clone().with_assistant(false, "q"), edit);
         // PM itself can always be asked about.
         let about_pm = |idea| FocusRoute::AboutPm {
             text: "q".into(),
@@ -3310,11 +3364,51 @@ mod tests {
             label: "x".into(),
         };
         assert_eq!(done.clone().after_one_about_pm("q", true), done);
-        let change = || FocusRoute::Change { text: "q".into() };
+        let change = || FocusRoute::change("q");
         assert_eq!(change().after_one_about_pm("q", true), about_pm(true));
-        let change = FocusRoute::Change { text: "q".into() };
+        let change = change();
         assert_eq!(change.clone().with_assistant(true, "q"), change);
         assert_eq!(change.with_assistant(false, "q"), ask());
+    }
+
+    /// With the assistant on a change is shown, logged and can be undone; off, the box does what it did.
+    #[test]
+    fn what_changes_something_goes_one_way_with_the_assistant_on() {
+        let done = FocusRoute::Resolve {
+            flag_id: 7,
+            label: "Launch".into(),
+        };
+        assert_eq!(done.clone().with_assistant(false, "q"), done);
+        assert!(matches!(
+            done.with_assistant(true, "the launch is done"),
+            FocusRoute::Change { flag: Some(7), .. }
+        ));
+        // Done, and no reminder of it.
+        let nothing = parse_route(r#"{"kind":"resolve"}"#, &[], "I called the plumber");
+        assert!(matches!(
+            nothing.clone().with_assistant(true, "I called the plumber"),
+            FocusRoute::Change { flag: None, .. }
+        ));
+        assert_eq!(nothing.with_assistant(false, "q"), FocusRoute::Unclear);
+
+        let edit = || FocusRoute::Edit {
+            project: Some("Harbour works".into()),
+        };
+        for line in ["open harbour works", "Harbour", "show me the harbour works"] {
+            assert_eq!(edit().with_assistant(true, line), edit(), "{line}");
+        }
+        let line = "move the harbour launch to Friday";
+        assert_eq!(edit().with_assistant(true, line), FocusRoute::change(line));
+
+        // "Make it Friday" behind a change.
+        let unclear = FocusRoute::Unclear;
+        assert_eq!(
+            unclear.clone().after_a_change("make it Friday"),
+            FocusRoute::change("make it Friday")
+        );
+        assert_eq!(unclear.clone().after_a_change("and mine?"), unclear);
+        let ask = FocusRoute::Ask { text: "q".into() };
+        assert_eq!(ask.clone().after_a_change("q"), ask);
     }
 
     #[test]
@@ -3419,7 +3513,11 @@ mod tests {
         // A hallucinated id (not in the candidate set) never resolves — it degrades to Unclear.
         assert_eq!(
             parse_route("{\"kind\":\"resolve\",\"flag_id\":999}", &cands, "done"),
-            FocusRoute::Unclear
+            FocusRoute::Change {
+                text: "done".into(),
+                flag: None,
+                told: true
+            }
         );
 
         // prefer → a durable preference draft (lives in the preferences table, not flag state).

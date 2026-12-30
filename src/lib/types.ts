@@ -3849,8 +3849,8 @@ export type FocusRoute =
   | { kind: "edit"; project: string | null }
   /** About PM itself. `idea`: something the person wants of it. */
   | { kind: "about_pm"; text: string; idea: boolean }
-  /** Something is to be added, moved or deleted, which the box can't do yet. */
-  | { kind: "change"; text: string }
+  /** Something is to be added, moved, ticked off or deleted. `flag`: the reminder it is about, where PM knows. */
+  | { kind: "change"; text: string; flag: number | null }
   | { kind: "unclear" };
 
 /** One question typed in the Focus box and the assistant's answer. Mirrors `Exchange` in
@@ -5971,6 +5971,21 @@ export interface AssistantProposed {
   dropped: number;
   /** After the yes, ask what to do with small ones from now on. */
   offer: boolean;
+}
+
+/** What came of a line in the Focus box that asks for a change. Mirrors `Ordered` in
+ *  src-tauri/src/commands/assistant_orders.rs. */
+export type FocusOrdered =
+  | { result: "proposed"; proposed: AssistantProposed }
+  /** The line fits several things: the person picks one, which goes back as it came. */
+  | { result: "which"; options: { label: string; draft: AssistantDraft }[] }
+  | { result: "nothing"; why: string };
+
+/** A change that isn't written down yet. Only handed back. */
+export interface AssistantDraft {
+  change: AssistantChange;
+  reason: string;
+  based_on: string[];
 }
 
 export interface AssistantLog {

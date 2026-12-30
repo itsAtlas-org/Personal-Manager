@@ -78,7 +78,7 @@ async fn write<T: Send + 'static>(
     Ok(answer)
 }
 
-fn require_on(switches: Switches) -> Result<()> {
+pub(super) fn require_on(switches: Switches) -> Result<()> {
     if switches.on {
         Ok(())
     } else {

@@ -31,6 +31,7 @@ pub mod for_chat;
 pub mod gather;
 pub mod lookup;
 mod mod_data;
+pub mod orders;
 pub mod question;
 pub mod report;
 pub mod work_log;

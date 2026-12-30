@@ -1982,6 +1982,10 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
   from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+- **A line in the Focus box is an order; what it may mean is data.** `assistant/orders.rs` sends the model the line and the
+  tasks, milestones and projects it could be about, each with an id. A change is only ever about one of those ids.
+  Where the line fits another task as well as the one the model took, the person picks. A line that goes on from an
+  earlier one ("make it Friday", "add that as a task") always asks: its words may be an answer's (#1446).
 - **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
@@ -1994,7 +1998,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
 yes is what stands between those words and the person's data, so the one way round it takes nobody's words but
 their own.
 
-**Co-signers.** `assistant/changes_tests.rs`, `commands/assistant_changes.rs`. A new kind of change needs its undo,
+**Co-signers.** `assistant/changes_tests.rs`, `assistant/orders_tests.rs`, `commands/assistant_changes.rs`,
+`commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
 ### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
