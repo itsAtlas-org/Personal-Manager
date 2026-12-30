@@ -289,7 +289,7 @@ version (for example, one that moves a feature out of core and into a mod) needs
 3. **Open a PM-Mods catalogue PR** that pins `{repo, commit, path: mods/<id>}` and that sha256, and
    merge it. (The first time only, turn on CodeQL default setup in PM-Mods:
    `gh api -X PATCH repos/itsAtlas-org/PM-Mods/code-scanning/default-setup -f state=configured`.)
-   **A mod that asks for `map.tiles` or `people.places` waits for the app:** list it only once a PM
+   **A mod that asks for `map.tiles`, `people.places`, `calendar.pick` or `calendar.sync` waits for the app:** list it only once a PM
    release that sets such an entry aside is out (`src-tauri/src/mods/index.rs`, "Set aside"), so
    after the app tag and not before it. An older PM refuses the whole index over a permission it
    doesn't know: it takes no more pauses, removals or updates, for any mod, until the person updates

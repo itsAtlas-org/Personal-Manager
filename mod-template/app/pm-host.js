@@ -44,7 +44,9 @@ var PmHost = (function(exports) {
 		"notify",
 		"ui.openTaskEditor",
 		"ui.openMapData",
-		"ui.openPerson"
+		"ui.openPerson",
+		"ui.pickCalendarEvents",
+		"ui.openCalendarSync"
 	];
 	/** The events PM tells a frame (`api::events::EVENTS`; a test in events.rs pins this list to the
 	*  backend's). The backend sends only these, and only to a mod that may hear them. */
@@ -63,6 +65,8 @@ var PmHost = (function(exports) {
 		"map.changed",
 		"people.changed",
 		"map.showPlace",
+		"calendar.picked",
+		"calendar.syncChanged",
 		"lifecycle.suspend"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its

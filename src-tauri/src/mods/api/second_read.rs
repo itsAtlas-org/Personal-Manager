@@ -66,7 +66,14 @@ const fn rule(
 /// (that it saved, and with `documents.meta` the new document's id) is the same whether the key was
 /// new or not. The table test holds this list to real write rows without a rule.
 #[cfg(test)]
-pub const NAMES_NOTHING: &[&str] = &["documents.saveNote"];
+pub const NAMES_NOTHING: &[&str] = &[
+    "documents.saveNote",
+    // The mod's own list and PM's window for it: none of them reaches anything of the person's.
+    "calendar.sync.set",
+    "calendar.sync.get",
+    "calendar.sync.keep",
+    "ui.openCalendarSync",
+];
 
 /// The rules of every write call that names an existing target.
 pub const WRITE_RULES: &[WriteRule] = &[

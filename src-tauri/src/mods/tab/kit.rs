@@ -403,8 +403,9 @@ mod tests {
         assert_eq!(info.api.oldest_major, MOD_API_OLDEST_MAJOR);
         assert!(info.api.window.contains("1.8") && info.api.window.contains("older"));
         // The live table's experimental surfaces, in its order: PR B's four calls, PR C3's two calls,
-        // the map's three and its people's three, PR C3's event, the map's and the people's two, then the
-        // panel on Focus.
+        // the map's three and its people's three, the pick from the calendar, the four of a list kept in one,
+        // then PR C3's event, the map's, the people's two, the panel on Focus, what was picked and the
+        // list's.
         assert_eq!(
             info.api.experimental,
             [
@@ -420,11 +421,18 @@ mod tests {
                 "people.places",
                 "people.done",
                 "ui.openPerson",
+                "ui.pickCalendarEvents",
+                "calendar.sync.set",
+                "calendar.sync.get",
+                "calendar.sync.keep",
+                "ui.openCalendarSync",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
                 "map.showPlace",
-                "focus.panel.set"
+                "focus.panel.set",
+                "calendar.picked",
+                "calendar.syncChanged"
             ]
         );
         let l = &info.limits;

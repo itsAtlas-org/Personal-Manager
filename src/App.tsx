@@ -75,6 +75,7 @@ import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
 import type { Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
+import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
@@ -937,6 +938,8 @@ export default function App() {
   // coming back into view or into focus checks at once. The views re-read on `calendar://synced`.
   // (A hook of its own now: the pop-out Calendar runs the same check.)
   useCalendarChangeCheck(aiReady, onTeardown);
+  // A mod's list the person keeps in Google Calendar (#1405): this window asks PM to send what changed.
+  useModCalendarSyncRuns(aiReady, onTeardown);
 
   // Load the boot-primed conversation's messages the first time the user opens chat (F-09): cold
   // start primes the selection but defers this fetch off the first-paint path. Fires at most once.

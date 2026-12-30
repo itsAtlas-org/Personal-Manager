@@ -8,6 +8,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use base64::Engine;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
 use super::Client;
@@ -22,6 +23,8 @@ pub struct Letter {
     pub text: String,
     /// The page beside the text, when the mail has one.
     pub html: Option<String>,
+    /// The pictures sent for the page: the name of each, and the bytes.
+    pub pictures: Vec<(&'static str, Vec<u8>)>,
 }
 
 impl Letter {
@@ -35,6 +38,7 @@ impl Letter {
             ),
             text: text.into(),
             html: None,
+            pictures: Vec::new(),
         }
     }
 }
@@ -351,10 +355,31 @@ fn answer(out: &mut Vec<u8>, l: &Letter, asked: &str) {
             text.len()
         )
     };
+    // In lines, as a mail has them.
+    let letters: Vec<String> = l
+        .pictures
+        .iter()
+        .map(|(_, bytes)| {
+            let all = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let (a, b) = all.split_at(all.len() / 2);
+            format!("{a}\r\n{b}\r\n")
+        })
+        .collect();
     let (item, literal) = if asked.contains("HEADER.FIELDS") {
+        let pictures: String = l
+            .pictures
+            .iter()
+            .zip(&letters)
+            .map(|((name, _), data)| {
+                format!(
+                    "(\"IMAGE\" \"PNG\" NIL \"<{name}>\" NIL \"BASE64\" {} NIL (\"INLINE\" NIL) NIL NIL)",
+                    data.len()
+                )
+            })
+            .collect();
         let shape = match &l.html {
             Some(html) => format!(
-                "({}{} \"ALTERNATIVE\")",
+                "({}{}{pictures} \"ALTERNATIVE\")",
                 leaf("PLAIN", &l.text),
                 leaf("HTML", html)
             ),
@@ -372,6 +397,10 @@ fn answer(out: &mut Vec<u8>, l: &Letter, asked: &str) {
             "BODY[2]<0>".to_string(),
             l.html.as_deref().unwrap_or_default(),
         )
+    } else if let Some((n, data)) =
+        (letters.iter().enumerate()).find(|(n, _)| asked.contains(&format!("PEEK[{}]", n + 3)))
+    {
+        (format!("BODY[{}]<0>", n + 3), data.as_str())
     } else {
         ("BODY[1]<0>".to_string(), l.text.as_str())
     };

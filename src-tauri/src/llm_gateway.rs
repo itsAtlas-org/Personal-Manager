@@ -624,6 +624,24 @@ fn key_for(provider: CloudProvider, role: Role) -> Result<Option<Secret>> {
     }
 }
 
+/// The key that turns speech into words at `provider`, which the person chose by name (I-48), or what is
+/// missing. No role and no route: nothing else answers when this one can't.
+pub(crate) fn speech_key(app: &AppHandle, provider: CloudProvider) -> Result<Secret> {
+    let name = provider.display_name();
+    let on = !provider.is_direct()
+        || crate::direct_providers::opted_in(&*app.state::<AppState>().conn()?, provider)?;
+    if !on {
+        return Err(Error::Other(format!(
+            "{name} is off. Turn it on in Settings, under AI & Models."
+        )));
+    }
+    key_for(provider, Role::Chat)?.ok_or_else(|| {
+        Error::Other(format!(
+            "PM has no key for {name}. Add it in Settings, under AI & Models."
+        ))
+    })
+}
+
 /// Whether `candidate` is a key PM already holds for ANOTHER provider than `own`: an OpenRouter key
 /// (primary or background) or any other direct provider's saved key. The key check for a direct
 /// provider asks this BEFORE any request, so a key pasted into the wrong box is never sent to another

@@ -65,7 +65,7 @@ describe("permissionWords", () => {
     expect(may).toEqual(["storage", "ui.tab", "map.tiles"]);
     // Everything else is one line, an id that is a property of every object included.
     const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
-    expect(noted).toEqual(["map.tiles", "people.places"]);
+    expect(noted).toEqual(["map.tiles", "people.places", "calendar.pick", "calendar.sync"]);
     expect(permissionNote("constructor")).toBeNull();
   });
 

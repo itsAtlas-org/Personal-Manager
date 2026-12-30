@@ -19,9 +19,11 @@ use super::store;
 /// own version; its public name is 1.8. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
-/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`),
-/// 1.5 a panel on Focus (`focus.panel`), 1.7 the switch for PM's voice input (`voice.input`), 1.8
-/// the one for its meeting recorder (`voice.meetings`).
+/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
+/// Focus (`focus.panel.set`), 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and
+/// `calendar.picked`) and a list kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
+/// `calendar.syncChanged`), 1.7 the switch for PM's voice input (`voice.input`), 1.8 the one for
+/// its meeting recorder (`voice.meetings`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 8);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
@@ -593,6 +595,7 @@ mod tests {
         assert_eq!(today((1, 3), (1, 3)), ApiFit::Fits);
         assert_eq!(today((1, 4), (1, 4)), ApiFit::Fits);
         assert_eq!(today((1, 5), (1, 5)), ApiFit::Fits);
+        assert_eq!(today((1, 6), (1, 6)), ApiFit::Fits);
         assert_eq!(today((1, 7), (1, 7)), ApiFit::Fits);
         assert_eq!(today((1, 8), (1, 8)), ApiFit::Fits);
         assert_eq!(today((1, 9), (1, 9)), ApiFit::NeedsNewerPm);

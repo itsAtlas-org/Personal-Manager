@@ -103,9 +103,11 @@ export const PERMISSIONS = [
   "links",
   "map.tiles",
   "people.places",
+  "calendar.pick",
+  "calendar.sync",
 ];
 /** The permissions only a first-party manifest may declare. */
-export const FIRST_PARTY_PERMISSIONS = ["map.tiles", "people.places"];
+export const FIRST_PARTY_PERMISSIONS = ["map.tiles", "people.places", "calendar.sync"];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
 export const PEOPLE_PLACES = "people.places";
