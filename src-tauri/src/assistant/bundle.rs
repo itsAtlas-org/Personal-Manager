@@ -33,6 +33,8 @@ pub enum Kind {
     Plan,
     /// What the files hold on a question typed there.
     Passages,
+    /// What the documents they watch have for it ([`super::watch_lines`]).
+    Watched,
     /// What a first look noted of each project, for the plan that follows it (#1444).
     Notes,
     Flags,
@@ -82,6 +84,7 @@ impl Kind {
         match self {
             Kind::Plan => "The plan you made for today",
             Kind::Passages => "Found in their files and past chats",
+            Kind::Watched => "In documents the user watches",
             Kind::Notes => "Your notes on each project",
             Kind::Flags => "Needs attention",
             Kind::Calendar => "Calendar",
@@ -109,7 +112,7 @@ impl Kind {
         match self {
             Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages => 18,
             Kind::People => 12,
-            Kind::Projects | Kind::Plan => 10,
+            Kind::Projects | Kind::Plan | Kind::Watched => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
             Kind::Pinboard | Kind::Mail => 4,
             Kind::Mods | Kind::Preferences => 3,
@@ -125,7 +128,7 @@ impl Kind {
         match self {
             Kind::Passages => 2_400,
             Kind::People => 1_200,
-            Kind::Chats | Kind::Documents => 600,
+            Kind::Chats | Kind::Documents | Kind::Watched => 600,
             Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,

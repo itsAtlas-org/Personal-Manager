@@ -53,6 +53,7 @@ const EARLIER_ANSWER_CHARS: usize = 1_200;
 /// What the day's plan and the files take on top of what a question takes, in tokens.
 const PLAN_TOKENS: i64 = 1_000;
 const PASSAGES_TOKENS: i64 = 4_000;
+const WATCHED_TOKENS: i64 = 1_600;
 /// A name shorter than this is too likely an ordinary word, and the most links PM adds to one line.
 const NAME_LEAST: usize = 4;
 const NAMED_MOST: usize = 3;
@@ -631,10 +632,21 @@ impl Turn<'_> {
 }
 
 /// What goes with the look-up, and how much room it gets on top.
-pub fn beside(plan: Option<Gathered>, files: Option<Gathered>) -> (Vec<Gathered>, i64) {
-    let tokens =
-        plan.as_ref().map_or(0, |_| PLAN_TOKENS) + files.as_ref().map_or(0, |_| PASSAGES_TOKENS);
-    (plan.into_iter().chain(files).collect(), tokens)
+pub fn beside(
+    plan: Option<Gathered>,
+    watched: Option<Gathered>,
+    files: Option<Gathered>,
+) -> (Vec<Gathered>, i64) {
+    let each = [
+        (plan, PLAN_TOKENS),
+        (watched, WATCHED_TOKENS),
+        (files, PASSAGES_TOKENS),
+    ];
+    let there = each
+        .into_iter()
+        .filter_map(|(g, tokens)| Some((g?, tokens)));
+    let (sections, tokens): (Vec<_>, Vec<i64>) = there.unzip();
+    (sections, tokens.iter().sum())
 }
 
 #[cfg(test)]
