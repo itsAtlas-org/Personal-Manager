@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::mail::imap::TEXT_LIMIT;
 use crate::mail::shape::{file, sent_name, MailFile, TextPart, MAX_FILES};
 use crate::mail::text::MAX_PEOPLE;
-use crate::mail::text::{self, clean_line, Answering, Head, Party, Text};
+use crate::mail::text::{self, clean_line, Answering, Head, Party, Talk, Text};
 
 /// A mail, or as much of one as Graph gave. Graph writes `null` for what a mail doesn't have.
 #[derive(Default, Deserialize)]
@@ -22,6 +22,7 @@ use crate::mail::text::{self, clean_line, Answering, Head, Party, Text};
 pub struct RawMail {
     pub id: String,
     internet_message_id: Option<String>,
+    pub conversation_id: Option<String>,
     subject: Option<String>,
     from: Option<Recipient>,
     to_recipients: Option<Vec<Recipient>>,
@@ -144,12 +145,21 @@ impl RawMail {
                 .map(|id| clean_line(id.trim().trim_start_matches('<').trim_end_matches('>')))
                 .filter(|id| !id.is_empty()),
             list: self.list(),
+            talk: self
+                .conversation_id
+                .clone()
+                .map_or(Talk::Unknown, Talk::Named),
         }
     }
 
     /// The mailing list it came through. Only a whole mail says.
     pub fn list(&self) -> Option<String> {
         text::head(self.line("List-ID").as_bytes()).list
+    }
+
+    /// It came with a way to unsubscribe. Only a whole mail says.
+    pub fn can_be_stopped(&self) -> bool {
+        !self.line("List-Unsubscribe").is_empty()
     }
 
     /// What an answer to it needs. Only a mail asked for that says.

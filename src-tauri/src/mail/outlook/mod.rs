@@ -52,10 +52,11 @@ const LONGEST_WAIT: u64 = 30;
 
 /// What PM asks of a mail to list it.
 const HEADERS: &str =
-    "id,internetMessageId,subject,from,toRecipients,ccRecipients,receivedDateTime,\
+    "id,internetMessageId,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,\
 isRead,isDraft,flag";
+const CONVERSATION: &str = "id,conversationId";
 /// And to show it.
-const WHOLE: &str = "id,body,hasAttachments,internetMessageHeaders";
+const WHOLE: &str = "id,conversationId,body,hasAttachments,internetMessageHeaders";
 
 pub(super) type Answer<T> = std::result::Result<T, MailError>;
 
@@ -360,6 +361,24 @@ impl<A: Ask> Client<A> {
         )?;
         let all = self.all::<Id>(first, &[LASTING]).await?;
         Ok(all.into_iter().map(|m| m.id).collect())
+    }
+
+    /// The conversation of every mail there is, by the mail's id.
+    pub async fn conversations(&self) -> Answer<HashMap<String, String>> {
+        let first = address(
+            &["messages"],
+            &[("$select", CONVERSATION), ("$top", IDS_A_PAGE)],
+        )?;
+        let all = self.all::<RawMail>(first, &[LASTING]).await?;
+        Ok(all
+            .into_iter()
+            .filter_map(|m| Some((m.id, m.conversation_id?)))
+            .collect())
+    }
+
+    /// And of one.
+    pub async fn conversation(&self, id: &str) -> Answer<Option<String>> {
+        Ok(self.mail(id, CONVERSATION).await?.conversation_id)
     }
 
     /// Who, what and when of one mail.

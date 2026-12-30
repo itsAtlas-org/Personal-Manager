@@ -64,6 +64,11 @@ pub(in crate::mail) struct Letter {
     words: String,
 }
 
+/// The conversation a mail is in: that of its subject.
+fn talk(subject: &str) -> String {
+    format!("t-{}", subject.trim_start_matches("Re: "))
+}
+
 /// A mailbox at Gmail. Every change goes through [`Gmail::happen`], which writes its history.
 #[derive(Default)]
 pub(in crate::mail) struct Gmail {
@@ -189,7 +194,10 @@ impl Gmail {
                     .filter(|l| since.is_none_or(|s| l.at >= s))
                     .collect();
                 found.sort_by_key(|l| std::cmp::Reverse(l.at));
-                let ids = found.iter().map(|l| json!({"id": l.id})).collect();
+                let ids = found
+                    .iter()
+                    .map(|l| json!({"id": l.id, "threadId": talk(&l.subject)}))
+                    .collect();
                 (200, page(ids, "messages"))
             }
             "history" => {
@@ -208,7 +216,7 @@ impl Gmail {
                     return (404, json!({}));
                 };
                 let mut out = json!({
-                    "id": l.id, "labelIds": l.labels, "internalDate": (l.at * 1000).to_string(),
+                    "id": l.id, "threadId": talk(&l.subject), "labelIds": l.labels, "internalDate": (l.at * 1000).to_string(),
                     "historyId": self.history.borrow().len().to_string(),
                     "payload": {"mimeType": "text/plain", "headers": [
                         {"name": "From", "value": l.from},
@@ -897,4 +905,39 @@ async fn an_account_from_before_gets_its_spam_and_drafts() {
     assert_eq!(subjects(&store, folder(&store, "Spam")), ["You won"]);
     assert_eq!(subjects(&store, folder(&store, "Drafts")).len(), 1);
     assert_eq!(gmail.asked_for("messages/a"), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_is_the_one_gmail_names() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    gmail.letter("a7", "2026-12-28", "Re: Winter storage", &["SENT"]);
+    read(&store, &gmail).await.unwrap();
+    let threads = || -> Vec<(String, String)> {
+        store
+            .conn
+            .prepare(
+                "SELECT subject, thread FROM mail_messages WHERE thread <> '' ORDER BY subject",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    let all = threads();
+    assert_eq!(all.len(), 7);
+    let of = |subject: &str| all.iter().find(|(s, _)| s == subject).unwrap().1.clone();
+    assert_eq!(of("Re: Winter storage"), of("Winter storage"));
+    // Mail from before PM kept that gets it from the list of all, and that once.
+    store
+        .conn
+        .execute("UPDATE mail_messages SET thread = NULL", [])
+        .unwrap();
+    assert!(read(&store, &gmail).await.unwrap().changed);
+    assert!(gmail.asked_for("threadId") > 0);
+    assert_eq!(gmail.asked_for("format="), 0);
+    // Nobody asks for the spam and the drafts, in which nobody waits.
+    assert_eq!(threads().len(), 5);
+    assert!(!read(&store, &gmail).await.unwrap().changed);
+    assert_eq!(gmail.asked_for("threadId"), 0);
 }

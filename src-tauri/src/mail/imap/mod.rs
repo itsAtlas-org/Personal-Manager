@@ -20,6 +20,7 @@
 pub mod parse;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::io::{
@@ -174,7 +175,7 @@ pub enum Command<'a> {
     },
     /// Where answers to a message go, and the conversation before it.
     Answering {
-        uid: u32,
+        uids: &'a [u32],
     },
     /// Which messages of the open folder have this id of their own.
     Called {
@@ -233,7 +234,8 @@ impl Command<'_> {
             Command::MakeFolder { folder } => format!("CREATE {}", quoted(folder)?.as_str()),
             Command::Heads { uids } => format!(
                 "UID FETCH {} (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE \
-                 BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID)])",
+                 BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID LIST-UNSUBSCRIBE \
+                 REFERENCES IN-REPLY-TO)])",
                 set_of(uids)
             ),
             Command::Texts {
@@ -250,8 +252,9 @@ impl Command<'_> {
                     set_of(uids)
                 )
             }
-            Command::Answering { uid } => format!(
-                "UID FETCH {uid} (UID BODY.PEEK[HEADER.FIELDS (REPLY-TO REFERENCES IN-REPLY-TO)])"
+            Command::Answering { uids } => format!(
+                "UID FETCH {} (UID BODY.PEEK[HEADER.FIELDS (REPLY-TO REFERENCES IN-REPLY-TO)])",
+                set_of(uids)
             ),
             Command::Called { id } => {
                 format!(
@@ -683,12 +686,19 @@ impl<S: Wire> Client<S> {
 
     /// What an answer to a message of the open folder needs of it.
     pub async fn answering(&mut self, uid: u32) -> Answer<Option<Answering>> {
-        let answers = self.fetch(&Command::Answering { uid }).await?;
+        Ok(self.all_answering(&[uid]).await?.remove(&uid))
+    }
+
+    /// The same for several. One the server says nothing of is left out.
+    pub async fn all_answering(&mut self, uids: &[u32]) -> Answer<HashMap<u32, Answering>> {
+        let answers = self.fetch(&Command::Answering { uids }).await?;
         Ok(answers
             .iter()
-            .find(|f| f.uid() == Some(uid))
-            .and_then(|f| f.section().and_then(Value::bytes))
-            .map(text::answering))
+            .filter_map(|f| {
+                let bytes = f.section().and_then(Value::bytes)?;
+                Some((f.uid()?, text::answering(bytes)))
+            })
+            .collect())
     }
 
     /// Put a copy of a mail that went out in `folder`, unless the server did that itself.
@@ -905,7 +915,7 @@ mod tests {
                 most: TEXT_LIMIT,
             },
             Command::Present { uids: &uids },
-            Command::Answering { uid: 9 },
+            Command::Answering { uids: &uids },
             Command::Called {
                 id: "9@example.org",
             },
@@ -1024,7 +1034,8 @@ mod tests {
     #[test]
     fn no_command_that_reads_can_change_a_mailbox() {
         for line in lines() {
-            let upper = line.to_ascii_uppercase();
+            // The name of a header, which PM only reads.
+            let upper = line.to_ascii_uppercase().replace("LIST-UNSUBSCRIBE", "");
             for word in upper.split(|c: char| !c.is_ascii_alphanumeric()) {
                 assert!(
                     ![

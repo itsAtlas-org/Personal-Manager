@@ -10,6 +10,8 @@ import type { MailAccount, MailRow, OpenedMail } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   mailOverview: vi.fn(),
+  mailLists: vi.fn(),
+  putMailWaiting: vi.fn(async () => {}),
   listMail: vi.fn(),
   openMail: vi.fn(),
   mailPage: vi.fn(async (): Promise<unknown> => null),
@@ -72,6 +74,7 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   folder: "Inbox",
   labels: [],
   from: { name: "Tom Reyes", address: "tom@pier4.example" },
+  to: [],
   subject: `Subject ${id}`,
   snippet: "The room is yours.",
   received_at: "2026-12-29T08:00:00Z",
@@ -121,6 +124,7 @@ beforeEach(async () => {
   await hydrateStoredPrefs();
   ipc.setPref.mockResolvedValue(undefined);
   ipc.mailDrafts.mockResolvedValue([]);
+  ipc.mailLists.mockResolvedValue({ you: 1, others: 2, newsletters: 3, coming: false });
   ipc.syncMailIfDue.mockResolvedValue(undefined);
   ipc.syncMailNow.mockResolvedValue(undefined);
   ipc.markMailOpened.mockResolvedValue(undefined);
@@ -761,5 +765,84 @@ describe("writing", () => {
     await press("Not sent (2), check 1");
     await press(/The boat/);
     expect(screen.getByText(/may have been sent. Look in Sent/)).toBeTruthy();
+  });
+});
+
+describe("the lists PM makes", () => {
+  const lists = () => within(screen.getByRole("list", { name: "Lists PM makes" }));
+
+  it("say how much is in them, and hide one by one", async () => {
+    await show();
+    expect(
+      lists()
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Waiting on you1 mails", "Waiting on others2 mails", "Newsletters3 unread"]);
+    fireEvent.click(lists().getByRole("button", { name: /^Newsletters/ }));
+    await act(async () => {});
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "newsletters" } }),
+    );
+    // Hidden while it is open: back to All inboxes.
+    fireEvent.contextMenu(lists().getByRole("button", { name: /^Newsletters/ }));
+    await press("Hide Newsletters", "menuitem");
+    expect(lists().queryByRole("button", { name: /^Newsletters/ })).toBeNull();
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+    for (const name of ["Waiting on you", "Waiting on others"]) {
+      fireEvent.contextMenu(lists().getByRole("button", { name: new RegExp(name) }));
+      await press(`Hide ${name}`, "menuitem");
+    }
+    expect(screen.queryByRole("list", { name: "Lists PM makes" })).toBeNull();
+  });
+
+  it("let go of a mail nobody waits in, and take it back", async () => {
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    // Only where the mail stands in such a list.
+    expect(screen.queryByRole("button", { name: "Not waiting" })).toBeNull();
+    fireEvent.click(lists().getByRole("button", { name: /Waiting on you/ }));
+    await act(async () => {});
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "waiting", list: "you" } }),
+    );
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    ipc.listMail.mockResolvedValue({ rows: [row(2)], next: null });
+    await press("Not waiting");
+    expect(ipc.putMailWaiting).toHaveBeenCalledWith(1, false);
+    // On to the next one.
+    expect(ipc.openMail).toHaveBeenLastCalledWith(2);
+    expect(list().queryByRole("button", { name: /Subject 1/ })).toBeNull();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    await act(async () => {});
+    expect(ipc.putMailWaiting).toHaveBeenLastCalledWith(1, true);
+    expect(screen.queryByText(/Off the list/)).toBeNull();
+  });
+
+  it("say so when nobody waits, but not while PM still finds out", async () => {
+    ipc.listMail.mockResolvedValue({ rows: [], next: null });
+    await show();
+    fireEvent.click(lists().getByRole("button", { name: /Waiting on others/ }));
+    await act(async () => {});
+    expect(screen.getByText("You wait for nobody.")).toBeTruthy();
+    ipc.mailLists.mockResolvedValue({ you: 0, others: 0, newsletters: 0, coming: true });
+    vi.useFakeTimers();
+    mail.changed();
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    vi.useRealTimers();
+    expect(screen.getByText(/Nothing here yet/)).toBeTruthy();
+  });
+
+  it("name whom a mail of the person's own went to", async () => {
+    const to = [
+      { name: "Ann Hale", address: "ann@pier4.example" },
+      { name: "", address: "events@pier4.example" },
+    ];
+    ipc.listMail.mockResolvedValue({ rows: [row(1, { to })], next: null });
+    await show();
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(
+      "To Ann Hale, events@pier4.example",
+    );
   });
 });

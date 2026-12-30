@@ -21,6 +21,7 @@ pub mod parse;
 pub mod send;
 pub mod sync;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -280,11 +281,23 @@ impl<A: Ask> Client<A> {
 
     /// The ids of the mails asked for, newest first. Without spam and deleted mail, but for a label's.
     pub async fn ids(&mut self, which: Which<'_>) -> Answer<Vec<String>> {
+        let found = self.listed(which, "messages/id,nextPageToken").await?;
+        Ok(found.into_iter().map(|m| m.id).collect())
+    }
+
+    /// The conversation of every mail but spam and deleted ones, by the mail's id.
+    pub async fn conversations(&mut self) -> Answer<HashMap<String, String>> {
+        let fields = "messages(id,threadId),nextPageToken";
+        let found = self.listed(Which::All, fields).await?;
+        Ok(found
+            .into_iter()
+            .filter_map(|m| Some((m.id, m.thread_id?)))
+            .collect())
+    }
+
+    async fn listed(&mut self, which: Which<'_>, fields: &str) -> Answer<Vec<Id>> {
         let since;
-        let mut query = vec![
-            ("maxResults", PAGE),
-            ("fields", "messages/id,nextPageToken"),
-        ];
+        let mut query = vec![("maxResults", PAGE), ("fields", fields)];
         match which {
             Which::All => {}
             Which::Label(id) => {
@@ -305,7 +318,7 @@ impl<A: Ask> Client<A> {
             let page: Ids = self
                 .get(Asked::List, cost::LIST, "messages", &query)
                 .await?;
-            out.extend(page.messages.into_iter().map(|m| m.id));
+            out.extend(page.messages);
             token = page.next_page_token;
             if token.is_none() {
                 return Ok(out);
@@ -476,6 +489,8 @@ fn segment(asked: Asked, id: &str) -> Answer<&str> {
 #[derive(Default, Deserialize)]
 struct Id {
     id: String,
+    #[serde(default, rename = "threadId")]
+    thread_id: Option<String>,
 }
 
 #[derive(Default, Deserialize)]

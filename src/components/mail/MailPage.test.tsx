@@ -29,6 +29,7 @@ const opened = (id = 7): OpenedMail => ({
       folder: "Inbox",
       labels: [],
       from: { name: "Pier 4", address: "news@pier4.example" },
+      to: [],
       subject: "The room is yours",
       snippet: "",
       received_at: "2026-12-29T08:00:00Z",

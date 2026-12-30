@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Mail tab's first column, in two parts. The inboxes: all of them together, and under that each
-// one, which the arrow folds away. Then the folders and labels: those of the one inbox being looked at,
+// The Mail tab's first column, in three parts. The inboxes: all of them together, and under that each
+// one, which the arrow folds away. Then the lists PM makes itself, and then the folders and labels: those of the one inbox being looked at,
 // or of every account, each under its address with an arrow of its own, after the ones they all have, for
 // all of them together. A folder in a folder stands under
 // it, folded until its arrow is pressed. Entries hide and come back as
@@ -15,12 +15,13 @@ import {
   allNodes,
   flat,
   folderNodes,
+  OWN_LISTS,
   sameScope,
   unreadIn,
   type FolderNode,
 } from "../../lib/mailFolders";
 import { ALL_FOLDERS, foldersEntry, inboxEntry, type MailPrefs } from "../../lib/mailPrefs";
-import type { MailAccount, MailScope } from "../../lib/types";
+import type { MailAccount, MailLists, MailScope } from "../../lib/types";
 import { cn } from "../ui";
 
 /** The account's colour, beside its address wherever a mail of it is named. */
@@ -74,6 +75,8 @@ function Fold(o: {
 interface Props {
   accounts: readonly MailAccount[];
   colors: ReadonlyMap<string, string>;
+  /** Null until PM has counted. */
+  lists: MailLists | null;
   /** Null while a search is showing: it looks through everything, so no entry is the one shown. */
   scope: MailScope | null;
   /** The one account whose folders to show, or null for every account's. */
@@ -87,7 +90,7 @@ interface Props {
 }
 
 export function MailBoxes(props: Props) {
-  const { accounts, colors, scope, only, prefs, onPick, onFold, onShow } = props;
+  const { accounts, colors, lists, scope, only, prefs, onPick, onFold, onShow } = props;
   const nav = useRef<HTMLElement>(null);
   const shown = (entry: string) => !prefs.hidden.has(entry);
 
@@ -95,6 +98,7 @@ export function MailBoxes(props: Props) {
   // offered until that is back.
   const entries = (hidden: ReadonlySet<string>): Entry[] => [
     ...accounts.map((a) => ({ id: inboxEntry(a), label: a.address })),
+    ...OWN_LISTS.map((l) => ({ id: l.entry, label: l.name })),
     ...(accounts.length > 1 ? [{ id: ALL_FOLDERS, label: "All emails" }] : []),
     ...(hidden.has(ALL_FOLDERS) ? [] : allNodes(accounts)).map((n) => ({
       id: n.entry,
@@ -160,6 +164,8 @@ export function MailBoxes(props: Props) {
     /** Its whole name, where the label is a part. */
     title?: string;
     count: number;
+    /** What the number counts, when that isn't the unread. */
+    counts?: string;
     on: boolean;
     lead?: ReactNode;
     entry?: string;
@@ -184,7 +190,7 @@ export function MailBoxes(props: Props) {
       {o.count > 0 && (
         <span className="shrink-0 text-xs text-ink3">
           {o.count}
-          <span className="sr-only"> unread</span>
+          <span className="sr-only"> {o.counts ?? "unread"}</span>
         </span>
       )}
     </button>
@@ -294,6 +300,28 @@ export function MailBoxes(props: Props) {
                 </li>
               );
             })}
+        </ul>
+      )}
+      {OWN_LISTS.some((l) => shown(l.entry)) && (
+        <ul
+          aria-label="Lists PM makes"
+          data-help="mail-lists"
+          className="m-0 mt-3 flex list-none flex-col gap-0.5 border-t border-border p-0 pt-3"
+        >
+          {OWN_LISTS.filter((l) => shown(l.entry)).map((l) => (
+            <li key={l.entry} data-mail-entry={l.entry}>
+              {row({
+                key: l.entry,
+                label: l.name,
+                count: lists ? l.of(lists) : 0,
+                counts: l.counts,
+                on: isOn(l.scope),
+                entry: l.entry,
+                className: "pl-2",
+                onClick: () => onPick(l.scope),
+              })}
+            </li>
+          ))}
         </ul>
       )}
       {groups.length > 0 && (

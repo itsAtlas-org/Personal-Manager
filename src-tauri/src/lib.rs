@@ -3007,6 +3007,8 @@ pub fn run() {
             commands::mail_web_picture,
             commands::show_pictures_from,
             commands::mark_mail_opened,
+            commands::mail_lists,
+            commands::put_mail_waiting,
             commands::sync_mail_now,
             commands::sync_mailbox,
             commands::sync_mail_if_due,

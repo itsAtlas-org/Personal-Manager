@@ -2022,7 +2022,21 @@ export type MailScope =
   /** Mail with a star: an account's, or without one everybody's. */
   | { kind: "flagged"; source_id?: string }
   /** The folders every account has for the same thing, together. */
-  | { kind: "role"; role: MailFolder["role"] };
+  | { kind: "role"; role: MailFolder["role"] }
+  /** The conversations in which somebody waits, by the last mail of each. */
+  | { kind: "waiting"; list: "you" | "others" }
+  /** What came through a mailing list. */
+  | { kind: "newsletters" };
+
+/** The numbers beside the lists PM makes itself. */
+export interface MailLists {
+  you: number;
+  others: number;
+  /** The unread ones. */
+  newsletters: number;
+  /** PM still asks which of the mail it has belongs together. */
+  coming: boolean;
+}
 
 /** Where a page of the list ended. */
 export interface MailAfter {
@@ -2038,6 +2052,8 @@ export interface MailRow {
   /** The user's own Gmail labels on it. */
   labels: string[];
   from: MailParty;
+  /** Of what the person sent or has a draft of, whom it is to: the first few. Of other mail, nobody. */
+  to: MailParty[];
   subject: string;
   snippet: string;
   received_at: string;

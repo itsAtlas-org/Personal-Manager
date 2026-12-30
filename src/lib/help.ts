@@ -92,6 +92,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Inboxes and folders",
     body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. Under All emails you find what every inbox has, such as Starred, Drafts, Sent and Spam, for all of them together. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
+  "mail-lists": {
+    title: "Waiting and newsletters",
+    body: "PM works these lists out by plain rules on this computer, with no AI. Waiting on you: the last mail of a conversation is from a person, is addressed to you and asks something, such as a question. Waiting on others: you wrote last and asked. Both look at the last 60 days and only at what the sender wrote, not at what they quote. PM can be wrong: Not waiting on an open mail takes the conversation off until a newer mail comes in it, and an answer does so by itself. Newsletters has the mail you could unsubscribe from. The mail stays where it is, in your mailbox too. Right-click a list to hide it.",
+  },
   "mail-list": {
     title: "The mail list",
     body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",

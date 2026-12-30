@@ -8,7 +8,7 @@
 
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
-import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
+import { markMailOpened, openMail, putMailWaiting, syncMailNow } from "../../lib/ipc";
 import {
   archiveOf,
   copyingNow,
@@ -24,6 +24,7 @@ import {
   flat,
   folderEnd,
   folderNodes,
+  OWN_LISTS,
   sameScope,
   stillComing,
 } from "../../lib/mailFolders";
@@ -116,6 +117,8 @@ export function MailView({
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [sorting, setSorting] = useState(false);
+  /** The mail that was just taken off a waiting list, for its Undo. */
+  const [settled, setSettled] = useState<number | null>(null);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
@@ -132,7 +135,8 @@ export function MailView({
   const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
   const writing = useDrafts();
   useUndoShortcut(() => {
-    void filing.undo();
+    if (settled !== null) void unsettle(settled);
+    else void filing.undo();
     return true;
   });
   const colors = useMemo(
@@ -151,6 +155,7 @@ export function MailView({
   const gone =
     scope.kind !== "inboxes" &&
     accounts !== null &&
+    !OWN_LISTS.some((l) => !prefs.hidden.has(l.entry) && sameScope(l.scope, scope)) &&
     (prefs.hidden.has(ALL_FOLDERS) ||
       !allNodes(accounts, prefs.hidden).some((n) => sameScope(n.scope, scope))) &&
     !accounts.some(
@@ -186,7 +191,9 @@ export function MailView({
     setTyped("");
     setWords("");
     setScope(next);
-    if (next.kind === "inboxes") setOnly(null);
+    // All inboxes and PM's own lists are of every account.
+    if (next.kind === "inboxes" || next.kind === "waiting" || next.kind === "newsletters")
+      setOnly(null);
     // Picking a folder leaves the column as it is; picking an inbox shows that one's folders.
     if (next.kind === "folder") {
       const isInbox = (f: MailFolder) => f.id === next.id && f.role === "inbox";
@@ -194,6 +201,7 @@ export function MailView({
       if (account) setOnly(account.source_id);
     }
     filing.setNote(null);
+    setSettled(null);
     close();
   }
 
@@ -273,14 +281,42 @@ export function MailView({
     return folders.find((f) => f.role === "other" && f.name === row.labels[0])?.id;
   }
 
-  /** File one mail and, when it was the one being read, go on to the next. */
-  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
-    if (row.id === openId) {
-      const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
-      const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
-      if (next) void open(next.id);
-      else close();
+  /** When the mail that leaves the list is the one being read, go on to the next. */
+  function goOnFrom(row: MailRow) {
+    if (row.id !== openId) return;
+    const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
+    const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
+    if (next) void open(next.id);
+    else close();
+  }
+
+  /** Off the waiting list that is open, until a newer mail comes. */
+  async function settle(row: MailRow) {
+    try {
+      await putMailWaiting(row.id, false);
+      goOnFrom(row);
+      filing.setNote(null);
+      setSettled(row.id);
+      void data.reload();
+    } catch (e) {
+      setOpenError(String(e));
     }
+  }
+
+  async function unsettle(id: number) {
+    try {
+      await putMailWaiting(id, true);
+      setSettled(null);
+      void data.reload();
+    } catch (e) {
+      setOpenError(String(e));
+    }
+  }
+
+  /** File one mail. */
+  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
+    goOnFrom(row);
+    setSettled(null);
     const from = archive ? undefined : leaves(row, folder.id);
     void filing.file([{ id: row.id, folder: folder.id, from }], folder.name, archive);
   }
@@ -301,6 +337,7 @@ export function MailView({
     [data.rows, leaving],
   );
   const rows = useDeferredValue(shown);
+  const listed = (id: number) => shown?.some((r) => r.id === id) === true;
   const ready = filing.ready.filter((m) => !leaving.has(m.id));
   const openFolder =
     scope.kind === "folder"
@@ -569,6 +606,7 @@ export function MailView({
           <MailBoxes
             accounts={accounts}
             colors={colors}
+            lists={data.lists}
             scope={searching ? null : scope}
             only={oneGone ? null : only}
             prefs={prefs}
@@ -610,8 +648,13 @@ export function MailView({
                 ? "No mail has all of those words."
                 : unreadOnly
                   ? "Nothing unread."
-                  : !stillComing(scope, accounts)
-                    ? "Nothing here."
+                  : !stillComing(scope, accounts) &&
+                      !(scope.kind === "waiting" && data.lists?.coming)
+                    ? scope.kind !== "waiting"
+                      ? "Nothing here."
+                      : scope.list === "you"
+                        ? "Nobody waits for you."
+                        : "You wait for nobody."
                     : scope.kind === "inboxes"
                       ? "PM is copying your mail. The newest comes first."
                       : "Nothing here yet. PM is still copying your mail."}
@@ -622,7 +665,7 @@ export function MailView({
               accounts={accounts}
               colors={colors}
               openId={openId}
-              withFolder={searching || scope.kind === "everything"}
+              withFolder={searching || scope.kind === "everything" || scope.kind === "newsletters"}
               oneAccount={!searching && ofOneAccount(scope)}
               openLabel={searching ? null : (openFolder?.name ?? null)}
               more={data.more}
@@ -658,6 +701,20 @@ export function MailView({
                   Undo
                 </Button>
               )}
+            </p>
+          )}
+          {settled !== null && (
+            <p role="status" className="flex items-center gap-3 px-6 pt-4 text-sm text-ink2">
+              Off the list until a newer mail comes.
+              <Button
+                size="sm"
+                variant="tertiary"
+                title={`Undo (${UNDO_KEY})`}
+                aria-keyshortcuts="Control+Z Meta+Z"
+                onClick={() => void unsettle(settled)}
+              >
+                Undo
+              </Button>
             </p>
           )}
           {openError !== null && <Callout className="m-6">{openError}</Callout>}
@@ -707,7 +764,21 @@ export function MailView({
                 [...opened.mail.to, ...opened.mail.cc],
                 accounts,
               )}
-              actions={filingButtons(opened.mail.row)}
+              actions={
+                <>
+                  {!searching && scope.kind === "waiting" && listed(opened.mail.row.id) && (
+                    <Button
+                      size="xs"
+                      data-help="mail-lists"
+                      title="Take it off this list until a newer mail comes"
+                      onClick={() => void settle(opened.mail.row)}
+                    >
+                      Not waiting
+                    </Button>
+                  )}
+                  {filingButtons(opened.mail.row)}
+                </>
+              }
               wordsOnly={prefs.wordsOnly}
               onWordsOnly={prefs.setWordsOnly}
               onUnread={() => void markUnread(opened.mail.row)}

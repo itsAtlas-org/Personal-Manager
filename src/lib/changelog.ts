@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.355.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail shows who waits for whom: Waiting on you and Waiting on others. PM works it out by plain rules on this computer, with no model. Not waiting takes a conversation off until something new comes.",
+      "Newsletters have a list of their own.",
+    ],
+  },
+  {
     version: "3.354.0-alpha",
     date: "2026-12-30",
     highlights: [

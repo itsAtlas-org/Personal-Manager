@@ -2210,6 +2210,11 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
   went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
+- **Who waits for whom is worked out by rules** (`mail/store/waiting.rs`), on this computer and with no model: the
+  last mail of a conversation asks something, in its sender's own words. A list moves no mail and tells the
+  mailbox nothing. "Not waiting" is remembered in PM only (`mail_not_waiting`, in no backup or export). Which mails are one
+  conversation is what Gmail and Outlook say, and for iCloud the ids in the mails' headers
+  (`mail/store/threads.rs`), so what a stranger writes there can at most put a mail in the wrong conversation.
 - **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch the four tables of a mailbox's copy**, but for the line that takes them out of a
   backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
