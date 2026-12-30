@@ -7,14 +7,27 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
-import { filingFolders, gmailApiOff, guessWords, leftOutWords, statusLine } from "../../lib/mail";
-import { flat, folderNodes, sameScope } from "../../lib/mailFolders";
-import { foldersEntry, inboxEntry, leftOutEntry, useMailPrefs } from "../../lib/mailPrefs";
+import {
+  copyingNow,
+  filingFolders,
+  gmailApiOff,
+  guessWords,
+  leftOutWords,
+  statusLine,
+} from "../../lib/mail";
+import { allNodes, flat, folderNodes, sameScope, stillComing } from "../../lib/mailFolders";
+import {
+  ALL_FOLDERS,
+  foldersEntry,
+  inboxEntry,
+  leftOutEntry,
+  useMailPrefs,
+} from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import type { MailAccount, MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
 import { sourceColors } from "../../theme/sourcePalette";
-import { Button, Callout, Explain, Input, Skeleton } from "../ui";
+import { Button, Callout, Explain, Input, Progress, Skeleton } from "../ui";
 import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
@@ -25,6 +38,9 @@ import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 
 const INBOXES: MailScope = { kind: "inboxes" };
+/** Whether a list is one account's, so that its rows needn't say whose they are. */
+const ofOneAccount = (scope: MailScope) =>
+  scope.kind === "folder" || (scope.kind === "flagged" && scope.source_id !== undefined);
 /** Long enough that a word typed at speed is one search. */
 const SEARCH_DELAY_MS = 200;
 
@@ -91,6 +107,8 @@ export function MailView({
   const gone =
     scope.kind !== "inboxes" &&
     accounts !== null &&
+    (prefs.hidden.has(ALL_FOLDERS) ||
+      !allNodes(accounts, prefs.hidden).some((n) => sameScope(n.scope, scope))) &&
     !accounts.some(
       (a) =>
         (!prefs.accountsClosed &&
@@ -198,8 +216,8 @@ export function MailView({
   const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
   const leftOut =
     accounts?.filter((a) => a.live.left_out && !prefs.hidden.has(leftOutEntry(a))) ?? [];
-  // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
-  const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
+  // The first copy of a big mailbox takes a while.
+  const copying = copyingNow(accounts ?? []);
   const { leaving } = filing;
   const shown = useMemo(
     () => data.rows?.filter((r) => !leaving.has(r.id)) ?? null,
@@ -399,6 +417,17 @@ export function MailView({
           )}
         </div>
       )}
+      {copying && (
+        <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
+          <Progress
+            value={copying.part}
+            label="Copying your mail"
+            valueText={copying.words}
+            className="max-w-xs"
+          />
+          <span className="text-xs text-ink3">{copying.words}</span>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <aside className="pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border">
           <MailBoxes
@@ -445,9 +474,11 @@ export function MailView({
                 ? "No mail has all of those words."
                 : unreadOnly
                   ? "Nothing unread."
-                  : copying && stuck.length < accounts.length
-                    ? "PM is copying your mail. The newest comes first."
-                    : "Nothing here."}
+                  : !stillComing(scope, accounts)
+                    ? "Nothing here."
+                    : scope.kind === "inboxes"
+                      ? "PM is copying your mail. The newest comes first."
+                      : "Nothing here yet. PM is still copying your mail."}
             </p>
           ) : (
             <MailList
@@ -455,8 +486,8 @@ export function MailView({
               accounts={accounts}
               colors={colors}
               openId={openId}
-              withFolder={searching}
-              oneAccount={!searching && scope.kind !== "inboxes"}
+              withFolder={searching || scope.kind === "everything"}
+              oneAccount={!searching && ofOneAccount(scope)}
               openLabel={searching ? null : (openFolder?.name ?? null)}
               more={data.more}
               loadingMore={data.loadingMore}

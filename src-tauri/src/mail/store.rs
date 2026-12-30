@@ -20,7 +20,9 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+use super::gmail::sync::Standing as GmailStanding;
 use super::imap::{Listed, Status};
+use super::outlook::sync::Standing as OutlookStanding;
 use super::shape::{MailFile, Shape, TextPart};
 use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
@@ -35,6 +37,16 @@ pub enum Provider {
     Icloud,
     Gmail,
     Outlook,
+}
+
+impl Provider {
+    fn read(word: &str) -> Provider {
+        match word {
+            GOOGLE => Provider::Gmail,
+            MICROSOFT => Provider::Outlook,
+            _ => Provider::Icloud,
+        }
+    }
 }
 
 /// `connector_sources.service` of a mail account.
@@ -126,11 +138,7 @@ pub fn accounts(conn: &Connection) -> Result<Vec<Account>> {
                     });
                 Account {
                     source_id,
-                    provider: match provider.as_str() {
-                        GOOGLE => Provider::Gmail,
-                        MICROSOFT => Provider::Outlook,
-                        _ => Provider::Icloud,
-                    },
+                    provider: Provider::read(&provider),
                     owner,
                     sign_in,
                     refused: state == "unreachable",
@@ -258,7 +266,7 @@ pub fn mark_synced(conn: &Connection, source_id: &str) -> Result<()> {
 // --- folders ----------------------------------------------------------------------------------------
 
 /// What a folder is for. The owner of `mail_folders.role`'s values (INVARIANTS.md I-12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Inbox,
@@ -427,6 +435,17 @@ pub fn status_word(s: &Status) -> String {
         "{}:{}:{}:{}",
         s.uid_validity, s.uid_next, s.messages, s.unseen
     )
+}
+
+/// How many mails PM has of an account.
+pub fn how_many(conn: &Connection, source_id: &str) -> Result<usize> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM mail_messages \
+          WHERE folder_id IN (SELECT id FROM mail_folders WHERE source_id = ?1)",
+        [source_id],
+        |r| r.get(0),
+    )?;
+    Ok(n as usize)
 }
 
 /// Note that PM has all of the folder as it was at `status`, or (`None`) that it hasn't.
@@ -653,6 +672,8 @@ pub struct FolderRow {
     pub name: String,
     pub role: Role,
     pub unread: i64,
+    /// PM hasn't had all of it yet, so with nothing in it here there may be something there.
+    pub coming: bool,
 }
 
 /// Unread is unread at the server and not opened in PM.
@@ -661,32 +682,61 @@ const UNREAD: &str = "m.seen = 0 AND m.opened_at IS NULL";
 /// Each account's folders, by its row's id.
 pub fn folder_rows(conn: &Connection) -> Result<HashMap<String, Vec<FolderRow>>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT f.source_id, f.id, f.name, f.role, \
+        "SELECT f.source_id, f.id, f.name, f.role, f.seen_status, s.provider, \
                 (SELECT COUNT(*) FROM mail_messages m WHERE m.folder_id = f.id AND {UNREAD}) \
                 + (SELECT COUNT(*) FROM mail_labels l JOIN mail_messages m ON m.id = l.message_id \
                     WHERE l.folder_id = f.id AND {UNREAD}) \
-           FROM mail_folders f ORDER BY f.name COLLATE NOCASE, f.id"
+           FROM mail_folders f JOIN connector_sources s ON s.id = f.source_id \
+          ORDER BY f.name COLLATE NOCASE, f.id"
     ))?;
     let mut out: HashMap<String, Vec<FolderRow>> = HashMap::new();
+    let mut gmail: HashMap<String, GmailStanding> = HashMap::new();
     let rows = stmt.query_map([], |r| {
+        let (role, seen) = (
+            Role::read(&r.get::<_, String>(3)?),
+            r.get::<_, Option<String>>(4)?,
+        );
+        let provider = Provider::read(&r.get::<_, String>(5)?);
         Ok((
             r.get::<_, String>(0)?,
             FolderRow {
                 id: r.get(1)?,
                 name: r.get(2)?,
-                role: Role::read(&r.get::<_, String>(3)?),
-                unread: r.get(4)?,
+                role,
+                unread: r.get(6)?,
+                coming: match provider {
+                    Provider::Outlook => !kept::<OutlookStanding>(seen.as_deref()).whole,
+                    // Said below: one folder knows it for all of them.
+                    Provider::Gmail => false,
+                    Provider::Icloud => seen.is_none(),
+                },
             },
+            (provider == Provider::Gmail && role == Role::All)
+                .then(|| kept::<GmailStanding>(seen.as_deref())),
         ))
     })?;
     for row in rows {
-        let (source, folder) = row?;
+        let (source, folder, standing) = row?;
+        if let Some(standing) = standing {
+            gmail.insert(source.clone(), standing);
+        }
         out.entry(source).or_default().push(folder);
     }
-    for folders in out.values_mut() {
+    for (source, folders) in &mut out {
+        if let Some(standing) = gmail.get(source) {
+            for f in folders.iter_mut() {
+                let away = matches!(f.role, Role::Drafts | Role::Junk | Role::Trash);
+                f.coming = !(standing.whole || away && standing.away);
+            }
+        }
         folders.sort_by_key(|f| f.role);
     }
     Ok(out)
+}
+
+fn kept<T: Default + serde::de::DeserializeOwned>(word: Option<&str>) -> T {
+    word.and_then(|w| serde_json::from_str(w).ok())
+        .unwrap_or_default()
 }
 
 /// Which mail to list.
@@ -697,9 +747,14 @@ pub enum Scope {
     Inboxes,
     /// Every folder of every account, but for spam, the bin and drafts.
     Everything,
-    /// An account's mail with a star, or a flag as iCloud calls it.
+    /// An account's mail with a star, or a flag as iCloud calls it. Without an account, every one's.
     Flagged {
-        source_id: String,
+        #[serde(default)]
+        source_id: Option<String>,
+    },
+    /// The folders every account has for the same thing, together: Sent, Drafts, Spam.
+    Role {
+        role: Role,
     },
     Folder {
         id: i64,
@@ -802,16 +857,21 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
     let mut sql = format!("{ROW} WHERE ");
     let mut with: Vec<rusqlite::types::Value> = Vec::new();
     match &wanted.scope {
+        Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
+        Scope::Flagged { source_id } => {
+            sql.push_str(&format!("m.flagged = 1 AND f.role NOT IN {AWAY}"));
+            if let Some(source_id) = source_id {
+                sql.push_str(" AND f.source_id = ?");
+                with.push(source_id.clone().into());
+            }
+        }
         Scope::Inboxes => {
             sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
             with.extend((0..2).map(|_| Role::Inbox.word().to_string().into()));
         }
-        Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
-        Scope::Flagged { source_id } => {
-            sql.push_str(&format!(
-                "m.flagged = 1 AND f.source_id = ? AND f.role NOT IN {AWAY}"
-            ));
-            with.push(source_id.clone().into());
+        Scope::Role { role } => {
+            sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
+            with.extend((0..2).map(|_| role.word().to_string().into()));
         }
         Scope::Folder { id } => {
             sql.push_str(&stands_in("?"));

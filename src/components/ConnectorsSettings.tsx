@@ -491,7 +491,7 @@ function IndexingSpeedControl({
           <Explain title="What do Fast and Gentle do?">
             <p>
               This sets how hard PM works your computer while it indexes Drive files and imports.
-              Calendars are tiny and always sync at full speed.
+              Calendars and mail don&rsquo;t wait for it: mail comes as fast as its provider allows.
             </p>
             <p>
               <span className="font-medium text-ink">Fast</span> uses as much processor and memory
