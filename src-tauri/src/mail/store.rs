@@ -14,6 +14,7 @@
 
 mod gmail;
 mod outlook;
+mod tags;
 mod threads;
 mod waiting;
 
@@ -31,6 +32,7 @@ use crate::contacts_accounts::key_of;
 use crate::error::Result;
 pub use gmail::*;
 pub use outlook::*;
+pub use tags::*;
 pub use threads::*;
 pub use waiting::*;
 
@@ -834,6 +836,10 @@ pub enum Scope {
     },
     /// What came through a mailing list.
     Newsletters,
+    /// What has a tag of the person's.
+    Tag {
+        id: i64,
+    },
 }
 
 /// Where the last page ended.
@@ -864,6 +870,8 @@ pub struct MailRow {
     pub folder: String,
     /// The person's own Gmail labels on it.
     pub labels: Vec<String>,
+    /// And their tags, which are PM's own.
+    pub tags: Vec<Tag>,
     pub from: Party,
     /// Of what the person sent or has a draft of, whom it is to: the first few. Of other mail, nobody.
     pub to: Vec<Party>,
@@ -888,7 +896,11 @@ pub struct Page {
 /// How many mails a page holds.
 pub const PAGE: usize = 60;
 
-const ROW: &str = "SELECT m.id, f.source_id, \
+/// A mail `m` in its folder `f`, as [`mail_row`] reads it.
+static ROW: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("{WHAT}, {} {FROM}", of_a_mail()));
+const FROM: &str = "FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id";
+const WHAT: &str = "SELECT m.id, f.source_id, \
      COALESCE((SELECT g.name FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
                 WHERE l.message_id = m.id \
                 ORDER BY g.role = 'inbox' DESC, g.role = 'sent' DESC, g.name COLLATE NOCASE LIMIT 1), \
@@ -901,8 +913,7 @@ const ROW: &str = "SELECT m.id, f.source_id, \
           WHERE l.message_id = m.id AND g.role = 'other' ORDER BY g.name COLLATE NOCASE)), \
      CASE WHEN f.role IN ('sent', 'drafts') OR EXISTS \
         (SELECT 1 FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
-          WHERE l.message_id = m.id AND g.role IN ('sent', 'drafts')) THEN m.recipients ELSE '{}' END \
-     FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id";
+          WHERE l.message_id = m.id AND g.role IN ('sent', 'drafts')) THEN m.recipients ELSE '{}' END";
 
 /// A mail stands in one of the folders `which` names, or wears its label.
 fn stands_in(which: &str) -> String {
@@ -931,6 +942,7 @@ fn mail_row(r: &Row<'_>) -> rusqlite::Result<MailRow> {
         files: r.get::<_, i64>(12)? as usize,
         labels: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
         to: first_few(&r.get::<_, String>(14)?),
+        tags: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
     })
 }
 
@@ -940,7 +952,7 @@ fn first_few(recipients: &str) -> Vec<Party> {
 }
 
 pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
-    let mut sql = format!("{ROW} WHERE ");
+    let mut sql = format!("{} WHERE ", *ROW);
     let mut with: Vec<rusqlite::types::Value> = Vec::new();
     match &wanted.scope {
         Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
@@ -968,6 +980,12 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
         }
         Scope::Newsletters => {
             sql.push_str(&format!("m.list_id IS NOT NULL AND f.role NOT IN {AWAY}"));
+        }
+        Scope::Tag { id } => {
+            sql.push_str(&format!(
+                "m.id IN (SELECT mail FROM ({TAGGED}) WHERE tag = ?) AND f.role NOT IN {AWAY}"
+            ));
+            with.push((*id).into());
         }
         Scope::Folder { id } => {
             sql.push_str(&stands_in("?"));
@@ -1043,7 +1061,7 @@ pub struct AtServer {
 
 pub fn mail(conn: &Connection, id: i64) -> Result<Option<(Mail, Option<AtServer>)>> {
     let found = conn
-        .query_row(&format!("{ROW} WHERE m.id = ?1"), [id], mail_row)
+        .query_row(&format!("{} WHERE m.id = ?1", *ROW), [id], mail_row)
         .optional()?;
     let Some(row) = found else { return Ok(None) };
     let (recipients, files, text, links, part, folder_id, path, validity, uid, remote_id) = conn

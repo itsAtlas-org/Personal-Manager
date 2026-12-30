@@ -45,6 +45,8 @@ interface Props {
   oneAccount: boolean;
   /** The label that is open: every row has it, so none says it. */
   openLabel: string | null;
+  /** And the tag. */
+  openTag: number | null;
   more: boolean;
   loadingMore: boolean;
   now: Date;
@@ -93,6 +95,7 @@ export function MailList(p: Props) {
         // Read, so dealt with: what is left is to put it away.
         const folder = m.unread ? null : p.folderFor(m);
         const labels = labelsToShow(m, p.withFolder, p.openLabel);
+        const tags = m.tags.filter((t) => t.id !== p.openTag);
         return (
           <li key={m.id}>
             {newDay && (
@@ -133,11 +136,12 @@ export function MailList(p: Props) {
                   {subjectWords(m.subject)}
                 </span>
                 {m.snippet && <span className="block truncate text-xs text-ink3">{m.snippet}</span>}
-                {(where || marks || labels.length > 0) && (
+                {(where || marks || labels.length > 0 || tags.length > 0) && (
                   <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink2">
                     {mixed && color && <AccountDot color={color} />}
                     {where && (
-                      <span className="min-w-0 truncate">
+                      // The account's colour says as much, so its address gives way first.
+                      <span className="min-w-0 shrink-[99] truncate">
                         <span className="sr-only">In </span>
                         {where}
                       </span>
@@ -149,6 +153,15 @@ export function MailList(p: Props) {
                       >
                         <span className="sr-only">Labels: </span>
                         {labels.map(folderEnd).join(", ")}
+                      </span>
+                    )}
+                    {tags.length > 0 && (
+                      <span
+                        title={tags.map((t) => t.name).join(", ")}
+                        className="max-w-[60%] shrink-0 truncate rounded-full bg-accent-soft px-1.5 text-ink"
+                      >
+                        <span className="sr-only">Tags: </span>
+                        {tags.map((t) => t.name).join(", ")}
                       </span>
                     )}
                     <span className="ml-auto shrink-0 text-ink3">{marks}</span>

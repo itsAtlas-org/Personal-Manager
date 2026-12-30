@@ -147,6 +147,25 @@ export function ArchiveIcon() {
   );
 }
 
+/** A luggage label: the person's own tags. */
+export function TagIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M3 4v7.2a2 2 0 0 0 .6 1.4l8.3 8.3a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8l-8.3-8.3A2 2 0 0 0 11.2 3H4a1 1 0 0 0-1 1Z" />
+      <path d="M7.5 7.5h.01" />
+    </svg>
+  );
+}
+
 /** An i in a circle: what is known about this. */
 export function InfoIcon() {
   return (

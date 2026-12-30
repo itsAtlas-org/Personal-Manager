@@ -46,6 +46,7 @@ import type {
   MailParty,
   MailReady,
   MailScope,
+  MailTag,
   MailSendOutcome,
   MailToFile,
   Meeting,
@@ -2124,12 +2125,25 @@ export const showPicturesFrom = (id: number, always: boolean) =>
 export const saveMailFile = (mail: number, file: number) =>
   invoke<string | null>("save_mail_file", { mail, file });
 
-/** How much is in the lists PM makes itself: who waits for whom, and newsletters. No network. */
+/** The lists PM keeps itself: who waits for whom, newsletters, and the person's tags. No network. */
 export const mailLists = () => invoke<MailLists>("mail_lists");
 
 /** Say that nobody waits in this mail's conversation, until a newer mail comes in it, or take that back. */
 export const putMailWaiting = (id: number, waiting: boolean) =>
   invoke<void>("put_mail_waiting", { id, waiting });
+
+/** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
+export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
+
+/** Put a tag on a mail, or take it off. */
+export const putMailTag = (id: number, tag: number, on: boolean) =>
+  invoke<void>("put_mail_tag", { id, tag, on });
+
+export const renameMailTag = (tag: number, name: string) =>
+  invoke<void>("rename_mail_tag", { tag, name });
+
+/** Take a tag off every mail and forget it. The mail stays. */
+export const deleteMailTag = (tag: number) => invoke<void>("delete_mail_tag", { tag });
 
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>

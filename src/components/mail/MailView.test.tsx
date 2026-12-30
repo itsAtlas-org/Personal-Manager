@@ -12,6 +12,10 @@ const ipc = vi.hoisted(() => ({
   mailOverview: vi.fn(),
   mailLists: vi.fn(),
   putMailWaiting: vi.fn(async () => {}),
+  makeMailTag: vi.fn(async (name: string) => ({ id: 9, name })),
+  putMailTag: vi.fn(async () => {}),
+  renameMailTag: vi.fn(async () => {}),
+  deleteMailTag: vi.fn(async () => {}),
   listMail: vi.fn(),
   openMail: vi.fn(),
   mailPage: vi.fn(async (): Promise<unknown> => null),
@@ -73,6 +77,7 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   source_id: `mail:${SAM}`,
   folder: "Inbox",
   labels: [],
+  tags: [],
   from: { name: "Tom Reyes", address: "tom@pier4.example" },
   to: [],
   subject: `Subject ${id}`,
@@ -124,7 +129,7 @@ beforeEach(async () => {
   await hydrateStoredPrefs();
   ipc.setPref.mockResolvedValue(undefined);
   ipc.mailDrafts.mockResolvedValue([]);
-  ipc.mailLists.mockResolvedValue({ you: 1, others: 2, newsletters: 3, coming: false });
+  ipc.mailLists.mockResolvedValue({ you: 1, others: 2, newsletters: 3, tags: [], coming: false });
   ipc.syncMailIfDue.mockResolvedValue(undefined);
   ipc.syncMailNow.mockResolvedValue(undefined);
   ipc.markMailOpened.mockResolvedValue(undefined);
@@ -826,7 +831,7 @@ describe("the lists PM makes", () => {
     fireEvent.click(lists().getByRole("button", { name: /Waiting on others/ }));
     await act(async () => {});
     expect(screen.getByText("You wait for nobody.")).toBeTruthy();
-    ipc.mailLists.mockResolvedValue({ you: 0, others: 0, newsletters: 0, coming: true });
+    ipc.mailLists.mockResolvedValue({ you: 0, others: 0, newsletters: 0, tags: [], coming: true });
     vi.useFakeTimers();
     mail.changed();
     await act(async () => vi.advanceTimersByTimeAsync(400));
@@ -844,5 +849,110 @@ describe("the lists PM makes", () => {
     expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(
       "To Ann Hale, events@pier4.example",
     );
+  });
+});
+
+describe("tags", () => {
+  // The panel watches its own size, which jsdom can't.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const boat = { id: 5, name: "Boat" };
+  const bills = { id: 6, name: "Bills" };
+  const withTags = (...tags: (typeof boat)[]) =>
+    ipc.mailLists.mockResolvedValue({
+      you: 0,
+      others: 0,
+      newsletters: 0,
+      tags: tags.map((t) => ({ ...t, mails: 2, unread: 1 })),
+      coming: false,
+    });
+  const column = () => within(screen.getByRole("list", { name: "Tags" }));
+  const openFirst = () =>
+    act(async () => void fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+
+  it("go on a mail and off again, and new ones are made while typing", async () => {
+    withTags(bills, boat);
+    ipc.listMail.mockResolvedValue({ rows: [row(1, { tags: [boat] })], next: null });
+    ipc.openMail.mockResolvedValue(opened(row(1, { tags: [boat] })));
+    await show();
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain("Tags: Boat");
+    await openFirst();
+    await press("Tags");
+    const field = screen.getByRole("combobox", { name: "Find or name a tag" });
+    const option = (name: string) => screen.getByRole("option", { name });
+    expect(option("Boat").getAttribute("aria-checked")).toBe("true");
+    expect(option("Bills").getAttribute("aria-checked")).toBe("false");
+    fireEvent.change(field, { target: { value: "bi" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 6, true);
+    // The panel stays for the next one.
+    expect(option("Bills").getAttribute("aria-checked")).toBe("true");
+    fireEvent.change(field, { target: { value: "Winter" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(ipc.makeMailTag).toHaveBeenCalledWith("Winter");
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 9, true);
+    await press("Take the tag Boat off");
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 5, false);
+    expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(
+      "Tags: Bills, Winter",
+    );
+  });
+
+  it("are back as they were when PM can't keep the change", async () => {
+    withTags(boat);
+    ipc.openMail.mockResolvedValue(opened(row(1, { tags: [boat] })));
+    await show();
+    await openFirst();
+    ipc.putMailTag.mockRejectedValueOnce("The vault is locked.");
+    await press("Take the tag Boat off");
+    expect(screen.getByText("The vault is locked.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take the tag Boat off" })).toBeTruthy();
+  });
+
+  it("stand in the first column, where one is opened, renamed and deleted", async () => {
+    withTags(bills, boat);
+    await show();
+    fireEvent.click(column().getByRole("button", { name: /^Boat/ }));
+    await act(async () => {});
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "tag", id: 5 } }),
+    );
+    fireEvent.contextMenu(column().getByRole("button", { name: /^Boat/ }));
+    await press("Rename", "menuitem");
+    const field = screen.getByRole("textbox", { name: "New name for Boat" });
+    fireEvent.change(field, { target: { value: "Ship" } });
+    withTags(bills, { id: 5, name: "Ship" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(ipc.renameMailTag).toHaveBeenCalledExactlyOnceWith(5, "Ship");
+    fireEvent.contextMenu(column().getByRole("button", { name: /^Ship/ }));
+    await press("Delete the tag…", "menuitem");
+    expect(ipc.deleteMailTag).not.toHaveBeenCalled();
+    withTags(bills);
+    await press("Delete the tag");
+    expect(ipc.deleteMailTag).toHaveBeenCalledWith(5);
+    // It was open: back to All inboxes.
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
+  });
+
+  it("aren't there before the first one, nor when hidden", async () => {
+    withTags();
+    const view = await show();
+    expect(screen.queryByRole("list", { name: "Tags" })).toBeNull();
+    view.unmount();
+    withTags(boat);
+    await show();
+    fireEvent.contextMenu(column().getByRole("button", { name: /^Boat/ }));
+    await press("Hide Boat (tag)", "menuitem");
+    expect(screen.queryByRole("list", { name: "Tags" })).toBeNull();
   });
 });

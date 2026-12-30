@@ -19,7 +19,7 @@ import {
 } from "../../lib/mail";
 import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
-import type { MailAccount, MailDraftKind, MailParty, OpenedMail } from "../../lib/types";
+import type { MailAccount, MailDraftKind, MailParty, MailTag, OpenedMail } from "../../lib/types";
 import { Button, Callout, IconButton } from "../ui";
 import {
   FormattedIcon,
@@ -58,6 +58,25 @@ const FolderChip = ({ name }: { name: string }) => {
   const end = folderEnd(name);
   return <Chip title={end === name ? undefined : name}>{end}</Chip>;
 };
+
+/** A tag of the person's, filled in where a folder is only drawn round. */
+const TagChip = ({ tag, onOff }: { tag: MailTag; onOff: () => void }) => (
+  <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-accent-soft py-0.5 pl-2 pr-1 text-xs text-ink">
+    <span className="min-w-0 truncate">
+      <span className="sr-only">Tag: </span>
+      {tag.name}
+    </span>
+    <button
+      type="button"
+      aria-label={`Take the tag ${tag.name} off`}
+      title="Take it off"
+      onClick={onOff}
+      className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-ink3 hover:bg-surface hover:text-ink"
+    >
+      <span aria-hidden>×</span>
+    </button>
+  </span>
+);
 
 /** What to do with the mail's pictures from the web. Fetching them can tell the sender it was opened.
  *  Nothing once they always show: the way back is in the mail's ⋯ menu. */
@@ -113,6 +132,8 @@ interface Props {
   onWrite?: (kind: MailDraftKind) => void;
   /** It has more people on it than the person and its sender. */
   others: boolean;
+  /** Take a tag off it. */
+  onUntag: (tag: MailTag) => void;
   /** The buttons that file it, on the row of what it is. */
   actions?: ReactNode;
   /** Show the words alone, and change that. */
@@ -129,6 +150,7 @@ export function MailReader({
   color,
   onWrite,
   others,
+  onUntag,
   actions,
   wordsOnly,
   onWordsOnly,
@@ -165,6 +187,9 @@ export function MailReader({
             </span>
             {labelsToShow(row, true, null).map((label) => (
               <FolderChip key={label} name={label} />
+            ))}
+            {row.tags.map((tag) => (
+              <TagChip key={tag.id} tag={tag} onOff={() => onUntag(tag)} />
             ))}
             {row.flagged && <Chip>{starWord(account?.provider)}</Chip>}
             {row.answered && <Chip>Replied</Chip>}

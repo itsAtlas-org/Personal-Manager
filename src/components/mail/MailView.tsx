@@ -8,7 +8,16 @@
 
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
-import { markMailOpened, openMail, putMailWaiting, syncMailNow } from "../../lib/ipc";
+import {
+  deleteMailTag,
+  makeMailTag,
+  markMailOpened,
+  openMail,
+  putMailTag,
+  putMailWaiting,
+  renameMailTag,
+  syncMailNow,
+} from "../../lib/ipc";
 import {
   archiveOf,
   copyingNow,
@@ -34,6 +43,7 @@ import {
   foldersEntry,
   inboxEntry,
   leftOutEntry,
+  tagEntry,
   useMailPrefs,
 } from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
@@ -45,6 +55,7 @@ import type {
   MailFolder,
   MailRow,
   MailScope,
+  MailTag,
   OpenedMail,
 } from "../../lib/types";
 import { useTheme } from "../../theme";
@@ -52,6 +63,7 @@ import { sourceColors } from "../../theme/sourcePalette";
 import {
   Button,
   Callout,
+  ConfirmDialog,
   Explain,
   IconButton,
   Input,
@@ -69,6 +81,7 @@ import { MailList } from "./MailList";
 import { MailReader } from "./MailReader";
 import { NotSent } from "./NotSent";
 import { SortRead } from "./SortRead";
+import { TagPick } from "./TagPick";
 import { TurnOnFiling } from "./TurnOnFiling";
 import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
@@ -119,6 +132,7 @@ export function MailView({
   const [sorting, setSorting] = useState(false);
   /** The mail that was just taken off a waiting list, for its Undo. */
   const [settled, setSettled] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<MailTag | null>(null);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
@@ -156,6 +170,12 @@ export function MailView({
     scope.kind !== "inboxes" &&
     accounts !== null &&
     !OWN_LISTS.some((l) => !prefs.hidden.has(l.entry) && sameScope(l.scope, scope)) &&
+    // A tag that is deleted, or hidden. Not one PM hasn't read yet.
+    !(
+      scope.kind === "tag" &&
+      !prefs.hidden.has(tagEntry(scope)) &&
+      (data.lists === null || data.lists.tags.some((t) => t.id === scope.id))
+    ) &&
     (prefs.hidden.has(ALL_FOLDERS) ||
       !allNodes(accounts, prefs.hidden).some((n) => sameScope(n.scope, scope))) &&
     !accounts.some(
@@ -191,9 +211,8 @@ export function MailView({
     setTyped("");
     setWords("");
     setScope(next);
-    // All inboxes and PM's own lists are of every account.
-    if (next.kind === "inboxes" || next.kind === "waiting" || next.kind === "newsletters")
-      setOnly(null);
+    // All inboxes, PM's own lists and the tags are of every account.
+    if (["inboxes", "waiting", "newsletters", "tag"].includes(next.kind)) setOnly(null);
     // Picking a folder leaves the column as it is; picking an inbox shows that one's folders.
     if (next.kind === "folder") {
       const isInbox = (f: MailFolder) => f.id === next.id && f.role === "inbox";
@@ -308,6 +327,42 @@ export function MailView({
       await putMailWaiting(id, true);
       setSettled(null);
       void data.reload();
+    } catch (e) {
+      setOpenError(String(e));
+    }
+  }
+
+  /** Put a tag on a mail, or take it off: at once here, and back again if PM can't keep it. */
+  async function putTag(row: MailRow, tag: MailTag, on: boolean) {
+    const show = (put: boolean) => {
+      const change = (tags: MailTag[]) => {
+        const rest = tags.filter((t) => t.id !== tag.id);
+        return put ? [...rest, tag].sort((a, b) => a.name.localeCompare(b.name)) : rest;
+      };
+      setOpened((o) =>
+        o?.mail.row.id === row.id
+          ? { ...o, mail: { ...o.mail, row: { ...o.mail.row, tags: change(o.mail.row.tags) } } }
+          : o,
+      );
+      data.patchRow(row.id, (r) => ({ tags: change(r.tags) }));
+    };
+    show(on);
+    try {
+      await putMailTag(row.id, tag.id, on);
+      if (scope.kind === "tag") void data.reload();
+      else void data.reloadAccounts();
+    } catch (e) {
+      show(!on);
+      setOpenError(String(e));
+    }
+  }
+
+  /** Rename or delete a tag, and show it everywhere it stands. */
+  async function changeTag(change: Promise<void>) {
+    try {
+      await change;
+      if (openId !== null) void open(openId);
+      await data.reload();
     } catch (e) {
       setOpenError(String(e));
     }
@@ -615,6 +670,8 @@ export function MailView({
             onFoldFolders={prefs.setFoldersClosed}
             onFoldOne={prefs.setFolderOpen}
             onShow={prefs.setShown}
+            onRenameTag={(tag, name) => void changeTag(renameMailTag(tag.id, name))}
+            onDeleteTag={setDeleting}
           />
         </aside>
         <section
@@ -665,9 +722,10 @@ export function MailView({
               accounts={accounts}
               colors={colors}
               openId={openId}
-              withFolder={searching || scope.kind === "everything" || scope.kind === "newsletters"}
+              withFolder={searching || ["everything", "newsletters", "tag"].includes(scope.kind)}
               oneAccount={!searching && ofOneAccount(scope)}
               openLabel={searching ? null : (openFolder?.name ?? null)}
+              openTag={!searching && scope.kind === "tag" ? scope.id : null}
               more={data.more}
               loadingMore={data.loadingMore}
               now={new Date()}
@@ -764,8 +822,18 @@ export function MailView({
                 [...opened.mail.to, ...opened.mail.cc],
                 accounts,
               )}
+              onUntag={(tag) => void putTag(opened.mail.row, tag, false)}
               actions={
                 <>
+                  {!["junk", "trash", "drafts"].includes(placeOf(opened.mail.row)?.role ?? "") && (
+                    <TagPick
+                      key={opened.mail.row.id}
+                      tags={data.lists?.tags ?? []}
+                      on={opened.mail.row.tags}
+                      onPut={(tag, on) => void putTag(opened.mail.row, tag, on)}
+                      onMake={async (name) => (await makeMailTag(name)).id}
+                    />
+                  )}
                   {!searching && scope.kind === "waiting" && listed(opened.mail.row.id) && (
                     <Button
                       size="xs"
@@ -798,6 +866,20 @@ export function MailView({
           )}
         </section>
       </div>
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete the tag ${deleting?.name ?? ""}?`}
+        confirmLabel="Delete the tag"
+        danger
+        initialFocus="cancel"
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) void changeTag(deleteMailTag(deleting.id));
+          setDeleting(null);
+        }}
+      >
+        <p>It comes off every mail that has it. The mail stays.</p>
+      </ConfirmDialog>
     </div>
   );
 }
