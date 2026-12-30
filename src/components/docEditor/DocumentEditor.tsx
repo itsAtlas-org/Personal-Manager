@@ -53,13 +53,17 @@ import { type DocumentSession, noEngine } from "../../lib/docEditor/session";
 import {
   beforeLosingText,
   closeEditor,
+  editingSignIn,
   editorHoldsText,
+  providerOf,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
 import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";
+import { stopSignInsFor } from "../../lib/signInPages";
 import { LinkPanel } from "../calendar/edit/LinkPanel";
+import { SignInWait } from "../SignInWait";
 import { ZoomControl } from "../ZoomControl";
 import { Button, Callout, ConfirmDialog, IconButton, Toggle, VisuallyHidden } from "../ui";
 import { DocumentFacts, DocumentTitle } from "./DocumentFacts";
@@ -154,7 +158,11 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
 
   const leave = useCallback(
     (then: () => void) => {
-      if (session.saving != null) setWait(true);
+      if (session.permitting) {
+        // Nothing is being written yet: the wait for the provider ends, and the text is asked about.
+        stopSignInsFor(editingSignIn(session.permitting));
+        beforeLosingText("close", then);
+      } else if (session.saving != null) setWait(true);
       else beforeLosingText("close", then);
     },
     [session],
@@ -445,6 +453,16 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               onSelect={(from, to) =>
                 setCursor((was) => (was.from === from && was.to === to ? was : { from, to }))
               }
+            />
+          </div>
+        )}
+
+        {session.permitting && (
+          <div className="shrink-0 border-t border-border px-5 py-3">
+            <SignInWait
+              label={editingSignIn(session.permitting)}
+              provider={providerOf(session.permitting)}
+              onCancel={() => stopSignInsFor(editingSignIn(session.permitting!))}
             />
           </div>
         )}

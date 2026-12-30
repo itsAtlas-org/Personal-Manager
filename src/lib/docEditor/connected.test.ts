@@ -111,7 +111,7 @@ describe("the first Edit in an account", () => {
     const done = allowEditing();
     expect(editorShown()).toMatchObject({
       state: "opening",
-      waiting: expect.stringContaining("Google"),
+      waitingFor: "google_drive",
     });
     await done;
     expect(ipc.allowConnectedEditing).toHaveBeenCalledExactlyOnceWith(7);

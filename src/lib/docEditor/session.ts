@@ -27,6 +27,7 @@ import type {
   Document,
   DocumentEdit,
   DocumentEditPolicy,
+  DocumentElsewhere,
   DocumentRefusal,
   DocumentWrite,
 } from "../types";
@@ -175,6 +176,9 @@ export class DocumentSession {
   /** The text can only be shown as Markdown, and the one line that says why. */
   plainOnly: string | null = null;
   saving: "save" | "create" | null = null;
+  /** Whose page is open in the browser, asking to let PM change files (`allowAndSave`). It can take
+   *  minutes, so the window says so and offers the way out. */
+  permitting: DocumentElsewhere["home"] | null = null;
   reloading = false;
   notice: EditorNotice | null = null;
   tooLong = false;
@@ -592,16 +596,19 @@ export class DocumentSession {
   async allowAndSave(): Promise<void> {
     if (this.id == null || this.saving || this.reloading) return;
     this.saving = "save";
+    this.permitting = this.policy.elsewhere?.home ?? null;
     this.notice = null;
     this.changed();
     try {
       this.policy = await allowConnectedEditing(this.id);
       this.saving = null;
+      this.permitting = null;
       return await this.save();
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
     this.saving = null;
+    this.permitting = null;
     this.changed();
   }
 

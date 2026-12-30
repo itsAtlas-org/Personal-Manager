@@ -7,9 +7,16 @@
 
 import { lazy, Suspense, useId, useRef } from "react";
 
-import { allowEditing, closeEditor, providerOf, useEditorShown } from "../../lib/docEditor/shown";
+import {
+  allowEditing,
+  closeEditor,
+  editingSignIn,
+  providerOf,
+  useEditorShown,
+} from "../../lib/docEditor/shown";
 import { useReader } from "../../lib/reader";
-import { Button, Callout, Modal } from "../ui";
+import { SignInWait } from "../SignInWait";
+import { Button, Callout, IconButton, Modal } from "../ui";
 
 const DocumentEditor = lazy(() =>
   import("./DocumentEditor").then((m) => ({ default: m.DocumentEditor })),
@@ -22,15 +29,26 @@ export function DocumentEditorHost() {
   // What Escape and a press outside do while the editor is up: it may have something to ask.
   const close = useRef<(() => void) | null>(null);
   if (shown.state === "closed") return null;
-  const small = shown.state === "failed" || shown.state === "asking";
+  const small =
+    shown.state === "failed" ||
+    shown.state === "asking" ||
+    (shown.state === "opening" && shown.waitingFor != null);
 
-  const waiting = (title: string, what = "Opening…") => (
+  const waiting = (title: string) => (
     <div className="p-5">
-      <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
-        {title}
-      </h1>
+      <div className="flex items-start gap-3">
+        <h1
+          id={titleId}
+          className="min-w-0 flex-1 truncate font-head text-lg font-semibold text-ink"
+        >
+          {title}
+        </h1>
+        <IconButton label="Close" onClick={closeEditor}>
+          ✕
+        </IconButton>
+      </div>
       <p role="status" className="mt-2 text-sm text-ink3">
-        {what}
+        Opening…
       </p>
     </div>
   );
@@ -45,8 +63,20 @@ export function DocumentEditorHost() {
       overflowClassName="overflow-hidden"
       className="flex flex-col"
     >
-      {shown.state === "opening" ? (
-        waiting(shown.title, shown.waiting)
+      {shown.state === "opening" && shown.waitingFor ? (
+        <div className="p-5">
+          <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
+            {shown.title}
+          </h1>
+          <SignInWait
+            className="mt-2"
+            label={editingSignIn(shown.waitingFor)}
+            provider={providerOf(shown.waitingFor)}
+            onCancel={closeEditor}
+          />
+        </div>
+      ) : shown.state === "opening" ? (
+        waiting(shown.title)
       ) : shown.state === "asking" ? (
         <div className="p-5">
           <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
