@@ -698,7 +698,8 @@ impl Reading {
     }
 
     /// The rolling summaries, newest first. A chat with none is only counted, and so is its name: until PM
-    /// has named a chat it is called by the first words the person typed, which are a raw turn.
+    /// has named a chat it is called by the first words the person typed, which are a raw turn. A chat that
+    /// looked something up for Focus is left out: its words are the web's (`lookup.rs`).
     pub(super) fn chats(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
@@ -713,10 +714,14 @@ impl Reading {
                                  WHERE p.name = c.project AND p.archived_at IS NOT NULL) \
               ORDER BY s.last_active_at DESC, s.conversation_id DESC",
         )?;
+        let for_focus = super::lookup::all(conn)?;
         let mut rows = stmt.query([since])?;
         let mut items: Vec<Item> = Vec::new();
         let (mut unread, mut without) = (0, false);
         while let Some(row) = rows.next()? {
+            if for_focus.contains(&row.get(4)?) {
+                continue;
+            }
             let summary: Option<String> = row.get(2)?;
             let Some(summary) = summary.filter(|s| !s.trim().is_empty()) else {
                 without = true;

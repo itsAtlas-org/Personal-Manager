@@ -117,6 +117,20 @@ describe("a conversation row's menu", () => {
     expect(handlers.onRename).toHaveBeenCalledWith(1);
   });
 
+  it("keeps what the Focus box looked up in a folded section of its own", async () => {
+    mount("chat", [conv(1, "Trip plan"), { ...conv(2, "Trains to Ghent"), from_focus: true }]);
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Trip plan" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Trains to Ghent" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /From Focus/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Trains to Ghent" }));
+    expect(handlers.onSelect).toHaveBeenCalledWith(2);
+    cleanup();
+    mount("chat", [conv(1, "Trip plan")]);
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /From Focus/ })).toBeNull();
+  });
+
   it("Open selects it, Move opens the existing picker, and Delete… opens the confirm without deleting", async () => {
     mount("chat", [conv(1, "Trip plan")]);
     await act(async () => {});

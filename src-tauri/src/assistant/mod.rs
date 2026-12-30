@@ -10,8 +10,9 @@
 //! asks a narrower thing of the same reads: [`for_chat`] works out what one question is about and looks up
 //! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
 //! in the Focus box, which the assistant answers from the same look-up (#1446), and [`about_pm`] one about PM
-//! itself, which has none of the person's things in it (#1478). Nothing here calls a model or sends
-//! anything; `commands/assistant_report.rs`, `assistant_focus.rs` and `assistant_about_pm.rs` do.
+//! itself, which has none of the person's things in it (#1478). [`lookup`] is what passes between the box and a chat that
+//! looks something up on the web for it. Nothing here calls a model or sends anything;
+//! `commands/assistant_report.rs`, `assistant_focus.rs`, `assistant_lookup.rs` and `assistant_about_pm.rs` do.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
@@ -28,6 +29,7 @@ pub mod drafts;
 pub mod focus;
 pub mod for_chat;
 pub mod gather;
+pub mod lookup;
 mod mod_data;
 pub mod question;
 pub mod report;

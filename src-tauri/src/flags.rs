@@ -429,8 +429,14 @@ pub enum FocusRoute {
     Answer { text: String },
     /// With the assistant on, a line PM won't send anywhere by itself: about the world and nothing of the
     /// user's (`world`), or one the router couldn't place. The user says who answers it, the assistant or a
-    /// chat.
-    Choose { text: String, world: bool },
+    /// chat, and `web` is what a chat would do with it.
+    Choose { text: String, world: bool, web: Web },
+    /// The same, about the world, where the user lets PM decide when to search: a chat looks it up on the web
+    /// at once, and its answer comes back to the box (`commands/assistant_lookup.rs`).
+    LookUp { text: String },
+    /// It needs the web and something of the user's. The assistant writes the words to search for, and the user
+    /// reads them before they go.
+    Both { text: String },
     /// An edit to a project/milestone → the frontend opens that project (when the router named one).
     Edit { project: Option<String> },
     /// About PM itself (#1478), answered under the box whether the assistant is on or not: a question about how
@@ -443,18 +449,70 @@ pub enum FocusRoute {
     Unclear,
 }
 
+/// What a chat can do with a line that is about the world.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Web {
+    /// Nothing by itself: there is no Brave key, or web search is off. The user can still ask in a chat.
+    No,
+    /// Search for exactly the line.
+    Line,
+    /// Go on in the chat that looked up the last one ("and on Friday?"), whose model writes the search.
+    GoesOn,
+}
+
 impl FocusRoute {
+    /// The route with what the web can do for it, once it is known who answers ([`Self::with_assistant`]).
+    /// `auto`: the user lets PM decide when to search.
+    pub fn with_web(self, web: Web, auto: bool) -> Self {
+        match self {
+            FocusRoute::Choose {
+                text, world: true, ..
+            } if auto && web != Web::No => FocusRoute::LookUp { text },
+            FocusRoute::Choose { text, world, .. } => FocusRoute::Choose { text, world, web },
+            // What PM knows is all there is to say then.
+            FocusRoute::Both { text } if web == Web::No => FocusRoute::Answer { text },
+            other => other,
+        }
+    }
+
+    /// The route for a line that says little alone ("and on Friday?") behind one a chat looked up.
+    pub fn after_a_lookup(self, typed: &str) -> Self {
+        match self {
+            FocusRoute::Ask { .. }
+            | FocusRoute::Both { .. }
+            | FocusRoute::Choose { .. }
+            | FocusRoute::Edit { .. }
+            | FocusRoute::Change { .. }
+            | FocusRoute::Unclear => FocusRoute::about_the_world(typed),
+            other => other,
+        }
+    }
+
+    fn about_the_world(typed: &str) -> Self {
+        FocusRoute::Choose {
+            text: typed.trim().to_string(),
+            world: true,
+            web: Web::No,
+        }
+    }
+
     /// The route for a line typed while the assistant is `on` or off. Off, every question goes to a chat, as
     /// it did before there was an assistant.
     pub fn with_assistant(self, on: bool, typed: &str) -> Self {
         match self {
             FocusRoute::Ask { text } if on => FocusRoute::Answer { text },
-            FocusRoute::Choose { text, .. } | FocusRoute::Change { text } if !on => {
+            FocusRoute::Choose { text, .. }
+            | FocusRoute::Both { text }
+            | FocusRoute::Change { text }
+                if !on =>
+            {
                 FocusRoute::Ask { text }
             }
             FocusRoute::Unclear if on => FocusRoute::Choose {
                 text: typed.trim().to_string(),
                 world: false,
+                web: Web::No,
             },
             other => other,
         }
@@ -465,6 +523,7 @@ impl FocusRoute {
     pub fn after_one_about_pm(self, typed: &str, idea: bool) -> Self {
         match self {
             FocusRoute::Ask { .. }
+            | FocusRoute::Both { .. }
             | FocusRoute::Choose { .. }
             | FocusRoute::Edit { .. }
             | FocusRoute::Change { .. }
@@ -527,6 +586,8 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
        goes on from the line before it (\"and on Thursday?\"), and any question you doubt about.\n\
      - \"lookup\": a question about the world alone, which nothing the user keeps could answer: the \
        weather, the news, a fact, a price, how something works.\n\
+     - \"both\": a question that needs the web AND something the user keeps, such as the weather at one of \
+       their events or the opening hours of a place in their tasks (\"will it rain at my launch?\").\n\
      - \"app\": a question about PM itself, this app: how to do something in it, where something is, \
        what is on, installed or connected (\"where are backups?\", \"is web search on?\").\n\
      - \"idea\": the user wants PM itself to have or do something new, or asks what is coming to PM \
@@ -648,7 +709,7 @@ pub fn render_route_request(
         background_user_message(
             &user,
             "Route the line after \"The user typed:\". Reply with only the JSON object {\"kind\": \
-             \"resolve\"|\"prefer\"|\"ask\"|\"lookup\"|\"app\"|\"idea\"|\"edit\"|\"change\"|\"unclear\", \"flag_id\": number|null, \
+             \"resolve\"|\"prefer\"|\"ask\"|\"lookup\"|\"both\"|\"app\"|\"idea\"|\"edit\"|\"change\"|\"unclear\", \"flag_id\": number|null, \
              \"scope\": \"global\"|\"project\"|\"context\"|null, \"project\": string|null, \
              \"condition\": string|null, \"value\": string|null, \
              \"ends_on\": string|null}.",
@@ -665,7 +726,7 @@ pub fn route_shape() -> ReplyShape {
         schema: object(&[
             (
                 "kind",
-                json!({ "enum": ["resolve", "prefer", "ask", "lookup", "app", "idea", "edit", "change", "unclear"] }),
+                json!({ "enum": ["resolve", "prefer", "ask", "lookup", "both", "app", "idea", "edit", "change", "unclear"] }),
             ),
             ("flag_id", json!({ "type": ["integer", "null"] })),
             (
@@ -737,9 +798,9 @@ pub fn parse_route(
             text: original.trim().to_string(),
             idea: false,
         },
-        Some("lookup") => FocusRoute::Choose {
+        Some("lookup") => FocusRoute::about_the_world(original),
+        Some("both") => FocusRoute::Both {
             text: original.trim().to_string(),
-            world: true,
         },
         Some(kind @ ("app" | "idea")) => FocusRoute::AboutPm {
             text: original.trim().to_string(),
@@ -3162,6 +3223,51 @@ mod tests {
         );
     }
 
+    /// A line about the world goes to the web by itself only where the user lets PM decide, and never where
+    /// there is no search. One that needs something of the user's always shows its words first.
+    #[test]
+    fn what_the_web_does_with_a_line() {
+        let q = || "q".to_string();
+        let choose = |world, web| FocusRoute::Choose {
+            text: q(),
+            world,
+            web,
+        };
+        let world = || choose(true, Web::No);
+        for web in [Web::Line, Web::GoesOn] {
+            assert_eq!(world().with_web(web, false), choose(true, web));
+            assert_eq!(
+                world().with_web(web, true),
+                FocusRoute::LookUp { text: q() }
+            );
+            // One the router couldn't place asks all the same.
+            assert_eq!(
+                choose(false, Web::No).with_web(web, true),
+                choose(false, web)
+            );
+        }
+        assert_eq!(world().with_web(Web::No, true), world());
+        let both = || FocusRoute::Both { text: q() };
+        assert_eq!(both().with_web(Web::Line, true), both());
+        assert_eq!(
+            both().with_web(Web::No, true),
+            FocusRoute::Answer { text: q() }
+        );
+        assert_eq!(
+            both().with_assistant(false, "q").with_web(Web::Line, true),
+            FocusRoute::Ask { text: q() }
+        );
+        assert_eq!(parse_route(r#"{"kind":"both"}"#, &[], " q "), both());
+        // "and on Friday?" behind one a chat looked up, whatever a small model made of it.
+        assert_eq!(FocusRoute::Unclear.after_a_lookup(" q "), world());
+        assert_eq!(FocusRoute::Ask { text: q() }.after_a_lookup("q"), world());
+        let done = FocusRoute::Resolve {
+            flag_id: 1,
+            label: q(),
+        };
+        assert_eq!(done.clone().after_a_lookup("q"), done);
+    }
+
     /// With the assistant on it answers, and nothing goes to a chat without a press. Off, a question goes to a
     /// chat whatever it is about, and a line PM can't place stays unplaced.
     #[test]
@@ -3170,6 +3276,7 @@ mod tests {
         let choose = |world| FocusRoute::Choose {
             text: "q".into(),
             world,
+            web: Web::No,
         };
         assert_eq!(
             ask().with_assistant(true, "q"),
@@ -3354,7 +3461,8 @@ mod tests {
             parse_route("{\"kind\":\"lookup\"}", &cands, "will it rain?"),
             FocusRoute::Choose {
                 text: "will it rain?".into(),
-                world: true
+                world: true,
+                web: Web::No,
             }
         );
 
