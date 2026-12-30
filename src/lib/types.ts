@@ -6179,16 +6179,28 @@ export interface AssistantField {
   to: string | null;
 }
 
+/** A question another app on this computer asked the assistant, and what it was told. */
+export interface AssistantAppTalk {
+  /** What the person called the app. */
+  app: string;
+  asked_at: string;
+  question: string;
+  answer: string;
+  model: string;
+  /** Answered on a server of the person's own. */
+  local: boolean;
+}
+
 /** One change, from the day it was suggested until long after it was undone. */
 export interface AssistantEntry {
   id: number;
   batch: number;
   origin: {
-    from: "focus" | "report" | "notice" | "chat" | "pick" | "elsewhere";
+    from: "focus" | "report" | "notice" | "chat" | "app" | "pick" | "elsewhere";
     conversation: number | null;
     message: number | null;
   };
-  /** What the person typed, or what the run is called. */
+  /** What the person typed, what the run is called, or the name of the app. */
   said: string;
   /** "Don't ask again for small things" covers it. */
   small: boolean;
