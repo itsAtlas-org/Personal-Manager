@@ -161,7 +161,8 @@ impl Line {
 /// What can be picked on `day`, what is new first.
 pub fn shortlist(conn: &Connection, now: DateTime<Utc>, day: NaiveDate) -> Result<Vec<Line>> {
     let today = day.to_string();
-    let seed = i64::from(day.num_days_from_ce()) * 7_919;
+    // Far from the day's before, so that a list ordered by it is another one each day.
+    let seed = i64::from(day.num_days_from_ce()) * 1_103_515_245 % 2_147_483_647;
     let spent = |key: &str| focus_shown::is_spent(conn, key, &today, REST_DAYS);
     let mut lines: Vec<Line> =
         watch::entries_for_a_day(conn, now, seed, (NEW_MOST, OLD_MOST), |e| {

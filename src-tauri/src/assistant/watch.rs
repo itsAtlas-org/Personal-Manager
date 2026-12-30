@@ -685,7 +685,7 @@ pub fn entries_for_a_day(
     )?;
     take(
         "WHERE coalesce(e.found_at, '') < ?1 AND d.layout = 'entries' \
-         ORDER BY (e.id * 48271 + ?2) % 2147483647, e.id",
+         ORDER BY (e.id * ?2) % 2147483647, e.id",
         seed,
         old,
     )?;
