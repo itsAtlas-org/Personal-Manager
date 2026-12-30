@@ -24,13 +24,9 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Chats",
     body: "Ask questions in plain words. A chat sees nothing of what you keep in PM until you allow it: PM asks when a question needs your files, calendar, projects or contacts. Open a project to chat about that project only.",
   },
-  "nav-assistant": {
-    title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, set what chats can see, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
-  },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
+    body: "Turn the assistant on or off here; you talk to it in the box on Focus. It is off by default, and nothing is sent to an AI model before you ask for something. It reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
@@ -696,7 +692,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-access": {
     title: "PM data",
-    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use the Assistant tab.",
+    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use Settings, under Assistant.",
   },
   "chat-access-ask": {
     title: "Let this chat see it?",

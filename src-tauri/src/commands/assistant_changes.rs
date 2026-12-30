@@ -83,7 +83,7 @@ pub(super) fn require_on(switches: Switches) -> Result<()> {
         Ok(())
     } else {
         Err(Error::Other(
-            "The assistant is off on this computer. Turn it on in the Assistant tab.".into(),
+            "The assistant is off on this computer. Turn it on in Settings, under Assistant.".into(),
         ))
     }
 }

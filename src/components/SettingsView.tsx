@@ -5,11 +5,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
 import { useMeetingsOn, useVoiceInputOn } from "../lib/dictation/on";
+import { APP_SUGGESTED, useAppSuggested } from "../lib/appSuggestions";
 import { useMcpOffered } from "../lib/mcpOffered";
 import { BackupSettings } from "./BackupSettings";
 import { AttentionDot } from "./AttentionDot";
 import { ConnectorsSettings } from "./ConnectorsSettings";
 import { LocalAiSettings } from "./localai/LocalAiSettings";
+import { AssistantSettings } from "./assistant/AssistantSettings";
 import { AiModelsSettings } from "./settings/AiModelsSettings";
 import { ConnectedApps } from "./settings/ConnectedApps";
 import { DataSecuritySettings } from "./settings/DataSecuritySettings";
@@ -98,6 +100,7 @@ export function SettingsView({
     apps: useMcpOffered(),
     voice: [useVoiceInputOn(), useMeetingsOn()].includes(true),
   };
+  const appSuggested = useAppSuggested();
   const [error, setError] = useState<string | null>(null);
   // Indexing speed: "fast" (default) or "gentle" (paced for low-end machines).
   const [indexingSpeed, setIndexingSpeedState] = useState<"fast" | "gentle">("fast");
@@ -349,7 +352,9 @@ export function SettingsView({
                               trailing={
                                 // The same quiet dot the sidebar's Settings row carries (#437), so
                                 // following one leads to the other rather than to a dead end.
-                                betterFit && t.id === "localai" ? (
+                                appSuggested && t.id === "assistant" ? (
+                                  <AttentionDot label={APP_SUGGESTED} />
+                                ) : betterFit && t.id === "localai" ? (
                                   <AttentionDot label="A better-fitting local model is available" />
                                 ) : sheetsNudge && t.id === "connectors" ? (
                                   <AttentionDot label="A Google account needs reconnecting to index Sheets" />
@@ -429,6 +434,15 @@ export function SettingsView({
                     <AiModelsSettings
                       onOpenTeach={onOpenTeach}
                       onOpenLocalAi={() => selectTab("localai")}
+                    />
+                  )}
+
+                  {tab === "assistant" && (
+                    <AssistantSettings
+                      onOpenModels={() => {
+                        selectTab("ai");
+                        setTarget({ id: "sec-ai-route-assistant", focus: "heading" });
+                      }}
                     />
                   )}
 

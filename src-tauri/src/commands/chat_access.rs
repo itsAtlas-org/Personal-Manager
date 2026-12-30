@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What chats may see of PM (#1442): thin commands over [`crate::assistant::access`], for the card in a
-//! chat, the button by its message box and the Assistant tab. The main window's only, so that a mod or
+//! chat, the button by its message box and the Assistant page in Settings. The main window's only, so that a mod or
 //! another window can't say yes for the person.
 
 use tauri::State;

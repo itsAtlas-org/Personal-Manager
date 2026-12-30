@@ -26,6 +26,7 @@ import {
   AccessibilityIcon,
   AiIcon,
   AppsIcon,
+  AssistantIcon,
   BackupIcon,
   ConnectorsIcon,
   DataIcon,
@@ -100,6 +101,7 @@ export type SettingsTab =
   | "accessibility"
   | "general"
   | "ai"
+  | "assistant"
   | "localai"
   | "search"
   | "voice"
@@ -328,6 +330,70 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Usage & cost",
             hint: "What you have spent",
             keywords: "usage cost spend money price tokens limit budget daily",
+          },
+        ],
+      },
+      {
+        id: "assistant",
+        label: "Assistant",
+        Icon: AssistantIcon,
+        hint: "What it may do, what it reads and what it changed",
+        keywords: "assistant agent focus tab on off",
+        sections: [
+          {
+            id: "sec-assistant-may",
+            label: "What it may do",
+            hint: "On or off, contacts, small changes and its model",
+            keywords:
+              "assistant on off switch contacts ask first just do it permission texting answers focus model",
+          },
+          {
+            id: "sec-assistant-waiting",
+            label: "Waiting for your yes",
+            hint: "Changes it or an app suggests",
+            keywords: "suggestions suggested changes approve yes no apps claude code",
+          },
+          {
+            id: "sec-assistant-plan",
+            label: "Daily plan",
+            hint: "When it plans your day, and what that may cost",
+            keywords: "plan my day morning hour briefing limit cost dollars",
+          },
+          {
+            id: "sec-assistant-log",
+            label: "What it changed",
+            hint: "Every change, with Undo",
+            keywords: "undo log history changes changed tasks",
+          },
+          {
+            id: "sec-assistant-apps",
+            label: "What apps asked it",
+            hint: "Questions from other apps, and the answers",
+            keywords: "asked questions answers claude code",
+          },
+          {
+            id: "sec-assistant-watching",
+            label: "Watching",
+            hint: "Documents it reads for what is new",
+            keywords: "watch watched documents folders new entries",
+          },
+          {
+            id: "sec-assistant-chats",
+            label: "What chats can see",
+            hint: "Ask, always or never, for each kind of data",
+            keywords: "chat access allow permission pm data calendar tasks files contacts privacy",
+          },
+          {
+            id: "sec-assistant-reads",
+            label: "What the assistant reads",
+            hint: "Everything it takes from PM, line by line",
+            keywords: "reads exact text sources privacy tokens",
+          },
+          {
+            id: "sec-assistant-try",
+            label: "Try the changes",
+            hint: "Developer mode only",
+            keywords: "developer try test suggest",
           },
         ],
       },

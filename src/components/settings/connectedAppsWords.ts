@@ -70,7 +70,7 @@ export const DO_CHOICES: readonly Choice[] = [
     id: "assistant.suggest",
     label: "Leave suggestions",
     detail:
-      "A new task, another day for one, or that something is finished. Each waits for your yes in the Assistant tab.",
+      "A new task, another day for one, or that something is finished. Each waits for your yes in Settings, under Assistant.",
     on: false,
   },
 ];

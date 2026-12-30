@@ -256,7 +256,7 @@ assistant can't change a contact, and a restored backup starts with the assistan
 model may be in the cloud. When a question needs your calendar, tasks and projects, files and past chats,
 contacts, notes and mods, or what PM learned about you, PM asks first, before anything is sent. You allow it
 for that chat or for every chat, one kind at a time, and can take it back by the message box or in the
-Assistant tab. What you allowed goes to the model only when a question needs it, and the answer says where PM
+Assistant page in Settings. What you allowed goes to the model only when a question needs it, and the answer says where PM
 looked. PM's Rust side does the checking, and only its main window can change the answers. A way for a chat, a web page, a
 document or a mod to see something you didn't allow is in scope.
 
@@ -330,7 +330,7 @@ events without attendees, projects and milestones; documents are off unless you 
 **changes nothing in PM itself**. Two more ticks, both off, let it talk to PM's assistant. With *Ask the
 assistant* it can put a question, and the assistant answers from what that app may read and nothing else: no
 mail, no contacts, no guests, no past chats. The question can't start a web search, it goes to the model you
-chose for the assistant, and the Assistant tab lists each one with its answer. With *Leave suggestions* it can
+chose for the assistant, and the Assistant page in Settings lists each one with its answer. With *Leave suggestions* it can
 propose a task, a day or that something is done, and nothing happens until you say yes. What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,

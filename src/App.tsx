@@ -31,7 +31,6 @@ import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
-import { AssistantView } from "./components/assistant/AssistantView";
 import { MeetingsView } from "./components/meetings/MeetingsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
@@ -1600,12 +1599,6 @@ export default function App() {
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
                   </main>
-                ) : view === "assistant" ? (
-                  <main className="flex h-full min-w-0 flex-1 flex-col">
-                    <AssistantView
-                      onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
-                    />
-                  </main>
                 ) : view === "meetings" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <MeetingsView
@@ -1908,6 +1901,7 @@ export default function App() {
                     openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
                   }}
                   onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
+                  onOpenAssistant={() => openSettings("assistant")}
                   onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
                   actions={{
                     addTask: setNewTask,
@@ -1955,6 +1949,11 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onLeaveSettings={() => {
+                if (!showSettings) return;
+                setShowSettings(false);
+                refreshSettings();
+              }}
               onOpenPlace={(place) => {
                 if (place.kind === "settings") return openSettings(place.tab, place.section);
                 setShowSettings(false);
