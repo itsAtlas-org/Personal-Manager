@@ -259,7 +259,7 @@ async fn a_refused_press_moves_nothing_here_either() {
         (403, denied, NOT_ALLOWED),
         (401, "", MailError::SignedOut),
         (503, "", MailError::Busy),
-        (400, "", NO_LABEL),
+        (400, "labelId not found", NO_LABEL),
     ] {
         gmail.no_changes.set(Some((status, words)));
         let (done, end) = file(&store, &gmail, 7, &[("Boiler", "Trips")], None).await;

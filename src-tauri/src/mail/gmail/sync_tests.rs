@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::error::Result;
-use crate::mail::gmail::change::{Asked, Change};
+use crate::mail::gmail::change::{Change, What};
 use crate::mail::gmail::Answer;
 use crate::mail::store::{MailRow, Scope, Wanted};
 
@@ -70,6 +70,8 @@ pub(in crate::mail) struct Gmail {
     pub(in crate::mail) asked: RefCell<Vec<String>>,
     /// Refuse to change anything, with this status and these words.
     pub(in crate::mail) no_changes: Cell<Option<(u16, &'static str)>>,
+    /// What to answer instead, where the question holds these words.
+    odd: RefCell<Vec<(String, u16, String)>>,
     /// Refuse everything after so many questions, with this status.
     refuse_after: Cell<Option<(usize, u16)>>,
 }
@@ -219,7 +221,7 @@ impl Gmail {
         worn
     }
 
-    fn relabel(&self, ids: &[&str], body: &Value) -> u16 {
+    fn relabel(&self, ids: &[&str], body: &Value) -> (u16, &'static str) {
         let list = |key: &str| -> Vec<String> {
             let ids = body[key].as_array().unwrap();
             ids.iter()
@@ -232,11 +234,11 @@ impl Gmail {
                 || self.labels.borrow().iter().any(|(id, _)| id == l)
         };
         if !on.iter().chain(&off).all(known) {
-            return 400;
+            return (400, r#"{"error":{"message":"labelId not found"}}"#);
         }
         let there = |id: &&str| self.letters.borrow().iter().any(|l| l.id == **id);
         if !ids.iter().all(there) {
-            return 404;
+            return (404, "");
         }
         for id in ids {
             // Only what changes anything is history.
@@ -250,32 +252,36 @@ impl Gmail {
                 self.happen(id, &on, &off);
             }
         }
-        200
+        // Empty, as the answer to a change of many is.
+        (200, "")
     }
 }
 
 impl Change for &Gmail {
-    async fn change(&self, what: Asked<'_>, body: &Value) -> Answer<(u16, String)> {
+    async fn change(&self, what: What<'_>, body: &Value) -> Answer<(u16, String)> {
         self.asked.borrow_mut().push(format!("{what:?} {body}"));
         if let Some((status, words)) = self.no_changes.get() {
             return Ok((status, words.into()));
         }
         Ok(match what {
-            Asked::One(id) => (
-                self.relabel(&[id], body),
-                json!({"id": id, "labelIds": self.worn(id)}).to_string(),
-            ),
-            Asked::Many => {
+            What::One(id) => match self.relabel(&[id], body) {
+                (200, _) => (
+                    200,
+                    json!({"id": id, "labelIds": self.worn(id)}).to_string(),
+                ),
+                (status, words) => (status, words.into()),
+            },
+            What::Many => {
                 let ids: Vec<&str> = body["ids"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .map(|id| id.as_str().unwrap())
                     .collect();
-                // An empty answer, as Gmail gives.
-                (self.relabel(&ids, body), String::new())
+                let (status, words) = self.relabel(&ids, body);
+                (if status == 200 { 204 } else { status }, words.into())
             }
-            Asked::NewLabel => {
+            What::NewLabel => {
                 let name = body["name"].as_str().unwrap().to_string();
                 let mut labels = self.labels.borrow_mut();
                 if ["spam", "drafts"].contains(&name.as_str()) {
@@ -303,17 +309,19 @@ impl Ask for &Gmail {
         if let Some((_, status)) = self.refuse_after.get().filter(|(after, _)| n > *after) {
             return Ok((status, String::new()));
         }
+        let question = format!("{path}?{}", words.join("&"));
+        let odd = self.odd.borrow();
+        if let Some((_, status, body)) = odd.iter().find(|(part, ..)| question.contains(part)) {
+            return Ok((*status, body.clone()));
+        }
         let (status, body) = self.answer(path, query);
-        // As Gmail does it: an empty page has no body at all.
+        // As Gmail does it: an empty page is status 204, with no body at all.
         let empty = body.as_object().is_some_and(serde_json::Map::is_empty);
-        Ok((
-            status,
-            if empty {
-                String::new()
-            } else {
-                body.to_string()
-            },
-        ))
+        Ok(match (status, empty) {
+            (200, true) => (204, String::new()),
+            (_, true) => (status, String::new()),
+            _ => (status, body.to_string()),
+        })
     }
 }
 
@@ -595,4 +603,134 @@ async fn an_old_mail_is_filled_in_when_it_is_opened() {
     store::put_opened_gmail(&store.conn, id, &mail.shape(), Some(&mail.text())).unwrap();
     let (shown, _) = store::mail(&store.conn, id).unwrap().unwrap();
     assert_eq!(shown.text.as_deref(), Some("The words of Old plans."));
+}
+
+impl Gmail {
+    fn answers_oddly(&self, part: &str, status: u16, body: &str) {
+        let odd = (part.to_string(), status, body.to_string());
+        self.odd.borrow_mut().push(odd);
+    }
+}
+
+fn left_out(mails: usize, code: &str) -> LeftOut {
+    LeftOut {
+        mails,
+        code: code.into(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_mail_pm_cant_read_doesnt_hold_the_others_back() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    // The newest one, asked for before the others, says neither its text nor who it is from.
+    let refused = r#"{"error":{"message":"Lunch","errors":[{"reason":"failedPrecondition"}]}}"#;
+    gmail.letter("c1", "2026-12-29", "Lunch", &["INBOX"]);
+    gmail.answers_oddly("messages/c1?format=full", 400, refused);
+    gmail.answers_oddly("messages/c1?format=metadata", 200, "[]");
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(rows(&store, Scope::Everything).len(), 4);
+    let code = "mail-400-failedPrecondition";
+    assert_eq!(report.left_out, left_out(1, code));
+    // Not asked for again and again, but still said.
+    gmail.letter("c2", "2026-12-29", "Tickets", &["INBOX"]);
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(gmail.asked_for("messages/c1?format=full"), 0);
+    assert_eq!(report.left_out, left_out(1, code));
+    assert_eq!(rows(&store, Scope::Everything).len(), 5);
+
+    // Another version of PM tries it again.
+    let home = store::put_labels(&store.conn, SOURCE, &[]).unwrap().home;
+    let mut standing = store::standing(&store.conn, home).unwrap();
+    standing.left_by = "0.0.1".into();
+    store::put_standing(&store.conn, home, &standing).unwrap();
+    gmail.odd.borrow_mut().clear();
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(report.left_out, LeftOut::default());
+    assert_eq!(rows(&store, Scope::Everything).len(), 6);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mail_left_out_is_forgotten_when_it_is_deleted() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    gmail.letter("c1", "2026-12-29", "Lunch", &["INBOX"]);
+    gmail.answers_oddly("messages/c1?format=full", 400, "");
+    gmail.answers_oddly("messages/c1?format=metadata", 400, "");
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(report.left_out, left_out(1, "mail-400"));
+    gmail.delete("c1");
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(report.left_out.mails, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mail_whose_text_cant_be_read_still_says_who_and_what() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    gmail.letter("c1", "2026-12-29", "Lunch", &["INBOX"]);
+    gmail.answers_oddly("messages/c1?format=full", 200, r#"{"id":"#);
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(report.left_out, LeftOut::default());
+    let newest = &rows(&store, Scope::Inboxes)[0];
+    assert_eq!(newest.subject, "Lunch");
+    // Opening it asks for the text, and says what is wrong if it still can't be read.
+    let (shown, _) = store::mail(&store.conn, newest.id).unwrap().unwrap();
+    assert!(shown.text.is_none());
+    let e = Client::new(&gmail).mail("c1", Much::Whole).await;
+    let words = e.unwrap_err().words();
+    assert!(words.contains("(code mail-json-cut)"), "{words}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_no_mail_can_be_read_the_pass_stops_and_leaves_none_out() {
+    let (store, gmail) = (a_store(), Gmail::default());
+    for n in 0..60 {
+        gmail.letter(&format!("m{n}"), "2026-12-28", "One of many", &["INBOX"]);
+    }
+    gmail.answers_oddly("?format=full", 400, "");
+    gmail.answers_oddly("?format=metadata", 400, "");
+    let stopped = read(&store, &gmail).await.unwrap_err();
+    assert!(stopped.words().contains("mail-400"));
+    assert_eq!(gmail.asked_for("?format=full"), ODD_IN_A_ROW);
+    gmail.odd.borrow_mut().clear();
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(report.left_out, LeftOut::default());
+    assert_eq!(rows(&store, Scope::Everything).len(), 60);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_history_or_a_label_pm_cant_read_is_gone_around() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    read(&store, &gmail).await.unwrap();
+    gmail.letter("b1", "2026-12-29", "Tickets", &["INBOX"]);
+    gmail.happen("a3", &["STARRED"], &[]);
+    gmail.answers_oddly("history?", 400, "");
+    gmail.answers_oddly("labelIds=Label_1", 400, "");
+    // The newest mail doesn't say where the history stands, the next one does.
+    gmail.answers_oddly("messages/b1?format=minimal", 200, "{\"historyId\":[]}");
+    read(&store, &gmail).await.unwrap();
+    assert_eq!(subjects(&store, Scope::Inboxes)[0], "Tickets");
+    assert!(rows(&store, folder(&store, "Sent"))[0].flagged);
+    // What PM had of the label stays.
+    assert!(!rows(&store, folder(&store, "Boat")).is_empty());
+}
+
+/// Any page can be empty: a mailbox without drafts, a label or an inbox with nothing in it, a history in
+/// which nothing happened. Gmail answers each with status 204.
+#[tokio::test(start_paused = true)]
+async fn an_empty_page_is_an_answer() {
+    let gmail = Gmail::default();
+    gmail.letter("a1", "2026-01-05", "Hello", &["SENT"]);
+    let mut client = Client::new(&gmail);
+    for label in ["DRAFT", "INBOX", "Label_1"] {
+        assert_eq!(client.ids(Which::Label(label)).await, Ok(vec![]), "{label}");
+    }
+    assert_eq!(
+        client.ids(Which::Since(now().timestamp())).await,
+        Ok(vec![])
+    );
+    gmail.answers_oddly("history?", 204, "");
+    assert_eq!(client.events("1").await, Ok((vec![], "1".to_string())));
+    // Where a mail was asked for, nothing is no answer.
+    gmail.answers_oddly("messages/a1", 204, "");
+    let e = client.mail("a1", Much::Whole).await.unwrap_err();
+    assert!(e.words().contains("mail-missing"));
 }

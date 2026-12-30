@@ -181,7 +181,7 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
         };
         let (to_source, role, to) = place(conn, w.folder)?
             .ok_or_else(|| Error::Other("That folder isn't in PM any more.".into()))?;
-        let Some((source_id, _, mut from)) = place(conn, folder)? else {
+        let Some((source_id, lies_in, mut from)) = place(conn, folder)? else {
             continue;
         };
         if source_id != to_source {
@@ -190,11 +190,15 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
             ));
         }
         must_be(can_file.contains(&source_id))?;
-        if matches!(role, Role::Sent | Role::All) {
+        if !matches!(role, Role::Inbox | Role::Archive | Role::Other) {
             return Err(Error::Other("PM doesn't file mail in that folder.".into()));
         }
         let mut had_it = false;
         if remote_id.is_some() {
+            // Outside of All mail no label takes it anywhere.
+            if lies_in != Role::All {
+                continue;
+            }
             had_it = wears(conn, w.id, to.id)?;
             match taken_from(conn, w.id, w.from)? {
                 Some(label) => from = label,

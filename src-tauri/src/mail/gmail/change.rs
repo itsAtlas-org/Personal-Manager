@@ -12,9 +12,10 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::odd::log_line;
 use super::{
-    cost, message_path, no_answer, refusal, segment, Answer, Ask, Client, Google, API,
-    DIDNT_UNDERSTAND, MOST,
+    cost, message_path, no_answer, odd, refusal, segment, Answer, Ask, Asked, Client, Google, How,
+    API, MOST,
 };
 use crate::google;
 use crate::mail::imap::MailError;
@@ -26,7 +27,7 @@ pub const MANY: usize = 1_000;
 pub const NOT_ALLOWED: MailError = MailError::Failed(
     "Google doesn't let PM move mail in this account any more. Turn on filing for it again.",
 );
-/// Gmail didn't take the question: a label in it is gone, or was never one.
+/// A label in the question is gone, or was never one.
 pub const NO_LABEL: MailError =
     MailError::Failed("That label isn't in Gmail any more, so nothing was moved to it.");
 pub const NOT_A_NAME: MailError =
@@ -34,7 +35,7 @@ pub const NOT_A_NAME: MailError =
 
 /// What is asked. Only these three have an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Asked<'a> {
+pub enum What<'a> {
     /// Change the labels of one mail.
     One(&'a str),
     /// Change the labels of the mails that the question names.
@@ -42,12 +43,12 @@ pub enum Asked<'a> {
     NewLabel,
 }
 
-impl Asked<'_> {
+impl What<'_> {
     fn path(self) -> Answer<String> {
         Ok(match self {
-            Asked::One(id) => format!("{}/modify", message_path(id)?),
-            Asked::Many => "messages/batchModify".into(),
-            Asked::NewLabel => "labels".into(),
+            What::One(id) => format!("{}/modify", message_path(Asked::Change, id)?),
+            What::Many => "messages/batchModify".into(),
+            What::NewLabel => "labels".into(),
         })
     }
 }
@@ -55,11 +56,11 @@ impl Asked<'_> {
 /// Sends a change: to Gmail, or in the tests to a made-up mailbox.
 pub trait Change: Ask {
     /// The status and the body of a `POST` of `body`.
-    async fn change(&self, what: Asked<'_>, body: &Value) -> Answer<(u16, String)>;
+    async fn change(&self, what: What<'_>, body: &Value) -> Answer<(u16, String)>;
 }
 
 impl Change for Google {
-    async fn change(&self, what: Asked<'_>, body: &Value) -> Answer<(u16, String)> {
+    async fn change(&self, what: What<'_>, body: &Value) -> Answer<(u16, String)> {
         let url = format!("{API}{}", what.path()?);
         google::authorized_post_text(&self.token_key, &url, body, MOST)
             .await
@@ -76,25 +77,31 @@ pub struct Labels<'a> {
 
 /// The labels filing has to do with: the person's own, the inbox, and whether a mail was read.
 fn may_change(label: &str) -> bool {
-    !matches!(label, "TRASH" | "SPAM" | "SENT" | "DRAFT") && segment(label).is_ok()
+    !matches!(label, "TRASH" | "SPAM" | "SENT" | "DRAFT") && segment(Asked::Change, label).is_ok()
 }
 
 impl Labels<'_> {
     fn asked(&self) -> Answer<Value> {
         if !self.on.iter().chain(&self.off).all(|l| may_change(l)) {
-            return Err(DIDNT_UNDERSTAND);
+            return Err(odd(Asked::Change, How::Id));
         }
         Ok(json!({"addLabelIds": self.on, "removeLabelIds": self.off}))
     }
 }
 
-fn refused(status: u16, body: &str) -> MailError {
-    match refusal(status, body) {
+fn refused(asked: Asked, status: u16, body: &str) -> MailError {
+    eprintln!("{}", log_line(asked, &[], status, body));
+    match refusal(asked, status, body) {
         // Only a 401 says that the sign-in itself is over.
         MailError::SignedOut if status == 403 => NOT_ALLOWED,
-        DIDNT_UNDERSTAND if status == 400 => NO_LABEL,
+        MailError::Odd(_) if status == 400 && asked == Asked::NewLabel => NOT_A_NAME,
+        MailError::Odd(_) if status == 400 && body.to_lowercase().contains("label") => NO_LABEL,
         why => why,
     }
+}
+
+fn went_well(status: u16) -> bool {
+    (200..300).contains(&status)
 }
 
 impl<A: Change> Client<A> {
@@ -108,11 +115,12 @@ impl<A: Change> Client<A> {
         }
         let asked = labels.asked()?;
         self.wait_for(cost::CHANGE).await;
-        let (status, body) = self.ask.change(Asked::One(id), &asked).await?;
-        if status != 200 {
-            return Err(refused(status, &body));
+        let (status, body) = self.ask.change(What::One(id), &asked).await?;
+        if !went_well(status) {
+            return Err(refused(Asked::Change, status, &body));
         }
-        let now: Now = serde_json::from_str(&body).map_err(|_| DIDNT_UNDERSTAND)?;
+        // It is done, whatever Gmail says of it.
+        let now: Now = serde_json::from_str(&body).unwrap_or_default();
         if now.label_ids.iter().any(|l| l == "TRASH" || l == "SPAM") {
             return Err(MailError::Gone);
         }
@@ -123,15 +131,15 @@ impl<A: Change> Client<A> {
     pub async fn relabel_many(&mut self, ids: &[&str], labels: &Labels<'_>) -> Answer<()> {
         let mut asked = labels.asked()?;
         for id in ids {
-            segment(id)?;
+            segment(Asked::Change, id)?;
         }
         asked["ids"] = json!(ids);
         self.wait_for(cost::CHANGE_MANY).await;
-        let (status, body) = self.ask.change(Asked::Many, &asked).await?;
-        match status {
-            200 | 204 => Ok(()),
-            _ => Err(refused(status, &body)),
+        let (status, body) = self.ask.change(What::Many, &asked).await?;
+        if !went_well(status) {
+            return Err(refused(Asked::Change, status, &body));
         }
+        Ok(())
     }
 
     /// Make a label. One that has this name already is as good.
@@ -142,12 +150,11 @@ impl<A: Change> Client<A> {
             "messageListVisibility": "show",
         });
         self.wait_for(cost::NEW_LABEL).await;
-        let (status, body) = self.ask.change(Asked::NewLabel, &asked).await?;
-        match status {
-            200 | 409 => Ok(()),
-            400 => Err(NOT_A_NAME),
-            _ => Err(refused(status, &body)),
+        let (status, body) = self.ask.change(What::NewLabel, &asked).await?;
+        if !went_well(status) && status != 409 {
+            return Err(refused(Asked::NewLabel, status, &body));
         }
+        Ok(())
     }
 }
 
@@ -157,12 +164,13 @@ mod tests {
 
     #[test]
     fn a_change_can_only_be_one_of_three() {
-        let path = |what: Asked<'_>| what.path();
-        assert_eq!(path(Asked::One("19b2")).unwrap(), "messages/19b2/modify");
-        assert_eq!(path(Asked::Many).unwrap(), "messages/batchModify");
-        assert_eq!(path(Asked::NewLabel).unwrap(), "labels");
+        let path = |what: What<'_>| what.path();
+        assert_eq!(path(What::One("19b2")).unwrap(), "messages/19b2/modify");
+        assert_eq!(path(What::Many).unwrap(), "messages/batchModify");
+        assert_eq!(path(What::NewLabel).unwrap(), "labels");
         for bad in ["", "19b2/trash?", "../drafts"] {
-            assert_eq!(path(Asked::One(bad)), Err(DIDNT_UNDERSTAND), "{bad}");
+            let not_an_id = Err(odd(Asked::Change, How::Id));
+            assert_eq!(path(What::One(bad)), not_an_id, "{bad}");
         }
         for bad in ["TRASH", "SPAM", "SENT", "DRAFT", "", "a b"] {
             let on = Labels {
@@ -181,12 +189,19 @@ mod tests {
     fn a_refused_change_says_what_to_do_about_it() {
         let denied = r#"{"error":{"status":"PERMISSION_DENIED"}}"#;
         let limit = r#"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#;
+        let refused = |status, body| super::refused(Asked::Change, status, body);
         assert_eq!(refused(403, denied), NOT_ALLOWED);
         assert_eq!(refused(403, limit), MailError::Busy);
         assert_eq!(refused(401, ""), MailError::SignedOut);
         assert_eq!(refused(404, ""), MailError::Gone);
-        assert_eq!(refused(400, "Trips"), NO_LABEL);
+        assert_eq!(refused(400, "labelId not found"), NO_LABEL);
+        assert_eq!(
+            super::refused(Asked::NewLabel, 400, "Invalid label name"),
+            NOT_A_NAME
+        );
         assert_eq!(refused(500, ""), MailError::Busy);
-        assert_eq!(refused(418, ""), DIDNT_UNDERSTAND);
+        // Anything else has a code the person can pass on.
+        let said = refused(400, r#"{"reason":"failedPrecondition"}"#).words();
+        assert!(said.contains("change-400-failedPrecondition"), "{said}");
     }
 }

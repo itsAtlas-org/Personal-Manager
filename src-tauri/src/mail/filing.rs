@@ -158,7 +158,7 @@ async fn relabel<S: Store, A: Change>(
         match client.relabel_many(&ids, labels).await {
             Ok(()) => return note_moved(store, group, items, press, done),
             // One of them may be gone, which mustn't keep the others here.
-            Err(MailError::Gone | NO_LABEL) => {}
+            Err(MailError::Gone | MailError::Odd(_) | NO_LABEL) => {}
             Err(e) => return Err(e),
         }
     }

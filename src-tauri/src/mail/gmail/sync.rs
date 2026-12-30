@@ -20,14 +20,18 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::parse::RawMail;
-use super::{Ask, Client, Event, Label, Much, Which};
+use super::{Ask, Client, Event, Label, Much, Odd, Which};
 use crate::mail::imap::MailError;
 use crate::mail::store::{self, GmailMail, Labels};
-use crate::mail::sync::{stamp, Report, Step, Store, PASS_TIME};
+use crate::mail::sync::{stamp, LeftOut, Report, Step, Store, PASS_TIME};
 use crate::mail::KEEP_TEXT_DAYS;
 
 /// How many mails are saved together: often enough that the tab fills while one watches.
 const SAVE_AT_ONCE: usize = 10;
+/// So many answers in a row that PM can't use aren't about the mails any more: the pass stops.
+const ODD_IN_A_ROW: usize = 25;
+/// How many mails of an account PM goes past at most.
+const MOST_LEFT_OUT: usize = 500;
 /// Labels whose mail PM leaves alone.
 const LEFT: [&str; 4] = ["SPAM", "TRASH", "DRAFT", "CHAT"];
 
@@ -39,6 +43,13 @@ pub struct Standing {
     pub history: Option<String>,
     /// PM has every mail there was.
     pub whole: bool,
+    /// The mails PM couldn't make sense of and went past, by Gmail's id, so that one of them doesn't
+    /// keep the others from coming.
+    pub left_out: Vec<String>,
+    /// What was wrong with the last of them ([`super::Odd::code`]).
+    pub code: String,
+    /// The version of PM that left them out. Another one tries them again.
+    pub left_by: String,
 }
 
 pub async fn pass<S: Store, A: Ask>(
@@ -75,9 +86,16 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
         standing,
         report: Report::default(),
     };
+    run.try_again()?;
     run.catch_up().await?;
     if !run.standing.whole && !run.report.more {
         run.the_rest().await?;
+    }
+    if !run.standing.left_out.is_empty() {
+        run.report.left_out = LeftOut {
+            mails: run.standing.left_out.len(),
+            code: run.standing.code,
+        };
     }
     Ok(run.report)
 }
@@ -111,6 +129,18 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         Ok(())
     }
 
+    /// An update may read what the last version couldn't.
+    fn try_again(&mut self) -> Step<()> {
+        let version = env!("CARGO_PKG_VERSION");
+        if self.standing.left_out.is_empty() || self.standing.left_by == version {
+            return Ok(());
+        }
+        self.stand(Standing {
+            history: self.standing.history.clone(),
+            ..Standing::default()
+        })
+    }
+
     /// Bring what PM has to what the mailbox is now.
     async fn catch_up(&mut self) -> Step<()> {
         let Some(from) = self.standing.history.clone() else {
@@ -118,7 +148,8 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         };
         match self.client.events(&from).await {
             Ok((events, at)) => self.follow(events, at).await,
-            Err(MailError::Gone) => self.compare().await,
+            // What PM can't read of the history it wouldn't read the next time either.
+            Err(MailError::Gone | MailError::Odd(_)) => self.compare().await,
             Err(e) => Err(e),
         }
     }
@@ -142,6 +173,15 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 .with(|c| store::follow(c, home, &self.labels, &events, &LEFT))?;
             if changed {
                 self.changed();
+            }
+            let gone = |id: &String| {
+                let mut events = events.iter();
+                events.any(|e| matches!(e, Event::Deleted(gone) if gone == id))
+            };
+            if self.standing.left_out.iter().any(gone) {
+                let mut standing = self.standing.clone();
+                standing.left_out.retain(|id| !gone(id));
+                self.stand(standing)?;
             }
             self.fetch(missing.into_iter().map(|id| (id, Much::Whole)).collect())
                 .await?;
@@ -167,8 +207,12 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             let mut lists: HashMap<String, HashSet<String>> = HashMap::new();
             let marks = ["UNREAD", "STARRED"].map(str::to_string);
             for label in self.labels.ids().into_iter().chain(marks) {
-                let ids = self.client.ids(Which::Label(&label)).await?;
-                lists.insert(label, ids.into_iter().collect());
+                match self.client.ids(Which::Label(&label)).await {
+                    Ok(ids) => lists.insert(label, ids.into_iter().collect()),
+                    // Its mail keeps it as PM has it.
+                    Err(MailError::Odd(_)) => continue,
+                    Err(e) => return Err(e),
+                };
             }
             let there: HashSet<String> = there.into_iter().collect();
             let changed = self
@@ -182,6 +226,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         self.stand(Standing {
             whole: at.is_none(),
             history: at,
+            ..self.standing.clone()
         })
     }
 
@@ -217,7 +262,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         let known = self.store.with(|c| store::known(c, home))?;
         let mut missing: Vec<(String, Much)> = there
             .into_iter()
-            .filter(|id| !known.contains(id))
+            .filter(|id| !known.contains(id) && !self.standing.left_out.contains(id))
             .map(|id| {
                 let much = if recent.contains(&id) {
                     Much::Whole
@@ -241,29 +286,77 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
     }
 
     async fn fetch(&mut self, wanted: Vec<(String, Much)>) -> Step<()> {
+        let mut in_a_row = 0;
         for batch in wanted.chunks(SAVE_AT_ONCE) {
             let mut got = Vec::with_capacity(batch.len());
+            let before = self.standing.clone();
             for (id, much) in batch {
                 if self.time_is_up() {
                     break;
                 }
-                match self.client.mail(id, *much).await {
-                    Ok(mail) if LEFT.iter().any(|l| mail.has(l)) => {}
-                    Ok(mail) => got.push((mail, *much)),
-                    // Deleted since it was listed.
-                    Err(MailError::Gone) => {}
-                    Err(e) => {
-                        self.save(got).await?;
-                        return Err(e);
+                let stop = match self.mail(id, *much).await {
+                    Ok(mail) => {
+                        in_a_row = 0;
+                        self.standing.left_out.retain(|left| left != id);
+                        if !LEFT.iter().any(|l| mail.0.has(l)) {
+                            got.push(mail);
+                        }
+                        continue;
                     }
-                }
+                    // Deleted since it was listed.
+                    Err(MailError::Gone) => {
+                        self.standing.left_out.retain(|left| left != id);
+                        continue;
+                    }
+                    Err(MailError::Odd(odd)) => {
+                        in_a_row += 1;
+                        self.leave_out(id, odd);
+                        let left = self.standing.left_out.len();
+                        if in_a_row < ODD_IN_A_ROW && left <= MOST_LEFT_OUT {
+                            continue;
+                        }
+                        // It isn't these mails: they are asked for again.
+                        self.standing.left_out.truncate(left - in_a_row);
+                        odd.into()
+                    }
+                    Err(e) => e,
+                };
+                self.save(got).await?;
+                self.stand(self.standing.clone())?;
+                return Err(stop);
             }
             self.save(got).await?;
+            if self.standing != before {
+                self.stand(self.standing.clone())?;
+            }
             if self.report.more {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// A mail, or who, what and when of one whose text PM can't read: opening it asks for the text again.
+    async fn mail(&mut self, id: &str, much: Much) -> Step<(RawMail, Much)> {
+        match self.client.mail(id, much).await {
+            Err(MailError::Odd(odd)) if much == Much::Whole => {
+                match self.client.mail(id, Much::Headers).await {
+                    Ok(mail) => Ok((mail, Much::Headers)),
+                    // What was wrong with the whole one says more.
+                    Err(MailError::Odd(_)) => Err(odd.into()),
+                    Err(e) => Err(e),
+                }
+            }
+            mail => mail.map(|mail| (mail, much)),
+        }
+    }
+
+    fn leave_out(&mut self, id: &str, odd: Odd) {
+        let standing = &mut self.standing;
+        standing.left_out.retain(|left| left != id);
+        standing.left_out.push(id.to_string());
+        standing.code = odd.code();
+        standing.left_by = env!("CARGO_PKG_VERSION").into();
     }
 
     async fn save(&mut self, got: Vec<(RawMail, Much)>) -> Step<()> {
