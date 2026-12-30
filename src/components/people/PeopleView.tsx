@@ -398,7 +398,7 @@ export function PeopleView({
   }, [note]);
 
   // --- reveal: take it once, show everyone, select the person if they are there -----------------------
-  const [wanted, setWanted] = useState<string | null>(null);
+  const [wanted, setWanted] = useState<string | number | null>(null);
   const revealNonce = reveal?.nonce;
   const takenRef = useRef(onRevealTaken);
   takenRef.current = onRevealTaken;
@@ -415,7 +415,7 @@ export function PeopleView({
   }, [revealNonce]);
   useEffect(() => {
     if (wanted === null || !data.settled || filter !== "All" || searching) return;
-    const row = rows.find((r) => r.uid === wanted);
+    const row = rows.find((r) => (typeof wanted === "number" ? r.id : r.uid) === wanted);
     setWanted(null);
     if (!row) {
       setActiveId(null);
@@ -427,12 +427,32 @@ export function PeopleView({
   }, [wanted, data.settled, filter, searching, rows]);
   // Once they are the open one: a row far down a long list is only then on the page.
   const [bringUp, setBringUp] = useState<{ id: number } | null>(null);
+  // The name pressed on a record goes with that record: focus follows to the row of who opened.
+  const focusOpened = useRef(false);
   useEffect(() => {
     if (!bringUp) return;
-    listRef.current
-      ?.querySelector(`[data-person-id="${bringUp.id}"]`)
-      ?.scrollIntoView?.({ block: "nearest" });
+    const at = listRef.current;
+    at?.querySelector(`[data-person-id="${bringUp.id}"]`)?.scrollIntoView?.({ block: "nearest" });
+    if (!focusOpened.current) return;
+    focusOpened.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    at?.querySelector<HTMLElement>(`[data-person-main="${bringUp.id}"]`)?.focus();
   }, [bringUp]);
+  /** Open somebody a record names: in the list as it is when they are in it, else among everyone. */
+  function openRelated(id: number) {
+    focusOpened.current = true;
+    if (rows.some((r) => r.id === id)) {
+      setActiveId(id);
+      anchor.current = id;
+      setBringUp({ id });
+      return;
+    }
+    setFilter("All");
+    setTyped("");
+    setQuery("");
+    setChecked(new Set());
+    setWanted(id);
+  }
 
   // --- what is ticked or open must still be in the list ------------------------------------------------
   useEffect(() => {
@@ -1534,6 +1554,7 @@ export function PeopleView({
               onNewLabel={(initial) => setLabelling({ ids: [active.id], initial })}
               onOpenProject={onOpenProject}
               onShowPlace={onShowPlace}
+              onOpenPerson={openRelated}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
               onSetMe={(on) => setMe(on ? active.id : null)}
               contacts={contacts}

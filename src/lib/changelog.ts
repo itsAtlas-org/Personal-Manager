@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.313.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "In Contacts, a relation can be one of your people. Type a name under Their relations and pick who it is: the name opens them and follows when they are renamed.",
+      "Their page says it too, as in Sister of Ben, with nothing written there. A name you only type stays as it is.",
+    ],
+  },
+  {
     version: "3.312.0-alpha",
     date: "2026-12-30",
     highlights: [

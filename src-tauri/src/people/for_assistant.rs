@@ -25,7 +25,7 @@ use rusqlite::{params, Connection};
 
 use super::fold::{email_key, fold_key};
 use super::partial_date::born_on_in;
-use super::{me, name_check, LeapDay, KIND_EMAIL, KIND_NICKNAME, KIND_TO_YOU};
+use super::{links, me, name_check, LeapDay, KIND_EMAIL, KIND_NICKNAME, KIND_TO_YOU};
 use crate::assistant::question::is_written_as_a_name;
 use crate::error::Result;
 
@@ -694,6 +694,9 @@ fn line_of(conn: &Connection, row: &Row, why: &str, projects: &[String]) -> Resu
         ));
     }
     said.push(why.to_owned());
+    for r in links::related_to(conn, row.id)?.iter().take(DETAILS_MOST) {
+        said.push(related_words(r));
+    }
     let labels = labels_of(conn, row.id)?;
     if !labels.is_empty() {
         said.push(format!("labels: {}", cut(&labels.join(", "), VALUE_MOST)));
@@ -726,6 +729,20 @@ fn line_of(conn: &Connection, row: &Row, why: &str, projects: &[String]) -> Resu
         said.push(format!("notes: {}", cut(&row.notes, NOTES_MOST)));
     }
     Ok(format!("{}: {}", cut(&row.name, 80), said.join("; ")))
+}
+
+/// What they are to somebody else, from that person's record.
+fn related_words(r: &links::RelatedTo) -> String {
+    let what = match r.label.trim() {
+        "" => "related".to_owned(),
+        label => cut(label, 40),
+    };
+    match (r.is_me, r.label.trim().is_empty()) {
+        (true, true) => "related to the user".to_owned(),
+        (true, false) => format!("the user's {what}"),
+        (false, true) => format!("related to {}", cut(&r.name, 80)),
+        (false, false) => format!("{what} of {}", cut(&r.name, 80)),
+    }
 }
 
 fn detail_words(d: &Detail) -> String {
