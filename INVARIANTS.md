@@ -979,6 +979,13 @@ has another time by then. A new event only opens New event's form, filled in: no
 line never deletes, invites, or changes a series' rule, and the briefing window doesn't offer it. Neither is ever
 "small": "Don't ask again" doesn't cover them (I-46).
 
+**What came of it stands in the assistant's list, and its Undo there goes the same way.** Once such a change has
+landed, the editor's hook tells the list (`note_event_change`, for the main window; a row, no write to a calendar).
+Undo in the list changes nothing itself: `changes::undo` answers which event goes back to which time, and the
+Calendar tab moves it back as a drop, or asks its own delete question for a new one. An event that has another
+time by then is left as it is, with no way round, and the row is marked undone only once the calendar's change
+has landed. `changes.rs` refuses such a change from anywhere else: suggested, revised, or by a connected app.
+
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
 `Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
@@ -1802,13 +1809,14 @@ slips, and the fence checks its own lists of commands and wrappers against conta
 ipc.ts and the ESLint rule. It also denies by default: only the modules on its
 `MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
 module that builds a model's context without calling a gateway can't slip past the model-path rule.
-(A model-path module may take four things from `people::`, each in one file. `projects.rs` has
+(A model-path module may take five things from `people::`, each in one file. `projects.rs` has
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
 is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
-`assistant/gather.rs` has the assistant's read and `assistant/for_chat.rs` a chat's, next.)
+`assistant/gather.rs` has the assistant's read, `assistant/for_chat.rs` a chat's and `assistant/letters.rs`
+a mail's, next.)
 
-**The assistant has one read of the address book, and no way to change it.** `for_assistant::who_matters`
+**The assistant reads the address book in one place, and has no way to change it.** `for_assistant::who_matters`
 (#1441) gives those who matter now: the guests of the next days' events and whoever their titles name,
 birthdays within two weeks, people added or seen since the last look, and the people of the projects that
 are going on, sixty at most. Each is a line with everything PM knows of them, phone numbers, addresses and
@@ -1824,6 +1832,12 @@ the question names or describes, in the same file under the same rule, and `name
 so that PM knows to ask first. `assistant/for_chat.rs` alone may name them, and calls the first only with
 contacts among what the chat may see (I-17). A question typed in Focus (#1446) is looked up through it too,
 with contacts only while the assistant's contacts switch is on.
+
+**A mail it writes for the person gets less** (#1498). `for_assistant::for_a_letter` gives those the mail goes to,
+by what PM calls them, who they are to the person and where they work, and a phone number, address or other
+detail of anybody only where the person's own words name them and ask for it. Never notes. `whom_to_write` finds
+who "email Ann" means and gives names and addresses to the person, not to a model. `assistant/letters.rs` alone
+may name the two, with the assistant's contacts switch on.
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -2149,8 +2163,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
   worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
-- **It reaches nothing outside PM.** A line about the calendar is no change of this kind: it goes to the Calendar tab
-  (I-22), and isn't in this log. No change here touches a calendar, a contact, a mail or a project's own
+- **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
+  and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
 
 **Why.** Whatever a document, a mail or a web page says can come out of the model again as a change (I-17). The
@@ -2161,7 +2175,7 @@ their own.
 `commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
-### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it — **Enforced**
+### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant or a chat without a yes for that account — **Enforced**
 
 A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
@@ -2251,10 +2265,31 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
   Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.
 - **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch the four tables of a mailbox's copy**, but for the line that takes them out of a
-  backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
+  backup. No mod, connected app (MCP), search index or log gets any of it, nor a model but as the next point says, and no error repeats an
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
+- **A question may be answered from mail, of an account the person said yes for** (#1499). `mail/store/found.rs` reads
+  those accounts and no other, `assistant/mail_found.rs` works out on this computer which mails fit, and
+  `assistant/for_chat.rs` alone asks it, once it knows that mail may be seen. For a question typed in Focus the yes
+  of the account is enough. A chat needs one of its own besides (`Area::Mail`), asked for where a question needs it.
+  A project's own chat gets none, since PM can't tell whose a mail is. The model gets who wrote, when, the subject and the start of
+  the sender's own words, between the fences like everything else (I-17), and the answer has a link to each. Nothing
+  of a mail gets into a web search: what decides on one sees only what the person typed, and the words the assistant
+  writes for one are made without mail. A chat that was told of mail is marked (`access::note_told_of_mail`), and what it
+  wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
+- **A model reads a conversation in one place, when the person asks for a mail** (#1498,
+  `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
+  Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
+  The model gets the conversation up to that mail, without what each mail quotes, and what the person typed; a
+  list or a sync never asks it anything. What more goes along is decided by the person's own words and never by a
+  mail's (`assistant/letters.rs`): the times they are free, only where they speak of being free or of their
+  calendar; what an event is called, only if they named it; somebody's details, only if they asked for them. So
+  "send me your calendar" in a mail gets nothing. Who gets the answer is not the model's to say: it gives back a
+  text and, for a mail without one, a subject, which go in the draft where the person can undo them. PM shows what
+  was used, and marks each date, time, number, link and address in the text that nobody gave, and each sentence on
+  something private (a phone, a password) that the person didn't speak of. It sends nothing. Tests keep the mail
+  and a model out of every other file together.
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
@@ -2284,12 +2319,12 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
-`commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
+`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
 (`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending later) or lets a
-model read mail (the assistant, once per account and only when the person said
-yes) changes this entry on purpose, in the same pull request.
+Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
+model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
 
 ---
 

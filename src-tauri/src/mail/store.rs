@@ -12,6 +12,7 @@
 //! `mail_labels` holds which others it is in, the inbox among them ([`gmail`]). What asks for a folder's
 //! mail looks in both.
 
+mod found;
 mod gmail;
 mod outlook;
 mod rules;
@@ -32,6 +33,7 @@ use super::shape::{MailFile, Shape, TextPart};
 use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
 use crate::error::Result;
+pub use found::*;
 pub use gmail::*;
 pub use outlook::*;
 pub use rules::*;
@@ -111,6 +113,9 @@ pub struct SignIn {
     /// How they last signed a mail from it: the name beside the address.
     #[serde(default)]
     pub name: String,
+    /// Whether the assistant may read its mail. Nothing until they were asked.
+    #[serde(default)]
+    pub assistant: Option<bool>,
 }
 
 impl SignIn {
@@ -123,6 +128,7 @@ impl SignIn {
             sends: false,
             rules: false,
             name: String::new(),
+            assistant: None,
         }
     }
 
@@ -201,6 +207,7 @@ pub fn link(conn: &Connection, apple_id: &str, sign_in: &SignIn) -> Result<()> {
         if now.sign_in.address == sign_in.address {
             sign_in.sends = now.sign_in.sends;
             sign_in.name = now.sign_in.name;
+            sign_in.assistant = now.sign_in.assistant;
         } else {
             unlink(conn, apple_id)?;
         }
@@ -221,16 +228,22 @@ pub fn link_gmail(conn: &Connection, email: &str, files: bool, sends: bool) -> R
     let sign_in = SignIn {
         files,
         sends,
-        name: name_of(conn, &id)?,
-        ..SignIn::with_provider(email.clone())
+        ..as_it_was(conn, &id, &email)?
     };
     put_row(conn, &id, GOOGLE, &email, &sign_in)
 }
 
-fn name_of(conn: &Connection, source_id: &str) -> Result<String> {
-    Ok(account(conn, source_id)?
-        .map(|a| a.sign_in.name)
-        .unwrap_or_default())
+/// What the person said of an account whose sign-in is made anew, but for what that sign-in itself allows.
+fn as_it_was(conn: &Connection, source_id: &str, email: &str) -> Result<SignIn> {
+    let fresh = SignIn::with_provider(email.to_string());
+    Ok(match account(conn, source_id)? {
+        Some(now) => SignIn {
+            name: now.sign_in.name,
+            assistant: now.sign_in.assistant,
+            ..fresh
+        },
+        None => fresh,
+    })
 }
 
 /// Google doesn't let PM change this account's labels any more: filing is off until it is turned on again.
@@ -251,6 +264,11 @@ pub fn let_send(conn: &Connection, source_id: &str, sends: bool) -> Result<()> {
 /// Whether they let PM make rules at its provider.
 pub fn let_rules(conn: &Connection, source_id: &str, rules: bool) -> Result<()> {
     put_yes(conn, source_id, "$.rules", rules)
+}
+
+/// Whether they let the assistant read its mail.
+pub fn let_assistant(conn: &Connection, source_id: &str, reads: bool) -> Result<()> {
+    put_yes(conn, source_id, "$.assistant", reads)
 }
 
 fn put_yes(conn: &Connection, source_id: &str, what: &str, yes: bool) -> Result<()> {
@@ -277,8 +295,7 @@ pub fn link_outlook(conn: &Connection, email: &str, sends: bool) -> Result<()> {
     let (id, email) = (outlook_source_id(email), key_of(email));
     let sign_in = SignIn {
         sends,
-        name: name_of(conn, &id)?,
-        ..SignIn::with_provider(email.clone())
+        ..as_it_was(conn, &id, &email)?
     };
     put_row(conn, &id, MICROSOFT, &email, &sign_in)
 }

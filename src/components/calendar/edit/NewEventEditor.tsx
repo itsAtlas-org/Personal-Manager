@@ -199,6 +199,8 @@ interface Props {
   handover?: CreateHandover;
   /** A copy of an event (Duplicate, C18c): `seed` holds its fields. */
   copyOf?: CopyOf;
+  /** The line in the Focus box it came from (#1447), for the assistant's list. */
+  said?: string;
   /** The event was made (Google saved it), as the editor closes: whether it has a time of day. The
    *  calendar says when its All-day filter is hiding it. */
   onSaved?: (timed: boolean) => void;
@@ -295,6 +297,7 @@ export function NewEventEditor({
   focusRef,
   handover,
   copyOf,
+  said,
   onSaved,
   onClose,
 }: Props) {
@@ -734,6 +737,7 @@ export function NewEventEditor({
       calendarId: calendarRef.current,
       draft: toNewEvent(current),
       ...keptPart(keptRef.current),
+      ...(said !== undefined ? { said } : {}),
     };
     // Who it would invite, counted as the backend counts: asked before anything is sent, as
     // Google's own question is. Nobody, and it goes (the backend has the last word either way).
@@ -818,7 +822,12 @@ export function NewEventEditor({
       ++guestAskRef.current <= 1
     ) {
       setPrompt({
-        sent: { calendarId: sent.calendarId, draft: sent.draft, ...keptPart(sent.kept) },
+        sent: {
+          calendarId: sent.calendarId,
+          draft: sent.draft,
+          ...keptPart(sent.kept),
+          ...(sent.said !== undefined ? { said: sent.said } : {}),
+        },
         fields,
         notice: outcome.guests,
         // "Again" only when an answer was given: the numbers differ from the ones answered.

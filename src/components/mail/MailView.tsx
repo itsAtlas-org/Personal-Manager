@@ -9,7 +9,9 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
 import {
+  assistantState,
   deleteMailTag,
+  mailForWords,
   makeMailTag,
   markMailOpened,
   openMail,
@@ -26,6 +28,7 @@ import {
   guessWords,
   lastChecked,
   leftOutWords,
+  partyWords,
   statusLine,
 } from "../../lib/mail";
 import {
@@ -56,6 +59,7 @@ import type {
   MailDraftKind,
   MailFolder,
   MailMove,
+  MailParty,
   MailRow,
   MailScope,
   MailTag,
@@ -77,6 +81,7 @@ import {
 } from "../ui";
 import { ArchiveIcon, RefreshIcon } from "../ui/ActionIcons";
 import { useUndoShortcut } from "../people/UndoStrip";
+import { AssistantLeave } from "./AssistantLeave";
 import { Composer } from "./Composer";
 import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
@@ -113,8 +118,19 @@ const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
 ];
 
 export function MailView({
+  ask = null,
+  onAsked,
+  show = null,
+  onShown,
   onLinkAccount,
 }: {
+  /** A mail the Focus box was asked for, in the person's words. */
+  ask?: string | null;
+  /** The Mail tab has taken it. */
+  onAsked?: () => void;
+  /** A mail to open, from a link somewhere else in PM. */
+  show?: number | null;
+  onShown?: () => void;
   onLinkAccount: (provider: MailAccount["provider"]) => void;
 }) {
   const prefs = useMailPrefs();
@@ -142,6 +158,9 @@ export function MailView({
   /** The rules are open: the list, or a new one to begin with. */
   const [ruling, setRuling] = useState<boolean | RuleForm>(false);
   const [tidying, setTidying] = useState(false);
+  const [helps, setHelps] = useState(false);
+  /** Whom a line from the Focus box may mean. */
+  const [whom, setWhom] = useState<{ words: string; people: MailParty[] } | null>(null);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
@@ -211,6 +230,7 @@ export function MailView({
 
   const close = () => {
     asked.current++;
+    setWhom(null);
     setOpenId(null);
     setOpened(null);
     setOpenError(null);
@@ -254,13 +274,58 @@ export function MailView({
     }
   }
 
-  function write(kind: MailDraftKind, about?: number) {
+  function write(
+    kind: MailDraftKind,
+    about?: number,
+    given: { to?: MailParty[]; words?: string } = {},
+  ) {
     setSorting(false);
+    setWhom(null);
     filing.setNote(null);
     reader.current?.scrollTo?.({ top: 0 });
     const from = about === undefined ? startsFrom(accounts ?? [], only)?.source_id : undefined;
-    void writing.start({ kind, about, sourceId: from });
+    void writing.start({ kind, about, sourceId: from, ...given });
   }
+
+  // What the Focus box was asked for, once the accounts are here: whom it is to, and then the draft.
+  const taken = useRef<string | null>(null);
+  const linked = accounts !== null && accounts.length > 0;
+  useEffect(() => {
+    if (ask === null) taken.current = null;
+    if (ask === null || !linked || taken.current === ask) return;
+    const words = (taken.current = ask);
+    mailForWords(words)
+      .then(({ about, to, pick: people }) => {
+        close();
+        writing.show(null);
+        if (about !== null) {
+          void open(about);
+          write("reply", about, { words });
+        } else if (people.length > 0) setWhom({ words, people });
+        else write("new", undefined, { to, words });
+      })
+      .catch((e) => setOpenError(String(e)))
+      .finally(() => onAsked?.());
+  });
+  function leadTo(id: number) {
+    setWhom(null);
+    writing.show(null);
+    void open(id);
+  }
+  const ledTo = useRef<number | null>(null);
+  useEffect(() => {
+    if (show === null) ledTo.current = null;
+    if (show === null || !linked || ledTo.current === show) return;
+    ledTo.current = show;
+    leadTo(show);
+    onShown?.();
+  });
+  useEffect(() => {
+    assistantState().then(
+      (s) => setHelps(s.on),
+      () => {},
+    );
+  }, []);
 
   /** Go on with one from the list, over the mail it is about. */
   function goOn(draft: MailDraft) {
@@ -393,6 +458,11 @@ export function MailView({
     accounts?.some((a) => a.live.reading && !a.live.more && !a.live.copying) === true;
   const checkedAt = lastChecked(accounts ?? []);
   const stuck = accounts?.filter((a) => a.needs_reconnect) ?? [];
+  // Asked once for each account, one at a time, and in the mail being written where one is.
+  const toAsk =
+    helps && writing.open === null
+      ? accounts?.find((a) => a.assistant === null && !a.needs_reconnect)
+      : undefined;
   const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
   const leftOut =
     accounts?.filter((a) => a.live.left_out && !prefs.hidden.has(leftOutEntry(a))) ?? [];
@@ -679,6 +749,11 @@ export function MailView({
           )}
         </div>
       )}
+      {toAsk && (
+        <div className="border-b border-border px-6 py-2">
+          <AssistantLeave key={toAsk.source_id} account={toAsk} />
+        </div>
+      )}
       {copying && (
         <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
           <Progress
@@ -833,11 +908,42 @@ export function MailView({
               Getting it ready&hellip;
             </p>
           )}
+          {whom && (
+            <div role="group" aria-label="Who do you mean?" className="flex flex-col gap-2 p-6">
+              <p role="status" className="text-sm text-ink2">
+                Who do you mean?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {whom.people.map((p) => (
+                  <Button
+                    key={p.address}
+                    size="sm"
+                    className="max-w-full break-all text-left whitespace-normal"
+                    onClick={() => write("new", undefined, { to: [p], words: whom.words })}
+                  >
+                    {partyWords(p)}
+                  </Button>
+                ))}
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  onClick={() => write("new", undefined, { words: whom.words })}
+                >
+                  Somebody else
+                </Button>
+              </div>
+            </div>
+          )}
           {writing.open && (
             <Composer
               key={writing.open.id}
               draft={writing.open}
               accounts={accounts}
+              helps={helps}
+              ask={writing.toWrite?.id === writing.open.id ? writing.toWrite.words : undefined}
+              answersIn={
+                opened?.mail.row.id === writing.open.about ? opened.mail.row.source_id : undefined
+              }
               onChanged={() => void writing.reload()}
               onClose={(said) => {
                 writing.show(null);
@@ -911,6 +1017,7 @@ export function MailView({
           ) : (
             openError === null &&
             !writing.open &&
+            !whom &&
             writing.starting === null && (
               <p className="p-6 text-sm text-ink3">Pick a mail to read it.</p>
             )

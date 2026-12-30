@@ -80,6 +80,11 @@ fn what_a_question_is_about() {
         ("what do my notes say about paint?", vec![Kind::Pinboard]),
         ("what's Ana's email address?", vec![Kind::People]),
         ("any new emails?", vec![Kind::Mail]),
+        ("has Tom replied?", vec![Kind::Mail]),
+        (
+            "who is still waiting on me?",
+            vec![Kind::People, Kind::Mail],
+        ),
         ("explain photosynthesis", vec![]),
     ] {
         assert_eq!(read(message).about, kinds, "{message}");

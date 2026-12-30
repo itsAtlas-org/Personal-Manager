@@ -24,6 +24,41 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.366.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Choose Google Meet or open the guest field, and PM suggests who the meeting is with.",
+    ],
+  },
+  {
+    version: "3.365.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Chats and the Focus box can answer from your mail, once you allow it, with a link to each mail they used.",
+    ],
+  },
+  {
+    version: "3.364.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The assistant helps you write a mail: say what it should say, in Mail or in the Focus box, then read it and send it yourself.",
+    ],
+  },
+  {
+    version: "3.363.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Meetings: turn on “I wear headphones” in a call, and PM leaves your microphone at full volume while the others speak.",
+    ],
+  },
+  {
+    version: "3.362.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Events you move or add from Focus are in the assistant's list of changes now, and you can undo them there.",
+    ],
+  },
+  {
     version: "3.361.0-alpha",
     date: "2026-12-30",
     highlights: [

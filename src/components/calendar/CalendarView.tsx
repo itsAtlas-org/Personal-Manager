@@ -52,7 +52,7 @@ import type {
   TaskInput,
   TaskStack,
 } from "../../lib/types";
-import { movedTo, newAt } from "../../lib/calendarAsk";
+import { backTo, movedTo, newAt, type EventAsk } from "../../lib/calendarAsk";
 import {
   laterToLoad,
   nextWindow,
@@ -237,6 +237,7 @@ import {
   dropMilestone,
   noteSeriesNotice,
   undoLatest,
+  deleteUndoes,
   useDeleteDialog,
   useEventWrites,
   useMilestones,
@@ -402,12 +403,13 @@ interface CalendarViewProps {
   onRevealTaken?: () => void;
   /** A new event to open in the full editor under this title, from the palette's Add an event: as
    *  `reveal`, taken once and a new `nonce` asks again. */
-  add?: { title: string; at?: EventAt; nonce: number } | null;
+  add?: { title: string; at?: EventAt; said?: string; nonce: number } | null;
   onAddTaken?: () => void;
-  /** An event to put at another time, after the person's yes in the Focus box (#1447): done here as a drop
-   *  is, with what a drop asks. Taken once, as `add`. */
-  move?: { event: CalendarEvent; at: EventAt; nonce: number } | null;
-  onMoveTaken?: () => void;
+  /** An event to put at another time, after the person's yes in the Focus box, or back again from the
+   *  assistant's list (#1447): done here as a drop is, with what a drop asks. Or a new one from there to
+   *  delete again, which asks as Delete does. Taken once, as `add`. */
+  asked?: { ask: EventAsk; nonce: number } | null;
+  onAskedTaken?: () => void;
   /** Open a person in the People tab, from a name on the "Log who you met" card: the main window
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
@@ -442,8 +444,8 @@ export function CalendarView({
   onRevealTaken,
   add,
   onAddTaken,
-  move,
-  onMoveTaken,
+  asked,
+  onAskedTaken,
   onOpenPerson,
   onOpenTimeZoneSettings,
 }: CalendarViewProps) {
@@ -1027,6 +1029,8 @@ export function CalendarView({
     beside?: boolean;
     timeTouched?: boolean;
     copy?: CopyOf & { from: string };
+    /** The line in the Focus box it came from (#1447). */
+    said?: string;
   } | null>(null);
   // The event being read from Google for a copy (Duplicate, C18c): null = none.
   const [copying, setCopying] = useState<CalendarEvent | null>(null);
@@ -1096,7 +1100,7 @@ export function CalendarView({
   // default length. Times are this computer's; without its zone, the calendar's (and then nothing can
   // be saved, which they say).
   const startCreate = useCallback(
-    (mode: "quick" | "full", title = "", at?: EventAt) => {
+    (mode: "quick" | "full", title = "", at?: EventAt, said?: string) => {
       // Says whether an editor is open now, for the palette's request below.
       if (creating) {
         focusCreateRef.current?.();
@@ -1127,6 +1131,7 @@ export function CalendarView({
         calendarId: target.calendar.id,
         mode: anchor ? mode : "full",
         anchor,
+        said,
       });
       return true;
     },
@@ -1143,7 +1148,7 @@ export function CalendarView({
   useEffect(() => {
     const { add: asked, onAddTaken: taken } = addRef.current;
     if (!asked || addDone.current === asked.nonce) return;
-    if (!startCreate("full", asked.title, asked.at)) {
+    if (!startCreate("full", asked.title, asked.at, asked.said)) {
       if (!overviewRead) return;
       const why = overview && targets ? createReasonFor(overview, targets) : null;
       if (why) noteSeriesNotice(why);
@@ -1922,54 +1927,70 @@ export function CalendarView({
   });
   const moveAsk = drops.ask;
 
-  // An event the Focus box asked to move (#1447), after the yes there. It is moved as a drop moves it, from
-  // the row the Calendar holds, so the same rights, questions and Undo apply. The yes was for a move from the
-  // time the box showed: where the event has another by now, nothing is moved.
-  const [askedMove, setAskedMove] = useState<{ event: CalendarEvent; at: EventAt } | null>(null);
-  const moveNonce = move?.nonce;
-  const moveTakenRef = useRef(onMoveTaken);
-  moveTakenRef.current = onMoveTaken;
+  // An event the Focus box asked to move, after the yes there, or the assistant's list to put back (#1447). It
+  // is moved as a drop moves it and deleted as Delete does, from the row the Calendar holds, so the same rights,
+  // questions and Undo apply. The yes was for the time that was shown: where the event has another by now,
+  // nothing is done.
+  const [askedOf, setAskedOf] = useState<EventAsk | null>(null);
+  const askedNonce = asked?.nonce;
+  const askedTakenRef = useRef(onAskedTaken);
+  askedTakenRef.current = onAskedTaken;
   useEffect(() => {
-    if (!move) return;
-    const day = parseLocal(move.event.start, move.event.all_day);
+    if (!asked) return;
+    const { event } = asked.ask;
+    const day = parseLocal(event.start, event.all_day);
     if (day) setCursor(view === "week" ? startOfWeek(day) : day);
-    setAskedMove({ event: move.event, at: move.at });
-    moveTakenRef.current?.();
-    // Only a new ask moves anything, as `reveal`.
+    setAskedOf(asked.ask);
+    askedTakenRef.current?.();
+    // Only a new ask does anything, as `reveal`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moveNonce]);
+  }, [askedNonce]);
   useEffect(() => {
-    if (!askedMove) return;
-    const { event, at } = askedMove;
+    if (!askedOf) return;
+    const { event } = askedOf;
     const say = (text: string) => {
-      setAskedMove(null);
+      setAskedOf(null);
       noteSeriesNotice(text);
     };
     const row = events.find((e) => e.id === event.id);
     if (!row || !overviewRead) {
       const wait = window.setTimeout(
-        () => say("PM couldn't find that event in your calendar, so nothing was moved."),
+        () => say("PM couldn't find that event in your calendar, so nothing was changed."),
         ASKED_MOVE_WAIT_MS,
       );
       return () => window.clearTimeout(wait);
     }
     if (row.start !== event.start || row.end !== event.end) {
-      say(`"${row.summary}" has another time by now, so nothing was moved. Ask again on Focus.`);
+      say(`"${row.summary}" has another time by now, so nothing was changed. Ask again.`);
+      return;
+    }
+    if (askedOf.kind === "remove") {
+      const may = rights(row);
+      if (!may.canDelete) {
+        say(may.reason ?? "PM can't delete this event.");
+        return;
+      }
+      setAskedOf(null);
+      deleteUndoes(row.id, askedOf.log);
+      deleteDialog.ask(row);
       return;
     }
     const can = capability(row);
     const from = timingOf(row);
-    const to = movedTo(row, at);
+    const to = askedOf.kind === "move" ? movedTo(row, askedOf.at) : backTo(row, askedOf.to);
     if (!can.move || !from || !to) {
       say(can.reason ?? "PM can't move this event.");
       return;
     }
-    setAskedMove(null);
-    drops.drop({ effect: "commit", row, from, to, resize: false });
+    setAskedOf(null);
+    drops.drop(
+      { effect: "commit", row, from, to, resize: false },
+      askedOf.kind === "move" ? { said: askedOf.said } : { undoes: askedOf.log },
+    );
     const day = parseLocal(to.kind === "all_day" ? to.first : to.start.day, true);
     if (day) setCursor(view === "week" ? startOfWeek(day) : day);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askedMove, events, overviewRead, capability]);
+  }, [askedOf, events, overviewRead, capability]);
 
   // Where a click or drag on empty space creates (C17): the calendar New event would start on,
   // and only with this computer's zone, since the slot is its wall time (C16 critique C1-L17).
@@ -2597,6 +2618,7 @@ export function CalendarView({
           focusRef={focusCreateRef}
           handover={creating.handover}
           copyOf={creating.copy}
+          said={creating.said}
           onSaved={onTimedSaved}
           onClose={() => {
             // From quick create, the editor opened from its More options, which is gone: focus

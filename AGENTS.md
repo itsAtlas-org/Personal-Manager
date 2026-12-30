@@ -182,10 +182,10 @@ release remain the open post-v1 work.
     `decide` makes them on the person's yes, `record` makes what a connected app was allowed to
     change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
-    Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
+    Its screen is a page of Settings, `src/components/assistant/AssistantSettings.tsx`: the switches with the notice of where
     things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
     small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
-    goes there, not in Settings; it is talked to in the Focus box.
+    goes there; it is talked to in the Focus box.
     A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
     own things are answered under the box, the world or an unclear one asks first) and answered by
     `assistant/focus.rs` (what is asked, and the table `assistant_exchanges`, which is not a conversation) and
@@ -195,7 +195,8 @@ release remain the open post-v1 work.
     `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
     A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
     `changes::propose` (I-46). One about the calendar is read by `assistant/events.rs`, shown by
-    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22).
+    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22), which then has it written down in
+    the log (`changes::note_event`); its undo goes back the same way.
     Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings

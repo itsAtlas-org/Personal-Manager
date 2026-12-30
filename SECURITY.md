@@ -240,6 +240,18 @@ haven't sent, with a copy of the files you attach, are in the encrypted database
 in Settings stops PM from sending; Google's or Microsoft's permission itself ends when you remove the account
 there.
 
+**What the assistant and chats read of your mail.** The assistant reads the mail of an account only after you allowed it
+for that account, and only when you ask for something. An account you keep from it is kept from chats too, and a chat
+needs a yes of its own besides ("Let this chat see your mail?"). PM works out on your computer which mails fit the
+question, and those go to the model that answers: who wrote, when, the subject and the start of the text. The answer
+names each with a link. No words of a mail go into a web search. What a chat answers is kept in that chat, as
+everything it says is; another chat finds it only if that one may see your mail as well. A project's own chat gets no mail.
+
+**Help with writing a mail.** When you ask the assistant to write one, the conversation, what you typed and the few things your words call
+for go to the model you chose for the assistant, which may be a service on the internet: when you are free on the
+days in question, an event you named, a contact's detail you asked for. PM lists what it used. Nothing a mail says
+can add to that. The assistant can't send, and doesn't choose who gets the mail.
+
 **Files in mail.** PM fetches a file that came with a mail only when you press Save on it, or when you hand that
 mail on. It never opens one. A saved file lies unencrypted where you put it, and is marked as downloaded from the
 internet, so that Windows and macOS warn before a program in it runs.
@@ -292,7 +304,7 @@ assistant can't change a contact, and a restored backup starts with the assistan
 
 **Chats** see nothing of what you keep in PM until you allow it, because a chat can search the web and its
 model may be in the cloud. When a question needs your calendar, tasks and projects, files and past chats,
-contacts, notes and mods, or what PM learned about you, PM asks first, before anything is sent. You allow it
+contacts, notes and mods, what PM learned about you, or mail, PM asks first, before anything is sent. You allow it
 for that chat or for every chat, one kind at a time, and can take it back by the message box or in the
 Assistant page in Settings. What you allowed goes to the model only when a question needs it, and the answer says where PM
 looked. PM's Rust side does the checking, and only its main window can change the answers. A way for a chat, a web page, a
@@ -350,8 +362,8 @@ of the mailbox when you open it and is not stored. PM never gives a sender's pag
 from a short list of elements and styles, with no script, form or frame in it. Pictures from the web stay off until
 you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
 sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
-files are only named. Mail is in no backup and no export, and no model, mod or connected app
-gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
+files are only named. Mail is in no backup and no export, and no mod or connected app
+gets any of it, nor a model but as this file says under "What the assistant and chats read of your mail". In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 

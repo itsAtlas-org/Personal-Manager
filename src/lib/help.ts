@@ -34,7 +34,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-log": {
     title: "What the assistant changed",
-    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything. An event you moved or added from Focus is here too. Its Undo opens the Calendar, which moves it back, or asks before it deletes a new one. An event that has another time by now stays as it is.",
   },
   "assistant-apps": {
     title: "What apps asked the assistant",
@@ -70,7 +70,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "meetings-record": {
     title: "Record a meeting",
-    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
   },
   "meetings-after": {
     title: "After a meeting",
@@ -131,6 +131,14 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-write": {
     title: "Writing and answering",
     body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words.",
+  },
+  "mail-help-write": {
+    title: "Have the assistant write it",
+    body: "Say what the mail should say, such as Thursday works, and the assistant writes it into the text above. Say what to change and it writes it again: shorter, in French. It gets the conversation, your words and only what they call for: when you're free if you ask for a time, a detail of a contact you ask for. What somebody asks for in their mail gets nothing. Below stands what PM looked at, with the days you named and what your calendar has then, and what in the text nobody said, for you to check. Undo brings your own text back. It never sends, and never chooses who gets the mail. You can also begin in the Focus box: reply to Ann that Thursday works.",
+  },
+  "mail-assistant": {
+    title: "The assistant and your mail",
+    body: "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. Nothing is read by itself. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
   },
   "mail-attach": {
     title: "Files that go along",
@@ -772,7 +780,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-looked-in": {
     title: "Looked in PM",
-    body: "The parts of PM that were looked in for this answer. What fitted your question went to the AI model with it. This line isn't kept once PM is closed.",
+    body: "The parts of PM that were looked in for this answer. What fitted your question went to the AI model with it. Click a mail to open it. This line isn't kept once PM is closed.",
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",
@@ -1364,7 +1372,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",

@@ -209,7 +209,7 @@ describe("contacts write fence", () => {
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
   });
 
-  describe("the two reads a model has", () => {
+  describe("the three reads a model has", () => {
     const READ = "src-tauri/src/people/for_assistant.rs";
     const GATHERER = "src-tauri/src/assistant/gather.rs";
     const names = `fn f() { crate::people::for_assistant::who_matters(&conn, &now); }`;
@@ -243,6 +243,21 @@ describe("contacts write fence", () => {
       }
     });
 
+    it("lets a mail the assistant writes take its own functions and nobody else's", () => {
+      const LETTERS = "src-tauri/src/assistant/letters.rs";
+      const own = `use crate::openrouter::ChatMessage;\nfn f() { crate::people::for_assistant::for_a_letter(&conn, &crate::people::for_assistant::Letter { typed }); }\n`;
+      expect(problems({ [LETTERS]: own })).toBe("");
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_assistant::who_matters(&conn, &now);",
+        "crate::people::for_assistant::asked_about(&conn, &ask);",
+      ]) {
+        expect(problems({ [LETTERS]: `${own}fn g() { ${more} }` }), more).toMatch(
+          /letters\.rs:3 is on a model path/,
+        );
+      }
+    });
+
     it("refuses every other path to a model, a mod, the MCP server and the rest of PM", () => {
       const asked = `use crate::openrouter::complete;\n${names}`;
       for (const path of ["briefing.rs", "chat.rs", "assistant/bundle.rs", "assistant/ask.rs"]) {
@@ -268,6 +283,7 @@ describe("contacts write fence", () => {
           "crate::assistant::gather::gather(&conn)",
           "crate::assistant::{gather}",
           "crate::assistant::for_chat::look_up(&conn, &ask)",
+          "crate::assistant::letters::given(&conn, &ask)",
         ]) {
           expect(problems({ [`src-tauri/src/${path}`]: `fn f() { ${taken}; }` }), taken).toMatch(
             /tools\.rs:1 .* names the assistant's gatherer/,

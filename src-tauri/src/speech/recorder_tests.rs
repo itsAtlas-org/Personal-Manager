@@ -851,7 +851,7 @@ fn by_hand_a_real_meeting_is_written_down() {
     let dir = tempfile::tempdir().unwrap();
     let recorder = Recorder::default();
     let kept = Kept::new(Utc::now(), "A real one".into(), true, false).unwrap();
-    let computer = std::env::var_os("PM_SPEECH_SMOKE_CALL").map(|_| SystemSound::open);
+    let computer = std::env::var_os("PM_SPEECH_SMOKE_CALL").map(|_| || SystemSound::open(false));
     recorder
         .begin(dir.path(), kept, pm.clone(), Microphone::open, computer)
         .unwrap();

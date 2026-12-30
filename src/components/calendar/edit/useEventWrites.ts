@@ -38,6 +38,9 @@
 // are), with another account's copy of it hidden meanwhile. A move of one event, or of one
 // occurrence, comes back with an Undo for a few seconds, which Ctrl+Z presses like a delete's.
 //
+// Where a line in the Focus box began a move or a new event (#1447), the assistant's list is told once it has
+// landed, and when it is taken back, here or from that list. Only told: nothing about the write depends on it.
+//
 // A milestone dragged to another day (#1362) uses none of that: its date is PM's own, so it goes
 // through one narrow command of PM's, never to Google. It is here for its notice and its Undo, which
 // are the calendar's; its date shows at once, and until a read of the milestones has it.
@@ -52,6 +55,8 @@ import {
   getSeriesSummary,
   listAllMilestones,
   listHeldDeletes,
+  noteEventChange,
+  setEventUndone,
   moveMilestone as sendMilestoneDate,
   onCalendarDeleteSettled,
   rescheduleCalendarEvent,
@@ -67,6 +72,7 @@ import type {
   CalendarEvent,
   DeleteSettled,
   EditLoad,
+  EventChange,
   EventPatchDraft,
   GuestNotice,
   Milestone,
@@ -86,6 +92,7 @@ import type {
 } from "../../../lib/types";
 import {
   notKeptText,
+  notListedText,
   createdText,
   createText,
   deleteChangedText,
@@ -112,7 +119,8 @@ import {
 } from "../../../lib/calendarEdit/editReasons";
 import type { Picked } from "../../../lib/calendarEdit/saveChoices";
 import { sayFor, type Say } from "../../../lib/calendarEdit/serviceWords";
-import { milestoneOverlayId, occurrenceKey } from "../../../lib/calendar-layout";
+import type { ForTheList } from "../../../lib/calendarAsk";
+import { draftEvent, milestoneOverlayId, occurrenceKey } from "../../../lib/calendar-layout";
 import { formatDateOnly } from "../../../lib/format";
 import { isKept, type NewEventKept } from "../../../lib/eventPeople";
 import { keepSame } from "../../../lib/keepSame";
@@ -174,6 +182,8 @@ export interface CreateSent {
   answer?: CreateAnswer;
   /** Who is coming and PM's reminder: never sent, kept beside the event once it is there. */
   kept?: NewEventKept;
+  /** The line in the Focus box it came from, for the assistant's list: never sent. */
+  said?: string;
 }
 
 /** Send or Don't send for a new event's guests, and the numbers the question showed. */
@@ -393,6 +403,7 @@ function settle(settled: DeleteSettled) {
   if (!held) return; // undone, or from before a reload the backend no longer listed
   const result = settled.result;
   const gone = result.outcome === "saved" || result.outcome === "gone";
+  if (gone) listDeleted(held.eventId);
   const mark = state.settles + 1;
   // Only a delete that landed and left occurrences in Google is settled by the next read: those
   // rows are still in the mirror, and would otherwise stay hidden until a reload. Any other stays
@@ -611,6 +622,65 @@ export function undoLatest(): boolean {
   return true;
 }
 
+// --- the assistant's list (#1447) ---
+
+/** A row of the list that a change to an event is, once it is written down; null where it couldn't be. */
+type Listed = Promise<number | null>;
+
+/** Write a change down for the line `said`. The change itself stands whatever comes of it, so a failure is a
+ *  notice of its own. */
+async function list(said: string, title: string, change: EventChange): Listed {
+  try {
+    return await noteEventChange(said, title, change);
+  } catch {
+    put({ id: nextNotice++, tone: "warn", text: notListedText(title) });
+    return null;
+  }
+}
+
+/** That change was taken back, or (`undone` false) put on again. */
+async function listUndone(row: Listed, undone: boolean, title: string) {
+  try {
+    const id = await row;
+    if (id !== null) await setEventUndone(id, undone);
+  } catch {
+    put({ id: nextNotice++, tone: "warn", text: notListedText(title) });
+  }
+}
+
+/** A drop landed: what the list is told, and the row a later Undo of it is about. */
+function listMove(drop: Drop, scope: SeriesScope | null): Listed | null {
+  if (!drop.list) return null;
+  const title = drop.event.summary;
+  if ("undoes" in drop.list) {
+    const row = Promise.resolve(drop.list.undoes);
+    void listUndone(row, true, title);
+    return row;
+  }
+  return list(drop.list.said, title, {
+    kind: "move_event",
+    event: drop.event.id,
+    from: drop.seen,
+    to: seenTimesOf(ghostEvent(drop.event, drop.to)),
+    scope: scope === "this" ? null : scope,
+  });
+}
+
+/** Events the list asked the calendar to delete again, by row, with their row there. */
+const undoneByDelete = new Map<string, number>();
+
+/** Once a delete of `eventId` has landed, the change `row` of the list is undone. */
+export function deleteUndoes(eventId: string, row: number) {
+  undoneByDelete.set(eventId, row);
+}
+
+function listDeleted(eventId: string) {
+  const row = undoneByDelete.get(eventId);
+  if (row === undefined) return;
+  undoneByDelete.delete(eventId);
+  void listUndone(Promise.resolve(row), true, "");
+}
+
 // --- moving an event (C16a) ---
 
 /** A drop, as the view hands it over: the row as the user saw it, where it was and where it went,
@@ -625,6 +695,8 @@ export interface Drop {
   seen: SeenTimes;
   moveTo: MoveTo;
   zone: string | null;
+  /** For a move the person didn't start here: what the assistant's list is told. */
+  list?: ForTheList;
 }
 
 /** `event` dropped from `from` to `to`, with what the backend is sent worked out now. */
@@ -655,7 +727,7 @@ let nextFlow = 1;
 
 /** Moves the backend offered an Undo for, by its token: the drop (put back at `from` on Undo) and
  *  the Send / Don't send it went with, for the words. Kept while the Undo is offered. */
-const undoable = new Map<string, { drop: Drop; sent: Notify | null }>();
+const undoable = new Map<string, { drop: Drop; sent: Notify | null; listed: Listed | null }>();
 
 /** Editor saves the backend offered an Undo for, by its token: the event's title, for the words
  *  (C16d). Nothing is drawn while one is put back: the read its landing starts redraws the row. */
@@ -886,6 +958,7 @@ function settleMove(
   }
   landMove(drop, outcome);
   const scope = picked?.scope ?? null;
+  const listed = listMove(drop, scope);
   if (scope === "following" || scope === "all") {
     const asAll = picked?.asAll ?? false;
     noteSaved(title, outcome, scope, dayOf(drop.from), false, asAll, undefined, null, id);
@@ -898,7 +971,7 @@ function settleMove(
     return;
   }
   const offer = outcome.undo;
-  undoable.set(offer.undo_token, { drop, sent: notify });
+  undoable.set(offer.undo_token, { drop, sent: notify, listed });
   const notice: WriteNotice = {
     id: nextNotice++,
     ...said,
@@ -1001,6 +1074,8 @@ export async function undoChange(token: string): Promise<void> {
   const title = kept?.drop.event.summary ?? "";
   if (kept && id) {
     if (outcome.outcome === "saved") {
+      // The Undo of a change of the list's, or of its undo.
+      if (kept.listed) void listUndone(kept.listed, !("undoes" in kept.drop.list!), title);
       // Back where it was; another account's copy, which may have caught up with the move, is
       // hidden where the move had put it.
       const moved = ghostEvent(kept.drop.event, kept.drop.to);
@@ -1624,6 +1699,19 @@ export function noteNotKept(title: string) {
   put({ id: nextNotice++, tone: "warn", text: notKeptText(title) });
 }
 
+/** A new event that began with a line in the Focus box is there: write it down in the assistant's list. */
+function listNew(sent: CreateSent, said: string, made: string | undefined) {
+  const { summary, location, time } = sent.draft;
+  const at = draftEvent({ summary, location: location ?? "", time }, sent.calendarId);
+  if (!at) return;
+  void list(said, summary, {
+    kind: "add_event",
+    uid: made ?? null,
+    calendar: sent.calendarId,
+    at: seenTimesOf(at),
+  });
+}
+
 /** The notice up for a held create's token, if one is. */
 const createNotice = (token: string) => state.notices.find((n) => n.create?.token === token);
 
@@ -1651,6 +1739,7 @@ export function noteCreateResult(
     writeLastCreate(sent.calendarId);
     put({ id: noticeId, ...saidOf(sent.calendarId, createdText(title, outcome, where)) });
     if (sent.kept && isKept(sent.kept)) void keepBeside(sent.kept, outcome.made, title);
+    if (sent.said !== undefined) listNew(sent, sent.said, outcome.made);
     return;
   }
   put({

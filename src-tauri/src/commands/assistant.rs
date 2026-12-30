@@ -26,6 +26,7 @@ use super::assistant_focus::before_it;
 use super::assistant_lookup::goes_on_in;
 use super::assistant_orders::last_order;
 use super::assistant_report::{self, standing, Standing};
+use super::mail_writing::is_for_mail;
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 use super::web_search::{has_a_key, web_switches};
@@ -603,6 +604,13 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         let before = before_it(&conn)?.filter(|e| assistant || e.about_pm.is_some());
         if assistant && (orders::plainly_adds(&text) || events::plainly_calendar(&text)) {
             return Ok(flags::FocusRoute::change(&text));
+        }
+        let contacts = match &device {
+            Some(device) => Switches::read(&conn, device)?.contacts,
+            None => false,
+        };
+        if assistant && is_for_mail(&app, &conn, contacts, &text)? {
+            return Ok(flags::FocusRoute::Mail { text });
         }
         // What was asked for last may be a change, and then the line goes on from that.
         let changed = match assistant {
