@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::AppState;
 
 use super::assistant_bundle::require_main_window;
-use super::read_at_source::text_of;
+use super::read_at_source::read_document;
 
 /// Emitted (with `()`) after what is watched, or what was found, changed.
 const WATCH_CHANGED: &str = "watch://changed";
@@ -64,9 +64,9 @@ async fn read(app: &AppHandle, wanted: Vec<Wanted>) -> Result<()> {
     for one in wanted {
         let tried = one.clone();
         on_the_store(app, move |conn| watch::trying(conn, &tried, Utc::now())).await?;
-        let text = text_of(app, one.document, one.stored).await;
+        let read = read_document(app, one.document, one.stored, one.seen.as_deref()).await;
         on_the_store(app, move |conn| {
-            watch::keep_reading(conn, &one, text.map_err(|e| e.to_string()), Utc::now())
+            watch::keep_reading(conn, &one, read.map_err(|e| e.to_string()), Utc::now())
         })
         .await?;
     }

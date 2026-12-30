@@ -47,13 +47,21 @@ fn changed(conn: &Connection, id: i64, to: &str) {
     .unwrap();
 }
 
+/// What a source says: `text`, by its name for it.
+fn said(text: &str, version: Option<&str>) -> Reading {
+    Reading::Text {
+        text: text.into(),
+        version: version.map(Into::into),
+    }
+}
+
 /// One turn of the schedule, in which every document says what `text` gives for it. The documents read.
 fn turn(conn: &mut Connection, now: DateTime<Utc>, text: impl Fn(i64) -> String) -> Vec<i64> {
     follow(conn, now, false).unwrap();
     let wanted = due(conn, now, None, 10).unwrap();
     for one in &wanted {
         trying(conn, one, now).unwrap();
-        keep_reading(conn, one, Ok(text(one.document)), now).unwrap();
+        keep_reading(conn, one, Ok(said(&text(one.document), None)), now).unwrap();
     }
     wanted.iter().map(|w| w.document).collect()
 }
@@ -122,6 +130,43 @@ fn a_failed_read_leaves_what_was_read() {
 }
 
 #[test]
+fn a_document_that_did_not_change_is_not_fetched_again() {
+    let (_d, mut conn) = store();
+    connected(&conn, 1, "List");
+    watch_document(&conn, 1, at(1)).unwrap();
+    follow(&mut conn, at(1), false).unwrap();
+    let ask = |conn: &Connection, hour| due(conn, at(hour), None, 1).unwrap().remove(0);
+    let first = ask(&conn, 1);
+    assert_eq!(first.seen, None, "nothing was read yet");
+    keep_reading(&mut conn, &first, Ok(said(TWO, Some("v1"))), at(1)).unwrap();
+
+    // The sync's own word for it plays no part.
+    changed(&conn, 1, "m2");
+    let again = ask(&conn, 2);
+    assert_eq!(again.seen.as_deref(), Some("v1"));
+    keep_reading(&mut conn, &again, Err("no network".into()), at(2)).unwrap();
+    assert!(!keep_reading(&mut conn, &ask(&conn, 3), Ok(Reading::Same), at(3)).unwrap());
+    let now = only(&conn);
+    assert_eq!((now.entries, now.error), (2, None));
+
+    // A press reads it in any case, and keeps the source's new word.
+    let pressed = due(&conn, at(3), Some(now.id), 1).unwrap().remove(0);
+    assert_eq!(pressed.seen, None);
+    let more = format!("ENTRY 2026-12-30: Three\n\n{TWO}");
+    assert!(keep_reading(&mut conn, &pressed, Ok(said(&more, Some("v2"))), at(3)).unwrap());
+    assert_eq!(ask(&conn, 4).seen.as_deref(), Some("v2"));
+    // One that comes back to PM is read from the beginning.
+    conn.execute("UPDATE documents SET source_id = 'gdrive:me:other'", [])
+        .unwrap();
+    conn.execute("DELETE FROM document_locations", []).unwrap();
+    follow(&mut conn, at(5), false).unwrap();
+    let kept: Option<String> = conn
+        .query_row("SELECT pointer FROM watched_documents", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, None);
+}
+
+#[test]
 fn another_layout_makes_nothing_new() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
@@ -144,7 +189,7 @@ fn stopping_deletes_all_of_it() {
     let id = only(&conn).id;
     stop(&mut conn, id).unwrap();
     // A read that was under way finds nothing to write to.
-    keep_reading(&mut conn, &under_way, Ok(TWO.into()), at(2)).unwrap();
+    keep_reading(&mut conn, &under_way, Ok(said(TWO, None)), at(2)).unwrap();
     for table in ["watches", "watched_documents", "watched_entries"] {
         assert_eq!(count(&conn, table), 0, "{table}");
     }
@@ -217,7 +262,7 @@ fn a_large_folder_is_not_read_from_end_to_end() {
     changed(&conn, 1, "m2");
     let wanted = due(&conn, at(1), None, 500).unwrap();
     let one = wanted.iter().find(|w| w.document == 1).expect("it changed");
-    keep_reading(&mut conn, one, Ok(TWO.into()), at(1)).unwrap();
+    keep_reading(&mut conn, one, Ok(said(TWO, None)), at(1)).unwrap();
     assert_eq!((only(&conn).entries, only(&conn).fresh), (2, 0));
 }
 

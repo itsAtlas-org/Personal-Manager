@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use super::connectors::live_text_of;
+use super::connectors::read_if_changed;
 use super::reader::stored_body;
+use crate::assistant::source::Reading;
 use crate::assistant::Switches;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
@@ -19,17 +20,26 @@ use crate::AppState;
 /// The longest one document may take. The plan and the briefing wait for this.
 const LONGEST: Duration = Duration::from_secs(60);
 
-/// The text of a document as it is now: PM's own copy where it has one, else read at its source. Holds
-/// nothing while it waits for the network.
-pub(super) async fn text_of(app: &AppHandle, document: i64, stored: bool) -> Result<String> {
+/// A document as it is now: PM's own copy where it has one, else read at its source, unless that still has
+/// the version `seen`. Holds nothing while it waits for the network.
+pub(super) async fn read_document(
+    app: &AppHandle,
+    document: i64,
+    stored: bool,
+    seen: Option<&str>,
+) -> Result<Reading> {
     if stored {
         let app = app.clone();
-        return spawn_blocking_result("the document", move || {
+        let text = spawn_blocking_result("the document", move || {
             stored_body(&app.state::<AppState>(), document)
         })
-        .await;
+        .await?;
+        return Ok(Reading::Text {
+            text,
+            version: None,
+        });
     }
-    tokio::time::timeout(LONGEST, live_text_of(app, document))
+    tokio::time::timeout(LONGEST, read_if_changed(app, document, seen))
         .await
         .unwrap_or_else(|_| Err(Error::Other("The source took too long to answer.".into())))
 }

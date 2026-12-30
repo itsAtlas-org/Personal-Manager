@@ -126,7 +126,7 @@ function Standing({ watch }: { watch: Watch }) {
       {watch.read_at && (
         <>
           {" "}
-          · Read <span className="font-num">{formatDateTime(watch.read_at)}</span>
+          · Checked <span className="font-num">{formatDateTime(watch.read_at)}</span>
         </>
       )}
     </p>

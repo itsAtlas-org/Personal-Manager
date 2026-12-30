@@ -22,7 +22,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow};
 use serde::Serialize;
 
 use super::entries::{self, plain, Entry, Known, Layout};
-use super::source::{self, waited};
+use super::source::{self, waited, Reading};
 use crate::error::{Error, Result};
 
 const DOCUMENT: &str = "document";
@@ -268,15 +268,21 @@ pub struct Wanted {
     pub document: i64,
     /// PM has its text itself.
     pub stored: bool,
+    /// The version read last, of one that is asked about at its source: its text isn't fetched while the
+    /// source still has that one.
+    pub seen: Option<String>,
+    /// It is asked about at its source, so what was read is known by the source's word for it.
+    at_source: bool,
     watched: i64,
     key: String,
     title: String,
     pointer: String,
 }
 
-/// What to read now, the one tried longest ago first. A document that was chosen itself is read at its source
-/// once an hour; one in a folder, and one PM has the text of, once PM knows that it changed. `of`: only what
-/// belongs to this one, and without waiting.
+/// What to read now, the one tried longest ago first. A document that was chosen itself is asked about at its
+/// source once an hour, and read when it changed; one in a folder, and one PM has the text of, is read once PM
+/// knows that it changed. `of`: only what belongs to this one, without waiting, and a chosen document in any
+/// case.
 pub fn due(
     conn: &Connection,
     now: DateTime<Utc>,
@@ -311,6 +317,8 @@ pub fn due(
             wanted.push(Wanted {
                 document: row.id,
                 stored: row.stored,
+                seen: pointer.filter(|_| at_source && of.is_none()),
+                at_source,
                 watched,
                 key,
                 title: row.title,
@@ -335,7 +343,7 @@ pub fn trying(conn: &Connection, of: &Wanted, now: DateTime<Utc>) -> Result<()> 
 pub fn keep_reading(
     conn: &mut Connection,
     of: &Wanted,
-    read: std::result::Result<String, String>,
+    read: std::result::Result<Reading, String>,
     now: DateTime<Utc>,
 ) -> Result<bool> {
     let tx = conn.transaction()?;
@@ -350,8 +358,16 @@ pub fn keep_reading(
     let Some((was_read, layout, came_later)) = before else {
         return Ok(false);
     };
-    let text = match read {
-        Ok(text) => text,
+    let (text, version) = match read {
+        Ok(Reading::Text { text, version }) => (text, version),
+        Ok(Reading::Same) => {
+            tx.execute(
+                "UPDATE watched_documents SET read_at = ?2, error = NULL WHERE id = ?1",
+                params![of.watched, stamp(now)],
+            )?;
+            tx.commit()?;
+            return Ok(false);
+        }
         Err(why) => {
             tx.execute(
                 "UPDATE watched_documents SET error = ?2 WHERE id = ?1",
@@ -360,6 +376,12 @@ pub fn keep_reading(
             tx.commit()?;
             return Ok(false);
         }
+    };
+    // A source with no word for it is read each time.
+    let pointer = if of.at_source {
+        version
+    } else {
+        Some(of.pointer.clone())
     };
     let (now_layout, found) = entries::read(&text, source::is_google(&of.key));
     let same_layout = layout.as_deref() == Some(now_layout.as_str());
@@ -408,7 +430,7 @@ pub fn keep_reading(
             of.watched,
             plain(&of.title, NAME_CHARS),
             now_layout.as_str(),
-            of.pointer,
+            pointer,
             stamp(now)
         ],
     )?;

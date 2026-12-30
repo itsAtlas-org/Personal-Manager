@@ -40,7 +40,7 @@ pub mod orders;
 pub mod pick;
 pub mod question;
 pub mod report;
-mod source;
+pub mod source;
 pub mod watch;
 pub mod work_log;
 
