@@ -521,14 +521,15 @@ fn what_the_computer_plays_goes_into_the_recording() {
     let room = Room::new(Pm::new());
     let (play, computer) = SystemSound::scripted();
     let mic = room.begin_with(room.kept(true, false), Some(|| computer));
-    // As long as the user's own microphone gives nothing they are told, whatever the others say.
+    // As long as the user's own microphone gives nothing they are told, though words come from the others.
     let speak = |loud: i16, tenths: usize| {
         for _ in 0..tenths {
             mic.send(Sound::Piece(vec![loud; SECOND / 10])).unwrap();
         }
     };
     speak(0, 25);
-    let view = room.until(|v| v.seconds == 2.5 && v.why.is_some());
+    let view = room.until(|v| v.seconds == 2.5 && v.behind == 0.0);
+    assert!(!view.words.is_empty());
     assert!(view
         .why
         .unwrap()
