@@ -2149,7 +2149,8 @@ export interface CalendarOverview {
    *  `mirror_start` shows everything there is. While false, the view says older events are still
    *  on their way. */
   history_ready: boolean;
-  /** Whether PM may edit each Google account's calendars, keyed by account id (`gcal:<email>`). */
+  /** Whether PM may edit each Google and Outlook account's calendars, keyed by account id
+   *  (`gcal:<email>`, `outlook:<email>`). */
   editing: Record<string, EditingStatus>;
   /** Google's default length for a new event, in minutes, keyed by account id like `editing`. An
    *  account missing here has none stored yet: a new event then lasts an hour. */
@@ -2179,9 +2180,9 @@ export type AccessAsk =
   | { outcome: "no_mail_app"; owner: string }
   | { outcome: "no_owner" };
 
-/** Calendar editing for one Google account (`calendar_editing::EditingStatus`). `paused` is the
- *  user's own "Turn off editing" in PM (Google still allows it); `needs_consent` means editing was
- *  turned on but the account's sign-in no longer carries Google's permission to change events. */
+/** Calendar editing for one Google or Outlook account (`calendar_editing::EditingStatus`). `paused` is
+ *  the user's own "Turn off editing" in PM (the service still allows it); `needs_consent` means editing was
+ *  turned on but the account's sign-in no longer carries the permission to change events. */
 export type EditingStatus = "off" | "on" | "paused" | "needs_consent";
 
 /** A subscribed iCal feed, without its secret URL (for display). `provider` tags it for grouping. */
@@ -3067,7 +3068,11 @@ export type ReadOnlyReason =
   | "reminders_unreadable"
   /** The event's video call is another service's, or a kind PM doesn't make: shown and kept
    *  (C18). */
-  | "other_call";
+  | "other_call"
+  /** What only Google Calendar has: a colour of its own, a Meet call, moving to another calendar. */
+  | "not_on_outlook"
+  /** An Outlook meeting's joining details live in its description, which PM leaves alone. */
+  | "meeting_text";
 
 export type ShowAs = "busy" | "free";
 

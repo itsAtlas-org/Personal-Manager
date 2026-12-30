@@ -2125,8 +2125,19 @@ mod tests {
         );
         let calendars = include_str!("commands/calendars.rs");
         assert!(calendars.contains("microsoft::save_consented_token("));
-        assert!(!calendars.contains("microsoft::save_token("));
-        // OneDrive takes the lock itself, to make the save and the account's row one step.
+        // Turning on editing takes the lock itself, to make the save and the choice one step.
+        in_order(
+            body(calendars, "pub async fn enable_outlook_editing("),
+            &[
+                "let _refresh = crate::oauth_loopback::refresh_lock(",
+                "let conn = state.conn()?;",
+                "store_unchanged(",
+                "microsoft::save_token(",
+                "outlook_editing::set_choice(",
+            ],
+        );
+        assert_eq!(calendars.matches("microsoft::save_token(").count(), 1);
+        // OneDrive too, for the save and the account's row.
         let connectors = include_str!("commands/connectors.rs");
         in_order(
             body(connectors, "pub async fn connect_onedrive("),

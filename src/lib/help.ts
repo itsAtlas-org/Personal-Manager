@@ -58,7 +58,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-calendar": {
     title: "Calendar",
-    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
+    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google or Outlook account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google or Outlook. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
   "nav-mail": {
     title: "Mail",
@@ -743,7 +743,7 @@ export const HELP: Record<string, HelpEntry> = {
   // 1,000 characters (help.test.ts).
   "calendar-view": {
     title: "Your calendar",
-    body: "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for a Google account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
+    body: "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for a Google or Outlook account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
   },
   "calendar-day-list": {
     title: "Everything on a day",
@@ -751,7 +751,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← or k/p back, → or j/n forward, t today; ↑ and ↓ too in Month and Year). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no Google account), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← or k/p back, → or j/n forward, t today; ↑ and ↓ too in Month and Year). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -768,34 +768,34 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. Project links it to a project, only in PM. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and Google tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. Project links it to a project, only in PM. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
     title: "Edit an event",
-    body: "A greyed field says why. Save sends only what you changed and never overwrites something changed in Google meanwhile. PM asks before Google emails guests. You can format the description with its buttons (hover them). Calendar moves the event to another you own; Duplicate makes a copy to change. Switching between all-day and timed resets its own notifications. After a save of one event or one occurrence, Undo (Ctrl+Z, ⌘Z on a Mac) works for a few seconds, unless you changed guests, what they may do, or how it repeats. On an invitation you can change your reply and your own settings; the rest is the organiser's unless they let guests change it.",
+    body: "A greyed field says why. Save sends only what you changed and never overwrites something changed in Google or Outlook meanwhile. PM asks before guests are emailed; Outlook always emails them. You can format the description with its buttons (hover them). Calendar moves the event to another you own; Duplicate makes a copy to change. Switching between all-day and timed resets its own notifications. After a save of one event or one occurrence, Undo (Ctrl+Z, ⌘Z on a Mac) works for a few seconds, unless you changed guests, what they may do, or how it repeats. On an invitation you can change your reply and your own settings; the rest is the organiser's unless they let guests change it.",
   },
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google or Outlook, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
   "calendar-new-task": {
     title: "New task",
-    body: "Adds a task to PM; it never goes to Google. New task is the add button in Agenda, or with no Google account, and behind its arrow elsewhere. In the quick box, switch to Task: it takes the day you picked, not a time. It shows on that day, or on today once that's passed, until done, unless Tasks is hidden in your calendar list. More options opens the task editor, where you can add a project or deadline.",
+    body: "Adds a task to PM; it never goes to a calendar account. New task is the add button in Agenda, or with no account PM can edit, and behind its arrow elsewhere. In the quick box, switch to Task: it takes the day you picked, not a time. It shows on that day, or on today once that's passed, until done, unless Tasks is hidden in your calendar list. More options opens the task editor, where you can add a project or deadline.",
   },
   // A change to a repeating event and its delete both ask here.
   "calendar-choices": {
     title: "Which occurrences",
-    body: "Change a repeating event for this event only, this and the following events, or all of them; a delete offers the same choices. Changing this and the following events makes them a new repeating event in Google, and PM asks whether to move a linked milestone too. A choice that isn't possible says why. PM asks before emailing guests. A delete can be undone for a few seconds (Ctrl+Z, ⌘Z on a Mac).",
+    body: "Change a repeating event for this event only, this and the following events, or all of them; a delete offers the same choices. Changing this and the following events makes them a new repeating event in Google, and PM asks whether to move a linked milestone too. A choice that isn't possible says why. In Outlook, this and the following events isn't possible yet. PM asks before emailing guests. A delete can be undone for a few seconds (Ctrl+Z, ⌘Z on a Mac).",
   },
   // The delete of an event that doesn't repeat (a repeating one asks `calendar-choices`), and Remove
   // on an invitation, repeating or not.
   "calendar-delete": {
     title: "Delete an event",
-    body: "Deletes the event from its calendar in Google, asking first whether to email any guests. Undo works for a few seconds (Ctrl+Z, ⌘Z on a Mac); if you quit PM in that time, nothing is deleted. Deleting a birthday here doesn't change Google Contacts or your Google Account. On an invitation it says Remove: that takes it off your calendar (a repeating one, all of it), and Google tells the organiser you declined.",
+    body: "Deletes the event from its calendar in Google or Outlook, asking first whether to email any guests. Undo works for a few seconds (Ctrl+Z, ⌘Z on a Mac); if you quit PM in that time, nothing is deleted. Deleting a birthday here doesn't change Google Contacts or your Google Account. On an invitation it says Remove: that takes it off your calendar (a repeating one, all of it), and the organiser is told you declined.",
   },
   "calendar-filter": {
     title: "Which calendars show",
@@ -811,7 +811,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-description-format": {
     title: "Format the description",
-    body: "Buttons for bold, italic, underline, bulleted and numbered lists, a link, and remove formatting: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+K and Ctrl+\\ (⌘ instead of Ctrl on a Mac). Pasted or dropped text comes in as words only. Ctrl+click (⌘-click on a Mac) opens a link. If a description has formatting PM can't edit, such as a table, you can replace it with plain text. Nothing changes in Google Calendar until you save.",
+    body: "Buttons for bold, italic, underline, bulleted and numbered lists, a link, and remove formatting: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+K and Ctrl+\\ (⌘ instead of Ctrl on a Mac). Pasted or dropped text comes in as words only. Ctrl+click (⌘-click on a Mac) opens a link. If a description has formatting PM can't edit, such as a table, you can replace it with plain text. Nothing changes in your calendar until you save.",
   },
 
   // Settings
@@ -1036,9 +1036,13 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Calendar editing",
     body: "Lets PM create, change, move and delete events on this Google account that you're allowed to edit, reply to invitations, and more. Google asks for permission: tick both boxes, seeing calendars and changing events. 'Turn off editing' stops PM using it at once. Google keeps the permission until you disconnect the account here (or, if Drive or backups still use it, remove PM at myaccount.google.com/permissions). Reconnecting the account turns editing off.",
   },
+  "settings-calendar-editing-microsoft": {
+    title: "Calendar editing",
+    body: "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars. Outlook always emails an event's guests about a change, so PM says who before you save. PM can't change calendars shared with you. 'Turn off editing' stops PM using it at once. Reconnecting the account turns editing off.",
+  },
   "settings-calendar-microsoft": {
     title: "Outlook Calendar",
-    body: "Sign in to Microsoft with your own app registration, the same one OneDrive uses, then pick which calendars PM shows, answers questions from and uses for 'Due soon'. PM can't change them. Tokens stay in your keychain.",
+    body: "Sign in to Microsoft with your own app registration, the same one OneDrive uses, then pick which calendars PM shows, answers questions from and uses for 'Due soon'. PM only reads them unless you turn on editing for an account. Tokens stay in your keychain.",
   },
   "settings-drive": {
     title: "Google Drive",

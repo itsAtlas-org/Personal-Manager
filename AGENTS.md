@@ -255,8 +255,11 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
-    `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
-    model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
+    `calendar_write/` + `commands/calendar_edit.rs` (Google and Outlook event writes, fenced off from
+    every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
+    and `calendar_write/outlook/` translates Outlook events to it and changes back);
+    `outlook_editing.rs` (each Outlook account's editing choice); `windows_zones.rs` (Windows' names
+    for time zones, as Outlook gives them); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST

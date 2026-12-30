@@ -168,6 +168,7 @@ mod openai_compat;
 mod openai_direct;
 mod openrouter;
 mod outlook_calendar;
+mod outlook_editing;
 mod pathguard;
 mod paths;
 mod people;
@@ -237,6 +238,7 @@ mod vault;
 mod versions;
 mod web_decide;
 mod websearch;
+mod windows_zones;
 mod wipe;
 mod wire_mark;
 
@@ -2962,6 +2964,8 @@ pub fn run() {
             commands::dev_series_report,
             commands::connect_outlook_calendar,
             commands::disconnect_outlook_calendar,
+            commands::enable_outlook_editing,
+            commands::set_outlook_editing_paused,
             commands::list_ics_feeds,
             commands::list_duplicate_feeds,
             commands::add_ics_feed,

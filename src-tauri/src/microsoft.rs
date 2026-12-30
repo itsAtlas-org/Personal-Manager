@@ -13,9 +13,11 @@
 //!    BOTH personal Microsoft accounts and work/school accounts work, and asks for `offline_access`
 //!    (rather than Google's `access_type=offline`) to get a refresh token.
 //!
-//! Scopes are **read-only** (`Files.Read`, `Calendars.Read`, `Contacts.Read`, `Mail.Read`); PM never writes
-//! to OneDrive (spec non-goal #4). Each service signs in for itself and keeps its own token, so allowing one
-//! never allows another.
+//! Every connect asks for **read-only** scopes (`Files.Read`, `Calendars.Read`, `Contacts.Read`,
+//! `Mail.Read`); PM never writes to OneDrive (spec non-goal #4). Each service signs in for itself and keeps
+//! its own token, so allowing one never allows another. The one write scope, [`CALENDAR_EDIT_SCOPE`], is
+//! asked for only when the user turns on editing for an Outlook calendar account, and [`calendar_request`]
+//! is the one function that can send Graph anything but a GET (INVARIANTS.md I-22).
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -46,8 +48,13 @@ const GRAPH_HOSTS: &[&str] = &["graph.microsoft.com"];
 pub const ONEDRIVE_SCOPE: &str = "Files.Read offline_access User.Read";
 /// Read-only Outlook/Microsoft 365 calendar scope (card 6A) + `offline_access` (refresh token) +
 /// `User.Read` (to learn which account the token grants, via `/me`). `Calendars.Read` reads events
-/// from every calendar the account owns or is shared on; PM never writes (spec non-goal #4).
+/// from every calendar the account owns or is shared on. A connect asks for nothing more.
 pub const CALENDAR_SCOPE: &str = "Calendars.Read offline_access User.Read";
+/// What "Turn on editing" asks for instead of [`CALENDAR_SCOPE`]: `Calendars.ReadWrite` reads and
+/// changes the account's own calendars. Asked for only then, per account.
+pub const CALENDAR_EDIT_SCOPE: &str = "Calendars.ReadWrite offline_access User.Read";
+/// The write permission's own name, as a token's granted scopes list it.
+pub const CALENDAR_WRITE_PERMISSION: &str = "Calendars.ReadWrite";
 /// Reading mail, for the Mail tab, and nothing that changes, sends or deletes one, + `offline_access`
 /// (refresh token) + `User.Read` (which account the token grants).
 pub const MAIL_SCOPE: &str = "Mail.Read offline_access User.Read";
@@ -67,6 +74,27 @@ pub struct Token {
     pub expiry: i64,
     #[serde(default)]
     pub scope: Option<String>,
+}
+
+/// Whether a token's granted scopes hold `permission` (`Calendars.ReadWrite`). Microsoft writes a
+/// granted permission bare or with Graph's address in front, and doesn't promise its casing. Compared
+/// whole, so `Calendars.ReadWrite.Shared` is never `Calendars.ReadWrite`.
+pub fn scope_grants(scopes: &str, permission: &str) -> bool {
+    scopes.split_ascii_whitespace().any(|s| {
+        let bare = s
+            .rsplit_once("://")
+            .and_then(|(_, rest)| rest.split_once('/'))
+            .map_or(s, |(_, name)| name);
+        bare.eq_ignore_ascii_case(permission)
+    })
+}
+
+/// The scopes the token saved under `token_key` was granted, or `None` when there is no token.
+pub fn token_scope(token_key: &str) -> Result<Option<String>> {
+    if secrets::get_microsoft_token_for(token_key)?.is_none() {
+        return Ok(None);
+    }
+    Ok(load_token(token_key)?.scope)
 }
 
 /// True once the user has pasted a Microsoft client id (the public client — no secret).
@@ -362,6 +390,63 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
     Ok(resp)
 }
 
+/// Send one request of a calendar edit, built by `build`: the Graph counterpart of
+/// `google::authorized_send_with`, with its promise about errors. Every error but an [`Error::Http`]
+/// comes from getting or renewing the token, before the request was built or after Graph answered it
+/// 401 or 429, so none of them went with a request Graph applied.
+///
+/// The one function here that can send anything but a GET. Only the calendar write commands may name
+/// it (`scripts/check-calendar-write-fence.mjs`, I-22). `url` is what `build` will ask for: an address
+/// that isn't Graph's own is refused rather than sent without the sign-in, since `url` may be a page
+/// link out of an answer.
+pub(crate) async fn calendar_request<F>(
+    client: &reqwest::Client,
+    token_key: &str,
+    policy: crate::google::SendPolicy,
+    url: &str,
+    build: F,
+) -> Result<reqwest::Response>
+where
+    F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+{
+    if !is_graph_url(url) {
+        return Err(Error::Other(
+            "Outlook sent PM to an address that isn't Microsoft's, so PM stopped.".into(),
+        ));
+    }
+    let client_id = client_id()?;
+    let mut token = load_token(token_key)?;
+    if token.expiry <= oauth_loopback::now_unix() + 60 {
+        token = do_refresh(&client_id, token_key, false).await?;
+    }
+    let mut resp = build(client, token.access_token.expose()).send().await?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        token = do_refresh(&client_id, token_key, true).await?;
+        resp = build(client, token.access_token.expose()).send().await?;
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(Error::Reauth(
+                "Your Microsoft session has expired — reconnect the account in Settings → \
+                 Connectors."
+                    .into(),
+            ));
+        }
+    }
+    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let asked = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(2);
+        let Some(wait) = policy.wait_for(asked) else {
+            return Ok(resp);
+        };
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        resp = build(client, token.access_token.expose()).send().await?;
+    }
+    Ok(resp)
+}
+
 /// The scopes recorded with the sign-in under `token_key`, with no network. The outer `None` is no
 /// sign-in, or one PM can't read.
 pub fn stored_scope(token_key: &str) -> Option<Option<String>> {
@@ -461,6 +546,11 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
     if token.refresh_token.is_none() {
         token.refresh_token = Some(refresh);
     }
+    // What was granted stands when Microsoft's answer doesn't repeat it: the scope says whether
+    // editing is on (`calendar_editing`), and a refresh never takes a permission away.
+    if token.scope.is_none() {
+        token.scope = current.scope;
+    }
     if !replace_token(token_key, &token)? {
         // Disconnected while Microsoft was answering: the sign-in stays gone.
         return Err(not_connected());
@@ -500,6 +590,7 @@ fn not_connected() -> Error {
     Error::Reauth("Not connected to Microsoft. Connect in Settings.".into())
 }
 
+/// The stored token. No token, or one PM can't read, is a sign-in to redo ([`Error::Reauth`]).
 fn load_token(token_key: &str) -> Result<Token> {
     let raw = secrets::get_microsoft_token_for(token_key)?.ok_or_else(not_connected)?;
     serde_json::from_str(raw.expose())
@@ -595,6 +686,46 @@ mod tests {
         assert!(url.contains("state=state-abc"));
         // Public client — a secret must never appear in the authorize URL.
         assert!(!url.contains("client_secret"));
+    }
+
+    /// A refused refresh reads as before, and is `Reauth` only when signing in again is the way out.
+    #[test]
+    fn a_refused_refresh_asks_for_a_new_sign_in_only_when_that_helps() {
+        use reqwest::StatusCode;
+        let bad = refresh_failure(StatusCode::BAD_REQUEST, "invalid_grant");
+        assert!(matches!(bad, Error::Reauth(_)));
+        assert_eq!(
+            bad.to_string(),
+            "Microsoft sign-in failed (400 Bad Request): invalid_grant"
+        );
+        assert!(matches!(
+            refresh_failure(StatusCode::UNAUTHORIZED, ""),
+            Error::Reauth(_)
+        ));
+        assert!(matches!(
+            refresh_failure(StatusCode::SERVICE_UNAVAILABLE, "try later"),
+            Error::Other(_)
+        ));
+        assert!(matches!(not_connected(), Error::Reauth(_)));
+    }
+
+    /// Connecting never asks for the write permission, and a token holding only the read one, or a
+    /// longer name that starts the same, never counts as able to write.
+    #[test]
+    fn only_the_whole_write_permission_counts() {
+        let holds = |scopes: &str| scope_grants(scopes, CALENDAR_WRITE_PERMISSION);
+        assert!(!holds(CALENDAR_SCOPE));
+        assert!(!holds(ONEDRIVE_SCOPE));
+        assert!(holds(CALENDAR_EDIT_SCOPE));
+        assert!(holds("User.Read calendars.readwrite"));
+        assert!(holds(
+            "https://graph.microsoft.com/Calendars.ReadWrite openid"
+        ));
+        assert!(!holds("Calendars.ReadWrite.Shared"));
+        assert!(!holds(
+            "https://graph.microsoft.com/Calendars.ReadWrite.Shared"
+        ));
+        assert!(!holds(""));
     }
 
     #[test]
