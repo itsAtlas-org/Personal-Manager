@@ -11,6 +11,7 @@
 
 import { useMemo } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import {
   clampSpanToRange,
   dayDiff,
@@ -166,7 +167,7 @@ export function AllDayBand({
         data-days={drag ? days.map(dayKey).join(",") : undefined}
       >
         {placed.map((b) => {
-          const color = colorOf(b.ev.calendar_id);
+          const color = colorOf(drawnSource(b.ev));
           const own = eventColour(b.ev.color_id);
           const leftPct = (b.startDay / ndays) * 100;
           const widthPct = ((b.endDay - b.startDay + 1) / ndays) * 100;
@@ -210,8 +211,8 @@ export function AllDayBand({
                 borderTopRightRadius: b.continuesRight ? 0 : "var(--radius-sm)",
                 borderBottomRightRadius: b.continuesRight ? 0 : "var(--radius-sm)",
               }}
-              title={b.ev.summary}
-              aria-label={declinedName(spokenName(ghost, b.ev.summary), isDeclined(b.ev))}
+              title={drawnTitle(b.ev)}
+              aria-label={declinedName(spokenName(ghost, drawnTitle(b.ev)), isDeclined(b.ev))}
               data-piece-of={b.ev.id}
               role={clickable ? "button" : undefined}
               tabIndex={clickable ? 0 : undefined}
@@ -236,7 +237,7 @@ export function AllDayBand({
                 style={inkOn(own)}
               >
                 {b.continuesLeft ? "‹ " : ""}
-                {b.ev.summary}
+                {drawnTitle(b.ev)}
               </span>
               {/* The ends that may be dragged, at the event's true ends only (one cut at the
                   window's edge continues): a press on one takes that end. */}
@@ -262,7 +263,7 @@ export function AllDayBand({
         {dropGhost && ghostSpan && (
           <DragGhost
             ghost={dropGhost}
-            color={colorOf(dropGhost.event.calendar_id)}
+            color={colorOf(drawnSource(dropGhost.event))}
             band
             box={{
               top: 0,

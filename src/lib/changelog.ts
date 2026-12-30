@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.337.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A calendar event that belongs to Finances now looks like it: it shows what it costs, the name Finances and its colour, and its details open Finances. It stays your own event.",
+      "Turn a repeating event into a subscription: press it, or right-click it, and choose Add to Finances. Finances opens with it and asks only what it costs.",
+    ],
+  },
+  {
     version: "3.336.0-alpha",
     date: "2026-12-30",
     highlights: [

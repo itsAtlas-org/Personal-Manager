@@ -7,17 +7,12 @@
 // The button is there only where it works: a mod whose row says it `showsPlaces` (it runs, may know where
 // people are, has a tab and knows the event `map.showPlace`). No such mod, no button and no hint of one.
 //
-// An event reaches only a frame that is there to hear it, and pressing the button is what opens the tab. So
-// the press is held here, the newest one alone, until the mod's frame has asked for its port (ModFrame), and
-// goes with it then. It is dropped as soon as it could mean something else: the tab was left, the mod was
-// paused, removed or may no longer know where people are, PM locked, or the vault closed or changed (every
-// row is forgotten then, ModRowsProvider). It is kept in memory and nowhere else, and it is three keys of
-// PM's own: no name, no address and no position.
+// The press waits for the map's frame as heldPress.ts says. It is three keys of PM's own: no name, no address
+// and no position.
 
-import { useCallback, useState } from "react";
-
-import type { View } from "./nav";
+import { useHeldPress, type HeldPress } from "./heldPress";
 import { useModRows } from "./modRows";
+import type { View } from "./nav";
 
 /** One of somebody's places, by the keys `people.places` gives it. */
 export interface PlaceKeys {
@@ -40,7 +35,7 @@ export interface ShowPlace {
   /** The press that waits for its frame. */
   held: HeldPlace | null;
   /** The frame was handed `press`. */
-  taken: (press: HeldPlace) => void;
+  taken: (press: HeldPress) => void;
 }
 
 export function useShowPlace({
@@ -54,21 +49,10 @@ export function useShowPlace({
   onOpen: (view: View) => void;
 }): ShowPlace {
   const { rows } = useModRows();
-  const [held, setHeld] = useState<HeldPlace | null>(null);
   const maps = open ? rows.filter((row) => row.showsPlaces).map((row) => row.id) : [];
   const [mapId] = maps;
-
-  // Dropped before anything of this render reaches a frame.
-  if (held !== null && !(view === `mod:${held.modId}` && maps.includes(held.modId))) setHeld(null);
-
-  const show = (place: PlaceKeys) => {
-    if (mapId === undefined) return;
-    setHeld({ modId: mapId, place });
-    onOpen(`mod:${mapId}`);
-  };
-  const taken = useCallback(
-    (press: HeldPlace) => setHeld((now) => (now === press ? null : now)),
-    [],
-  );
-  return { show: mapId === undefined ? undefined : show, held, taken };
+  const { held, press, taken } = useHeldPress<HeldPlace>(view, maps, onOpen);
+  const show =
+    mapId === undefined ? undefined : (place: PlaceKeys) => press({ modId: mapId, place });
+  return { show, held, taken };
 }

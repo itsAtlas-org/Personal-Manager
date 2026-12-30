@@ -2567,6 +2567,46 @@ describe("CalendarView: tasks", () => {
     expect(onOpenMod).toHaveBeenCalledWith("mod:acme.habits");
   });
 
+  it("an event that is in a mod's list is drawn as the mod's, and its details open the mod", async () => {
+    rows = [{ ...standup, uid: "film@google.com", recurring: true, summary: "Film box renews" }];
+    ipc.calendarOverlays.mockResolvedValue([
+      {
+        source: "mod:atlas.finances",
+        label: "Finances",
+        tab: "Finances",
+        entries: [
+          { id: "a1:" + today, date: today, label: "Film box: 9.99", twin: standup.calendar_id },
+        ],
+        events: [{ uid: "film@google.com", key: "a1", title: "Film box" }],
+      },
+    ]);
+    const onOpenMod = vi.fn();
+    const todayCol = await mountForPinboard(onOpenMod);
+    // Once: the event stands for the entry.
+    const drawn = await within(todayCol).findAllByText("Film box: 9.99 · Finances");
+    expect(drawn).toHaveLength(1);
+    fireEvent.click(drawn[0]);
+    // Its details are still those of the person's own event.
+    const details = await screen.findByRole("dialog", { name: "Film box renews" });
+    expect(within(details).getByText("Film box: 9.99")).toBeTruthy();
+    fireEvent.click(within(details).getByRole("button", { name: "Open in Finances" }));
+    expect(onOpenMod).toHaveBeenCalledWith("mod:atlas.finances");
+  });
+
+  it("a repeating event that is in no mod's list can be added to one, from its details", async () => {
+    rows = [{ ...standup, recurring: true }];
+    const add = vi.fn();
+    const View = (await import("./CalendarView")).CalendarView;
+    localStorage.removeItem("pm.calendar.agendaMode");
+    render(<View addToMod={{ mods: [{ id: "atlas.finances", name: "Finances" }], add }} />);
+    const todayCol = await screen.findByRole("region", { name: "Today" });
+    fireEvent.click(await within(todayCol).findByRole("button", { name: /Standup/ }));
+    const details = await screen.findByRole("dialog", { name: "Standup" });
+    fireEvent.click(within(details).getByRole("button", { name: "Add to Finances" }));
+    expect(add.mock.calls).toEqual([["atlas.finances", rows[0]]]);
+    expect(screen.queryByRole("dialog", { name: "Standup" })).toBeNull();
+  });
+
   it("the pop-out's list has a row for each mod, and a tick hides that mod's entries alone", async () => {
     ipc.calendarOverlays.mockResolvedValue([...pinboard, habits, bins]);
     const View = (await import("./CalendarView")).CalendarView;
