@@ -11,6 +11,7 @@ import { SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 function by(model: VoiceTidiedBy | null | undefined): string {
   if (model === undefined) return "Your Background model does it once you stop speaking.";
   if (model === null) return "Needs a Background model, in Settings under AI & Models.";
+  if (model.model === null) return "Your Background model can’t be asked right now.";
   return model.sentTo
     ? `${model.model} does it once you stop speaking. Your words go to ${model.sentTo} for that.`
     : `${model.model} does it on this computer once you stop speaking.`;

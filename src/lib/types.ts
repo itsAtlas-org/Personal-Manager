@@ -414,7 +414,8 @@ export interface VoiceStatus {
 
 /** The model that tidies up what was said (Rust `commands::voice::TidiedBy`). */
 export interface VoiceTidiedBy {
-  model: string;
+  /** Null when one is chosen and can't be asked right now. */
+  model: string | null;
   /** Who reads the words for that, or null when they stay on this computer. */
   sentTo: string | null;
 }

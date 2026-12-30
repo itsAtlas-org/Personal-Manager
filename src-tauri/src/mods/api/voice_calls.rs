@@ -10,9 +10,10 @@
 //!
 //! **Only the person begins it.** PM's page starts it for a frame only while the press or key that asked for
 //! it is fresh ([`PageAction::VoiceStart`] in `ModFrame.tsx`), and only while the Voice mod runs, PM isn't
-//! locked and no meeting is recorded (`commands::voice`). It ends by itself after a minute without a word, and
-//! with the frame it is for: every event asks [`emit_with`]'s questions again, and one that nobody may hear
-//! closes the microphone.
+//! locked and no meeting is recorded (`commands::voice`). It ends when they press something in PM around the
+//! frame, by itself after a minute without a word, and with the frame it is for: every event asks
+//! [`emit_with`]'s questions again, and one that nobody may hear closes the microphone. Words that were still
+//! being worked out when the person left the tab go to PM's own page then, and never to another frame.
 //!
 //! First party only for now, like the map: `voice.words` is `Never` for every other tier.
 
@@ -65,14 +66,18 @@ struct StopArgs {
     /// Forget what hasn't come yet.
     #[serde(default)]
     drop: bool,
+    /// The words are all there, and the page shows who tidies them up: go on.
+    #[serde(default)]
+    tidy: bool,
 }
 
-/// `voice.stop({id, drop?})` → `null`. The last words still come, unless they are to be dropped.
+/// `voice.stop({id, drop?, tidy?})` → `null`. The last words still come, unless they are to be dropped. PM has
+/// them tidied up only for a page that says `tidy` once it was told who does that.
 pub(super) fn stop(args: &Value) -> Result<Reply, ModError> {
-    let StopArgs { id, drop } = parse_object(args)?;
+    let StopArgs { id, drop, tidy } = parse_object(args)?;
     Ok(Reply::Page {
         action: PageAction::VoiceStop,
-        args: json!({ "id": id, "drop": drop }),
+        args: json!({ "id": id, "drop": drop, "tidy": tidy }),
     })
 }
 

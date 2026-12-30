@@ -197,6 +197,44 @@ describe("Writer: words into a box", () => {
     expect(w.asSpoken).toBe("um one two");
   });
 
+  it("leaves the user where they are in the box when it puts back what was said", () => {
+    const el = area();
+    const w = new Writer(el);
+    w.take(["um one two"], "");
+    w.tidy("One two.");
+    el.setRangeText(" and then", el.value.length, el.value.length, "end");
+    el.setSelectionRange(el.value.length - 4, el.value.length);
+    expect(w.untidy()).toBe(true);
+    expect(el.value).toBe("um one two and then");
+    expect(el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)).toBe("then");
+  });
+
+  it("puts in nothing that the box would cut off", () => {
+    const el = area();
+    el.maxLength = 12;
+    const w = new Writer(el);
+    w.take(["um ann bob"], "");
+    expect(w.tidy("Ann, Bob, Al.")).toBe(false);
+    expect(el.value).toBe("um ann bob");
+    expect(w.tidy("Ann, Bob.")).toBe(true);
+    el.setRangeText(" Al", el.value.length, el.value.length, "end");
+    expect(w.untidy()).toBe(false);
+    expect(el.value).toBe("Ann, Bob. Al");
+  });
+
+  it("knows when the box's own undo has brought back what was said", () => {
+    const el = area();
+    const w = new Writer(el);
+    w.take(["um one two"], "");
+    expect(w.isUndone).toBe(false);
+    w.tidy("One two.");
+    expect(w.isUndone).toBe(false);
+    el.value = "One three.";
+    expect(w.isUndone).toBe(false);
+    el.value = "um one two";
+    expect(w.isUndone).toBe(true);
+  });
+
   it("leaves out the full stop of a clean line too", () => {
     const el = line();
     const w = new Writer(el);
@@ -266,6 +304,32 @@ describe("Writer: words into an editor", () => {
     expect(el.innerHTML).toBe("<p>Before In between.</p>");
     expect(w.untidy()).toBe(true);
     expect(el.innerHTML).toBe("<p>Before um in in between.</p>");
+  });
+
+  it("gives it back after a word that stood there, and when the user has gone on", () => {
+    const text = (el: HTMLElement) => el.innerHTML.replace(/&nbsp;/g, " ");
+    const el = editor("<p>Call tomorrow</p><p>b</p>", (e) => e.firstChild!.firstChild!, 5);
+    const w = new Writer(el);
+    w.take(["um remind the the Ann"], "");
+    w.tidy("remind Ann");
+    // The space between the two is PM's own.
+    w.end();
+    expect(text(el)).toBe("<p>Call remind Ann tomorrow</p><p>b</p>");
+    document.getSelection()!.collapse(el.firstChild!.firstChild, 24);
+    expect(w.untidy()).toBe(true);
+    expect(text(el)).toBe("<p>Call um remind the the Ann tomorrow</p><p>b</p>");
+    expect(document.getSelection()!.anchorOffset).toBe(24 + 11);
+
+    // From another line, but never the wrong one of two.
+    w.take([], "");
+    const other = editor("<p>one</p><p>one</p>", (e) => e.lastChild!.firstChild!, 3);
+    const second = new Writer(other);
+    second.take(["um two"], "");
+    second.tidy("two");
+    document.getSelection()!.collapse(other.firstChild!.firstChild, 3);
+    expect(second.untidy()).toBe(true);
+    expect(text(other)).toBe("<p>one</p><p>one um two</p>");
+    second.take([], "");
   });
 
   it("begins in an empty one", () => {

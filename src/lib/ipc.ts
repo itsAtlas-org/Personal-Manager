@@ -2974,7 +2974,7 @@ export const setVoiceCloudModel = (model: string) =>
 
 /** Whether PM's Background model tidies up what was said into a text box. */
 export const setVoiceTidy = (on: boolean) => invoke<VoiceStatus>("set_voice_tidy", { on });
-/** The model that would do that now, or null when there is none. */
+/** The model that would do that now, or null when no Background model is chosen. */
 export const voiceTidiedBy = () => invoke<VoiceTidiedBy | null>("voice_tidied_by");
 
 /** Whether PM has ElevenLabs' key, and the daily limit for it. */
@@ -3005,13 +3005,26 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
- *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
-export const startModDictation = (session: string, again: number | null) =>
-  invoke<DictationBegun>("start_mod_dictation", { session, again });
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more.
+ *  `onLeft` hears what is still to come after {@link leaveDictation}. */
+export const startModDictation = (
+  session: string,
+  again: number | null,
+  onLeft: (event: DictationEvent) => void,
+) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onLeft;
+  return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
+};
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
 export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+/** The page shows who reads the words to tidy them up (`tidying`): PM asks them only after this. */
+export const tidyDictation = (id: number) => invoke<void>("tidy_dictation", { id });
+/** The frame it was for is gone. The last words come to `startModDictation`'s `onLeft`; false when there is
+ *  nothing more to come, and then what PM still had of it goes too. */
+export const leaveDictation = (id: number) => invoke<boolean>("leave_dictation", { id });
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----

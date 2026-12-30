@@ -38,6 +38,8 @@ import { HOLD_MS, isDictationKey, isReleaseOf, meansWhileListening } from "./key
 import { isPage, keepClear, spotFor, type Spot } from "./place";
 
 const KEYS = `${MOD}${SHIFT}D`;
+/** The clean text went in as typing does, so the box's own undo brings back what was said. */
+const UNDO = `${MOD}Z`;
 
 const WORDS: Record<Dictating["phase"], string> = {
   opening: "Opening the microphone…",
@@ -96,8 +98,20 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
   // Why it ended is said beside its box, and goes with it.
   useEffect(() => dictation.dismiss, [dictation, focused]);
 
+  // An editor changes its text without a word when it undoes something, so a key counts too.
+  useEffect(() => {
+    if (!tidied) return;
+    const names = ["input", "keyup"] as const;
+    names.forEach((name) => document.addEventListener(name, dictation.look, true));
+    return () => names.forEach((name) => document.removeEventListener(name, dictation.look, true));
+  }, [dictation, tidied]);
+
   const place = useCallback(() => {
-    if (!field?.isConnected) return setSpot(null);
+    if (!field?.isConnected) {
+      // WebKit doesn't say that the box the cursor was in is gone.
+      if (field) dictation.keep();
+      return setSpot(null);
+    }
     const size = host.current?.querySelector("button")?.offsetWidth || 24;
     // It can be read only for a moment, while what was in it is being sent.
     const next = fieldOf(field) ? spotFor(field, size, host.current) : null;
@@ -106,7 +120,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
         ? was
         : next,
     );
-  }, [field]);
+  }, [field, dictation]);
 
   useLayoutEffect(() => {
     place();
@@ -150,10 +164,37 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
     else if (field) dictation.start(field);
   };
 
+  const sign = now && (
+    <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+      {busy && <Loudness level={now.phase === "listening" ? now.level : 0} />}
+      <span className="min-w-0">{now.hint ?? saying(now)}</span>
+      {now.phase !== "ending" && (
+        <Button
+          variant="tertiary"
+          size="xs"
+          tabIndex={-1}
+          onClick={() => (busy ? dictation.stop() : dictation.leave())}
+          className="-mr-2"
+        >
+          {busy ? "Stop" : "Leave as spoken"}
+        </Button>
+      )}
+    </span>
+  );
+  const why = trouble && (
+    <Trouble text={trouble} dictation={dictation} settings={settings?.() ?? null} />
+  );
+  // Its box may be gone, or was in the page of a mod that is.
+  const beside = field?.isConnected ? field : null;
+
   const view = (
     <div ref={host} data-dictation-host="" className="contents">
       <VisuallyHidden role="status">
-        {now ? `${saying(now)} ${now.hint ?? ""}` : tidied ? "Tidied up" : ""}
+        {now
+          ? `${saying(now)} ${now.hint ?? ""}`
+          : tidied
+            ? `Tidied up. ${UNDO} brings back what you said.`
+            : ""}
       </VisuallyHidden>
       {field && spot && (
         <IconButton
@@ -170,51 +211,17 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
           <MicrophoneIcon />
         </IconButton>
       )}
-      {field && now && (
-        <Beside field={field}>
-          <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
-            {busy && <Loudness level={now.phase === "listening" ? now.level : 0} />}
-            <span className="min-w-0">{now.hint ?? saying(now)}</span>
-            {now.phase !== "ending" && (
-              <Button
-                variant="tertiary"
-                size="xs"
-                tabIndex={-1}
-                onClick={() => (busy ? dictation.stop() : dictation.leave())}
-                className="-mr-2"
-              >
-                {busy ? "Stop" : "Leave as spoken"}
-              </Button>
-            )}
-          </span>
+      {beside && sign && <Beside field={beside}>{sign}</Beside>}
+      {beside && tidied && !trouble && (
+        <Beside field={beside}>
+          <TidiedUp dictation={dictation} />
         </Beside>
       )}
-      {field && tidied && !trouble && (
-        <Beside field={field}>
-          <span className="pm-paper pointer-events-auto flex items-center gap-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
-            <span>Tidied up</span>
-            <Button variant="tertiary" size="xs" tabIndex={-1} onClick={() => dictation.untidy()}>
-              Back to what I said
-            </Button>
-            <Button
-              variant="tertiary"
-              size="xs"
-              tabIndex={-1}
-              onClick={() => dictation.keep()}
-              className="-mr-2"
-            >
-              Keep
-            </Button>
-          </span>
-        </Beside>
-      )}
-      {field && trouble && (
-        <Beside field={field}>
-          <Trouble text={trouble} dictation={dictation} settings={settings?.() ?? null} />
-        </Beside>
-      )}
-      {(words || unsent) && (
+      {beside && why && <Beside field={beside}>{why}</Beside>}
+      {(words || unsent || (!beside && (sign || why))) && (
         <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex flex-col items-center gap-2">
+          {!beside && sign}
+          {!beside && why}
           {unsent && <Unsent why={unsent.why} dictation={dictation} />}
           {words && <Unplaced text={words} dictation={dictation} />}
         </div>
@@ -228,6 +235,9 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
 function Beside({ field, children }: { field: Field; children: React.ReactNode }) {
   const { top, bottom, left, right } = field.getBoundingClientRect();
   const above = top > 72;
+  // On screen for as long as PM listens, also when the box has been scrolled away.
+  const inWindow = (at: number, room: number) =>
+    Math.max(8, Math.min(at, window.innerHeight - room));
   // From its other end when it is near the window's left side, where the sign would have no room.
   const near = right < 320;
   return (
@@ -236,12 +246,39 @@ function Beside({ field, children }: { field: Field; children: React.ReactNode }
       style={{
         ...(near ? { left: Math.max(8, left) } : { right: Math.max(8, window.innerWidth - right) }),
         ...(above
-          ? { bottom: Math.min(window.innerHeight - top + 6, window.innerHeight - 40) }
-          : { top: Math.min(bottom + 34, window.innerHeight - 48) }),
+          ? { bottom: inWindow(window.innerHeight - top + 6, 40) }
+          : { top: inWindow(bottom + 34, 48) }),
       }}
     >
       {children}
     </div>
+  );
+}
+
+/** The clean text has taken the place of what was said. */
+function TidiedUp({ dictation }: { dictation: Dictation }) {
+  return (
+    <span className="pm-paper pointer-events-auto flex items-center gap-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+      <span>Tidied up</span>
+      <Button
+        variant="tertiary"
+        size="xs"
+        tabIndex={-1}
+        title={`Back to what I said (${UNDO})`}
+        onClick={() => dictation.untidy()}
+      >
+        Back to what I said
+      </Button>
+      <Button
+        variant="tertiary"
+        size="xs"
+        tabIndex={-1}
+        onClick={() => dictation.keep()}
+        className="-mr-2"
+      >
+        Keep
+      </Button>
+    </span>
   );
 }
 

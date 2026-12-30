@@ -18,7 +18,8 @@ export const VOICE_CALL = {
   status: "voice.status",
   /** `{again?}`, answered `{id, company, live}`. PM refuses it unless the person has just pressed something. */
   start: "voice.start",
-  /** `{id, drop?}`. The last words still come, unless they are dropped. */
+  /** `{id, drop?, tidy?}`. The last words still come, unless they are dropped. `tidy`, after `tidying` and
+   *  once the page shows who reads them for that: go on and tidy them up. PM doesn't without it. */
   stop: "voice.stop",
 } as const;
 export const VOICE_EVENT = {
@@ -126,6 +127,7 @@ export function modVoice(host: ModHost): Voice {
     retry: (again, hear) => begin({ again }, hear),
     stop: (id) => host.call(VOICE_CALL.stop, { id }),
     drop: (id) => host.call(VOICE_CALL.stop, { id, drop: true }),
+    tidy: (id) => host.call(VOICE_CALL.stop, { id, tidy: true }),
   };
 }
 

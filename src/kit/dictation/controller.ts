@@ -15,6 +15,7 @@
 // Where a company gives the words only after the end, leaving would lose all that was said. So they are
 // still fetched, and shown beside the page to copy when the box is no longer the one the cursor is in. And
 // where the company couldn't be reached Rust keeps the sound, until the user has tried again or lets it go.
+// When a mod's page is gone with its box, PM's own page takes over what is still to come (`Dictation.late`).
 //
 // When the user wants what they say tidied up, a model does that once the last words are in the box, and the
 // clean text takes their place. What was said is a press away until the user is in another box. Going on by
@@ -33,6 +34,8 @@ export interface Voice {
   stop(id: number): Promise<unknown>;
   /** Close it, and forget what hasn't come. */
   drop(id: number): Promise<unknown>;
+  /** The page shows who reads the words to tidy them up: they may go there now. */
+  tidy(id: number): Promise<unknown>;
 }
 
 export interface Dictating {
@@ -114,6 +117,8 @@ class Session {
   private tidied = false;
   /** Said, but not in the box. */
   private kept: string[] = [];
+  /** Words went into the box while the keyboard was somewhere else. */
+  private unseen = false;
 
   /** `late` is the number of the one whose sound is tried again, without the microphone. */
   constructor(
@@ -143,6 +148,12 @@ class Session {
     }
     // Ended before Rust had given it a number.
     if (this.asked) this.tell(this.asked);
+    if (this.tidying && this.asked !== "drop") this.tell("tidy");
+  }
+
+  /** Go on with the one Rust has under this number, which is at its last words. */
+  takeOver(id: number): void {
+    this.id = id;
   }
 
   /** The user went on by hand. */
@@ -158,18 +169,24 @@ class Session {
     this.asked = how;
     if (this.id !== null) this.tell(how);
     if (how === "drop") {
-      if (this.tidying) this.writer.end();
+      if (this.tidying) this.finish();
       this.over(null);
     } else this.board.change({ phase: "ending", level: 0 });
   }
 
-  private tell(how: "stop" | "drop"): void {
+  /** The words in the box are all there will be. */
+  private finish(): void {
+    // Whatever is typed goes into the box the user is in, and that may be another one.
+    if (isIn(this.field) && this.kept.length === 0) this.writer.end();
+  }
+
+  private tell(how: "stop" | "drop" | "tidy"): void {
     if (this.id === null) return;
     // It may have ended by itself in the meantime.
     void this.board.voice[how](this.id).catch(() => {});
   }
 
-  private on(event: DictationEvent): void {
+  on(event: DictationEvent): void {
     const { board } = this;
     if (board.running !== this) return;
     // Its box was taken off the page with the cursor in it, which WebKit says to nobody.
@@ -192,20 +209,25 @@ class Session {
       case "words":
         this.heard = true;
         if (this.live) {
-          if (!this.writer.take(event.done, event.text)) this.end("drop");
+          if (!this.type(event.done, event.text)) this.end("drop");
         } else this.put(event.done);
         break;
       case "tidying":
         this.tidying = true;
-        // The user has gone on since, or is in another box: what was said stays as it is.
-        if (this.left || this.kept.length > 0) this.end("drop");
-        else board.change({ phase: "tidying", level: 0, company: event.sent_to });
+        // The user has gone on since, or is in another box: what was said stays as it is, and goes nowhere.
+        if (this.left || this.kept.length > 0 || !isIn(this.field)) this.end("drop");
+        else {
+          board.change({ phase: "tidying", level: 0, company: event.sent_to });
+          // Rust waits for this before it asks anybody.
+          this.tell("tidy");
+        }
         break;
       case "tidied":
         this.tidied = isIn(this.field) && this.writer.tidy(event.text);
+        if (this.tidied && !document.hasFocus()) this.unseen = true;
         break;
       case "over":
-        if (this.kept.length === 0) this.writer.end();
+        this.finish();
         this.over(event.why, event.again);
         break;
     }
@@ -219,13 +241,19 @@ class Session {
     else if (Date.now() - this.away >= AWAY_MS) this.end("stop");
   }
 
+  private type(done: string[], text: string): boolean {
+    if (!this.writer.take(done, text)) return false;
+    if (!document.hasFocus()) this.unseen = true;
+    return true;
+  }
+
   /** Words that come after the end: into the box while it is still the one, or kept. */
   private put(done: string[]): void {
     if (isIn(this.field) && this.kept.length === 0) {
       // What was typed or selected in the meantime stays, and the words come after it.
       if (this.left) toSelectionEnd(this.field);
       if (!this.writer.wrote) this.writer = new Writer(this.field);
-      if (this.writer.take(done, "")) return;
+      if (this.type(done, "")) return;
     }
     this.kept.push(...done);
   }
@@ -239,7 +267,18 @@ class Session {
     const words = [board.state.words, this.kept.join(" ")].filter(Boolean).join("\n");
     const tidied = this.tidied ? this.writer : null;
     board.set({ now: null, trouble: unsent ? null : why, words: words || null, unsent, tidied });
+    // A box that saves when it is left was left before these words came, so it is left once more.
+    if (this.unseen && !document.hasFocus()) {
+      this.field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    }
   }
+}
+
+/** Where the last words go of one whose page is gone. */
+export interface Late {
+  /** Something is still to come. */
+  begin(): void;
+  hear(event: DictationEvent): void;
 }
 
 /** Everything the microphone's host (DictationHost.tsx) asks of it. */
@@ -297,6 +336,34 @@ export class Dictation {
     void session.start();
   }
 
+  /** Take over the one with number `id`, whose box went away with the page it was in: a mod's tab that the
+   *  user left while `company` was writing it down. What comes is shown here to copy, and what can't be sent
+   *  can be tried again here. */
+  readonly late = (id: number, company: string | null): Late => {
+    const { board } = this;
+    let session: Session | null = null;
+    let over = false;
+    const begin = () => {
+      if (session || over || board.running) return;
+      // Nobody's box: whatever comes doesn't go into it.
+      const field = document.createElement("textarea");
+      session = new Session(board, field, id);
+      session.takeOver(id);
+      board.running = session;
+      board.set({
+        now: { field, phase: "ending", level: 0, hint: null, company, live: false },
+        trouble: null,
+        unsent: null,
+      });
+    };
+    const hear = (event: DictationEvent) => {
+      begin();
+      session?.on(event);
+      over ||= event.kind === "over";
+    };
+    return { begin, hear };
+  };
+
   /** The user doesn't want what couldn't be sent. */
   readonly giveUp = (): void => {
     const { unsent } = this.board.state;
@@ -313,6 +380,11 @@ export class Dictation {
     this.board.running?.end("drop");
     this.giveUp();
     this.putAway();
+  };
+
+  /** The box's own undo does the same as {@link untidy}, and then there is nothing to go back to. */
+  readonly look = (): void => {
+    if (this.board.state.tidied?.isUndone) this.keep();
   };
 
   /** The clean text is fine. */

@@ -151,6 +151,13 @@ describe("tidying up what was said", () => {
     expect(words()).not.toContain("Your words go to");
   });
 
+  it("can be turned on while the model for it rests", async () => {
+    ipc.voiceTidiedBy.mockResolvedValue({ model: null, sentTo: null });
+    await open(here);
+    expect(words()).toContain("Your Background model can’t be asked right now.");
+    expect(toggle().disabled).toBe(false);
+  });
+
   it("needs a Background model, but can always be turned off", async () => {
     await open(here);
     expect(words()).toContain("Needs a Background model");

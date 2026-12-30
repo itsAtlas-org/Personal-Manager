@@ -305,11 +305,15 @@ What PM holds to, whatever the page does:
 
 - **PM has the microphone.** Your page gets the words and how loud it is, never the sound. By what the person chose
   in Settings, the words are worked out on their computer or by a company, and the sign beside the box names it.
-  The same goes for tidying them up, which PM does with the words it heard, never with a text of your page's.
+  The same goes for tidying them up, which PM does with the words it heard, never with a text of your page's, and
+  only once your page has said that its sign names who reads them. The kit does that.
 - **The person begins it.** PM listens only while the press or the key that asked for it is fresh. A `voice.start`
   out of a timer is answered with `declined`.
-- **It ends** when the person stops, types, presses somewhere else or leaves your tab, after a minute without a
-  word, and with your frame.
+- **It ends** when the person stops, types, presses somewhere else, in your page or in PM around it, or leaves your
+  tab, after a minute without a word, and with your frame. Words a company was still writing down when your frame
+  went are shown in PM, to copy.
+- **A box that saves when it is left** hears `focusout` once more when words came into it after that, so nothing
+  that was said is missing from what you saved.
 - **`voice.words` is new to a person who has your mod already,** so an update that adds it waits for their yes.
 
 ### Saving before PM takes the page down
@@ -370,7 +374,7 @@ lasting on them yet:
 | `calendar.syncChanged` (event) | `calendar.sync` | Something of that changed; ask `calendar.sync.get` again. |
 | `voice.status` | `voice.words` | Whether the Voice mod runs, so whether a box may have a microphone ([above](#speaking-into-a-text-box)). |
 | `voice.start` | `voice.words` | Have PM listen, on the person's own press only. |
-| `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. |
+| `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. With `tidy`, say that the sign names who reads the words, so that PM may have them tidied up. |
 | `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, a tidied-up text of it all where the person has that on, or why it ended. |
 | `voice.changed` (event) | `voice.words` | Voice was turned on, off or paused; ask `voice.status` again. |
 

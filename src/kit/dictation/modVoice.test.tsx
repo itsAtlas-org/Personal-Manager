@@ -135,6 +135,8 @@ describe("the microphone in a mod's page", () => {
       { kind: "over", why: null, again: null },
     );
     expect(box().value).toBe("Buy milk.");
+    // PM asks no model before the page has said that it shows which one.
+    expect(stops()).toEqual([{ id: 7 }, { id: 7, tidy: true }]);
     expect(speak()).not.toBeNull();
   });
 

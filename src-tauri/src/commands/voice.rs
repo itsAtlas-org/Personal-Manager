@@ -20,7 +20,7 @@ use crate::mods::voice::{self, Switch};
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
 use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
-use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Tidying};
+use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Waiting};
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Recorder};
 use crate::speech::{tidy, Speech, Status, Trouble};
@@ -245,16 +245,17 @@ pub async fn set_voice_tidy(app: AppHandle, on: bool) -> Result<Status> {
 }
 
 /// The model that would tidy up now.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TidiedBy {
-    model: String,
+    /// `None` when there are some and none can be asked now: a server that rests, a daily limit.
+    model: Option<String>,
     /// Who reads the words for that, or `None` when they stay on this computer.
     sent_to: Option<&'static str>,
 }
 
-/// Who tidies up, for the switch: PM's Background model, the first that can answer. `None` when there is
-/// none.
+/// Who tidies up, for the switch: PM's Background model, the first that can answer. `None` when none is
+/// chosen.
 #[tauri::command]
 pub async fn voice_tidied_by(app: AppHandle) -> Result<Option<TidiedBy>> {
     let asked = app.clone();
@@ -265,10 +266,11 @@ pub async fn voice_tidied_by(app: AppHandle) -> Result<Option<TidiedBy>> {
     let Some(plan) = plan else { return Ok(None) };
     let rt = &app.state::<AppState>().local_ai;
     let first = llm_gateway::first_asked(&plan, rt, &[]).await;
-    Ok(first.map(|first| TidiedBy {
-        model: first.model().to_owned(),
+    let by = first.filter(|first| first.held_back().is_none());
+    Ok(Some(by.map_or_else(TidiedBy::default, |first| TidiedBy {
+        model: Some(first.model().to_owned()),
         sent_to: first.sent_to(),
-    }))
+    })))
 }
 
 /// What makes a clean text of what was said, when the user wants one.
@@ -278,28 +280,27 @@ fn tidier(app: &AppHandle) -> Option<Tidy> {
     }
     let app = app.clone();
     let epoch = app.state::<AppState>().store_epoch();
-    Some(Box::new(move |said, say| {
+    Some(Box::new(move |said, mut waiting| {
         if !tidy::is_worth_it(&said) {
             return;
         }
-        let by = |sent_to| {
-            let _ = say.send(Tidying::By(sent_to));
-        };
-        let clean = tauri::async_runtime::block_on(tidied(&app, epoch, &said, by));
-        let clean = clean
-            .map_err(|why| format!("PM couldn't tidy that up, so it stays as you said it. {why}"));
-        let _ = say.send(Tidying::Done(clean));
+        let clean = tauri::async_runtime::block_on(tidied(&app, epoch, &said, &mut waiting));
+        if let Some(clean) = clean.transpose() {
+            waiting.done(clean.map_err(|why| {
+                format!("PM couldn't tidy that up, so it stays as you said it. {why}")
+            }));
+        }
     }))
 }
 
-/// Ask PM's Background model for the clean text of `said`, once. `by` is told who reads it, before it is
-/// sent.
+/// Ask PM's Background model for the clean text of `said`, once, and only while somebody waits for it who
+/// has been told who reads it. `None` when nobody does.
 async fn tidied(
     app: &AppHandle,
     epoch: u64,
     said: &str,
-    by: impl FnOnce(Option<&'static str>),
-) -> Result<String> {
+    waiting: &mut Waiting,
+) -> Result<Option<String>> {
     let state = app.state::<AppState>();
     let plan = llm_gateway::resolve_plan(app, Role::Background)?
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Background)))?;
@@ -309,17 +310,26 @@ async fn tidied(
         .ok_or_else(|| {
             Error::Other("None of your Background models can be asked right now.".into())
         })?;
+    model.held_back().map_or(Ok(()), Err)?;
+    if !waiting.show(model.sent_to()).await {
+        return Ok(None);
+    }
     state.check_same_vault(epoch)?;
-    by(model.sent_to());
-    let LlmOutcome { completion, meta } = model
-        .ask(
-            &state.local_ai,
-            &messages,
-            tidy::patience(said),
-            tidy::tokens(said),
-        )
-        .await
-        .ok_or_else(|| Error::Other("Your Background model didn't answer.".into()))?;
+    let asking = model.ask(
+        &state.local_ai,
+        &messages,
+        tidy::patience(said),
+        tidy::tokens(said),
+    );
+    let LlmOutcome { completion, meta } = if model.can_be_given_up() {
+        // This computer's only model, which a chat may want next.
+        tokio::select! {
+            answer = asking => answer?,
+            () = waiting.gone() => return Ok(None),
+        }
+    } else {
+        asking.await?
+    };
     {
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
@@ -330,6 +340,7 @@ async fn tidied(
         .usable_text()
         .ok_or_else(|| Error::Other("Your Background model's answer couldn't be used.".into()))?;
     tidy::kept(said, answer)
+        .map(Some)
         .ok_or_else(|| Error::Other("Your Background model changed too much.".into()))
 }
 
@@ -499,12 +510,14 @@ pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) 
 
 /// Listen for a text box in a mod's page (`voice.start`): the same, but the words go to the frame of
 /// `session` as `voice.heard`. PM's page calls it once the dispatcher has allowed the call and the user has
-/// just pressed something; `again` is a number that frame was given.
+/// just pressed something; `again` is a number that frame was given. `on_left` hears what is still to come
+/// when the user has left that frame ([`leave_dictation`]).
 #[tauri::command]
 pub async fn start_mod_dictation(
     webview: Webview,
     session: String,
     again: Option<u64>,
+    on_left: Channel<Event>,
 ) -> Result<Begun> {
     mods::main_only(&webview)?;
     let app = webview.app_handle().clone();
@@ -515,7 +528,11 @@ pub async fn start_mod_dictation(
             let (app, number) = (app.clone(), number.clone());
             move |event| {
                 at_work(&app, &event);
-                mods::api::tell_heard(&app, &session, *number.wait(), &event)
+                let id = *number.wait();
+                if app.state::<Dictation>().was_left(id) {
+                    return on_left.send(event).is_ok();
+                }
+                mods::api::tell_heard(&app, &session, id, &event)
             }
         };
         let begun = listen(&app, again, tell)?;
@@ -552,6 +569,19 @@ pub fn stop_dictation(app: AppHandle, id: u64) {
 #[tauri::command]
 pub fn drop_dictation(app: AppHandle, id: u64) {
     app.state::<Dictation>().drop_it(id);
+}
+
+/// The page shows who tidies the words up, as `tidying` told it: they are asked only after this.
+#[tauri::command]
+pub fn tidy_dictation(app: AppHandle, id: u64) {
+    app.state::<Dictation>().tidy(id);
+}
+
+/// The user left the tab of the mod it was for. The microphone closes, and the last words go to PM's own page,
+/// which shows them to copy. What waited to be tried again goes. Whether anything is still to come.
+#[tauri::command]
+pub fn leave_dictation(app: AppHandle, id: u64) -> bool {
+    app.state::<Dictation>().leave(id)
 }
 
 #[cfg(test)]

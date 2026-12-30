@@ -1968,7 +1968,10 @@ pub(crate) async fn ask_once(
 ) -> Option<LlmOutcome> {
     // Each arm keeps its own time: one around the lot would cut a cold load short.
     let first = first_asked(plan, rt, messages).await?;
-    first.ask(rt, messages, deadline, SHORT_ANSWER_TOKENS).await
+    first
+        .ask(rt, messages, deadline, SHORT_ANSWER_TOKENS)
+        .await
+        .ok()
 }
 
 /// The model of a plan that is asked first as things stand.
@@ -2032,6 +2035,20 @@ impl FirstAsked<'_> {
         }
     }
 
+    /// Whether giving the request up costs nothing and frees a model for the next one: a company may charge
+    /// for one it has begun, and its bill is only known at the end.
+    pub(crate) fn can_be_given_up(&self) -> bool {
+        matches!(self, Self::Local(_))
+    }
+
+    /// Why the daily limit holds a request back, before anybody is told who reads it.
+    pub(crate) fn held_back(&self) -> Option<Error> {
+        match self {
+            Self::Local(_) => None,
+            Self::Cloud(arm) => limit_now(arm.provider),
+        }
+    }
+
     /// ONE request, as [`ask_once`] says. A model on this computer writes `most` tokens at most.
     pub(crate) async fn ask(
         &self,
@@ -2039,7 +2056,7 @@ impl FirstAsked<'_> {
         messages: &[ChatMessage],
         deadline: Duration,
         most: u32,
-    ) -> Option<LlmOutcome> {
+    ) -> Result<LlmOutcome> {
         match self {
             Self::Local(local) => ask_local(rt, local, messages, deadline, most).await,
             Self::Cloud(arm) => ask_cloud(arm, messages, deadline).await,
@@ -2068,17 +2085,23 @@ fn for_a_small_question(arm: &CloudArm) -> CloudArm {
     }
 }
 
+fn too_long(_: tokio::time::error::Elapsed) -> Error {
+    Error::Other("It took too long to answer.".into())
+}
+
 async fn ask_cloud(
     arm: &CloudArm,
     messages: &[ChatMessage],
     deadline: Duration,
-) -> Option<LlmOutcome> {
+) -> Result<LlmOutcome> {
     let arm = for_a_small_question(arm);
     let start = Instant::now();
     let call = cloud_complete_via(&arm, messages, false, None);
-    let mut completion = tokio::time::timeout(deadline, call).await.ok()?.ok()?;
+    let mut completion = tokio::time::timeout(deadline, call)
+        .await
+        .map_err(too_long)??;
     served_on(&mut completion, arm.models.first());
-    Some(LlmOutcome {
+    Ok(LlmOutcome {
         completion,
         meta: CallMeta::cloud(start.elapsed(), arm.provider),
     })
@@ -2096,18 +2119,19 @@ async fn ask_local(
     messages: &[ChatMessage],
     deadline: Duration,
     most: u32,
-) -> Option<LlmOutcome> {
+) -> Result<LlmOutcome> {
     let begun = Instant::now();
-    if !rt.local_ai_on()
-        || tokio::time::timeout(
-            deadline,
-            crate::local_ai::endpoint_refused_now(&local.base_url),
-        )
-        .await
-        .unwrap_or(true)
-        || prompt_fit_failure(rt, local, messages).is_some()
-    {
-        return None;
+    local_ai_gate(rt)?;
+    let refused = tokio::time::timeout(
+        deadline,
+        crate::local_ai::endpoint_refused_now(&local.base_url),
+    );
+    if refused.await.map_err(too_long)? {
+        return Err(Error::Other(crate::local_ai::CALL_TIME_REFUSAL.into()));
+    }
+    let failed = |failure: &LocalFailure| local_failure_to_error(failure, &local.model);
+    if let Some(failure) = prompt_fit_failure(rt, local, messages) {
+        return Err(failed(&failure));
     }
     let token = local.token.as_ref().map(Secret::expose);
     let resident = openai_compat::model_is_resident(&local.base_url, &local.model, token).await;
@@ -2129,11 +2153,13 @@ async fn ask_local(
     );
     let mut completion = tokio::select! {
         // The wait for the slot counts too.
-        answered = tokio::time::timeout(left, rt.slot.run_foreground(call)) => answered.ok()?.ok()?,
-        _ = rt.wait_local_ai_off() => return None,
+        answered = tokio::time::timeout(left, rt.slot.run_foreground(call)) => {
+            answered.map_err(too_long)?.map_err(|failure| failed(&failure))?
+        }
+        _ = rt.wait_local_ai_off() => return Err(local_ai_off()),
     };
     served_on(&mut completion, Some(&local.model));
-    Some(LlmOutcome {
+    Ok(LlmOutcome {
         completion,
         meta: CallMeta::local(start.elapsed()),
     })

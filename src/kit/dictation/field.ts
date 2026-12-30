@@ -104,7 +104,7 @@ export class Writer {
   /** Puts a clean text in the place of all that was said. False when that isn't there any more. */
   tidy(text: string): boolean {
     const clean = this.first + this.hold(oneLine(text))[0];
-    if (!this.wrote || !this.replace(this.all, clean)) return false;
+    if (!this.wrote || !this.fits(clean) || !this.replace(this.all, clean)) return false;
     this.spoken = this.all;
     this.all = clean;
     this.tail = "";
@@ -116,20 +116,75 @@ export class Writer {
     return (this.spoken ?? this.all).trim();
   }
 
-  /** Puts back what was said, wherever the user is in the box by now. False when the clean text isn't there
-   *  any more as it was. */
+  /** Whether the box's own undo has brought back what was said. */
+  get isUndone(): boolean {
+    const { spoken, all } = this;
+    return spoken !== null && this.places(all).length === 0 && this.places(spoken).length > 0;
+  }
+
+  /** Puts back what was said, wherever the user is in the box by now, and leaves them there. False when the
+   *  clean text isn't there any more as it was, or stands there twice. */
   untidy(): boolean {
-    const { field, spoken } = this;
-    if (spoken === null) return false;
+    const { field, spoken, all } = this;
+    const at = spoken !== null && this.fits(spoken) ? this.place() : null;
+    if (spoken === null || !at) return false;
+    const moved = (offset: number) =>
+      offset >= at.from + all.length ? offset + spoken.length - all.length : null;
     if (isTyped(field)) {
-      const to = this.from + this.all.length;
-      if (field.value.slice(this.from, to) !== this.all) return false;
-      field.setSelectionRange(this.from, to);
-    } else if (!this.before().endsWith(this.all) || !this.select(this.all.length)) return false;
-    this.insert(spoken);
+      const { selectionStart: start, selectionEnd: end } = field;
+      field.setSelectionRange(at.from, at.from + all.length);
+      this.insert(spoken);
+      const [from, to] = [moved(start ?? 0), moved(end ?? 0)];
+      if (from !== null && to !== null) field.setSelectionRange(from, to);
+    } else if (at.node) {
+      const selection = field.ownerDocument.getSelection();
+      const cursor = this.cursor();
+      const to = cursor?.node === at.node ? moved(cursor.offset) : null;
+      const length = at.node.length + spoken.length - all.length;
+      selection?.setBaseAndExtent(at.node, at.from, at.node, at.from + all.length);
+      this.insert(spoken);
+      // Where the editor has kept its text as one.
+      if (to !== null && at.node.isConnected && at.node.length === length) {
+        selection?.collapse(at.node, to);
+      }
+    }
     this.all = spoken;
     this.spoken = null;
     return true;
+  }
+
+  /** Whether `next` has room in place of what was said. A box cuts off what is too long for it. */
+  private fits(next: string): boolean {
+    if (!isTyped(this.field) || this.field.maxLength < 0) return true;
+    return this.field.value.length - this.all.length + next.length <= this.field.maxLength;
+  }
+
+  /** Everywhere `all` stands. */
+  private places(all: string): { node: Text | null; from: number }[] {
+    const { field } = this;
+    const found: { node: Text | null; from: number }[] = [];
+    if (!all) return found;
+    const look = (text: string, node: Text | null) => {
+      for (let from = text.indexOf(all); from >= 0; from = text.indexOf(all, from + 1)) {
+        found.push({ node, from });
+      }
+    };
+    if (isTyped(field)) look(field.value, null);
+    else {
+      const texts = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode())
+        look(plain((texts.currentNode as Text).data), texts.currentNode as Text);
+    }
+    return found;
+  }
+
+  /** Where the text that was put in last stands: where that was, right before the cursor, or the only place. */
+  private place(): { node: Text | null; from: number } | null {
+    const all = this.places(this.all);
+    const cursor = isTyped(this.field) ? null : this.cursor();
+    const from = cursor ? cursor.offset - this.all.length : this.from;
+    const mine = all.find((at) => at.node === (cursor?.node ?? null) && at.from === from);
+    return mine ?? (all.length === 1 ? all[0] : null);
   }
 
   /** The words are over: a space, when they went in right before a word. */

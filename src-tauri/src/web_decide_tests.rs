@@ -401,6 +401,13 @@ async fn a_question_may_ask_for_a_longer_answer() {
         .await;
     assert_eq!(outcome.unwrap().completion.text, "Buy milk.");
     assert_eq!(seen.lock().unwrap()[2].json()["max_tokens"], 200);
+    // One whose answer somebody waits for hears why there is none.
+    let rt = runtime();
+    rt.set_local_ai_on(false);
+    let first = FirstAsked::Local(&arm);
+    let why = first.ask(&rt, &question(), PATIENCE, 200).await;
+    assert!(why.unwrap_err().to_string().contains("Local AI is off"));
+    assert!(first.can_be_given_up() && first.held_back().is_none());
 }
 
 /// The question goes where the reply would go first: past a resting server to the cloud, and in a list

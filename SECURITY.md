@@ -152,7 +152,8 @@ company, or from one company to another, by itself.
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under
 the terms of whoever runs that model: the switch says who that is now, and "Tidying up" beside the box names them
-each time. Keep a Background model on your computer, and the words stay there too.
+each time, before anything is sent. If you have typed on or gone elsewhere by then, nothing is. Keep a Background
+model on your computer, and the words stay there too.
 
 A recorded meeting goes the same way, by the same choice, in pieces while it is recorded. Its sound is kept on
 your computer, encrypted, until its document is there, and then deleted unless you chose to keep it. If you ask

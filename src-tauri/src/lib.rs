@@ -2672,6 +2672,8 @@ pub fn run() {
             commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
+            commands::leave_dictation,
+            commands::tidy_dictation,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,

@@ -1873,8 +1873,10 @@ sent to. So a list of any length bills at most the one attempt that was sent.
 
 Tidying up what the person dictated, which is off until they turn it on, is one request too: to the first model of
 their Background list that can answer, with no walk and no second attempt (`FirstAsked::ask`; `tidied` in
-`commands/voice.rs`). It holds the words they spoke into that box and nothing else of PM's. The answer is untrusted:
-PM takes it only when it still says what they did (`speech::tidy::kept`), and what they said stays one press away.
+`commands/voice.rs`). It holds the words they spoke into that box and nothing else of PM's, and it is made only once
+the page has said that its sign names who reads them (`Dictation::tidy`): no answer within two seconds, a box the
+person has left or a word they typed since, and nothing is sent. The answer is untrusted: PM takes it only when it
+still says what they did (`speech::tidy::kept`), and what they said stays one press away.
 
 Where the person lets PM decide when to search the web, a chat message makes one request of its own
 before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
@@ -2240,13 +2242,16 @@ yes) changes this entry on purpose, in the same pull request.
 - **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
   `voice.words`, which only an Atlas mod may ask for, can have PM listen for that box
   (`mods/api/voice_calls.rs`). PM's page begins it only while a press or a key in that frame is fresh
-  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins). The words go to that one frame, and
-  for each of them PM asks again whether it still may have them (`events::emit_with`); when it may not, or it is
-  gone, the microphone closes.
+  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins, and a press in PM's own page isn't
+  one in the frame). The words go to that one frame, and for each of them PM asks again whether it still may have
+  them (`events::emit_with`); when it may not, or it is gone, the microphone closes. Words a company was still
+  writing down when the person left the tab go to PM's own page, which shows them to copy, and to no other frame
+  (`Dictation::leave`).
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
-  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page. For a
+  box in a mod's page, somewhere else is also PM around it (`ModFrame.tsx`).
 - **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
   the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
   of what was said. What couldn't be sent to a company stays in memory for "Try again", until the person closes that
@@ -2261,8 +2266,8 @@ yes) changes this entry on purpose, in the same pull request.
   presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
 - **A model rewrites what was said only when the person turned that on**, on each computer anew, and only what goes
-  into a text box. The words are in the box first, as they were spoken; the tidy text takes their place, the sign
-  names whoever reads them for it, and one press brings them back (`speech/tidy.rs`, I-41).
+  into a text box. The words are in the box first, as they were spoken; the sign names whoever reads them for it
+  before they are sent, the tidy text takes their place, and one press brings them back (`speech/tidy.rs`, I-41).
 - **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
   tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
   (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
