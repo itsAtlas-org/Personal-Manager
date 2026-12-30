@@ -13,7 +13,16 @@ import type { MailAccount } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
+import { mailTile } from "./connectors/tiles";
+import { useOnBoard } from "./connectors/board";
+import {
+  AddByBrowser,
+  PartFoot,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Button, Callout, ConfirmDialog } from "./ui";
 
 const LINK = "text-accent-text underline hover:brightness-110";
 
@@ -32,6 +41,7 @@ export function OutlookMailConnection({
   const [removed, setRemoved] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const { busy, error, run } = useBusyRun();
+  const onBoard = useOnBoard();
 
   const refresh = useCallback(async () => {
     try {
@@ -79,107 +89,119 @@ export function OutlookMailConnection({
         },
   );
 
-  return (
-    <div
-      id={CONNECTOR_ANCHORS.microsoftMail}
-      data-settings-section
-      data-help="settings-outlook-mail"
-    >
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Outlook Mail</h4>
-        <Explain title="How Outlook Mail works">
-          <p>
-            PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it,
-            and the text of the last 90 days, encrypted on this computer and in no backup. It
-            changes, moves, deletes and sends nothing.
-          </p>
-          <p>
-            It works for outlook.com, Hotmail and Live, and for work or school accounts (Microsoft
-            365). Many organisations let only an admin allow an app that reads mail. If Microsoft
-            says “Need admin approval”, ask yours to allow your app{" "}
-            <span className="text-ink2">Mail.Read</span>.
-          </p>
-        </Explain>
-      </div>
-
-      {accounts === null && readError === null && <Skeleton className="mt-2 h-7 w-full" />}
-
-      {linked.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
-          {linked.map((a) => (
-            <li
-              key={a.source_id}
-              className="flex flex-wrap items-center justify-between gap-2 py-2"
-            >
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="truncate text-sm text-ink">{a.address}</p>
-                <p className={`text-xs ${a.needs_reconnect ? "text-st-due" : "text-ink3"}`}>
+  const parts: AccountPart[] | null =
+    accounts === null
+      ? readError === null
+        ? null
+        : []
+      : accounts.map((a) => ({
+          account: a.address,
+          ...mailTile(a),
+          body: (
+            <PartFoot
+              status={
+                <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                   {a.needs_reconnect
                     ? "PM is signed out. The mail already here is kept."
                     : mailboxState(a)}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {a.needs_reconnect && (
-                  <Button
-                    size="sm"
-                    disabled={busy !== null || !configured}
-                    aria-label={`Reconnect ${a.address}`}
-                    onClick={() => void link(a.owner)}
-                  >
-                    {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
-                  </Button>
-                )}
+                </span>
+              }
+            >
+              {a.needs_reconnect && (
                 <Button
-                  variant="tertiary"
                   size="sm"
-                  disabled={busy !== null}
-                  aria-label={`Remove the mail of ${a.address}`}
-                  onClick={() => setRemoving(a.owner)}
+                  disabled={busy !== null || !configured}
+                  aria-label={`Reconnect ${a.address}`}
+                  onClick={() => void link(a.owner)}
                 >
-                  Remove
+                  {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
                 </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+              )}
+              <Button
+                variant="tertiary"
+                size="sm"
+                disabled={busy !== null}
+                aria-label={`Remove the mail of ${a.address}`}
+                onClick={() => setRemoving(a.owner)}
+              >
+                Remove
+              </Button>
+            </PartFoot>
+          ),
+        }));
 
-      {accounts !== null &&
-        (configured ? (
-          <div className="mt-2">
-            <Button disabled={busy !== null} onClick={() => void link(null)}>
-              {busy === "link:"
-                ? "Waiting for Microsoft…"
-                : linked.length > 0
+  return (
+    <div
+      id={onBoard ? undefined : CONNECTOR_ANCHORS.microsoftMail}
+      data-settings-section={onBoard ? undefined : true}
+      data-help="settings-outlook-mail"
+    >
+      <ServiceParts
+        service="mail"
+        title="Outlook Mail"
+        about={{
+          title: "How Outlook Mail works",
+          body: (
+            <>
+              <p>
+                PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
+                it, and the text of the last 90 days, encrypted on this computer and in no backup.
+                It changes, moves, deletes and sends nothing.
+              </p>
+              <p>
+                It works for outlook.com, Hotmail and Live, and for work or school accounts
+                (Microsoft 365). Many organisations let only an admin allow an app that reads mail.
+                If Microsoft says “Need admin approval”, ask yours to allow your app{" "}
+                <span className="text-ink2">Mail.Read</span>.
+              </p>
+            </>
+          ),
+        }}
+        parts={parts}
+        add={(account) =>
+          configured ? (
+            <AddByBrowser
+              account={account}
+              company="Microsoft"
+              label={
+                linked.length > 0 && account === null
                   ? "Link another Outlook account"
-                  : "Link Outlook Mail"}
-            </Button>
-          </div>
-        ) : (
-          <p className="mt-2 text-xs text-ink3">
-            Set up <span className="text-ink2">Microsoft sign-in</span> above to link Outlook Mail.
-          </p>
-        ))}
-      {removed !== null && (
-        <p role="status" className="mt-2 text-xs text-ink3">
-          Removed the mail of {removed}. Microsoft doesn&rsquo;t let an app give back its own
-          access. To take it away fully, use{" "}
-          <a href={MICROSOFT_APPS.personal} target="_blank" rel="noreferrer" className={LINK}>
-            account.live.com
-          </a>{" "}
-          for a personal account, or{" "}
-          <a href={MICROSOFT_APPS.work} target="_blank" rel="noreferrer" className={LINK}>
-            myapps.microsoft.com
-          </a>{" "}
-          for a work or school one. That signs out OneDrive and Outlook Calendar on it too.
-        </p>
-      )}
-      {(error ?? readError) && (
-        <Callout as="p" className="mt-2">
-          {error ?? readError}
-        </Callout>
-      )}
+                  : "Link Outlook Mail"
+              }
+              waiting={busy === `link:${account ?? ""}`}
+              disabled={busy !== null}
+              onAdd={() => void link(account)}
+            >
+              <p className="text-xs text-ink3">Read your mail in PM. PM only reads it.</p>
+            </AddByBrowser>
+          ) : (
+            <SignInFirst company="Microsoft" to="link Outlook Mail" />
+          )
+        }
+        notes={
+          <>
+            {removed !== null && (
+              <p role="status" className="mt-2 text-xs text-ink3">
+                Removed the mail of {removed}. Microsoft doesn&rsquo;t let an app give back its own
+                access. To take it away fully, use{" "}
+                <a href={MICROSOFT_APPS.personal} target="_blank" rel="noreferrer" className={LINK}>
+                  account.live.com
+                </a>{" "}
+                for a personal account, or{" "}
+                <a href={MICROSOFT_APPS.work} target="_blank" rel="noreferrer" className={LINK}>
+                  myapps.microsoft.com
+                </a>{" "}
+                for a work or school one. That signs out OneDrive and Outlook Calendar on it too.
+              </p>
+            )}
+            {(error ?? readError) && (
+              <Callout as="p" className="mt-2">
+                {error ?? readError}
+              </Callout>
+            )}
+          </>
+        }
+      />
 
       <ConfirmDialog
         open={removing !== null}
