@@ -17,6 +17,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import {
   gutterWidth,
   localColWidth,
@@ -440,6 +441,7 @@ export function TimeGridView({
         className={cn("min-h-0 flex-1 overflow-y-auto", interaction && "select-none")}
         data-time-body={interaction ? "" : undefined}
         data-row-h={interaction ? rowH : undefined}
+        data-key-scroll={rowH}
         onScroll={(e) => {
           const top = e.currentTarget.scrollTop;
           if (top === ownTopRef.current) return; // the grid's own write, reported
@@ -511,8 +513,8 @@ export function TimeGridView({
                 return (
                   <EventCard
                     key={card.ev.id}
-                    summary={card.ev.summary}
-                    color={colorOf(card.ev.calendar_id)}
+                    summary={drawnTitle(card.ev)}
+                    color={colorOf(drawnSource(card.ev))}
                     own={eventColour(card.ev.color_id)}
                     timeLabel={card.timeLabel}
                     startLabel={card.startLabel}
@@ -557,7 +559,7 @@ export function TimeGridView({
                     <DragGhost
                       key="ghost"
                       ghost={ghost}
-                      color={colorOf(ghost.event.calendar_id)}
+                      color={colorOf(drawnSource(ghost.event))}
                       box={{
                         top: `${(p.startMin / 60) * rowH}px`,
                         height: `${cardHeight(p.endMin - p.startMin, rowH, p.continuesAfter)}px`,

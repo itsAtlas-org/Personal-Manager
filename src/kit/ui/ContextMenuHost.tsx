@@ -27,6 +27,7 @@ import {
   openMenuFromKeyboard,
   placeMenu,
   refreshContextMenu,
+  searchMenu,
   setFallbackActions,
   useContextMenu,
   type MenuItem,
@@ -186,6 +187,9 @@ function Menu() {
   const menu = useContextMenu()!;
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [typed, setTyped] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const items = searchMenu(menu.items, typed);
 
   // Measured before paint, so it never shows in the wrong place first.
   useLayoutEffect(() => {
@@ -197,13 +201,13 @@ function Menu() {
   // Focus only once it is placed and showing: until then it is `visibility: hidden`, and a browser
   // will not focus a hidden element, so the arrow keys and Escape did nothing. Opened by key, the
   // first item you can use; with the mouse, the menu itself, so the arrow keys work at
-  // once and no row starts lit up that the pointer never touched.
+  // once and no row starts lit up that the pointer never touched. A menu with a search starts in it.
   const placed = pos !== null;
   useLayoutEffect(() => {
     if (!placed) return;
     const el = ref.current!;
     const first = menu.viaKeyboard ? el.querySelector<HTMLElement>(USABLE_ROWS) : null;
-    (first ?? el).focus();
+    (field.current ?? first ?? el).focus();
   }, [placed, menu.viaKeyboard]);
 
   // Anything else ends it: a press outside, the window losing focus or resizing, a scroll.
@@ -265,6 +269,14 @@ function Menu() {
       menu.returnFocus?.focus();
       return;
     }
+    const inField = e.target === field.current;
+    if (inField) {
+      // Its own keys are for the text. Down, or Enter, goes to what was found.
+      if (e.nativeEvent.isComposing || (e.key !== "ArrowDown" && e.key !== "Enter")) return;
+      e.preventDefault();
+      ref.current!.querySelector<HTMLElement>(ROWS)?.focus();
+      return;
+    }
     const step =
       e.key === "ArrowDown" || e.key === "ArrowRight"
         ? 1
@@ -274,6 +286,12 @@ function Menu() {
     const items = [...ref.current!.querySelectorAll<HTMLElement>(ROWS)];
     if (!items.length) return;
     const at = items.indexOf(document.activeElement as HTMLElement);
+    if (field.current && ((e.key === "ArrowUp" && at === 0) || isTyping(e))) {
+      // Back up to the search. A letter typed on a row lands in it.
+      if (e.key === "ArrowUp") e.preventDefault();
+      field.current.focus();
+      return;
+    }
     if (step) {
       e.preventDefault();
       // From the menu itself (nothing chosen yet), Down starts at the top and Up at the bottom.
@@ -282,7 +300,7 @@ function Menu() {
     } else if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
       items[e.key === "Home" ? 0 : items.length - 1].focus();
-    } else if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (isTyping(e)) {
       // Typing a letter jumps to the next row that starts with it.
       const from = at + 1;
       const hit = [...items.slice(from), ...items.slice(0, from)].find(
@@ -296,10 +314,19 @@ function Menu() {
     }
   }
 
+  const rows = items.map((item, i) => (
+    <Row
+      key={i}
+      item={item}
+      choose={item.kind !== "separator" && "toggle" in item && item.toggle ? tick : choose}
+    />
+  ));
+  const searches = menu.search !== undefined;
   return (
     <div
       ref={ref}
-      role="menu"
+      // With a search in it the panel only holds the menu: a menu has no fields.
+      role={searches ? "group" : "menu"}
       tabIndex={-1}
       aria-label={menu.label}
       // A press inside is a press inside whatever opened it: the pinboard note keeps its edit going
@@ -308,20 +335,45 @@ function Menu() {
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       // Keep the selection and the caret where they were, so Copy and the table changes act on them.
-      onMouseDown={(e) => e.preventDefault()}
-      className="pm-menu fixed z-[70] max-h-[calc(100vh-8px)] min-w-[11rem] overflow-y-auto outline-none max-w-[18rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 text-[0.8125rem] shadow-lg"
+      onMouseDown={(e) => {
+        if (e.target !== field.current) e.preventDefault();
+      }}
+      className={`pm-menu fixed z-[70] max-h-[calc(100vh-8px)] outline-none rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 text-[0.8125rem] shadow-lg ${
+        // One width while it is searched, whatever is left of the rows.
+        searches
+          ? "flex w-[min(24rem,calc(100vw-8px))] flex-col"
+          : "min-w-[11rem] max-w-[18rem] overflow-y-auto"
+      }`}
       style={pos ?? { left: menu.x, top: menu.y, visibility: "hidden" }}
     >
-      {menu.items.map((item, i) => (
-        <Row
-          key={i}
-          item={item}
-          choose={item.kind !== "separator" && "toggle" in item && item.toggle ? tick : choose}
-        />
-      ))}
+      {searches ? (
+        <>
+          <input
+            ref={field}
+            type="search"
+            aria-label={menu.search}
+            placeholder={menu.search}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            className="mb-1 w-full shrink-0 rounded-[var(--radius-sm)] border border-border2 bg-surface px-2 py-1.5 text-ink outline-none placeholder:text-ink3 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          />
+          <div role="menu" aria-label={menu.label} className="min-h-0 overflow-y-auto">
+            {rows}
+          </div>
+          <p aria-live="polite" className="m-0 px-2 text-ink3">
+            {items.length === 0 ? "Nothing with that name." : ""}
+          </p>
+        </>
+      ) : (
+        rows
+      )}
     </div>
   );
 }
+
+/** A key that writes something, and isn't the Space that presses a row. */
+const isTyping = (e: KeyboardEvent) =>
+  e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
 
 /** What a row is called, for jumping to it by its first letter. */
 const rowName = (el: HTMLElement) => el.dataset.label ?? el.getAttribute("aria-label") ?? "";

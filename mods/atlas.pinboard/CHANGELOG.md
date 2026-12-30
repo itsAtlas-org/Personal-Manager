@@ -3,6 +3,13 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.4.0
+
+- The cards wear the same colours in every look again, light and dark: the ones they had before the looks
+  came. "Standard colours", at the top of the Pinboard, turns that off for a look's own colours.
+- In Skylight's own colours, the notes no longer all come out the same grey in the dark, and are clearer
+  in the light.
+
 ## 1.3.0
 
 - Alt with an arrow key moves the card you are on, and Shift with an arrow key resizes it, on the board

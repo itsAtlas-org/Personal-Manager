@@ -5,16 +5,52 @@
 // opened here is remembered in PM only; what changes the mailbox is a press on a folder, and its undo
 // (INVARIANTS.md I-47).
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
-import { filingFolders, gmailApiOff, guessWords, leftOutWords, statusLine } from "../../lib/mail";
-import { flat, folderNodes, sameScope } from "../../lib/mailFolders";
-import { foldersEntry, inboxEntry, leftOutEntry, useMailPrefs } from "../../lib/mailPrefs";
+import {
+  archiveOf,
+  copyingNow,
+  filingFolders,
+  gmailApiOff,
+  guessWords,
+  lastChecked,
+  leftOutWords,
+  statusLine,
+} from "../../lib/mail";
+import {
+  allNodes,
+  flat,
+  folderEnd,
+  folderNodes,
+  sameScope,
+  stillComing,
+} from "../../lib/mailFolders";
+import {
+  ALL_FOLDERS,
+  foldersEntry,
+  inboxEntry,
+  leftOutEntry,
+  useMailPrefs,
+} from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
+import { IS_MAC } from "../../lib/setupGuide";
 import type { MailAccount, MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
 import { sourceColors } from "../../theme/sourcePalette";
-import { Button, Callout, Explain, Input, Skeleton } from "../ui";
+import {
+  Button,
+  Callout,
+  Explain,
+  IconButton,
+  Input,
+  Progress,
+  Skeleton,
+  Tooltip,
+  VisuallyHidden,
+} from "../ui";
+import { ArchiveIcon, RefreshIcon } from "../ui/ActionIcons";
+import { useUndoShortcut } from "../people/UndoStrip";
 import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
@@ -25,11 +61,16 @@ import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 
 const INBOXES: MailScope = { kind: "inboxes" };
+/** Whether a list is one account's, so that its rows needn't say whose they are. */
+const ofOneAccount = (scope: MailScope) =>
+  scope.kind === "folder" || (scope.kind === "flagged" && scope.source_id !== undefined);
 /** Long enough that a word typed at speed is one search. */
 const SEARCH_DELAY_MS = 200;
 
 /** The folders a mail can be moved out of. */
 const FILED_FROM: readonly MailFolder["role"][] = ["inbox", "archive", "all", "other"];
+
+const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
 /** Which accounts have to be signed in to again, and why, by provider. */
 const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
@@ -64,6 +105,7 @@ export function MailView({
   const [sorting, setSorting] = useState(false);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
+  const checkedId = useId();
 
   useEffect(() => {
     const next = typed.trim();
@@ -75,6 +117,10 @@ export function MailView({
   const { system, accent, colorblind } = useTheme();
   const { accounts } = data;
   const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
+  useUndoShortcut(() => {
+    void filing.undo();
+    return true;
+  });
   const colors = useMemo(
     () =>
       sourceColors(
@@ -91,6 +137,8 @@ export function MailView({
   const gone =
     scope.kind !== "inboxes" &&
     accounts !== null &&
+    (prefs.hidden.has(ALL_FOLDERS) ||
+      !allNodes(accounts, prefs.hidden).some((n) => sameScope(n.scope, scope))) &&
     !accounts.some(
       (a) =>
         (!prefs.accountsClosed &&
@@ -175,31 +223,46 @@ export function MailView({
     const here = placeOf(row);
     if (!guess || here?.role !== "inbox") return null;
     const folder = accountOf(row.source_id)?.folders.find((f) => f.id === guess.folder);
-    return folder ? { id: folder.id, name: folder.name, why: guessWords(guess) } : null;
+    if (!folder) return null;
+    const why = guessWords(guess);
+    const { id, name } = folder;
+    // A button has room for the end of a nested name only.
+    return { id, name, title: folderEnd(name) === name ? why : `${name}. ${why}` };
+  }
+
+  /** The label a mail is taken out of. A Gmail mail can wear several: it leaves the one that is open. */
+  function leaves(row: MailRow, to: MailFolder["id"]): number | undefined {
+    if (!searching && scope.kind === "folder" && openFolder?.role !== "all")
+      return scope.id === to ? undefined : scope.id;
+    // Back to the inbox from where no label is open: out of the only one it can have been put in.
+    const folders = accountOf(row.source_id)?.folders ?? [];
+    if (folders.find((f) => f.id === to)?.role !== "inbox" || row.labels.length !== 1)
+      return undefined;
+    return folders.find((f) => f.role === "other" && f.name === row.labels[0])?.id;
   }
 
   /** File one mail and, when it was the one being read, go on to the next. */
-  function fileOne(row: MailRow, folder: { id: number; name: string }) {
+  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
     if (row.id === openId) {
       const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
       const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
       if (next) void open(next.id);
       else close();
     }
-    // A Gmail mail can wear several labels: it leaves the one that is open.
-    const from =
-      !searching && scope.kind === "folder" && scope.id !== folder.id ? scope.id : undefined;
-    void filing.file([{ id: row.id, folder: folder.id, from }], folder.name);
+    const from = archive ? undefined : leaves(row, folder.id);
+    void filing.file([{ id: row.id, folder: folder.id, from }], folder.name, archive);
   }
 
   const status = accounts ? statusLine(accounts) : "";
-  const reading = accounts?.some((a) => a.live.reading) === true;
+  const checking =
+    accounts?.some((a) => a.live.reading && !a.live.more && !a.live.copying) === true;
+  const checkedAt = lastChecked(accounts ?? []);
   const stuck = accounts?.filter((a) => a.needs_reconnect) ?? [];
   const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
   const leftOut =
     accounts?.filter((a) => a.live.left_out && !prefs.hidden.has(leftOutEntry(a))) ?? [];
-  // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
-  const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
+  // The first copy of a big mailbox takes a while.
+  const copying = copyingNow(accounts ?? []);
   const { leaving } = filing;
   const shown = useMemo(
     () => data.rows?.filter((r) => !leaving.has(r.id)) ?? null,
@@ -222,23 +285,48 @@ export function MailView({
         <TurnOnFiling key={account.source_id} account={account} />
       ) : null;
     const folder = folderFor(row);
+    const inbox = account.folders.find((f) => f.role === "inbox");
+    const inInbox = role === "inbox";
+    const archive = archiveOf(account);
     return (
-      <div className="flex flex-wrap items-center gap-2" data-help="mail-file">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-help="mail-file">
+        {inInbox && archive && (
+          <IconButton
+            label="Archive"
+            title={
+              archive.role === "all"
+                ? "Archive: out of the inbox. It stays in All mail."
+                : `Archive: out of the inbox, into ${archive.name}.`
+            }
+            onClick={() => fileOne(row, archive, true)}
+          >
+            <ArchiveIcon />
+          </IconButton>
+        )}
         {folder && (
           <Button
-            size="sm"
+            size="xs"
             variant="primary"
-            title={folder.why}
-            className="max-w-full truncate"
+            title={folder.title}
+            aria-label={`Move to ${folder.name}`}
+            className="max-w-[14rem] truncate"
             onClick={() => fileOne(row, folder)}
           >
-            Move to {folder.name}
+            Move to {folderEnd(folder.name)}
+          </Button>
+        )}
+        {!inInbox && inbox && (
+          <Button size="xs" onClick={() => fileOne(row, inbox)}>
+            Move to inbox
           </Button>
         )}
         <FolderPick
           key={row.id}
+          size="xs"
           label={folder ? "Other folder" : "Move to a folder"}
-          folders={filingFolders(account).filter((f) => f.name !== row.folder)}
+          folders={[...(inInbox || !inbox ? [] : [inbox]), ...filingFolders(account)].filter(
+            (f) => f.name !== row.folder,
+          )}
           likely={filing.expected[row.id]?.likely}
           onPick={(to) => fileOne(row, to)}
           onMake={(name) => filing.make(row.source_id, name)}
@@ -248,59 +336,76 @@ export function MailView({
   };
 
   const head = (
-    <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
-      <div className="flex items-center gap-1.5" data-help="nav-mail">
-        <h1 className="pm-h1 pm-people-title">Mail</h1>
-        <Explain title="What does PM do with mail?">
-          <p>
-            PM copies your mail to this computer, encrypted, and never deletes or sends anything. A
-            mail you open here stays unread there. A press on a folder moves the mail there, in your
-            mailbox too, and marks it read if you read it here. For Gmail you turn that on first;
-            Outlook is only read for now.
-          </p>
-        </Explain>
+    <header className="pm-people-head flex items-start gap-3 border-b border-border px-6 py-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5" data-help="nav-mail">
+          <h1 className="pm-h1 pm-people-title">Mail</h1>
+          <Explain title="What does PM do with mail?">
+            <p>
+              PM copies your mail to this computer, encrypted, and never deletes or sends anything.
+              A mail you open here stays unread there. A press on a folder moves the mail there, in
+              your mailbox too, and marks it read if you read it here. For Gmail you turn that on
+              first; Outlook is only read for now.
+            </p>
+          </Explain>
+        </div>
+        {accounts !== null && accounts.length > 0 && (
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span role="status" className="text-xs text-ink3">
+              {status}
+            </span>
+            {ready.length > 0 && (
+              <Button
+                size="sm"
+                data-help="mail-sort"
+                onClick={() => {
+                  close();
+                  filing.setNote(null);
+                  setSorting(true);
+                }}
+              >
+                Sort {ready.length} read
+              </Button>
+            )}
+            <div className="w-60" data-help="mail-list">
+              <Input
+                type="search"
+                aria-label="Search all mail"
+                placeholder="Search all mail"
+                value={typed}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  close();
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
+      {/* The Calendar's Refresh, in the same corner: the controls beside it wrap without moving it.
+          Not `disabled` while it runs, as that would drop the keyboard's focus. A press while old
+          mail is being copied still asks for the new. */}
       {accounts !== null && accounts.length > 0 && (
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <span role="status" className="text-xs text-ink3">
-            {status}
-          </span>
-          <Button
-            size="sm"
-            variant="tertiary"
-            disabled={reading}
-            onClick={() => {
-              setSyncError(null);
-              syncMailNow().catch((e) => setSyncError(String(e)));
-            }}
-          >
-            Check now
-          </Button>
-          {ready.length > 0 && (
+        <div className="flex min-h-9 items-center" data-help="mail-refresh">
+          <Tooltip label={refreshTip(checkedAt, checking)} placement="below">
             <Button
-              size="sm"
-              data-help="mail-sort"
+              variant="tertiary"
+              size="bar"
+              aria-label="Refresh"
+              aria-describedby={checkedId}
+              aria-busy={checking || undefined}
+              aria-disabled={checking || undefined}
+              className="aria-busy:cursor-progress"
               onClick={() => {
-                close();
-                filing.setNote(null);
-                setSorting(true);
+                if (checking) return;
+                setSyncError(null);
+                syncMailNow().catch((e) => setSyncError(String(e)));
               }}
             >
-              Sort {ready.length} read
+              <RefreshIcon spinning={checking} />
             </Button>
-          )}
-          <div className="w-60" data-help="mail-list">
-            <Input
-              type="search"
-              aria-label="Search all mail"
-              placeholder="Search all mail"
-              value={typed}
-              onChange={(e) => {
-                setTyped(e.target.value);
-                close();
-              }}
-            />
-          </div>
+          </Tooltip>
+          <VisuallyHidden id={checkedId}>{refreshDescription(checkedAt, checking)}</VisuallyHidden>
         </div>
       )}
     </header>
@@ -399,6 +504,17 @@ export function MailView({
           )}
         </div>
       )}
+      {copying && (
+        <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
+          <Progress
+            value={copying.part}
+            label="Copying your mail"
+            valueText={copying.words}
+            className="max-w-xs"
+          />
+          <span className="text-xs text-ink3">{copying.words}</span>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <aside className="pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border">
           <MailBoxes
@@ -445,9 +561,11 @@ export function MailView({
                 ? "No mail has all of those words."
                 : unreadOnly
                   ? "Nothing unread."
-                  : copying && stuck.length < accounts.length
-                    ? "PM is copying your mail. The newest comes first."
-                    : "Nothing here."}
+                  : !stillComing(scope, accounts)
+                    ? "Nothing here."
+                    : scope.kind === "inboxes"
+                      ? "PM is copying your mail. The newest comes first."
+                      : "Nothing here yet. PM is still copying your mail."}
             </p>
           ) : (
             <MailList
@@ -455,8 +573,8 @@ export function MailView({
               accounts={accounts}
               colors={colors}
               openId={openId}
-              withFolder={searching}
-              oneAccount={!searching && scope.kind !== "inboxes"}
+              withFolder={searching || scope.kind === "everything"}
+              oneAccount={!searching && ofOneAccount(scope)}
               openLabel={searching ? null : (openFolder?.name ?? null)}
               more={data.more}
               loadingMore={data.loadingMore}
@@ -484,7 +602,9 @@ export function MailView({
                 <Button
                   size="sm"
                   variant="tertiary"
-                  onClick={() => void filing.undo(filing.note!.press!)}
+                  title={`Undo (${UNDO_KEY})`}
+                  aria-keyshortcuts="Control+Z Meta+Z"
+                  onClick={() => void filing.undo()}
                 >
                   Undo
                 </Button>

@@ -45,13 +45,10 @@
   display: flex;
   min-width: 0;
   min-height: 3.25rem;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.5rem 0.625rem;
+  align-items: stretch;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--surface);
-  text-align: left;
   transition:
     background-color 0.18s,
     border-color 0.18s;
@@ -59,7 +56,7 @@
 .conn-tile:hover {
   border-color: var(--ink4);
 }
-.conn-tile[aria-expanded="true"] {
+.conn-tile[data-open] {
   border-color: var(--accent);
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -68,8 +65,40 @@
   border: 1px dashed var(--ink4);
   background: none;
 }
-.conn-tile[data-tone="none"][aria-expanded="true"] {
+.conn-tile[data-tone="none"][data-open] {
   border: 1px solid var(--accent);
+}
+.conn-tile-open {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+/* A sync as a sign alone, on a tile or in a row's line. */
+.conn-sync {
+  display: grid;
+  width: 2.25rem;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--ink3);
+  transition: color 0.18s;
+}
+.conn-sync:hover {
+  color: var(--accent-text);
+}
+.conn-sync[aria-disabled] {
+  color: var(--ink2);
+  cursor: default;
+}
+.conn-tile > .conn-sync {
+  border-left: 1px solid var(--rule);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 .conn-tile-icon {
   flex: none;
@@ -90,7 +119,6 @@
 .conn-tile-mark {
   flex: none;
   color: var(--ink3);
-  font-size: 0.875rem;
   line-height: 1;
 }
 .conn-tile[data-tone="ok"] .conn-tile-mark {
@@ -102,7 +130,6 @@
 }
 
 .conn-panel:not([hidden]) {
-  max-width: 52rem;
   margin-top: 0.75rem;
   padding: 0.75rem 0.125rem 0;
   border-top: 1px solid var(--rule);
@@ -138,13 +165,24 @@
 .conn-add > .conn-group {
   margin-top: 0;
 }
-.conn-foot {
+/* The first line of every account's settings: how it stands on the left, its buttons on the right. */
+.conn-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.375rem 0.75rem;
-  margin-top: 0.75rem;
+  margin-top: 0.25rem;
+}
+/* Under it the settings use the whole width: side by side where there is room for two. */
+.conn-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 0 2.5rem;
+  align-items: start;
+}
+.conn-body > * {
+  min-width: 0;
 }
 .conn-hint {
   margin-top: 0.75rem;
@@ -250,4 +288,83 @@
 .conn-card + .conn-cards,
 [data-help]:has(> .conn-card) + div .conn-cards {
   margin-top: 0.75rem;
+}
+
+/* What a block has to say whichever tile is open stands over the cards. */
+div:not(:empty, :has(> :only-child:empty)) ~ .conn-cards {
+  margin-top: 0.75rem;
+}
+
+/* The page's own line, over everything: the switch and the button that syncs it all. */
+.conn-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.conn-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.conn-queue {
+  display: grid;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.conn-lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.5rem 1.25rem;
+}
+.conn-queue-track {
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface);
+}
+.conn-queue-track > span {
+  display: block;
+  height: 100%;
+  min-width: 0.25rem;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+:root[data-system="sky"] .conn-queue {
+  border-color: transparent;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
+}
+
+/* Things in a list of their own (folders, calendar links): cards that share the width. */
+.conn-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+}
+
+/* An Apple account's parts under each other, where they aren't tiles. */
+.conn-part {
+  margin-top: 0.5rem;
+}
+.conn-part + .conn-part {
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+.conn-panel > .conn-part {
+  margin-top: 0;
+}
+
+/* Sorted by kind: a tile holds a whole address. */
+.conn-kind .conn-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 }

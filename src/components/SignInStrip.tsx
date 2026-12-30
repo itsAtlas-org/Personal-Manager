@@ -3,11 +3,11 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { openUrl } from "../lib/ipc";
+import { cancelSignIn, openUrl } from "../lib/ipc";
 import { dismissLinkFailure } from "../lib/linkFailure";
-import { useSignInPages } from "../lib/signInPages";
+import { signInClosed, useSignInPages } from "../lib/signInPages";
 import type { SignInPage } from "../lib/types";
-import { Button, Callout, CopyLinkButton } from "./ui";
+import { Button, Callout, CopyLinkButton, IconButton } from "./ui";
 
 /**
  * Browser sign-ins PM is waiting on: Google's, Microsoft's or Proton's page, which PM opens in the
@@ -22,6 +22,9 @@ import { Button, Callout, CopyLinkButton } from "./ui";
  * sign-in starts there, and Settings is a dialog whose scrim covers the app), and at the top of the
  * app otherwise. The link carries the sign-in's one-time state, so it is only ever copied or opened,
  * never shown whole.
+ *
+ * The ✕ is for a Connect pressed by mistake: it takes the strip away and ends the wait, so the button
+ * that started it is free again at once rather than after three minutes.
  */
 export function SignInStrip() {
   const pages = useSignInPages();
@@ -75,6 +78,11 @@ function SignInRow({ page }: { page: SignInPage }) {
       () => setFailed(true),
     );
   };
+  const dismiss = () => {
+    signInClosed(page.id);
+    // Should it fail, the wait ends by itself as it did before.
+    void cancelSignIn(page.id).catch(() => {});
+  };
   return (
     <Callout
       tone="info"
@@ -82,29 +90,39 @@ function SignInRow({ page }: { page: SignInPage }) {
       size="md"
       body="ink"
       live
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5"
+      className="flex items-start gap-2"
     >
-      <span>
-        {opened
-          ? `${page.label}: finish signing in to ${page.provider} in your browser.`
-          : `${page.label}: PM couldn't open your browser to sign in to ${page.provider}.`}{" "}
-        <span className="text-ink3">
+      <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <span>
           {opened
-            ? "To use a different browser on this computer, copy the link and open it there."
-            : "Copy the link and open it in a browser on this computer."}
+            ? `${page.label}: finish signing in to ${page.provider} in your browser.`
+            : `${page.label}: PM couldn't open your browser to sign in to ${page.provider}.`}{" "}
+          <span className="text-ink3">
+            {opened
+              ? "To use a different browser on this computer, copy the link and open it there."
+              : "Copy the link and open it in a browser on this computer."}
+          </span>
+        </span>
+        <span className="flex shrink-0 gap-2">
+          <CopyLinkButton url={page.url} to={`the ${page.label} sign-in`} />
+          <Button
+            variant="tertiary"
+            size="sm"
+            aria-label={`${opened ? "Open again" : "Try opening it"}: the ${page.label} sign-in`}
+            onClick={open}
+          >
+            {opened ? "Open again" : "Try opening it"}
+          </Button>
         </span>
       </span>
-      <span className="flex shrink-0 gap-2">
-        <CopyLinkButton url={page.url} to={`the ${page.label} sign-in`} />
-        <Button
-          variant="tertiary"
-          size="sm"
-          aria-label={`${opened ? "Open again" : "Try opening it"}: the ${page.label} sign-in`}
-          onClick={open}
-        >
-          {opened ? "Open again" : "Try opening it"}
-        </Button>
-      </span>
+      <IconButton
+        label={`Cancel the ${page.label} sign-in`}
+        title="Cancel this sign-in"
+        variant="subtle"
+        onClick={dismiss}
+      >
+        ✕
+      </IconButton>
     </Callout>
   );
 }
