@@ -116,7 +116,9 @@ export function UninstallDialog({
     );
   }
   if (leaves.voiceMeetings) {
-    goes.push("The Meetings tab. The documents of your meetings stay, and so does a speech model");
+    goes.push(
+      "The Meetings tab. Stays: your meetings' documents, a recording that isn't one yet, and the speech model",
+    );
   }
 
   function uninstall(name: string, kept: string | null) {
