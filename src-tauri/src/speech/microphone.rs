@@ -277,7 +277,7 @@ mod tests {
     ///   ALSA_CONFIG_PATH=/a/config/whose/default/reads/a/file cargo test … a_real_microphone -- --ignored
     #[test]
     #[ignore = "needs a microphone, or an ALSA configuration that passes for one"]
-    fn a_real_microphone_gives_sound() {
+    fn by_hand_a_real_microphone_gives_sound() {
         let mic = Microphone::open().unwrap();
         let mut heard = 0;
         while heard < super::super::SAMPLE_RATE {
