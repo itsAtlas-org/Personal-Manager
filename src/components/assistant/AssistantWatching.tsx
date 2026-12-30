@@ -6,11 +6,12 @@
 // drawn as plain text; a link shows the site it goes to.
 
 import { useEffect, useState } from "react";
+import { siteOf, SORTINGS } from "../../lib/entryFiling";
 import { formatDate, formatDateTime } from "../../lib/format";
-import { onWatchChanged, readWatched, watchedEntries } from "../../lib/ipc";
-import type { Watch, WatchedEntry } from "../../lib/types";
+import { onWatchChanged, readWatched, setWatchSorting, watchedEntries } from "../../lib/ipc";
+import type { Watch, WatchedEntry, WatchSorting } from "../../lib/types";
 import { useWatching, type WatchAsk } from "../../lib/watching";
-import { Button, Callout, Card, Skeleton } from "../ui";
+import { Button, Callout, Card, Select, Skeleton } from "../ui";
 import { WatchDialog } from "../WatchDialog";
 
 const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -34,6 +35,15 @@ export function AssistantWatching() {
       setError(String(e));
     } finally {
       setReading(null);
+    }
+  }
+
+  async function sort(id: number, sorting: WatchSorting) {
+    setError(null);
+    try {
+      await setWatchSorting(id, sorting);
+    } catch (e) {
+      setError(String(e));
     }
   }
 
@@ -62,6 +72,23 @@ export function AssistantWatching() {
                       {watch.name}
                     </p>
                     <Standing watch={watch} />
+                    <label
+                      className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink3"
+                      data-help="assistant-watching-file"
+                    >
+                      New entries
+                      <Select
+                        compact
+                        value={watch.sorting}
+                        onChange={(e) => void sort(watch.id, e.target.value as WatchSorting)}
+                      >
+                        {SORTINGS.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
                   </div>
                   <div className="flex gap-1">
                     {watch.entries > 0 && (
@@ -142,14 +169,6 @@ const DETAILS = [
 const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** Found in the last seven days, as the count above says it. */
 const isFresh = (e: WatchedEntry) => !!e.found_at && Date.now() - Date.parse(e.found_at) < FRESH_MS;
-
-function siteOf(link: string): string {
-  try {
-    return new URL(link).host;
-  } catch {
-    return link;
-  }
-}
 
 function Entries({ watch, inFolder }: { watch: number; inFolder: boolean }) {
   const [entries, setEntries] = useState<WatchedEntry[] | null>(null);

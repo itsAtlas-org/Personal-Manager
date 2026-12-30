@@ -48,6 +48,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Watching",
     body: "Documents and folders you asked PM to watch. While the assistant is on, PM asks about once an hour whether they changed, reads the ones that did, and lists what was added since you began. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
   },
+  "assistant-watching-file": {
+    title: "What happens to new entries",
+    body: "Suggest a project and ask me: your background AI model reads each new entry, suggests one of your projects, and the entry waits in Review until you say yes. File them by itself: it goes to that project's page at once, and only one that fits nowhere waits. PM learns from where you put them. What was in the document before you began isn't filed. The document itself is never changed, and with nothing new no model is asked.",
+  },
   "assistant-try": {
     title: "Try the changes",
     body: "Only in developer mode. Ask for a task as you would in the Focus box, or let PM suggest a few changes to what you have. They work like real ones, so what you say yes to really changes, and Undo takes it back.",
@@ -663,6 +667,10 @@ export const HELP: Record<string, HelpEntry> = {
   "review-autofiled": {
     title: "Auto-filed",
     body: "Low-importance items are folded away here. They're still filed when you approve, and stay searchable.",
+  },
+  "review-watched": {
+    title: "From documents you watch",
+    body: "New entries PM found in documents you watch, with the project it suggests. Choose another one if it's wrong, then press File: the entry is on that project's page from then on, and PM learns from it. Leave out files it nowhere. A question about a name comes from the work log of your other AI apps: answer it once. How PM treats each document is under Watching in the Assistant tab.",
   },
   "review-row": {
     title: "Reviewing a document",
@@ -1305,6 +1313,10 @@ export const HELP: Record<string, HelpEntry> = {
   "project-milestones": {
     title: "Milestones",
     body: "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
+  },
+  "project-entries": {
+    title: "From documents you watch",
+    body: "Entries of watched documents that were filed in this project, newest first, and what the work log of your other AI apps says about it. Choose another project under an entry to move it, or No project to take it out. The document they come from isn't changed.",
   },
   "project-meetings": {
     title: "Meetings",

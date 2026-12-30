@@ -6129,7 +6129,12 @@ export interface Watch {
   read_at: string | null;
   /** Why the last read of one of them failed. */
   error: string | null;
+  /** Whether its new entries are filed in projects. */
+  sorting: WatchSorting;
 }
+
+/** What PM does with a new entry: nothing, suggest a project and wait for the user, or file it at once. */
+export type WatchSorting = "off" | "ask" | "itself";
 
 export interface Watching {
   /** The assistant is on here, so PM reads them by itself. */
@@ -6154,6 +6159,55 @@ export interface WatchedEntry {
   found_at: string | null;
   /** The title of the document it is in. */
   document: string;
+}
+
+// ---- Entries filed in projects (#1513): `assistant/entry_filing.rs` ----
+
+/** An entry and the project it is in, or may belong to. Outside text, like {@link WatchedEntry}. */
+export interface EntryFiling extends Omit<WatchedEntry, "document"> {
+  /** The name of its document, and the document while PM has it. */
+  place: string;
+  document: number | null;
+  project: string | null;
+  /** Why the model thinks so; empty without a suggestion. */
+  reason: string;
+  /** The user filed it, or said yes. */
+  by_person: boolean;
+  /** When it was suggested or filed. */
+  at: string;
+}
+
+/** A name in the work log PM has no project for, with what the log says about it. */
+export interface WorkName {
+  name: string;
+  lines: string[];
+}
+
+/** What waits in Review out of the watched documents and the work log. */
+export interface EntriesWaiting {
+  entries: EntryFiling[];
+  names: WorkName[];
+  /** The projects to choose from. */
+  projects: string[];
+}
+
+/** Where the user says an entry belongs; null is nowhere. */
+export interface EntryDecision {
+  entry: number;
+  project: string | null;
+}
+
+/** What was filed in a project, and what the work log says about it. */
+export interface EntriesInProject {
+  entries: EntryFiling[];
+  work: {
+    app: string | null;
+    document: number;
+    updated: string | null;
+    /** `text` is what stands after the name. */
+    lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
+  } | null;
+  projects: string[];
 }
 
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----

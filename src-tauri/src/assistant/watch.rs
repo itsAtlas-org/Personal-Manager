@@ -22,6 +22,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow};
 use serde::Serialize;
 
 use super::entries::{self, plain, Entry, Known, Layout};
+use super::entry_filing::{self, Sorting};
 use super::source::{self, waited, Reading};
 use crate::error::{Error, Result};
 
@@ -29,7 +30,7 @@ const DOCUMENT: &str = "document";
 const FOLDER: &str = "folder";
 
 /// The key of the entry that stands for a new document as a whole.
-const WHOLE: &str = "whole";
+pub(super) const WHOLE: &str = "whole";
 /// The most documents and folders watched at a time.
 const WATCHES_MOST: i64 = 50;
 /// How many of the documents a folder has at the beginning are read, the ones changed last. The others are
@@ -50,7 +51,12 @@ fn instant(text: Option<String>) -> Option<DateTime<Utc>> {
 // --- what is watched ---
 
 /// Watch a document from now on. One that is watched already, itself or with its folder, stays as it is.
-pub fn watch_document(conn: &Connection, document: i64, now: DateTime<Utc>) -> Result<()> {
+pub fn watch_document(
+    conn: &Connection,
+    document: i64,
+    sorting: Sorting,
+    now: DateTime<Utc>,
+) -> Result<()> {
     let row = source::key_of(conn, document)?
         .and_then(|key| Some((source::row(conn, &key).transpose()?, key)));
     let Some((row, key)) = row else {
@@ -65,11 +71,16 @@ pub fn watch_document(conn: &Connection, document: i64, now: DateTime<Utc>) -> R
     if known {
         return Ok(());
     }
-    begin(conn, DOCUMENT, &key, &name, now)
+    begin(conn, (DOCUMENT, &key), &name, sorting, now)
 }
 
 /// Watch a folder: the documents directly in it, now and later.
-pub fn watch_folder(conn: &Connection, folder: &str, now: DateTime<Utc>) -> Result<()> {
+pub fn watch_folder(
+    conn: &Connection,
+    folder: &str,
+    sorting: Sorting,
+    now: DateTime<Utc>,
+) -> Result<()> {
     let name: Option<Option<String>> = conn
         .query_row(
             "SELECT max(source_parent_folder_name) FROM document_locations \
@@ -83,14 +94,20 @@ pub fn watch_folder(conn: &Connection, folder: &str, now: DateTime<Utc>) -> Resu
     };
     begin(
         conn,
-        FOLDER,
-        folder,
+        (FOLDER, folder),
         name.as_deref().unwrap_or("A folder"),
+        sorting,
         now,
     )
 }
 
-fn begin(conn: &Connection, kind: &str, key: &str, name: &str, now: DateTime<Utc>) -> Result<()> {
+fn begin(
+    conn: &Connection,
+    (kind, key): (&str, &str),
+    name: &str,
+    sorting: Sorting,
+    now: DateTime<Utc>,
+) -> Result<()> {
     let watched: i64 = conn.query_row("SELECT count(*) FROM watches", [], |r| r.get(0))?;
     if watched >= WATCHES_MOST {
         return Err(Error::Other(format!(
@@ -101,6 +118,9 @@ fn begin(conn: &Connection, kind: &str, key: &str, name: &str, now: DateTime<Utc
         "INSERT OR IGNORE INTO watches(kind, key, name, created_at) VALUES (?1, ?2, ?3, ?4)",
         params![kind, key, plain(name, NAME_CHARS), stamp(now)],
     )?;
+    if conn.changes() == 1 {
+        entry_filing::choose(conn, conn.last_insert_rowid(), sorting)?;
+    }
     Ok(())
 }
 
@@ -129,6 +149,7 @@ pub fn stop(conn: &mut Connection, watch: i64) -> Result<()> {
              (SELECT id FROM watched_documents WHERE watch_id = ?1)",
         [watch],
     )?;
+    entry_filing::tidy(&tx)?;
     tx.execute("DELETE FROM watched_documents WHERE watch_id = ?1", [watch])?;
     tx.execute("DELETE FROM watches WHERE id = ?1", [watch])?;
     Ok(tx.commit()?)
@@ -236,7 +257,7 @@ fn forget_entries(conn: &Connection, watched: i64) -> Result<()> {
         "DELETE FROM watched_entries WHERE document_id = ?1",
         [watched],
     )?;
-    Ok(())
+    entry_filing::tidy(conn)
 }
 
 /// A document that left PM takes what was read of it along. It is still watched, should it come back.
@@ -534,7 +555,7 @@ fn write(conn: &Connection, watched: i64, rows: &[Kept]) -> Result<()> {
             row.found_at
         ])?;
     }
-    Ok(())
+    entry_filing::tidy(conn)
 }
 
 // --- what the screen shows ---
@@ -558,6 +579,8 @@ pub struct Watch {
     pub read_at: Option<String>,
     /// Why the last read of one of them failed.
     pub error: Option<String>,
+    /// Whether its new entries are filed in projects.
+    pub sorting: Sorting,
 }
 
 pub fn list(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Watch>> {
@@ -568,7 +591,7 @@ pub fn list(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Watch>> {
                 (SELECT count(*) FROM watched_documents d WHERE d.watch_id = w.id AND d.pointer IS NULL), \
                 count(e.id), coalesce(sum(e.found_at >= ?1), 0), \
                 (SELECT max(read_at) FROM watched_documents d WHERE d.watch_id = w.id), \
-                (SELECT max(error) FROM watched_documents d WHERE d.watch_id = w.id) \
+                (SELECT max(error) FROM watched_documents d WHERE d.watch_id = w.id), w.sorting \
            FROM watches w LEFT JOIN watched_documents d ON d.watch_id = w.id \
                           LEFT JOIN watched_entries e ON e.document_id = d.id \
           GROUP BY w.id ORDER BY w.id DESC",
@@ -588,6 +611,7 @@ pub fn list(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Watch>> {
                     fresh: r.get(7)?,
                     read_at: r.get(8)?,
                     error: r.get(9)?,
+                    sorting: Sorting::from_word(&r.get::<_, String>(10)?),
                 },
                 r.get(3)?,
             ))

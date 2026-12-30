@@ -8,6 +8,7 @@ use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Window};
 
+use crate::assistant::entry_filing::Sorting;
 use crate::assistant::watch::{self, Shown, Wanted, Watch};
 use crate::assistant::Switches;
 use crate::blocking::spawn_blocking_result;
@@ -18,7 +19,7 @@ use super::assistant_bundle::require_main_window;
 use super::read_at_source::read_document;
 
 /// Emitted (with `()`) after what is watched, or what was found, changed.
-const WATCH_CHANGED: &str = "watch://changed";
+pub(super) const WATCH_CHANGED: &str = "watch://changed";
 
 /// The most documents one turn of the schedule reads, and one press.
 const A_TURN: usize = 5;
@@ -95,18 +96,18 @@ pub async fn watch_list(window: Window) -> Result<Watching> {
 
 /// Watch one document from now on. PM reads it and keeps its entries.
 #[tauri::command]
-pub async fn watch_document(window: Window, document: i64) -> Result<Watching> {
+pub async fn watch_document(window: Window, document: i64, sorting: Sorting) -> Result<Watching> {
     begin(window, move |conn| {
-        watch::watch_document(conn, document, Utc::now())
+        watch::watch_document(conn, document, sorting, Utc::now())
     })
     .await
 }
 
 /// Watch the documents directly in a connected folder, and those that come into it.
 #[tauri::command]
-pub async fn watch_folder(window: Window, folder: String) -> Result<Watching> {
+pub async fn watch_folder(window: Window, folder: String, sorting: Sorting) -> Result<Watching> {
     begin(window, move |conn| {
-        watch::watch_folder(conn, &folder, Utc::now())
+        watch::watch_folder(conn, &folder, sorting, Utc::now())
     })
     .await
 }

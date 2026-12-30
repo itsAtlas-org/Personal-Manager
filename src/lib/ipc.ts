@@ -309,8 +309,12 @@ import type {
   VoiceCloudModel,
   VoiceStatus,
   WebSearchState,
+  WatchSorting,
   WatchedEntry,
   Watching,
+  EntriesInProject,
+  EntriesWaiting,
+  EntryDecision,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -3938,9 +3942,11 @@ export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 /** The documents and folders PM watches for additions (#1513). */
 export const watchList = () => invoke<Watching>("watch_list");
 /** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
-export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+export const watchDocument = (document: number, sorting: WatchSorting) =>
+  invoke<Watching>("watch_document", { document, sorting });
 /** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
-export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+export const watchFolder = (folder: string, sorting: WatchSorting) =>
+  invoke<Watching>("watch_folder", { folder, sorting });
 /** Stop, and delete the entries. The document or folder stays. */
 export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
 /** Read one of them again now. */
@@ -3948,7 +3954,21 @@ export const readWatched = (watch: number) => invoke<Watching>("read_watched", {
 /** What is in one of them, the entries found last first. */
 export const watchedEntries = (watch: number) =>
   invoke<WatchedEntry[]>("watched_entries", { watch });
-/** Fires after what is watched, or what was found in it, changed. */
+/** Whether one watch's new entries are filed in projects, and whether PM asks first. */
+export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
+  invoke<void>("set_watch_sorting", { watch, sorting });
+/** The new entries, and the names in the work log, that wait in Review. */
+export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
+/** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
+export const fileEntries = (decisions: EntryDecision[]) =>
+  invoke<void>("file_entries", { decisions });
+/** Which project a name in the work log is, or null for none of them. */
+export const workNameIs = (name: string, project: string | null) =>
+  invoke<void>("work_name_is", { name, project });
+/** What was filed in a project, and what the work log says about it. */
+export const entriesInProject = (project: string) =>
+  invoke<EntriesInProject>("entries_in_project", { project });
+/** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
 

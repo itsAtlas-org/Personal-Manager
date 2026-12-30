@@ -13,7 +13,7 @@
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
 //!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
-//!   `watched_entries`: the documents still have them, and `watches` stays), the key of the map squares kept on this computer
+//!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
@@ -757,6 +757,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     )?;
     // The entries of watched documents: the documents have them, and stopping has to be the end of them. What
     // is watched stays, and a restored PM begins it again.
+    tx.execute("DELETE FROM entry_filings", [])?;
     tx.execute("DELETE FROM watched_entries", [])?;
     tx.execute("DELETE FROM watched_documents", [])?;
     tx.execute("UPDATE watches SET began_at = NULL", [])?;

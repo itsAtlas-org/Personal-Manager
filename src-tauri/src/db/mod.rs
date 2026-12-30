@@ -1647,6 +1647,8 @@ mod tests {
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
              DROP TABLE focus_shown; \
+             DROP TABLE entry_filings; \
+             DROP TABLE work_names; \
              DROP TABLE watched_entries; \
              DROP TABLE watched_documents; \
              DROP TABLE watches; \
@@ -1904,6 +1906,8 @@ mod tests {
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
              DROP TABLE focus_shown; \
+             DROP TABLE entry_filings; \
+             DROP TABLE work_names; \
              DROP TABLE watched_entries; \
              DROP TABLE watched_documents; \
              DROP TABLE watches; \

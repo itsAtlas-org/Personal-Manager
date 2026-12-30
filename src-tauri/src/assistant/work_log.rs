@@ -204,6 +204,7 @@ pub fn choose(conn: &Connection, link: &str) -> Result<()> {
 
 /// Stop reading it, and forget all that was read.
 pub fn stop(conn: &Connection) -> Result<()> {
+    super::entry_filing::forget_names(conn)?;
     db::delete_setting(conn, KEY)
 }
 
@@ -524,6 +525,80 @@ pub fn section(conn: &Connection, now: DateTime<Utc>) -> Result<Option<(i64, Gat
         ..Gathered::new(Kind::Work, items)
     };
     Ok(Some((row.id, gathered)))
+}
+
+/// The document's key ([`source::row`]), while one is chosen.
+pub fn file(conn: &Connection) -> Result<Option<String>> {
+    Ok(kept(conn)?.map(|log| log.file))
+}
+
+/// A line that begins with the name of a piece of work, as in "Boat: choose the sail".
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Named {
+    pub name: String,
+    pub part: Part,
+    /// What stands after the name.
+    pub text: String,
+    /// The first day it was there, for one that isn't finished; for one that is, the day it was first said.
+    pub since: Option<Day>,
+}
+
+/// The lines of the log that have a name.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct NamedLog {
+    pub app: Option<String>,
+    /// The document, while PM has it.
+    pub document: i64,
+    pub updated: Option<String>,
+    pub lines: Vec<Named>,
+}
+
+/// A name is a short thing at the beginning of the line.
+const NAME_CHARS: usize = 60;
+
+fn name_in(line: &str) -> Option<(&str, &str)> {
+    let (name, rest) = line.split_once(": ")?;
+    let (name, rest) = (name.trim(), rest.trim());
+    let is_one = !name.is_empty() && !rest.is_empty() && name.chars().count() <= NAME_CHARS;
+    is_one.then_some((name, rest))
+}
+
+/// What waits, what is worked on and what was finished lately, by the name each line begins with, in the order of
+/// the log. `None` while no document is chosen or it was never read.
+pub fn named(conn: &Connection, now: DateTime<Utc>) -> Result<Option<NamedLog>> {
+    let Some(log) = kept(conn)? else {
+        return Ok(None);
+    };
+    let (Some((read, earlier)), Some(row)) = (with_memory(&log, now), row(conn, &log.file)?) else {
+        return Ok(None);
+    };
+    let newest = read.day(now);
+    let now_there = read
+        .lines
+        .iter()
+        .map(|l| (l.part, l.text.as_str(), l.since));
+    let before = earlier
+        .iter()
+        .map(|s| (s.part, s.text.as_str(), Some(s.first)));
+    let lines = now_there
+        .chain(before)
+        .filter(|(part, ..)| part.is_remembered())
+        .filter_map(|(part, line, since)| {
+            let (name, text) = name_in(line)?;
+            Some(Named {
+                name: data_line(name, NAME_CHARS),
+                part,
+                text: data_line(text, LINE_CHARS),
+                since: since.or((part == Part::Finished).then_some(newest)),
+            })
+        })
+        .collect();
+    Ok(Some(NamedLog {
+        app: read.app,
+        document: row.id,
+        updated: read.updated.map(String::from),
+        lines,
+    }))
 }
 
 /// What the Developer tab shows.

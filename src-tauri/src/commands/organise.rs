@@ -62,11 +62,13 @@ pub fn review_queue(state: State<'_, AppState>) -> Result<Vec<Document>> {
 }
 
 /// The COUNT of documents awaiting review — the sidebar badge reads this instead of fetching the whole
-/// queue just to take its `.length` on every view change (F-47).
+/// queue just to take its `.length` on every view change (F-47). With what waits there out of the documents the
+/// person watches.
 #[tauri::command]
 pub fn review_queue_count(state: State<'_, AppState>) -> Result<i64> {
     let conn = state.conn()?;
-    ingest::review_queue_count(&conn)
+    Ok(ingest::review_queue_count(&conn)?
+        + crate::assistant::entry_filing::waiting_count(&conn, chrono::Utc::now())?)
 }
 
 /// One cached AI proposal keyed by document — what `cached_proposals` returns so the Review tab can
