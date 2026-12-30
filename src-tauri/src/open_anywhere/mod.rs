@@ -23,7 +23,7 @@ pub mod accelerator;
 #[cfg(any(windows, target_os = "macos"))]
 mod keys;
 #[cfg(target_os = "linux")]
-mod kwin;
+pub(crate) mod kwin;
 #[cfg(target_os = "linux")]
 mod portal;
 pub mod store;
