@@ -1197,6 +1197,9 @@ pub struct LocalArm {
     /// The role this model was chosen for. A job a chat pushed off it asks, because the yes to use
     /// the cloud then was given for Background only.
     pub role: Role,
+    /// Somebody is looking at the screen for this answer ([`Plan::while_somebody_waits`]), so a call that
+    /// isn't streamed goes before background work, as a chat does.
+    pub waited_for: bool,
 }
 
 /// The resolved route for a request — which provider to use, hydrated with what it needs. Cloud is
@@ -1880,6 +1883,7 @@ fn local_arm(app: &AppHandle, role: Role) -> Result<Option<LocalArm>> {
         model,
         token,
         role,
+        waited_for: false,
     }))
 }
 
@@ -2247,6 +2251,20 @@ fn kept_local(around: &Around<'_>, message: String) -> Error {
     }
 }
 
+/// Run a call that isn't streamed when it may: at once, pushing background work aside, where somebody waits
+/// for it, and behind chat otherwise.
+async fn in_its_turn<F: std::future::Future>(
+    slot: &crate::local_slot::LocalSlot,
+    local: &LocalArm,
+    attempt: F,
+) -> SlotOutcome<F::Output> {
+    if local.waited_for {
+        return SlotOutcome::Ran(slot.run_foreground(attempt).await);
+    }
+    slot.run_background(crate::local_slot::Lane::Background, attempt)
+        .await
+}
+
 /// [`run_local_complete`] with its wire in the caller's hands: `request` makes one call to the local
 /// server, `to_cloud` hands the job to what follows in the list.
 async fn local_leg<R, C>(
@@ -2345,7 +2363,7 @@ where
         // a chat preemption does; the load it may have caused stays marked, like a preempted one,
         // for the switch's release pass to hand back.
         let ran = tokio::select! {
-            ran = rt.slot.run_background(crate::local_slot::Lane::Background, attempt) => ran,
+            ran = in_its_turn(&rt.slot, local, attempt) => ran,
             _ = rt.wait_local_ai_off() => {
                 return Err(local_ai_off());
             }
@@ -5561,6 +5579,7 @@ mod tests {
             base_url: "http://127.0.0.1:11434".into(),
             model: "qwen2.5:7b-instruct-q4_K_M".into(),
             token: None,
+            waited_for: false,
         }
     }
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Setup's "what should PM look after?", by kind of thing: calendar, contacts, files, a panel each. In a panel
+// Setup's "what should PM look after?", by kind of thing: calendar, contacts, mail, files, a panel each. In a panel
 // is what PM can read today, from which company, and how many steps linking it takes from here; a press
 // opens its own walkthrough.
 //
@@ -21,6 +21,7 @@ import type { SignIns } from "./useSignIns";
 const PICTURE: Record<string, SetupIconName> = {
   Calendar: "calendar",
   Contacts: "people",
+  Mail: "mail",
   Files: "folder",
 };
 
@@ -267,7 +268,7 @@ export function AddStep({
           On a shared vault, its owner links accounts and folders. You see everything they bring in.
         </p>
       )}
-      <div className="grid items-stretch gap-4 min-[52rem]:grid-cols-3">
+      <div className="grid items-stretch gap-4 min-[44rem]:grid-cols-2">
         {GROUPS.map(({ title, services }) => (
           <section key={title} className="setup-panel">
             <div className="flex items-center gap-3">

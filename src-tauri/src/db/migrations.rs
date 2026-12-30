@@ -2304,6 +2304,118 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_assistant_changes_batch ON assistant_changes(batch_id);
     CREATE INDEX idx_assistant_changes_state ON assistant_changes(state, decided_at);
     "#,
+    // v77: what was asked in the Focus box and what the assistant answered (#1446). A table of its own and
+    // not a conversation: nothing that titles, sums up, learns from or indexes conversations may find it.
+    // `open` is 0 once the person has folded an answer away, so that the next line doesn't go on from it.
+    // `extra` is JSON for what an answer offers besides its words, and is empty so far.
+    // Owner: `assistant/focus.rs`, which keeps the newest 50. Purely additive.
+    r#"
+    CREATE TABLE assistant_exchanges (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        asked_at TEXT NOT NULL,
+        question TEXT NOT NULL,
+        answer   TEXT NOT NULL,
+        model    TEXT,
+        local    INTEGER NOT NULL DEFAULT 0,
+        open     INTEGER NOT NULL DEFAULT 1,
+        extra    TEXT
+    );
+    "#,
+    // v78: mail (`mail/store.rs`, INVARIANTS.md I-47): the folders of each mail account and PM's copy of
+    // what is in them. An account is a `connector_sources` row (`service = 'mail'`), and both tables go
+    // with it. Who, what and when is kept for every message; the text only for the newest
+    // (`mail::KEEP_TEXT_DAYS`), so `body` NULL means "not here", and '' means there is none. All of it is
+    // read again from the server, but for `opened_at`: PM can't tell the server a mail was read here.
+    // Two new tables only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE mail_folders (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id    TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        path         TEXT NOT NULL,              -- its name as the server writes it
+        name         TEXT NOT NULL,              -- the same to read
+        role         TEXT NOT NULL,              -- mail::store::Role
+        uid_validity INTEGER,                    -- which life of the folder the uids belong to
+        seen_status  TEXT,                       -- the folder's numbers when PM last had all of it
+        UNIQUE (source_id, path)
+    );
+    CREATE TABLE mail_messages (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        folder_id    INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid          INTEGER NOT NULL,           -- the server's number for it in this folder
+        message_id   TEXT,                       -- the mail's own id, the same in every folder
+        list_id      TEXT,                       -- the mailing list it came through
+        from_name    TEXT NOT NULL,
+        from_address TEXT NOT NULL,
+        recipients   TEXT NOT NULL,              -- JSON {"to": [], "cc": []}
+        subject      TEXT NOT NULL,
+        received_at  TEXT NOT NULL,              -- when the server got it, UTC
+        seen         INTEGER NOT NULL,           -- the server's three marks
+        flagged      INTEGER NOT NULL,
+        answered     INTEGER NOT NULL,
+        opened_at    TEXT,                       -- opened in PM, which the server doesn't know
+        text_part    TEXT,                       -- JSON mail::shape::TextPart, NULL = it has no text
+        files        TEXT NOT NULL,              -- JSON [mail::shape::MailFile]
+        body         TEXT,
+        links        TEXT,                       -- JSON [mail::text::Link]
+        snippet      TEXT,
+        UNIQUE (folder_id, uid)
+    );
+    CREATE INDEX idx_mail_messages_received ON mail_messages(folder_id, received_at DESC, id DESC);
+    CREATE INDEX idx_mail_messages_message_id ON mail_messages(message_id) WHERE message_id IS NOT NULL;
+    "#,
+    // v79: Gmail (`mail/store/gmail.rs`, I-47). Gmail keeps a mail once and puts labels on it, so its mail
+    // stands in one folder of its account (`mail_folders.role = 'all'`) and `mail_labels` says which others
+    // it is in. `remote_id` is Gmail's own id of a mail; iCloud's has none, and is found by its number.
+    // An empty table and an empty column: no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    ALTER TABLE mail_messages ADD COLUMN remote_id TEXT;
+    CREATE UNIQUE INDEX idx_mail_messages_remote ON mail_messages(folder_id, remote_id) WHERE remote_id IS NOT NULL;
+    CREATE TABLE mail_labels (
+        message_id INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+        folder_id  INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        PRIMARY KEY (message_id, folder_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_labels_folder ON mail_labels(folder_id);
+    "#,
+    // v80: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
+    // learns from, how a press is taken back, and what keeps a sync that began before a move from bringing
+    // the mail back. It goes with its folder, and so with its account. The indexes find the earlier mail of
+    // a sender or a list, and the two on the mail hold all that is read of it, so a large
+    // mailbox stays quick. One new table, no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE mail_filings (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        press          INTEGER NOT NULL,         -- what one press moved is taken back together
+        folder_id      INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid            INTEGER,                  -- its number there, NULL = the server didn't say
+        from_folder_id INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        from_uid       INTEGER,                  -- the number it had where it was
+        message_id     TEXT,
+        sender         TEXT NOT NULL,            -- mail_messages.from_address
+        list_id        TEXT,
+        subject_key    TEXT NOT NULL,            -- mail::learn::subject_key
+        marked_seen    INTEGER NOT NULL,         -- filing marked it read at the server
+        undone         INTEGER NOT NULL DEFAULT 0,
+        filed_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX idx_mail_filings_press ON mail_filings(press);
+    CREATE INDEX idx_mail_filings_folder ON mail_filings(folder_id);
+    CREATE INDEX idx_mail_filings_from ON mail_filings(from_folder_id, from_uid);
+    CREATE INDEX idx_mail_filings_sender ON mail_filings(sender, filed_at DESC);
+    CREATE INDEX idx_mail_filings_list ON mail_filings(list_id, filed_at DESC) WHERE list_id IS NOT NULL;
+    CREATE INDEX idx_mail_messages_sender ON mail_messages(from_address, received_at DESC, folder_id, subject);
+    CREATE INDEX idx_mail_messages_list ON mail_messages(list_id, received_at DESC, folder_id, subject)
+        WHERE list_id IS NOT NULL;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2437,7 +2549,13 @@ mod tests {
              ALTER TABLE usage_log DROP COLUMN mod_id;
              DROP TABLE tasks;
              DROP TABLE task_stacks;
-             DROP TABLE document_locations;              DROP TABLE document_shapes;
+             DROP TABLE document_locations;
+             DROP TABLE document_shapes;
+             DROP TABLE mail_filings;
+             DROP TABLE mail_labels;
+             DROP TABLE mail_messages;
+             DROP TABLE mail_folders;
+             DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
              DROP TABLE assistant_batches;
              ALTER TABLE documents DROP COLUMN source_folder_path;
@@ -2718,7 +2836,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 76,
+            version, 80,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2764,7 +2882,9 @@ mod tests {
              a document marked as replaced by another is v73; \
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
-             what the assistant suggested and changed is v76)"
+             what the assistant suggested and changed is v76; \
+             what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
+             which mail was filed where is v80)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5944,6 +6064,97 @@ mod tests {
             "its links go with it, none left behind as a \"no project\""
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM event_projects"), 1);
+    }
+
+    /// The step for what was filed only adds a table and indexes, over a store that has mail already.
+    #[test]
+    fn the_filing_step_only_adds_and_keeps_the_mail() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_filings"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org'); \
+                 INSERT INTO mail_folders(id, source_id, path, name, role) \
+                     VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+                 INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                     received_at, seen, flagged, answered, files) \
+                     VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_messages"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_filings"), 0);
+    }
+
+    /// Mail's step only creates its two tables and their indexes, on a store from before it too, and what is
+    /// in them goes with the account.
+    #[test]
+    fn the_mail_step_only_adds_and_a_mailbox_goes_with_its_account() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_messages"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        conn.execute_batch(
+            "INSERT INTO mail_folders(id, source_id, path, name, role) \
+                 VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+             INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                 received_at, seen, flagged, answered, files) \
+                 VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+        )
+        .unwrap();
+        conn.execute("DELETE FROM connector_sources WHERE id = 'm'", [])
+            .unwrap();
+        for table in ["mail_folders", "mail_messages"] {
+            assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), 0);
+        }
     }
 
     /// The step only creates its table and its two indexes: nothing existing is changed.

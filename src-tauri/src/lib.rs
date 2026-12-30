@@ -94,6 +94,8 @@ mod hardware;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
+// Mail (#1450): the read-only mail client, PM's encrypted copy of the linked mailboxes and when it is read.
+mod mail;
 // iCloud calendars, read-only: the calendar list, PM's copy of each calendar's event files and the
 // listing the calendar mirror is written from.
 mod calendar_icloud;
@@ -176,6 +178,7 @@ mod people_microsoft;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
+mod pm_public;
 mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
 // the machine's power source in `power_source`. The watcher that joins them lives in `local_ai`.
@@ -784,6 +787,9 @@ pub struct AppState {
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
+    /// What the mail sync remembers between passes (which one is running, what an account waits for).
+    /// In memory only, bound to the store epoch it was learned in.
+    pub mail: mail::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -886,6 +892,8 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// The question typed in the Focus box that the assistant is answering (#1446).
+    pub focus_talk: commands::FocusTalk,
     /// Set when something that feeds the briefing changes (a calendar sync landing events, a
     /// milestone edited, a flag resolved). The briefing scheduler consumes it on its next tick, so
     /// a burst of edits coalesces into ONE check — and that check still only spends a model call
@@ -1158,6 +1166,7 @@ impl AppState {
             web_links: websearch::Links::default(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
+            mail: mail::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -1177,6 +1186,7 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            focus_talk: commands::FocusTalk::default(),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
             calendar_edit: commands::CalendarEditState::default(),
@@ -2545,6 +2555,10 @@ pub fn run() {
             // await and writes nothing after a vault switch.
             contacts_sync::spawn_scheduler(handle.clone());
 
+            // Read the linked mailboxes every five minutes while PM is open. It only reads (I-47), holds no
+            // store guard while a server answers, and does nothing while no mail account is linked.
+            mail::spawn_scheduler(handle.clone());
+
             // Give each conversation a real 5-7 word title (board card 7E) once it has a few turns: a launch
             // pass titles any session that crossed the threshold while the app was closed (the eager
             // per-conversation nudge fires from `send_message`). Background, best-effort, single model call.
@@ -2893,6 +2907,23 @@ pub fn run() {
             commands::turn_on_icloud_calendar,
             commands::add_icloud_contacts,
             commands::remove_icloud_calendars,
+            commands::turn_on_icloud_mail,
+            commands::remove_icloud_mail,
+            commands::mail_overview,
+            commands::file_mail,
+            commands::undo_mail_filing,
+            commands::make_mail_folder,
+            commands::expected_mail_folders,
+            commands::mail_ready_to_file,
+            commands::link_google_mail,
+            commands::unlink_google_mail,
+            commands::link_outlook_mail,
+            commands::unlink_outlook_mail,
+            commands::list_mail,
+            commands::open_mail,
+            commands::mark_mail_opened,
+            commands::sync_mail_now,
+            commands::sync_mail_if_due,
             commands::stop_icloud_contacts,
             commands::unlink_icloud_account,
             commands::forget_icloud_contacts_links,
@@ -3201,7 +3232,18 @@ pub fn run() {
             commands::set_assistant_plan,
             commands::plan_the_day,
             commands::compare_day_plans,
+            commands::work_log_state,
+            commands::choose_work_log,
+            commands::read_work_log,
+            commands::stop_work_log,
             commands::set_assistant_small,
+            commands::focus_talk,
+            commands::ask_in_focus,
+            commands::ask_about_pm,
+            commands::stop_focus_answer,
+            commands::put_focus_answer_away,
+            commands::clear_focus_talk,
+            commands::continue_focus_in_chat,
             commands::assistant_waiting,
             commands::assistant_log,
             commands::decide_assistant_changes,

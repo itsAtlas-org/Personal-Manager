@@ -65,6 +65,9 @@
 .pm-side [data-nav-id="calendar"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2.500 3.500h11V14h-11zM2.500 6.500h11M5.500 2v3M10.500 2v3'/%3E%3C/svg%3E");
 }
+.pm-side [data-nav-id="mail"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M1.750 3.500h12.500v9H1.750zM1.750 4l6.250 5 6.250-5'/%3E%3C/svg%3E");
+}
 .pm-side [data-nav-id="people"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Ccircle cx='8' cy='5' r='2.750'/%3E%3Cpath d='M2.500 14c.5-3 2.500-4.500 5.500-4.500s5 1.500 5.500 4.500'/%3E%3C/svg%3E");
 }
@@ -233,6 +236,7 @@
   --st-quick: var(--pp-st-quick);
   --st-part: var(--pp-st-part);
   --st-track: var(--pp-st-track);
+  color: var(--pp-ink);
 }
 :root[data-system="strip"] .pm-people-row > input {
   color-scheme: light;

@@ -1155,6 +1155,7 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
         .map(|t| t.name.clone())
         .collect();
     let ask = for_chat::Ask {
+        reader: for_chat::Reader::Chat,
         typed: &typed,
         before: earlier("user"),
         answer: earlier("assistant"),
@@ -2437,6 +2438,22 @@ pub(crate) struct FilesFound {
     searched: bool,
 }
 
+impl FilesFound {
+    /// What the assistant is shown of it: a good match, or whatever there is where the question asked after
+    /// the files themselves.
+    pub(super) fn worth_showing(
+        self,
+        threshold: Option<f32>,
+        asked_for: bool,
+    ) -> Vec<RetrievedChunk> {
+        if asked_for || worth_asking(&self, threshold) {
+            self.chunks
+        } else {
+            Vec::new()
+        }
+    }
+}
+
 /// Retrieve grounding chunks for a chat query — best-effort. Returns an empty
 /// list (so chat falls back to ungrounded answering) if there are no documents
 /// or the document engine isn't ready yet, and says which; never errors out the chat. Runs the
@@ -2679,6 +2696,7 @@ mod tests {
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
+            waited_for: false,
         }
     }
 

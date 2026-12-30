@@ -3,8 +3,12 @@
 
 // What setup can link, and which steps each still needs. Every step is asked for only when it is left to
 // do: Google's own project is made once and every Google service uses it, Microsoft's app the same, and
-// one Apple password opens calendars and contacts. So linking Google Calendar first leaves Google Contacts
-// with two steps, not five.
+// one Apple password opens calendars, contacts and mail. So linking Google Calendar first leaves Google
+// Contacts with two steps, not five.
+//
+// How long Google's part is depends on how many Google accounts there will be, so that is asked first. A
+// project of Google's Personal kind takes one step, but only the account that made it can ever sign in
+// through it, and it can't be changed later. Several accounts need an ordinary project, published.
 
 export type Provider = "google" | "microsoft" | "apple";
 export type Service =
@@ -14,6 +18,9 @@ export type Service =
   | "google-contacts"
   | "outlook-contacts"
   | "apple-contacts"
+  | "google-mail"
+  | "outlook-mail"
+  | "apple-mail"
   | "google-drive"
   | "onedrive";
 
@@ -55,6 +62,21 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     name: "iCloud Contacts",
     brings: "PM copies your contacts into People. It changes nothing in iCloud.",
   },
+  "google-mail": {
+    provider: "google",
+    name: "Gmail",
+    brings: "PM shows your mail in its Mail tab and only reads it.",
+  },
+  "outlook-mail": {
+    provider: "microsoft",
+    name: "Outlook Mail",
+    brings: "PM shows your mail in its Mail tab and only reads it.",
+  },
+  "apple-mail": {
+    provider: "apple",
+    name: "iCloud Mail",
+    brings: "PM shows your mail in its Mail tab and only reads it.",
+  },
   "google-drive": {
     provider: "google",
     name: "Google Drive",
@@ -77,6 +99,7 @@ export const COMPANY: Record<Provider, string> = {
 export const GROUPS: { title: string; services: Service[] }[] = [
   { title: "Calendar", services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
   { title: "Contacts", services: ["google-contacts", "outlook-contacts", "apple-contacts"] },
+  { title: "Mail", services: ["google-mail", "outlook-mail", "apple-mail"] },
   { title: "Files", services: ["google-drive", "onedrive"] },
 ];
 
@@ -90,21 +113,33 @@ export interface LinkedAccount {
 export interface SignInState {
   googleReady: boolean;
   microsoftReady: boolean;
+  /** How many Google accounts the person said they will link, on this run of setup. */
+  googleAccounts: "one" | "several" | null;
   linked: Record<Service, LinkedAccount[]>;
   /** The Apple ID whose password PM holds and can use, by the service it is NOT used for yet. */
-  appleHeld: { calendar: string | null; contacts: string | null };
+  appleHeld: { calendar: string | null; contacts: string | null; mail: string | null };
 }
 
 export type StepId =
-  "project" | "api" | "audience" | "client" | "register" | "client-id" | "password" | "sign-in";
+  | "accounts"
+  | "personal"
+  | "project"
+  | "api"
+  | "audience"
+  | "client"
+  | "register"
+  | "client-id"
+  | "password"
+  | "sign-in";
 
 /** The steps this service still needs, in order. `askApple`: Apple refused the password PM holds. */
 export function guideSteps(service: Service, state: SignInState, askApple = false): StepId[] {
   switch (SERVICES[service].provider) {
     case "google":
-      return state.googleReady
-        ? ["api", "sign-in"]
-        : ["project", "api", "audience", "client", "sign-in"];
+      if (state.googleReady) return ["api", "sign-in"];
+      return state.googleAccounts === "one"
+        ? ["accounts", "personal", "api", "sign-in"]
+        : ["accounts", "project", "api", "audience", "client", "sign-in"];
     case "microsoft":
       return state.microsoftReady ? ["sign-in"] : ["register", "client-id", "sign-in"];
     case "apple":
@@ -118,7 +153,9 @@ export const heldFor = (service: Service, state: SignInState): string | null =>
     ? state.appleHeld.calendar
     : service === "apple-contacts"
       ? state.appleHeld.contacts
-      : null;
+      : service === "apple-mail"
+        ? state.appleHeld.mail
+        : null;
 
 /** Whether the provider's one-time part is behind the person, so the guide is the short one. */
 export const isShort = (service: Service, state: SignInState): boolean =>
@@ -131,13 +168,15 @@ export const isShort = (service: Service, state: SignInState): boolean =>
 /** How many steps linking a service takes from here, for its row on the list. */
 export function stepsLeft(service: Service, state: SignInState): string {
   const n = guideSteps(service, state).length;
+  // The answer to the first question makes it shorter, or not.
+  if (SERVICES[service].provider === "google" && !state.googleReady && !state.googleAccounts)
+    return `${guideSteps(service, { ...state, googleAccounts: "one" }).length} to ${n} steps`;
   return `${n} ${n === 1 ? "step" : "steps"}`;
 }
 
 /** The same, with what the steps are. */
 export function effortLine(service: Service, state: SignInState): string {
-  const n = guideSteps(service, state).length;
-  const steps = `${n} ${n === 1 ? "step" : "steps"}`;
+  const steps = stepsLeft(service, state);
   switch (SERVICES[service].provider) {
     case "google":
       return state.googleReady

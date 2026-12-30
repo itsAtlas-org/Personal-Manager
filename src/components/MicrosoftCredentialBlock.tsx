@@ -3,13 +3,14 @@
 
 import { useState } from "react";
 import { clearMicrosoftClient, setMicrosoftClient } from "../lib/ipc";
-import { MICROSOFT_REGISTER_URL } from "../lib/providerPages";
+import { AZURE_FREE_URL, MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
- * app registration the user pastes once and that OneDrive, Outlook Calendar and Outlook Contacts reuse.
+ * app registration the user pastes once and that OneDrive, Outlook Calendar, Outlook Contacts and
+ * Outlook Mail reuse.
  * Unlike Google's block this is a **public client**: there is no secret to copy — just the
  * Application (client) ID. It is **provider-level**: `microsoft::has_client()` is a single global
  * flag, so clearing it signs every Microsoft service out.
@@ -58,7 +59,7 @@ export function MicrosoftCredentialBlock({
           <Explain title="What is the Microsoft sign-in?">
             <p>
               An app registration that you make in your own Microsoft Entra account. You paste it
-              once, and OneDrive, Outlook Calendar and Outlook Contacts all use it.
+              once and OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail all use it.
             </p>
             <p>
               It is a desktop app, so there is no secret, only the client ID, which stays in your
@@ -130,9 +131,10 @@ export function MicrosoftCredentialBlock({
         onClose={() => setConfirmClear(false)}
       >
         This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook
-        Calendar and Outlook Contacts account, because they all sign in through it. OneDrive&rsquo;s
-        indexed items stay findable, and people from Outlook stay in PM. Outlook&rsquo;s events are
-        cleared. You can enter the client ID again anytime and reconnect.
+        Calendar, Outlook Contacts and Outlook Mail account, because they all sign in through it.
+        OneDrive&rsquo;s indexed items stay findable, and people from Outlook stay in PM. PM&rsquo;s
+        copies of your Outlook events and mail are deleted; your calendar and mailbox stay as they
+        are. You can enter the client ID again anytime and reconnect.
       </ConfirmDialog>
     </div>
   );
@@ -144,6 +146,15 @@ function ClientSetupGuide() {
   return (
     <div className="mt-2 space-y-2 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
       <ol className="list-decimal space-y-1.5 pl-5">
+        <li>
+          With a personal Microsoft account, make a{" "}
+          <a href={AZURE_FREE_URL} target="_blank" rel="noreferrer" className={link}>
+            free Azure account
+          </a>{" "}
+          first: Microsoft no longer lets you register an app without one. Azure asks for a phone
+          number and a bank card to check who you are. A work or school account doesn’t need this,
+          but its admin may have to let you register apps.
+        </li>
         <li>
           Open{" "}
           <a href={MICROSOFT_REGISTER_URL} target="_blank" rel="noreferrer" className={link}>
@@ -157,8 +168,8 @@ function ClientSetupGuide() {
           <span className="text-ink2">
             Accounts in any organizational directory and personal Microsoft accounts
           </span>
-          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive
-          and Outlook Calendar.
+          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive,
+          Outlook Calendar and Outlook Mail.
         </li>
         <li>
           Under <span className="text-ink2">Redirect URI</span>, pick platform{" "}
@@ -177,15 +188,22 @@ function ClientSetupGuide() {
         </li>
       </ol>
       <p>
+        Rather not make an Azure account? Add your Outlook calendar by its published link, under{" "}
+        <span className="text-ink2">Calendar subscriptions</span>, or let the OneDrive app keep your
+        files on this computer and add that folder under{" "}
+        <span className="text-ink2">Folders on this computer</span>.
+      </p>
+      <p>
         If a sign-in fails: <span className="text-ink2">“need admin approval / AADSTS65001”</span>{" "}
         means a work/school tenant requires an admin to approve the permission:{" "}
         <span className="text-ink2">Files.Read</span> for OneDrive,{" "}
         <span className="text-ink2">Calendars.Read</span> for Outlook Calendar,{" "}
-        <span className="text-ink2">Contacts.Read</span> for Outlook Contacts. Ask your admin, or
-        use a personal Microsoft account instead. The “unverified app” notice is expected: continue
-        past it. If the browser can’t reach the sign-in page, double-check the redirect URI is
-        exactly <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under
-        Mobile &amp; desktop.
+        <span className="text-ink2">Contacts.Read</span> for Outlook Contacts,{" "}
+        <span className="text-ink2">Mail.Read</span> for Outlook Mail. Ask your admin, or use a
+        personal Microsoft account instead. The “unverified app” notice is expected: continue past
+        it. If the browser can’t reach the sign-in page, double-check the redirect URI is exactly{" "}
+        <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under Mobile
+        &amp; desktop.
       </p>
     </div>
   );

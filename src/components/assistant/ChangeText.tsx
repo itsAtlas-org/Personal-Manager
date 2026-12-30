@@ -3,6 +3,7 @@
 
 // What a change says, wherever it stands: under the Focus box, in the review and in the log (#1445).
 
+import { writeDates } from "../../lib/format";
 import { Button, Callout } from "../ui";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
 import { facts, isWhole, verb, type Fact } from "./changeWords";
@@ -33,7 +34,7 @@ export function ChangeText({ entry, why = false }: { entry: AssistantEntry; why?
       <Facts list={facts(entry.fields, isWhole(entry))} />
       {why && entry.reason && (
         <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
-          {entry.reason}
+          {writeDates(entry.reason)}
           {entry.based_on.length > 0 && <> Based on: {entry.based_on.join(", ")}.</>}
         </p>
       )}

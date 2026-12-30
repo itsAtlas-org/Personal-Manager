@@ -121,7 +121,7 @@ const APPLE_MODE_WORDS = {
   once: {
     label: MODE_WORDS.once.label,
     detail:
-      "PM copies your iCloud contacts now and then deletes its copy of the password, unless your iCloud calendars use it. Nothing in PM changes iCloud. Contact photos and a few rare fields stay in iCloud.",
+      "PM copies your iCloud contacts now and then deletes its copy of the password, unless your iCloud calendars or mail use it. Nothing in PM changes iCloud. Contact photos and a few rare fields stay in iCloud.",
   },
   live: {
     label: MODE_WORDS.live.label,
@@ -160,29 +160,64 @@ export const modeWords = (provider: string) =>
 export const APPLE_LIVE_NEEDS_PASSWORD = "Needs an app-specific password again.";
 
 export const APPLE_BLURB =
-  "Show your iCloud calendars in PM, and copy your iCloud contacts into People once or keep them in sync. PM keeps its own copy of your contacts, so you can stop syncing at any time and keep everyone. Your calendars are read-only. PM only sends your contact changes to iCloud after you turn on “Send my PM changes to iCloud”.";
+  "Show your iCloud calendars and your iCloud Mail in PM, and copy your iCloud contacts into People once or keep them in sync. PM keeps its own copy of your contacts, so you can stop syncing at any time and keep everyone. Your calendars are read-only, and PM moves mail only when you file it. PM only sends your contact changes to iCloud after you turn on “Send my PM changes to iCloud”.";
 
 export const APPLE_UNLINK_CONFIRM =
   "PM stops syncing with iCloud and deletes its copy of the app-specific password. Your people stay in PM, linked to their iCloud contacts in case you link this account again.";
 
 /** What Unlink says for an account with what it has: its calendars go with it. */
-export const appleUnlinkConfirm = (a?: { contacts: boolean; calendar: boolean }) => {
-  if (!a?.calendar) return APPLE_UNLINK_CONFIRM;
+export const appleUnlinkConfirm = (a?: { contacts: boolean; calendar: boolean; mail: boolean }) => {
+  if (!a?.calendar && !a?.mail) return APPLE_UNLINK_CONFIRM;
+  const goes = !a.mail
+    ? "calendars and their events"
+    : a.calendar
+      ? "calendars, their events and its mail"
+      : "mail";
+  const leaves = a.calendar ? "leave" : "leaves";
   return a.contacts
-    ? `${APPLE_UNLINK_CONFIRM} Its calendars and their events leave PM; nothing changes in iCloud.`
-    : "PM removes this account’s calendars and their events, and deletes its copy of the app-specific password. Nothing changes in iCloud.";
+    ? `${APPLE_UNLINK_CONFIRM} Its ${goes} ${leaves} PM; nothing changes in iCloud.`
+    : `PM removes this account’s ${goes}, and deletes its copy of the app-specific password. Nothing changes in iCloud.`;
 };
 
 const DELETE_AT_APPLE =
   "Delete “PM” at account.apple.com → Sign-In and Security → App-Specific Passwords so it stops working.";
 
-/** What Remove calendars asks. `contacts`: the Apple ID's contacts still use the password. */
-export const appleRemoveCalendarsWords = (appleId: string, contacts: boolean) =>
-  `PM removes ${appleId}’s iCloud calendars and their events from PM. Nothing changes in iCloud. ${
-    contacts
-      ? "PM keeps the password, because your contacts use it."
-      : `PM deletes its copy of the app-specific password. ${DELETE_AT_APPLE}`
-  }`;
+/** What PM still uses an Apple account's password for, once one of its three parts has gone. */
+export const applePartsWords = (parts: {
+  contacts?: boolean;
+  calendar?: boolean;
+  mail?: boolean;
+}) =>
+  andList([
+    parts.calendar ? "calendars" : "",
+    parts.mail ? "mail" : "",
+    parts.contacts ? "contacts" : "",
+  ]);
+
+const andList = (words: string[]) => {
+  const some = words.filter(Boolean);
+  return some.length < 2
+    ? some.join("")
+    : `${some.slice(0, -1).join(", ")} and ${some[some.length - 1]}`;
+};
+
+/** What becomes of the password when a part goes: kept for the `others`, or deleted. */
+const passwordAfter = (others: string) =>
+  others
+    ? `PM keeps the app-specific password for your ${others}.`
+    : `PM deletes its copy of the app-specific password. ${DELETE_AT_APPLE}`;
+
+/** What Remove calendars asks. `others`: what else of the Apple ID uses the password. */
+export const appleRemoveCalendarsWords = (appleId: string, others: string) =>
+  `PM removes ${appleId}’s iCloud calendars and their events from PM. Nothing changes in iCloud. ${passwordAfter(others)}`;
+
+/** What Remove mail asks. */
+export const appleRemoveMailWords = (appleId: string, others: string) =>
+  `PM removes its copy of ${appleId}’s mail. Nothing changes in your mailbox. ${passwordAfter(others)}`;
+
+/** An Apple ID that is an iCloud Mail address itself; any other needs one asked for. The backend
+ *  decides (`mail::address_or_ask`), this only says whether to show the field. */
+export const isIcloudAddress = (appleId: string) => /@(icloud|me|mac)\.com$/i.test(appleId.trim());
 
 /** Apple can't be told that PM is done with a password, so the user deletes it there. Under the
  *  account it is about. */
@@ -481,7 +516,8 @@ export function removeIntro(
   provider: string,
   email: string,
   holdsSignIn: boolean,
-  calendarsKeepPassword = false,
+  /** What else of an Apple account keeps its password: "calendars", "mail" or both. */
+  passwordKeptFor = "",
 ): string {
   const keeps = `Your people stay in PM with everything PM holds on them, and ${providerName(
     provider,
@@ -492,8 +528,10 @@ export function removeIntro(
       ? "Microsoft keeps PM on its list of apps you allowed until you remove it there."
       : provider !== "icloud"
         ? "Google's permission is revoked if nothing else in PM uses it."
-        : calendarsKeepPassword
-          ? "PM keeps the app-specific password, because your iCloud calendars use it."
+        : passwordKeptFor
+          ? `PM keeps the app-specific password, because your iCloud ${passwordKeptFor} ${
+              passwordKeptFor === "mail" ? "uses" : "use"
+            } it.`
           : "PM deletes its copy of the app-specific password; delete it at account.apple.com too.";
   return `PM stops syncing ${email} and lets go of its sign-in. ${signIn} ${keeps}`;
 }

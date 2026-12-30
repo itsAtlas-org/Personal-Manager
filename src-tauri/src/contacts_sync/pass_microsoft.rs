@@ -132,14 +132,16 @@ async fn ask<W: ReadWire>(
 ) -> std::result::Result<Option<Value>, Stop> {
     let reply = wire.get(url).await.map_err(stop_of)?;
     match reply.status {
-        200 => serde_json::from_slice(&reply.body)
+        200 => serde_json::from_str(&reply.body)
             .map(Some)
             .map_err(|_| Stop::Failed(UNREADABLE)),
         404 => Ok(None),
         401 => Err(Stop::SignedOut),
         403 => Err(Stop::Failed(NOT_ALLOWED)),
         429 | 503 => {
-            report.wait = reply.retry_after.map(|wait| wait.min(WAIT_MAX));
+            report.wait = reply
+                .retry_after
+                .map(|wait| Duration::from_secs(wait).min(WAIT_MAX));
             Err(Stop::Busy)
         }
         500.. => Err(Stop::Failed(SERVER)),

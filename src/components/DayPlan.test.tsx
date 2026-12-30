@@ -5,14 +5,36 @@
 // The day's plan where the briefing shows (#1444): rows that open what they are about, words that are never
 // Markdown, a short card with the rest a press away, and the ordinary briefing when there is no plan.
 
-import { cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DailyBriefing, DayPlan as Plan, DayPlanRow } from "../lib/types";
+import type { AssistantEntry, DailyBriefing, DayPlan as Plan, DayPlanRow } from "../lib/types";
 
 const now = vi.hoisted(() => ({ briefing: null as unknown, busy: false }));
 const requestRefresh = vi.hoisted(() => vi.fn(() => Promise.resolve(null)));
 vi.mock("../lib/briefing", () => ({
   useBriefing: () => ({ ...now, error: null, refresh: vi.fn(), requestRefresh }),
+}));
+const waiting = vi.hoisted(() => vi.fn<() => Promise<unknown[]>>(async () => []));
+const decide = vi.hoisted(() => vi.fn());
+const undo = vi.hoisted(() => vi.fn());
+let changed: () => void = () => {};
+vi.mock("../lib/ipc", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  assistantWaiting: () => waiting(),
+  decideAssistantChanges: (...a: unknown[]) => decide(...a),
+  undoAssistantChanges: (...a: unknown[]) => undo(...a),
+  onAssistantChanged: async (heard: () => void) => {
+    changed = heard;
+    return () => {};
+  },
 }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -125,5 +147,107 @@ describe("the day's plan in the briefing", () => {
     expect(screen.getByText("The old words.")).toBeTruthy();
     expect(screen.getByText(/couldn't make today's plan/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+  });
+
+  it("writes dates as the rest of PM does, and leaves links as they are", () => {
+    show(
+      plan({
+        focus: [
+          row("1", "Sign by 2031-01-02", { why: "Held 2031-01-01/2031-01-02, ref A-2031-01-02." }),
+        ],
+      }),
+    );
+    expect(screen.getByRole("link", { name: "Sign by 02-01-2031" })).toBeTruthy();
+    expect(screen.getByText(/Held 01-01-2031\/02-01-2031, ref A-2031-01-02\./)).toBeTruthy();
+    cleanup();
+    show(null, { briefing: "Due 2031-01-02: [the fair](#pm-open/event/2031-01-02)." });
+    expect(screen.getByText(/Due 02-01-2031/)).toBeTruthy();
+    expect(screen.getByRole("link").getAttribute("href")).toBe("#pm-open/event/2031-01-02");
+  });
+});
+
+describe("what the plan would change", () => {
+  const entry = (id: number, about: string, from = "report"): AssistantEntry => ({
+    id,
+    batch: 1,
+    origin: { from: from as "report", conversation: null, message: null },
+    said: "The daily plan",
+    small: false,
+    state: "proposed",
+    change: { kind: "task_status", id, status: "done" },
+    about,
+    project: null,
+    fields: [{ name: "status", from: "todo", to: "done" }],
+    becomes: null,
+    reason: "It <b>is</b> finished.",
+    based_on: [],
+    since: [],
+    at: "2026-12-29T05:00:00Z",
+    undone_at: null,
+  });
+  const strip = (about: string) =>
+    screen.findByRole("group", { name: `The assistant's change: ${about}` });
+  const press = (within_: HTMLElement, name: string) =>
+    fireEvent.click(within(within_).getByRole("button", { name }));
+
+  afterEach(() => {
+    waiting.mockReset().mockResolvedValue([]);
+    decide.mockReset();
+    undo.mockReset();
+  });
+
+  it("stands behind the short card, and only what a plan suggested", async () => {
+    waiting.mockResolvedValue([entry(1, "Send the budget"), entry(2, "Call the bank", "focus")]);
+    show(plan());
+    const more = await screen.findByRole("button", {
+      name: "Read it all, with 1 suggested change",
+    });
+    expect(screen.queryByText("Suggested changes")).toBeNull();
+    fireEvent.click(more);
+    const list = screen.getByRole("list", { name: "Suggested changes" });
+    expect(within(list).getByText("It <b>is</b> finished.")).toBeTruthy();
+    expect(screen.queryByText("Call the bank")).toBeNull();
+  });
+
+  it("does nothing until the yes, keeps its Undo in sight, and lets a no go", async () => {
+    let left = [entry(1, "Send the budget"), entry(2, "Order seeds")];
+    waiting.mockImplementation(async () => left);
+    const answer = async (ids: number[]) => {
+      left = left.filter((e) => !ids.includes(e.id));
+      changed();
+      await Promise.resolve();
+      return ids.map((id) => ({ result: "done", id }));
+    };
+    decide.mockImplementation(answer);
+    undo.mockImplementation(answer);
+    show(plan(), {}, "panel");
+    const budget = await strip("Send the budget");
+    expect(decide).not.toHaveBeenCalled();
+    press(budget, "Yes");
+    await within(budget).findByRole("button", { name: "Undo" });
+    expect(decide).toHaveBeenCalledWith([1], true, false);
+
+    press(await strip("Order seeds"), "No");
+    await waitFor(() => expect(screen.queryByText("Order seeds")).toBeNull());
+    expect(decide).toHaveBeenLastCalledWith([2], false);
+
+    press(budget, "Undo");
+    await within(budget).findByText("Undone.");
+    expect(undo).toHaveBeenCalledWith([1], false);
+    press(budget, "Close");
+    expect(screen.queryByText("Suggested changes")).toBeNull();
+  });
+
+  it("follows the next plan, and asks nothing where there is none", async () => {
+    show(null);
+    expect(waiting).not.toHaveBeenCalled();
+    cleanup();
+    waiting.mockResolvedValue([entry(1, "Send the budget")]);
+    show(plan(), {}, "panel");
+    await strip("Send the budget");
+    waiting.mockResolvedValue([entry(3, "Order seeds")]);
+    changed();
+    await strip("Order seeds");
+    expect(screen.queryByRole("group", { name: /Send the budget/ })).toBeNull();
   });
 });

@@ -11,8 +11,8 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { openContextMenu, wantsAppMenu, type MenuItem } from "../lib/contextMenu";
 import type { FocusColumn, FocusPanel } from "../lib/focusPrefs";
 
-/** What a press picks the section up by. */
-const HANDLE = "h2, [data-focus-grip]";
+/** What a press picks the section up by. The lead has no heading but its own sentence. */
+const HANDLE = "h2, .pm-lead-head, [data-focus-grip]";
 
 export function FocusSection({
   id,

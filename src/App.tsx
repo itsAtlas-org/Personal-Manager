@@ -31,6 +31,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { AssistantView } from "./components/assistant/AssistantView";
+import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
@@ -1565,6 +1566,21 @@ export default function App() {
                       onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
                     />
                   </main>
+                ) : view === "mail" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MailView
+                      onLinkAccount={(provider) => {
+                        // Unfold its group first, or the link lands on a group folded to nothing.
+                        const [group, anchor] = {
+                          gmail: ["Google", CONNECTOR_ANCHORS.googleMail],
+                          icloud: ["Apple", CONNECTOR_ANCHORS.appleContacts],
+                          outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
+                        }[provider];
+                        writeFold(connectorFoldKey(group), true);
+                        openSettings("connectors", anchor);
+                      }}
+                    />
+                  </main>
                 ) : view === "people" ? (
                   // Before the final Chat branch: a view with no branch here draws Chats.
                   <main className="flex h-full min-w-0 flex-1 flex-col">
@@ -1892,6 +1908,11 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onOpenPlace={(place) => {
+                if (place.kind === "settings") return openSettings(place.tab, place.section);
+                setShowSettings(false);
+                setView(place.view);
+              }}
             />
 
             <HelpOverlay />

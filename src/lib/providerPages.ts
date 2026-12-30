@@ -6,16 +6,27 @@
 
 export const GOOGLE_PAGES = {
   project: "https://console.cloud.google.com/projectcreate",
+  /** Makes a Personal project with its desktop client: only the account that makes it can sign in. */
+  personal: "https://console.cloud.google.com/auth/overview/personal?clientType=desktop",
   audience: "https://console.cloud.google.com/auth/audience",
   clients: "https://console.cloud.google.com/auth/clients",
   calendarApi: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
   peopleApi: "https://console.cloud.google.com/apis/library/people.googleapis.com",
+  gmailApi: "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
   driveApi: "https://console.cloud.google.com/apis/library/drive.googleapis.com",
   sheetsApi: "https://console.cloud.google.com/apis/library/sheets.googleapis.com",
 } as const;
 
 export const MICROSOFT_REGISTER_URL =
   "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade";
+/** Where a personal account gets the directory Microsoft asks for before it lets anyone register an app. */
+export const AZURE_FREE_URL = "https://azure.microsoft.com/free";
+
+/** Where a person takes back what they let an app do. PM can't: Microsoft has no call for it. */
+export const MICROSOFT_APPS = {
+  personal: "https://account.live.com/consent/Manage",
+  work: "https://myapps.microsoft.com",
+} as const;
 
 /** Where an Apple ID's app-specific passwords are made. */
 export const APPLE_ACCOUNT_URL = "https://account.apple.com";

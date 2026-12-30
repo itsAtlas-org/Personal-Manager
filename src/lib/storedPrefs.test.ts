@@ -128,9 +128,9 @@ describe("hydration", () => {
 
   it("shares one in-flight attempt between concurrent callers", async () => {
     await Promise.all([hydrateStoredPrefs(), hydrateStoredPrefs(), hydrateStoredPrefs()]);
-    // One read per key (four of them), not one per caller: two roots and a StrictMode remount must
+    // One read per key (five of them), not one per caller: two roots and a StrictMode remount must
     // not triple the boot cost.
-    expect(get.mock.calls.length).toBe(4);
+    expect(get.mock.calls.length).toBe(5);
   });
 
   it("stays un-hydrated when the store is not open, so a later call retries", async () => {

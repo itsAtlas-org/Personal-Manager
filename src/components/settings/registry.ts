@@ -48,8 +48,10 @@ export const CONNECTOR_ANCHORS = {
   device: "sec-connectors-device",
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
+  googleMail: "sec-connectors-gmail",
   microsoft: "sec-connectors-microsoft",
   outlookContacts: "sec-connectors-outlook-contacts",
+  microsoftMail: "sec-connectors-outlook-mail",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
   links: "sec-connectors-links",
@@ -373,21 +375,23 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.google,
             label: "Google",
-            hint: "Calendar, Contacts and Drive",
-            keywords: "google gmail calendar drive sheets docs contacts account sign in link sync",
+            hint: "Calendar, Contacts, Drive and Gmail",
+            keywords:
+              "google gmail mail email inbox calendar drive sheets docs contacts account sign in link sync",
           },
           {
             id: CONNECTOR_ANCHORS.microsoft,
             label: "Microsoft",
-            hint: "OneDrive, Outlook Calendar and Contacts",
+            hint: "OneDrive, Outlook Calendar, Contacts and Mail",
             keywords:
-              "microsoft outlook onedrive office calendar contacts people account sign in link sync",
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
           },
           {
             id: CONNECTOR_ANCHORS.apple,
             label: "Apple (iCloud)",
-            hint: "Calendar and Contacts",
-            keywords: "apple icloud calendar contacts app password account link sync",
+            hint: "Calendar, Contacts and Mail",
+            keywords:
+              "apple icloud calendar contacts mail email inbox app password account link sync",
           },
           {
             id: CONNECTOR_ANCHORS.device,

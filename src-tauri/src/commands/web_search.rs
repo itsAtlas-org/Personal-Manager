@@ -7,6 +7,7 @@
 //! The page learns whether there is a key, never the key (AGENTS rule 5). Only the switch is a `set_*`,
 //! so a refused key never claims "Saved".
 
+use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -36,11 +37,17 @@ pub fn web_search_state(app: AppHandle, state: State<'_, AppState>) -> Result<We
     };
     let device = this_device(&app).ok();
     let conn = state.conn()?;
-    Ok(WebSearchState {
-        key,
-        enabled: db::get_bool(&conn, websearch::ENABLED_KEY, true)?,
-        auto: websearch::decides_on_its_own(&conn, device.as_deref())?,
-    })
+    let (enabled, auto) = web_switches(&conn, device.as_deref())?;
+    Ok(WebSearchState { key, enabled, auto })
+}
+
+/// Whether web search is on, and whether PM decides when to search. Also what the Focus box says about
+/// them (`assistant_about_pm`), which can't name the search's own module.
+pub(super) fn web_switches(conn: &Connection, device: Option<&str>) -> Result<(bool, bool)> {
+    Ok((
+        db::get_bool(conn, websearch::ENABLED_KEY, true)?,
+        websearch::decides_on_its_own(conn, device)?,
+    ))
 }
 
 /// Let PM decide, before each answer, whether to search the web, or don't, on this computer.

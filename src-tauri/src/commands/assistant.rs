@@ -7,6 +7,7 @@
 use rusqlite::{params, OptionalExtension};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::assistant::{focus, Switches};
 use crate::calendar;
 use crate::error::{Error, Result};
 use crate::ingest;
@@ -21,6 +22,7 @@ use crate::tasks;
 use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
+use super::assistant_focus::before_it;
 use super::assistant_report::{self, standing, Standing};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
@@ -570,7 +572,8 @@ pub fn resolve_flag(
 
 /// Classify one line the user typed in the polymorphic focus box (card 9, decisions 6–7) and route it:
 /// mark a visible flag done, capture a durable preference, ask a (flag-grounded) question, or edit a
-/// project. ONE background classification call over the CLOSED candidate set of active flags; the
+/// project. With the assistant on, a question about the user's own things is the assistant's to answer in
+/// Focus (#1446, `assistant_focus.rs`). ONE background classification call over the CLOSED candidate set of active flags; the
 /// frontend then acts on the returned route — `resolve`/`prefer` on the user's confirm (those are
 /// writes), `ask`/`edit` navigate. This command itself never writes flag/preference state; a `prefer`
 /// route only carries the draft the confirm step stores. The user's line is their own request, but the
@@ -582,16 +585,24 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     if text.is_empty() {
         return Ok(flags::FocusRoute::Unclear);
     }
-    let (candidates, project_names, day) = {
+    // A file, so before the store is taken. A computer that can't be named has no assistant.
+    let device = crate::location::commands::this_device(&app).ok();
+    let (candidates, project_names, day, assistant, before) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        let assistant = match &device {
+            Some(device) => Switches::read(&conn, device)?.on,
+            None => false,
+        };
+        // With the assistant off only a line about PM has an answer that another may go on from.
+        let before = before_it(&conn)?.filter(|e| assistant || e.about_pm.is_some());
         let zone = resolve_zone(&conn);
         let today = clock::today_sql_in(zone);
         let candidates = flags::describe_active(&conn, &today, zone)?;
         let project_names = entities::canonical_project_names(&conn)?;
         // The person's own day, for "until Friday".
         let day = clock::today_in_at(zone, chrono::Utc::now());
-        (candidates, project_names, day)
+        (candidates, project_names, day, assistant, before)
     };
     let Some(plan) = llm_gateway::resolve_plan(&app, Role::Assistant)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
@@ -599,8 +610,11 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             Role::Assistant,
         )));
     };
+    let plan = plan.while_somebody_waits();
 
-    let messages = flags::render_route_request(&text, &candidates, &project_names, day);
+    let line_before = before.as_ref().map(|e| e.question.as_str());
+    let messages =
+        flags::render_route_request(&text, &candidates, &project_names, day, line_before);
     let shape = flags::route_shape();
     let llm_gateway::LlmOutcome { completion, meta } =
         llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await?;
@@ -625,6 +639,26 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     let route = match completion.usable_text() {
         Some(text_out) => flags::parse_route(text_out, &candidates, &text, day),
         None => flags::FocusRoute::Unclear,
+    };
+    let about_pm = before.and_then(|e| e.about_pm);
+    let route = match about_pm.filter(|_| focus::leans(&text, day)) {
+        Some(offer) => route.after_one_about_pm(&text, offer.wish),
+        None => route,
+    };
+    // Small models call "what's on my calendar this week?" a question about the world. Where PM's own reading
+    // of the words finds something of the person's, it is answered from PM, and no chat is offered for it.
+    let route = match route {
+        flags::FocusRoute::Choose { .. } | flags::FocusRoute::Unclear if assistant => {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            let theirs = focus::is_theirs(&conn, &text, chrono::Utc::now(), resolve_zone(&conn))?;
+            if theirs {
+                flags::FocusRoute::Ask { text: text.clone() }
+            } else {
+                route
+            }
+        }
+        route => route,
     };
 
     // Resolve the entity for a project-scoped preference draft (read-only — never invent an entity the
@@ -653,7 +687,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             return Ok(flags::FocusRoute::Prefer { draft });
         }
     }
-    Ok(route)
+    Ok(route.with_assistant(assistant, &text))
 }
 
 #[cfg(test)]

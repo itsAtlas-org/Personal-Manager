@@ -13,9 +13,9 @@
 //!    BOTH personal Microsoft accounts and work/school accounts work, and asks for `offline_access`
 //!    (rather than Google's `access_type=offline`) to get a refresh token.
 //!
-//! Scopes are **read-only** (`Files.Read`, `Calendars.Read`, `Contacts.Read`); PM never writes to
-//! OneDrive (spec non-goal #4). Each service has a sign-in of its own, so allowing one never allows
-//! another.
+//! Scopes are **read-only** (`Files.Read`, `Calendars.Read`, `Contacts.Read`, `Mail.Read`); PM never writes
+//! to OneDrive (spec non-goal #4). Each service signs in for itself and keeps its own token, so allowing one
+//! never allows another.
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -48,6 +48,9 @@ pub const ONEDRIVE_SCOPE: &str = "Files.Read offline_access User.Read";
 /// `User.Read` (to learn which account the token grants, via `/me`). `Calendars.Read` reads events
 /// from every calendar the account owns or is shared on; PM never writes (spec non-goal #4).
 pub const CALENDAR_SCOPE: &str = "Calendars.Read offline_access User.Read";
+/// Reading mail, for the Mail tab, and nothing that changes, sends or deletes one, + `offline_access`
+/// (refresh token) + `User.Read` (which account the token grants).
+pub const MAIL_SCOPE: &str = "Mail.Read offline_access User.Read";
 
 /// Read-only Outlook/Microsoft 365 contacts scope + `offline_access` (refresh token) + `User.Read`
 /// (to learn which account the token grants, via `/me`). It works for personal and for work or school
@@ -152,6 +155,95 @@ pub async fn authorized_get_bytes(token_key: &str, url: &str, max_bytes: usize) 
         )));
     }
     read_capped_bytes(resp, max_bytes).await
+}
+
+/// The most bytes [`authorized_read`] takes of one answer.
+const MOST_READ: usize = 24 * 1024 * 1024;
+
+/// What Graph answered to a read, whatever the status.
+pub struct GraphReply {
+    pub status: u16,
+    /// Somebody's own words, a refusal's too: it never goes into an error or a log.
+    pub body: String,
+    /// How many seconds Graph asks to wait.
+    pub retry_after: Option<u64>,
+}
+
+/// GET a Graph address with the token under `token_key` and `Prefer` headers, and hand back the status
+/// and the body whatever the status: for answers that are somebody's own words, where the caller says a
+/// refusal in fixed words of its own. An address that isn't Graph's is refused, not asked without the
+/// sign-in. A 429 is handed back at once. Refreshes as [`authorized_get`] does.
+pub async fn authorized_read(token_key: &str, url: &str, prefer: &[&str]) -> Result<GraphReply> {
+    only_graph(url)?;
+    let client_id = client_id()?;
+    let mut token = load_token(token_key)?;
+    if token.expiry <= oauth_loopback::now_unix() + 60 {
+        token = do_refresh(&client_id, token_key, false).await?;
+    }
+    let reply = read_with_token(&token, url, prefer).await?;
+    if reply.status != 401 {
+        return Ok(reply);
+    }
+    token = do_refresh(&client_id, token_key, true).await?;
+    read_with_token(&token, url, prefer).await
+}
+
+/// [`authorized_read`] with a token in hand, right after a consent and before it is saved.
+pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Result<GraphReply> {
+    only_graph(url)?;
+    let mut request = http()?.get(url).bearer_auth(token.access_token.expose());
+    if !prefer.is_empty() {
+        request = request.header("Prefer", prefer.join(", "));
+    }
+    let resp = request.send().await?;
+    let status = resp.status().as_u16();
+    let retry_after = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse().ok());
+    let body = read_capped_bytes(resp, MOST_READ)
+        .await
+        .map_err(|e| match e {
+            Error::Http(e) => Error::Http(e),
+            _ => Error::Other("Microsoft's answer was too large to read.".into()),
+        })?;
+    Ok(GraphReply {
+        status,
+        body: String::from_utf8_lossy(&body).into_owned(),
+        retry_after,
+    })
+}
+
+/// `<Graph>/me/<steps>?<query>`. Every id is one step, whatever is in it. `None` for a step that would be
+/// passed over and so ask another question.
+pub fn me_address(steps: &[&str], query: &[(&str, &str)]) -> Option<String> {
+    if steps.iter().any(|s| matches!(*s, "" | "." | "..")) {
+        return None;
+    }
+    let mut url = reqwest::Url::parse(GRAPH_API).ok()?;
+    url.path_segments_mut().ok()?.push("me").extend(steps);
+    url.query_pairs_mut().extend_pairs(query);
+    Some(url.into())
+}
+
+fn only_graph(url: &str) -> Result<()> {
+    if is_graph_url(url) {
+        return Ok(());
+    }
+    Err(Error::Other(
+        "Microsoft named an address PM doesn't ask.".into(),
+    ))
+}
+
+/// Whether the scopes Microsoft granted hold `wanted` (`Mail.Read`). It names them with or without
+/// Graph's address in front, and in any case.
+pub fn scope_set_has(granted: &str, wanted: &str) -> bool {
+    granted.split_whitespace().any(|s| {
+        s.rsplit('/')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+    })
 }
 
 /// One-shot authorised JSON GET using an IN-HAND token (not yet persisted) — used right after consent
@@ -270,104 +362,6 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
     Ok(resp)
 }
 
-/// What Graph answered to one [`authorized_read`], whatever its status.
-///
-/// No `Debug`: the body holds the user's mail or address book.
-pub struct GraphReply {
-    pub status: u16,
-    pub body: Vec<u8>,
-    /// How long Graph asked to be left alone (a 429 or a 503), as it said it. Not waited out here.
-    pub retry_after: Option<std::time::Duration>,
-}
-
-/// The largest answer [`authorized_read`] takes: far above any page PM asks for.
-const READ_MAX: usize = 32 * 1024 * 1024;
-
-/// GET a Graph address with the token under `token_key` and hand back what came, a refusal included,
-/// for a caller that has to tell them apart. It refreshes the token when that is due and once on a 401.
-/// `prefer` are `Prefer` headers, each sent as its own.
-///
-/// Three things differ from [`authorized_get`]: an address that isn't Graph's is refused rather than
-/// asked without the token (a page's next link is data somebody else wrote); a throttle comes back at
-/// once with what it said, so no caller is held for it; and nothing of a body is ever in an error. A
-/// sign-in that is gone or no longer honoured is [`Error::Reauth`].
-pub async fn authorized_read(token_key: &str, url: &str, prefer: &[&str]) -> Result<GraphReply> {
-    if !is_graph_url(url) {
-        return Err(Error::Other(
-            "Microsoft pointed PM at an address that isn't Microsoft's, so PM didn't follow it."
-                .into(),
-        ));
-    }
-    let client_id = client_id()?;
-    let mut token = load_token(token_key).map_err(signed_out)?;
-    if token.expiry <= oauth_loopback::now_unix() + 60 {
-        token = do_refresh(&client_id, token_key, false)
-            .await
-            .map_err(signed_out)?;
-    }
-    let mut resp = read_once(&token, url, prefer).await?;
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        token = do_refresh(&client_id, token_key, true)
-            .await
-            .map_err(signed_out)?;
-        resp = read_once(&token, url, prefer).await?;
-    }
-    let status = resp.status().as_u16();
-    let retry_after = resp
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .map(std::time::Duration::from_secs);
-    Ok(GraphReply {
-        status,
-        body: read_whole(resp).await?,
-        retry_after,
-    })
-}
-
-async fn read_once(token: &Token, url: &str, prefer: &[&str]) -> Result<reqwest::Response> {
-    let mut request = http()?.get(url).bearer_auth(token.access_token.expose());
-    for value in prefer {
-        request = request.header("Prefer", *value);
-    }
-    Ok(request.send().await?)
-}
-
-/// The whole body, or a refusal in fixed words once it is longer than [`READ_MAX`].
-async fn read_whole(resp: reqwest::Response) -> Result<Vec<u8>> {
-    use futures_util::StreamExt;
-    let mut stream = resp.bytes_stream();
-    let mut buf: Vec<u8> = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        if buf.len() + chunk.len() > READ_MAX {
-            return Err(Error::Other(
-                "Microsoft sent more at once than PM reads.".into(),
-            ));
-        }
-        buf.extend_from_slice(&chunk);
-    }
-    Ok(buf)
-}
-
-/// What a sign-in that didn't work out means to [`authorized_read`]'s caller: [`Error::Reauth`] when
-/// only signing in again helps (there is none, it can't be read, it ran out, or Microsoft refused to
-/// renew it), and what it was otherwise (offline, or Microsoft having a bad moment).
-fn signed_out(e: Error) -> Error {
-    let Error::Other(said) = &e else { return e };
-    let refused = |code: &str| said.starts_with(&format!("{SIGN_IN_FAILED} ({code}"));
-    if said == NOT_CONNECTED
-        || said == EXPIRED
-        || said.starts_with(UNREADABLE)
-        || refused("400")
-        || refused("401")
-    {
-        return Error::Reauth(EXPIRED.into());
-    }
-    e
-}
-
 /// The scopes recorded with the sign-in under `token_key`, with no network. The outer `None` is no
 /// sign-in, or one PM can't read.
 pub fn stored_scope(token_key: &str) -> Option<Option<String>> {
@@ -449,16 +443,20 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
     if !force && current.expiry > oauth_loopback::now_unix() + 60 {
         return Ok(current);
     }
-    let refresh = current
-        .refresh_token
-        .clone()
-        .ok_or_else(|| Error::Other(EXPIRED.into()))?;
+    let refresh = current.refresh_token.clone().ok_or_else(|| {
+        Error::Reauth("Microsoft session expired — reconnect in Settings.".into())
+    })?;
     let params = [
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh.expose()),
         ("client_id", client_id),
     ];
     let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());
+        return Err(refresh_failure(status, &detail));
+    }
     let mut token = token_from_response(resp).await?;
     if token.refresh_token.is_none() {
         token.refresh_token = Some(refresh);
@@ -470,12 +468,23 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
     Ok(token)
 }
 
+/// A refresh the token endpoint refused, as in `google.rs`: 400 and 401 can only be fixed by signing in
+/// again, so they're [`Error::Reauth`]; anything else is a plain failure worth retrying later. The text is
+/// the one every refresh failure has always shown.
+fn refresh_failure(status: reqwest::StatusCode, detail: &str) -> Error {
+    let message = format!("Microsoft sign-in failed ({status}): {detail}");
+    match status.as_u16() {
+        400 | 401 => Error::Reauth(message),
+        _ => Error::Other(message),
+    }
+}
+
 async fn token_from_response(resp: reqwest::Response) -> Result<Token> {
     if !resp.status().is_success() {
         let status = resp.status();
         let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());
         return Err(Error::Other(format!(
-            "{SIGN_IN_FAILED} ({status}): {detail}"
+            "Microsoft sign-in failed ({status}): {detail}"
         )));
     }
     let t: TokenResponse = resp.json().await?;
@@ -487,19 +496,14 @@ async fn token_from_response(resp: reqwest::Response) -> Result<Token> {
     })
 }
 
-// How a sign-in fails, in words [`signed_out`] tells apart.
-const NOT_CONNECTED: &str = "Not connected to Microsoft. Connect in Settings.";
-const EXPIRED: &str = "Microsoft session expired — reconnect in Settings.";
-const SIGN_IN_FAILED: &str = "Microsoft sign-in failed";
-const UNREADABLE: &str = "stored Microsoft token unreadable";
-
 fn not_connected() -> Error {
-    Error::Other(NOT_CONNECTED.into())
+    Error::Reauth("Not connected to Microsoft. Connect in Settings.".into())
 }
 
 fn load_token(token_key: &str) -> Result<Token> {
     let raw = secrets::get_microsoft_token_for(token_key)?.ok_or_else(not_connected)?;
-    serde_json::from_str(raw.expose()).map_err(|e| Error::Other(format!("{UNREADABLE}: {e}")))
+    serde_json::from_str(raw.expose())
+        .map_err(|e| Error::Reauth(format!("stored Microsoft token unreadable: {e}")))
 }
 
 /// Fails as not connected once no sign-in is saved under `token_key`: what a connect asks before it
@@ -627,43 +631,65 @@ mod tests {
         assert_eq!(CONTACTS_SCOPE, "Contacts.Read offline_access User.Read");
     }
 
+    /// A refused refresh reads exactly as before, and is `Reauth` only when signing in again is the fix.
     #[test]
-    fn only_a_sign_in_that_is_over_asks_for_a_new_one() {
-        let over = [
-            NOT_CONNECTED.to_string(),
-            EXPIRED.to_string(),
-            format!("{UNREADABLE}: expected value"),
-            format!("{SIGN_IN_FAILED} (400 Bad Request): invalid_grant"),
-            format!("{SIGN_IN_FAILED} (401 Unauthorized): "),
-        ];
-        for said in over {
-            assert!(
-                matches!(signed_out(Error::Other(said.clone())), Error::Reauth(_)),
-                "{said}"
-            );
+    fn a_refused_refresh_says_whether_to_sign_in_again() {
+        let said = |code: u16| refresh_failure(reqwest::StatusCode::from_u16(code).unwrap(), "why");
+        for code in [400, 401] {
+            assert!(matches!(said(code), Error::Reauth(_)), "{code}");
         }
-        for said in [
-            format!("{SIGN_IN_FAILED} (503 Service Unavailable): "),
-            format!("{SIGN_IN_FAILED} (429 Too Many Requests): 400"),
-            "Add your Microsoft client ID in Settings first.".to_string(),
-        ] {
-            assert!(
-                matches!(signed_out(Error::Other(said.clone())), Error::Other(_)),
-                "{said}"
-            );
+        for code in [429, 500, 503] {
+            assert!(matches!(said(code), Error::Other(_)), "{code}");
+        }
+        assert!(said(400)
+            .to_string()
+            .starts_with("Microsoft sign-in failed (400"));
+        assert!(matches!(not_connected(), Error::Reauth(_)));
+    }
+
+    #[test]
+    fn an_id_is_one_step_of_an_address() {
+        let url = me_address(&["messages", "AAk/x?$select=body#a="], &[("$select", "id")]).unwrap();
+        assert_eq!(
+            url,
+            "https://graph.microsoft.com/v1.0/me/messages/AAk%2Fx%3F$select=body%23a=?%24select=id"
+        );
+        assert!(is_graph_url(&url));
+        for bad in ["", ".", ".."] {
+            assert_eq!(me_address(&["messages", bad], &[]), None);
         }
     }
 
-    /// A continuation link is data from a reply: one that leads elsewhere is refused before a token is
-    /// even looked up, and the refusal doesn't repeat it.
+    #[test]
+    fn a_granted_scope_is_found_however_microsoft_names_it() {
+        for granted in [
+            "Mail.Read User.Read",
+            "https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/User.Read",
+            "openid profile mail.read",
+        ] {
+            assert!(scope_set_has(granted, "Mail.Read"), "{granted}");
+        }
+        for granted in [
+            "",
+            "Mail.ReadBasic User.Read",
+            "Files.Read",
+            "Mail.Read.Shared",
+        ] {
+            assert!(!scope_set_has(granted, "Mail.Read"), "{granted}");
+        }
+    }
+
+    /// Unlike the older reads, one for somebody's own words is never sent to an address that isn't Graph.
     #[tokio::test]
-    async fn a_read_never_leaves_graph() {
-        let away = "https://graph.microsoft.com.evil.example/v1.0/me/contacts?secret=1";
-        let refused = match authorized_read("no-such-key", away, &[]).await {
-            Err(Error::Other(said)) => said,
-            _ => panic!("the address was not refused"),
+    async fn a_read_refuses_any_other_address() {
+        let token = Token {
+            access_token: Secret::from("a".to_string()),
+            refresh_token: None,
+            expiry: 0,
+            scope: None,
         };
-        assert!(!refused.contains("evil"), "{refused}");
+        let refused = read_with_token(&token, "https://evil.example/v1.0/me", &[]).await;
+        assert!(refused.is_err_and(|e| e.to_string().contains("doesn't ask")));
     }
 
     /// Drift pin: changing `GRAPH_API` without updating `GRAPH_HOSTS` would silently

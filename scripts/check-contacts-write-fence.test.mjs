@@ -67,6 +67,8 @@ function fixture(extra = {}) {
     "src-tauri/src/icloud_accounts.rs": `const HOST: &str = "https://contacts.icloud.com/";`,
     "src-tauri/src/calendar_icloud.rs": `pub use crate::icloud_accounts::client_for;`,
     "src-tauri/src/calendar_icloud/tests.rs": `use crate::icloud_accounts;`,
+    "src-tauri/src/mail/sync.rs": `use crate::icloud_accounts;`,
+    "src-tauri/src/commands/mail.rs": `use crate::icloud_accounts;`,
     "src-tauri/src/dav/client.rs": DAV_CLIENT,
     "src-tauri/src/dav/items.rs": `const M: &str = "GET";\n// never PUT\n#[cfg(test)]\nmod tests { fn t() { let _ = "DELETE"; } }`,
     "src-tauri/src/contacts_sync/icloud_io.rs": `fn write(c: Client) { c.write_to_icloud(w, at); }`,

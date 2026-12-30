@@ -41,6 +41,7 @@ describe("what Settings offers", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "review",

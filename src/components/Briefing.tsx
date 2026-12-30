@@ -11,15 +11,16 @@
 // which is the point: a change to how a briefing reads lands everywhere at once.
 //
 // With the assistant on, its plan for today takes the place of the text (#1444, DayPlan.tsx), and Refresh is
-// "Plan again". Without one, the briefing shows as ever, with why there is none under it.
+// "Plan again". What it suggests to change stands in it, each with its own yes and no. Without one, the briefing shows as ever, with why there is none under it.
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Callout, RefreshIcon } from "./ui";
 import { Markdown } from "../lib/markdown";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, writeDates } from "../lib/format";
 import { useBriefing } from "../lib/briefing";
 import { onTargetClick } from "../lib/targets";
 import { DayPlan, planIsCut } from "./DayPlan";
+import { PlanChanges, usePlanChanges } from "./assistant/PlanChanges";
 
 /** How much chrome the briefing wears. `card` is the Focus tab's full-width card; `panel` is the
  *  compact form used by the sidebar footer and the floating panel, where vertical room is scarce. */
@@ -88,6 +89,8 @@ export function Briefing({
   const { briefing, busy, error, requestRefresh } = useBriefing();
   const text = briefing?.briefing.trim() ?? "";
   const plan = briefing?.plan ?? null;
+  const changes = usePlanChanges(plan !== null);
+  const suggested = changes.entries.length;
   const [all, setAll] = useState(false);
   // Whether the card's few lines really cut this text, which only the drawn box can say: it turns on
   // the width, the font and the text size. Where nothing is laid out there is no box to read, so a
@@ -115,10 +118,14 @@ export function Briefing({
   const onRefresh = () => void requestRefresh();
   const isCard = variant === "card";
   const body = plan ? (
-    <DayPlan plan={plan} short={isCard && !all} />
+    <DayPlan
+      plan={plan}
+      short={isCard && !all}
+      changes={suggested > 0 && !(isCard && !all) && <PlanChanges {...changes} />}
+    />
   ) : text ? (
     <div className="pm-inline-md text-sm leading-relaxed text-ink2" onClick={onTargetClick}>
-      <Markdown>{text}</Markdown>
+      <Markdown>{writeDates(text)}</Markdown>
     </div>
   ) : busy ? (
     <p className="text-sm text-ink3">Putting together your briefing…</p>
@@ -156,7 +163,11 @@ export function Briefing({
     </Callout>
   );
 
-  const more = plan ? planIsCut(plan) : text && (cut || all);
+  const more = plan ? planIsCut(plan) || suggested > 0 : text && (cut || all);
+  const readAll =
+    suggested > 0
+      ? `Read it all, with ${suggested} suggested ${suggested === 1 ? "change" : "changes"}`
+      : "Read it all";
   if (isCard) {
     return (
       <section className={`pm-sec pm-briefing mb-6 ${className}`} data-help="focus-briefing">
@@ -176,7 +187,7 @@ export function Briefing({
             onClick={() => setAll((v) => !v)}
             aria-expanded={all}
           >
-            {all ? "Show less" : "Read it all"}
+            {all ? "Show less" : readAll}
           </Button>
         )}
         {updated}

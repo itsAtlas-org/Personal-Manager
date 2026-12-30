@@ -179,6 +179,7 @@ fn local(base_url: &str) -> LocalArm {
         base_url: base_url.into(),
         model: "gemma".into(),
         token: None,
+        waited_for: false,
     }
 }
 

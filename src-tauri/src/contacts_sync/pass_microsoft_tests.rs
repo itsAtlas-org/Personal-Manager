@@ -168,15 +168,15 @@ impl ReadWire for Fake {
             if o.asked.len() >= after {
                 return Ok(GraphReply {
                     status,
-                    body: b"a body nobody may repeat".to_vec(),
-                    retry_after: wait.map(Duration::from_secs),
+                    body: "a body nobody may repeat".to_string(),
+                    retry_after: wait,
                 });
             }
         }
         let (status, body) = o.answer(url);
         Ok(GraphReply {
             status,
-            body: body.to_string().into_bytes(),
+            body: body.to_string(),
             retry_after: None,
         })
     }
@@ -434,11 +434,11 @@ async fn one_a_listing_missed_is_not_taken_for_gone() {
     impl ReadWire for Hides {
         async fn get(&self, url: &str) -> std::result::Result<GraphReply, WireError> {
             let mut reply = self.0.get(url).await?;
-            let mut body: Value = serde_json::from_slice(&reply.body).unwrap();
+            let mut body: Value = serde_json::from_str(&reply.body).unwrap();
             if let Some(items) = body["value"].as_array_mut() {
                 items.retain(|c| c["id"] != "b");
             }
-            reply.body = body.to_string().into_bytes();
+            reply.body = body.to_string();
             Ok(reply)
         }
     }
@@ -645,7 +645,7 @@ async fn a_link_that_leads_away_from_microsoft_is_not_followed() {
             let body = json!({ "value": [], "@odata.nextLink": "https://example.com/next" });
             Ok(GraphReply {
                 status: 200,
-                body: body.to_string().into_bytes(),
+                body: body.to_string(),
                 retry_after: None,
             })
         }

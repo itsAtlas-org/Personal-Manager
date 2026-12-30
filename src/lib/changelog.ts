@@ -33,6 +33,102 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.294.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Outlook. Link outlook.com, Hotmail and Live accounts, or work and school ones (Microsoft 365), in Settings › Connectors › Microsoft. They join your other mail in All inboxes, with their folders.",
+      "It uses the Microsoft sign-in OneDrive and Outlook Calendar already use, with one more sign-in per account. PM only reads: a mail you open here stays unread in Outlook.",
+      "Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app Mail.Read.",
+    ],
+  },
+  {
+    version: "3.293.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "File your iCloud Mail with one press. Read a mail, then press Move to and the folder PM expects: the mail goes there in iCloud too, and the next one opens. Mail you've read has the same button in the list.",
+      "PM learns the folder from where mail from that sender with a similar subject went before: what you file in PM, and what is already in your folders. It only counts, on this computer, and asks no AI model. One press for another folder is enough to change its mind.",
+      "Sort what you've read files the whole lot at once. It shows each mail under the folder PM expects, you untick or change what is wrong, and one press moves the rest.",
+      "Other folder finds a folder by a few letters, or makes a new one. Every move has an Undo.",
+      "PM changes your mailbox only when you press a folder, and never deletes or sends anything. Gmail is only read for now: filing there comes next.",
+    ],
+  },
+  {
+    version: "3.292.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Gmail. Link as many accounts as you have in Settings › Connectors › Google, and they join your iCloud Mail in All inboxes. Labels show as folders, and each mail says which labels it has.",
+      "It uses the Google sign-in you already made: turn on the Gmail API in your project, then sign in once per account. PM only reads: a mail you open here stays unread in Gmail.",
+      "Setup can link mail too, Gmail and iCloud. It first asks how many Google accounts you have. For one, Google now has a much shorter way; for more, one project of yours covers all of them.",
+    ],
+  },
+  {
+    version: "3.291.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Ask PM about PM. Type in the Focus box where something is, how it works, or what is on or installed here, and the answer comes with a link that opens the right tab or settings page. It works with the assistant off too.",
+      "Tell the Focus box what you wish PM could do. It says whether PM has it, looks at PM's public list on GitHub to see if it is planned, being built or in a newer version, and shows how to make a mod or how to contribute. Nothing you type goes to GitHub.",
+      "If you make PM yourself, it writes your idea out as a prompt to copy instead. It knows from what you told PM about yourself, and with the assistant on also from things like a project or folder about PM.",
+      "You can tell the Focus box something about yourself to remember for good, not only until a day.",
+    ],
+  },
+  {
+    version: "3.290.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "A trial for developer mode: the assistant can know what goes on in Claude, or another AI app. Have a scheduled task there write a few lines a day into a Google document in a Drive you connected, and paste the document's link in the Developer tab, under Work in other AI apps.",
+      "PM reads it about once an hour and before it plans your day. It remembers since when something waits on you and what was finished lately, until you press Stop and forget. Chats don't see it.",
+    ],
+  },
+  {
+    version: "3.289.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM has a Mail tab. It shows your iCloud Mail, every inbox in one list, and each mail says which inbox it came to. Turn it on for an Apple account in Settings › Connectors. Gmail and Outlook come later.",
+      "The arrow beside All inboxes folds the separate inboxes away, and PM remembers that. Right-click an inbox or a folder to hide it, and right-click the empty space to bring it back.",
+      "Search looks through all your mail, in every folder, on this computer.",
+      "For now PM only reads: it changes, moves, deletes and sends nothing, and a mail you open here stays unread on your iPhone. Your mail is encrypted on this computer, isn't in backups, and no AI model sees it. Pictures aren't loaded, so a sender can't see that you read their mail.",
+    ],
+  },
+  {
+    version: "3.288.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "With the assistant on, you can ask it things in the Focus box: what is on this week, what is due, who someone is, what a document says, or why something is first in today's plan. The short answer comes right there, with a small arrow that opens what it names. It works in the small briefing window too.",
+      "Your next line can go on from the answer, such as “and on Thursday?”. Earlier questions fold away behind one button, and you can clear them. Continue in Chat takes an answer to a new chat.",
+      "Choose in the Assistant tab how its answers show: one at a time under the box, or all of them above it, like texting.",
+      "The assistant never looks on the web. When a question looks like one for the web, or PM can't tell, it asks where to look, and nothing goes to a chat until you press Ask in Chat.",
+    ],
+  },
+  {
+    version: "3.287.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's daily plan can suggest changes: another day for a task that is late, a task to tick off because something else shows it is done, a next step nobody wrote down, a new deadline. They stand with the plan on the Focus tab and in the small briefing window, and in the Assistant tab under Waiting for your yes.",
+      "Nothing changes until you say yes, and Undo stays in sight. Say no, and the plan doesn't ask about that again until the task changes. A plan never suggests deleting anything.",
+      "The plan itself says more: with a small model it often stopped after one line for each part.",
+    ],
+  },
+  {
+    version: "3.286.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Shown as text, the Calendar scrolls on to the next day, week, month or year, as the grid does.",
+      "On Focus, what needs you first is now a panel like the others: Upcoming starts beside it, and you can drag anything to its left or right. In Skylight its sky stands beside the words where there is room.",
+      "Today's plan is drawn in each look's own style, and writes its dates like the rest of PM.",
+      "Today's tasks can hide what is done. It is the same choice as Show done in the Calendar's Agenda, and there is a button for it under the list.",
+      "Right-click the sidebar for a list of every tab with a tick box, and tick one to bring it back. The menu stays open while you choose.",
+      "In Settings, every look shows its example page at any window size, right under the looks where there is no room beside them, and nothing in it is squashed.",
+      "Click ripples show in Skylight's light mode, and in Daybook and Poster on their own bright cards.",
+    ],
+  },
+  {
+    version: "3.285.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Fixed: the steps for making a Microsoft sign-in were out of date. With a personal account, Microsoft now asks for a free Azure account before you can register an app, and PM's steps say so. They also say how to add an Outlook calendar or your OneDrive files without one. If your Microsoft sign-in works already, nothing changes.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [
