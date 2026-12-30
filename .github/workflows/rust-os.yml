@@ -127,9 +127,8 @@ jobs:
   # otherwise invisible until the release build on a Mac — worse than the Windows
   # blind spot, and exactly the class that failed the Linux arm's first PR (an
   # arch-only dead-code lint the Windows gate could not see). This job compiles +
-  # lints the mac arm. It cannot RUN the sandbox (that needs a real
-  # signed session and is the #[ignore] confined_worker_smoke_macos test on a Mac),
-  # but it makes the whole arm's compile/lint gate real. cargo is invoked directly
+  # lints the mac arm, and at its end runs both engines in the sandbox for real, on
+  # the macOS and the Python GitHub has at the time. cargo is invoked directly
   # (as in rust-windows); fetch-python stages the interpreter the build script needs.
   rust-macos:
     needs: changed
@@ -160,7 +159,7 @@ jobs:
       - name: Clippy (-D warnings)
         run: cargo clippy --all-targets --all-features --manifest-path src-tauri/Cargo.toml -- -D warnings
       - name: "cargo test (sidecar:: — compiles + exercises the mac arm's unit tests)"
-        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml sidecar::"
+        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml -- sidecar:: sidecar_sandbox_macos::"
       - name: "cargo test (update_delivery:: — the macOS version the updater compares)"
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml update_delivery::"
       - name: "cargo test (localfolder:: nesting — two spellings of one folder on a real case-insensitive volume)"
@@ -172,3 +171,12 @@ jobs:
           PM_SPEECH_SMOKE_DATA: ${{ runner.temp }}/speech
           PM_SPEECH_SMOKE_MODEL: ${{ inputs.speech-model && '1' || '' }}
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml speech:: -- --include-ignored --nocapture"
+      # The document engine on the Python PM would pick here: that it starts in its sandbox, and that it can
+      # neither reach the network nor read a file it wasn't given.
+      - name: "cargo test (the real document engine, confined)"
+        env:
+          PM_SANDBOX_SMOKE_VENV: ${{ runner.temp }}/documents/venv
+        run: |
+          python3 -m venv "$PM_SANDBOX_SMOKE_VENV"
+          "$PM_SANDBOX_SMOKE_VENV/bin/python" -m pip install --quiet --only-binary :all: --require-hashes -r sidecar/requirements.lock
+          cargo test --lib --manifest-path src-tauri/Cargo.toml confined_worker_smoke_macos -- --ignored --nocapture

@@ -4879,8 +4879,7 @@ pub(crate) mod tests {
     /// worker — the Seatbelt profile refuses BOTH a direct outbound socket AND out-of-process DNS
     /// resolution (the mach-lookup-to-mDNSResponder exfil path, finding #1), and refuses reading a file
     /// outside the allow-set. `#[ignore]` + a `PM_SANDBOX_SMOKE_VENV` env because it needs the live venv
-    /// on a real Mac. This is the enforcement check neither the Windows dev box nor any CI job can run
-    /// (the macOS arm only compiles on `macos-latest` CI and only ENFORCES on a real Mac):
+    /// on a real Mac. `rust-os.yml` runs it on GitHub's, and by hand it is:
     ///   PM_SANDBOX_SMOKE_VENV="$HOME/Library/Application Support/Personal Manager/runtime/venv" \
     ///     cargo test --manifest-path src-tauri/Cargo.toml confined_worker_smoke_macos -- --ignored --nocapture
     #[test]
