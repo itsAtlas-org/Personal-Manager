@@ -12,7 +12,14 @@ import { closeContextMenu } from "../lib/contextMenu";
 
 const gates = vi.hoisted(() => ({ depth: "standard", devMode: false }));
 
-vi.mock("../lib/ipc", () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+const lookedUp = vi.hoisted(() => new Set<() => void>());
+vi.mock("../lib/ipc", () => ({
+  openUrl: vi.fn(() => Promise.resolve()),
+  onLookedUp: async (heard: () => void) => {
+    lookedUp.add(heard);
+    return () => lookedUp.delete(heard);
+  },
+}));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: gates.depth }),
@@ -92,6 +99,19 @@ describe("SidebarNav", () => {
     fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
     expect(onNew).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: /Review/ }).textContent).toContain("3");
+  });
+
+  it("marks Focus when a lookup comes back while another tab is open", async () => {
+    const dot = () => screen.queryByLabelText(/waiting in Focus/);
+    const back = () => act(async () => lookedUp.forEach((heard) => heard()));
+    renderNav({ view: "focus" });
+    await back();
+    expect(dot()).toBeNull();
+    cleanup();
+    renderNav({ view: "chat" });
+    expect(dot()).toBeNull();
+    await back();
+    expect(screen.getByRole("button", { name: /^Focus/ }).contains(dot())).toBe(true);
   });
 
   it("counts the meetings waiting for an answer on the People row, and only there", () => {

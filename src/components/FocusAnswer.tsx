@@ -4,18 +4,29 @@
 // What stands under the Focus box (#1446): the last question with the assistant's answer, and the ones
 // before it folded behind one small button. Or, for who likes it better (Atlas, 29-12-2026), all of them above
 // the box like messages: a choice in the Assistant tab. The same exchanges either way. The words are a model's,
-// written from everything PM holds, so only PM's own links work in them (`links="pm"`).
+// written from everything PM holds, so only PM's own links work in them (`links="pm"`). What a chat looked up
+// on the web says so, and the pages it cites stand under it by the addresses the search returned.
 
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { continueFocusInChat } from "../lib/ipc";
-import { clearAll, putAway, soFar, stop, withOurDates, type TalkState } from "../lib/focusTalk";
+import {
+  clearAll,
+  endLookup,
+  lookUpAgain,
+  putAway,
+  soFar,
+  stop,
+  withOurDates,
+  type TalkState,
+} from "../lib/focusTalk";
 import { formatDateTime, shortModel } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { onTargetClick, openTarget, TARGET_PREFIX } from "../lib/targets";
-import type { FocusExchange, PmOffer } from "../lib/types";
+import type { FocusExchange, FocusLookup } from "../lib/types";
 import { ConfirmRow } from "./ConfirmRow";
 import { FocusOffer } from "./FocusOffer";
 import { Button, Callout, VisuallyHidden } from "./ui";
+import { WebSource } from "./WebSource";
 
 /** In the small window the box stays in reach, however long the words are. */
 const SMALL = "max-h-[min(13rem,35vh)]";
@@ -33,7 +44,7 @@ export function FocusAnswer({
   compact: boolean;
   texting: boolean;
 }) {
-  const { exchanges, running, words } = talk;
+  const { exchanges, running, lookups, words } = talk;
   const [earlier, setEarlier] = useState(false);
   const [asking, setAsking] = useState<Asking>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +65,7 @@ export function FocusAnswer({
     }
   }
 
-  if (running === null && exchanges.length === 0) return null;
+  if (running === null && exchanges.length === 0 && lookups.length === 0) return null;
   const clear = (
     <Button variant="tertiary" size="sm" onClick={() => setAsking("clear")}>
       Clear all
@@ -82,13 +93,15 @@ export function FocusAnswer({
             {running !== null && !written ? (
               <Looking />
             ) : (
-              <Answer offer={running === null ? shown?.about_pm : null} compact={compact}>
+              <Answer of={running === null ? shown : null} compact={compact}>
                 {running !== null ? written : (shown?.answer ?? "")}
               </Answer>
             )}
           </section>
         )
       )}
+
+      <Lookups lookups={lookups} run={run} compact={compact} />
 
       {error && <Callout className="mt-2">{error}</Callout>}
 
@@ -98,8 +111,7 @@ export function FocusAnswer({
           yes={{ label: "Open the chat" }}
           onYes={() =>
             void run(async () => {
-              const chat = await continueFocusInChat(shown.id);
-              openTarget(`${TARGET_PREFIX}chat/${chat}`);
+              await openIts(shown);
             })
           }
           onNo={() => setAsking(null)}
@@ -127,8 +139,12 @@ export function FocusAnswer({
             <>
               {/* A chat knows nothing of PM itself. */}
               {!shown.about_pm && (
-                <Button size="sm" onClick={() => setAsking("chat")}>
-                  Continue in Chat
+                <Button
+                  size="sm"
+                  // What was looked up has a chat already.
+                  onClick={() => (shown.web ? void run(() => openIts(shown)) : setAsking("chat"))}
+                >
+                  {shown.web ? "Open the chat" : "Continue in Chat"}
                 </Button>
               )}
               <Button
@@ -173,6 +189,60 @@ export function FocusAnswer({
           </ul>
           {clear}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Open the chat that goes on from an answer, or that looked it up. */
+async function openIts(exchange: FocusExchange) {
+  const chat = await continueFocusInChat(exchange.id);
+  openTarget(`${TARGET_PREFIX}chat/${chat}`);
+}
+
+/** What chats are looking up on the web, a line each. The box is free meanwhile. */
+function Lookups({
+  lookups,
+  run,
+  compact,
+}: {
+  lookups: FocusLookup[];
+  run: (work: () => Promise<unknown>) => Promise<void>;
+  compact: boolean;
+}) {
+  return (
+    <div aria-live="polite">
+      {lookups.length > 0 && (
+        <ul
+          aria-label="Being looked up on the web"
+          tabIndex={compact ? 0 : undefined}
+          className={`pm-slip mt-2 border-t border-rule pt-0.5 ${
+            compact ? "max-h-[min(6rem,20vh)] overflow-y-auto" : ""
+          }`}
+        >
+          {lookups.map((l) => (
+            <li key={l.id} className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+                <p className="text-ink3">{l.question}</p>
+                <p>{l.failed ?? "Looking this up on the web…"}</p>
+              </div>
+              <span className="flex shrink-0 gap-1">
+                {l.failed !== null && (
+                  <Button size="sm" onClick={() => void run(() => lookUpAgain(l.id))}>
+                    Try again
+                  </Button>
+                )}
+                <Button
+                  variant={l.failed === null ? "secondary" : "tertiary"}
+                  size="sm"
+                  onClick={() => void run(() => endLookup(l.id))}
+                >
+                  {l.failed === null ? "Stop" : "Dismiss"}
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -223,7 +293,7 @@ function Messages({
             )}
             <Mine>{e.question}</Mine>
             {/* The messages scroll themselves, so a prompt among them stays small. */}
-            <Answer offer={e.about_pm} compact>
+            <Answer of={e} compact>
               {e.answer}
             </Answer>
           </Fragment>
@@ -252,11 +322,12 @@ const Looking = () => <p className="mt-1 text-ink3">Looking in PM…</p>;
 
 function Answer({
   children,
-  offer = null,
+  of = null,
   compact = false,
 }: {
   children: string;
-  offer?: PmOffer | null;
+  /** The exchange whose answer this is, once it is kept. */
+  of?: FocusExchange | null;
   compact?: boolean;
 }) {
   return (
@@ -264,8 +335,41 @@ function Answer({
       <div className="pm-inline-md mt-1 shrink-0 [overflow-wrap:anywhere]">
         <Markdown links="pm">{withOurDates(children)}</Markdown>
       </div>
-      {offer && <FocusOffer offer={offer} compact={compact} />}
+      {of?.web && <FromTheWeb exchange={of} both={of.web.both} words={of.web.words} />}
+      {of?.about_pm && <FocusOffer offer={of.about_pm} compact={compact} />}
     </>
+  );
+}
+
+/** Whose words an answer is made of, and the pages it cites. Their addresses are the search's own and never the
+ *  answer's; PM keeps none, so an answer from before PM was last opened has only its chat. */
+function FromTheWeb({
+  exchange,
+  both,
+  words,
+}: {
+  exchange: FocusExchange;
+  both: boolean;
+  words: string | null;
+}) {
+  const pages = exchange.pages ?? [];
+  const searched = exchange.searched ?? (words && `PM searched the web for “${words}”.`);
+  return (
+    <div className="mt-1 shrink-0 text-xs text-ink3 [overflow-wrap:anywhere]">
+      <p>
+        {both ? "From the web and PM." : "From the web."}
+        {searched && ` ${searched}`}
+      </p>
+      {pages.length > 0 && (
+        <ul aria-label="Web pages it is from">
+          {pages.map((page, i) => (
+            <li key={i}>
+              <WebSource source={page} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -277,7 +381,7 @@ function Earlier({ exchange, compact }: { exchange: FocusExchange; compact: bool
           {exchange.question}
         </summary>
         <div className="pb-2 pl-4">
-          <Answer offer={exchange.about_pm} compact={compact}>
+          <Answer of={exchange} compact={compact}>
             {exchange.answer}
           </Answer>
         </div>

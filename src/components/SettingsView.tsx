@@ -7,7 +7,7 @@ import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
 import { useMeetingsOn, useVoiceInputOn } from "../lib/dictation/on";
 import { useMcpOffered } from "../lib/mcpOffered";
 import { BackupSettings } from "./BackupSettings";
-import { AttentionDot } from "./Sidebar";
+import { AttentionDot } from "./AttentionDot";
 import { ConnectorsSettings } from "./ConnectorsSettings";
 import { LocalAiSettings } from "./localai/LocalAiSettings";
 import { AiModelsSettings } from "./settings/AiModelsSettings";
