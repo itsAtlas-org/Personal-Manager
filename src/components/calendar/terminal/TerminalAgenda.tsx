@@ -14,6 +14,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import { formatClock, formatDateLocal } from "../../../lib/format";
 import {
   addDays,
@@ -293,7 +294,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
                       <span
                         aria-hidden
                         style={{
-                          color: eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id),
+                          color: eventColour(ev.color_id)?.hex ?? colorOf(drawnSource(ev)),
                         }}
                       >
                         ●
@@ -304,7 +305,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
                         {/* Struck through when the user declined it, as Google draws it; the
                             words say so to a screen reader. */}
                         <span className={cn("break-words text-ink", declined && "line-through")}>
-                          {ev.summary}
+                          {drawnTitle(ev)}
                         </span>
                         {declined && <span className="sr-only">, declined</span>}
                         {showPower && ev.location && (

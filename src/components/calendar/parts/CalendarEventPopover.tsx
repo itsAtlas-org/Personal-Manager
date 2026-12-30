@@ -38,6 +38,7 @@ import type {
   AccessAsk,
   Calendar,
   CalendarEvent,
+  EventModMark,
   Flag,
   OwedKnownGuest,
   OwedMeeting,
@@ -87,6 +88,11 @@ interface Props {
   /** Open a person's record (spec 3.1). Given, a guest PM knows from People is a link to their
    *  record; without it (Focus › Upcoming) every guest is plain text and PM never looks them up. */
   onOpenPerson?: (uid: string) => void;
+  /** The mod that has this event in its list, and the way to its tab when one can be opened. */
+  mark?: EventModMark;
+  onOpenMod?: () => void;
+  /** The mods it can be added to. */
+  addTo?: readonly { name: string; onAdd: () => void }[];
   /** What PM may do to the event (#884). Passed only by CalendarView; without it the popover is
    *  read-only, as FocusUpcoming shows it. */
   editing?: PopoverEditing;
@@ -244,6 +250,9 @@ export function CalendarEventPopover({
   onClose,
   onOpenProject,
   onOpenPerson,
+  mark,
+  onOpenMod,
+  addTo,
   editing,
   onLogMeeting,
   closeRef,
@@ -523,6 +532,8 @@ export function CalendarEventPopover({
       ? onLogMeeting
       : null;
   const hasActions = !!(
+    onOpenMod ||
+    addTo?.length ||
     event.html_link ||
     openInProject ||
     logMeeting ||
@@ -589,6 +600,10 @@ export function CalendarEventPopover({
               {own.name}
             </span>
           </Field>
+        )}
+        {mark && (
+          // The mod's own words, and no more than the views draw.
+          <Field label={mark.label}>{mark.today ?? mark.title}</Field>
         )}
         {event.location && <Field label="Where">{event.location}</Field>}
 
@@ -775,6 +790,16 @@ export function CalendarEventPopover({
               Open in Project
             </Button>
           )}
+          {onOpenMod && mark && (
+            <Button variant="tertiary" size="sm" onClick={onOpenMod}>
+              Open in {mark.tab}
+            </Button>
+          )}
+          {addTo?.map(({ name, onAdd }) => (
+            <Button key={name} variant="tertiary" size="sm" onClick={onAdd}>
+              Add to {name}
+            </Button>
+          ))}
           {logMeeting && (
             <Button
               variant="secondary"

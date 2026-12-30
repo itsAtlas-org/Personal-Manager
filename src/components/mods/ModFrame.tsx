@@ -87,6 +87,7 @@ import {
   modFrameFlushed,
   modFrameOpen,
   modPermissionDecide,
+  modHandEvents,
   modShowPlace,
   modThemeChanged,
 } from "../../lib/ipc";
@@ -95,7 +96,7 @@ import { failureText, type AiOwnKey, type ModHelpEntry } from "../../lib/modsTyp
 import { frameMounted } from "../../lib/modWatchdog";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
 import { useReader } from "../../lib/reader";
-import type { HeldPlace } from "../../lib/showPlace";
+import type { HeldPress } from "../../lib/heldPress";
 import { useTheme } from "../../theme";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
@@ -154,9 +155,9 @@ export interface ModFrameProps {
   /** What the mod's maker wrote about it (the manifest's description and help). When there is
    *  something to show, the band offers "About this mod". */
   about?: { description: string; help: readonly ModHelpEntry[]; credit?: string };
-  /** A press of "Show on map" for this frame, until `onPlaceTaken` says it was handed over. */
-  held?: HeldPlace | null;
-  onPlaceTaken?: (press: HeldPlace) => void;
+  /** A press for this frame ("Show on map", "Add to"), until `onHeldTaken` says it was handed over. */
+  held?: HeldPress | null;
+  onHeldTaken?: (press: HeldPress) => void;
 }
 
 export function ModFrame(props: ModFrameProps) {
@@ -493,7 +494,7 @@ function SealedFrame({
   onClosed,
   about,
   held = null,
-  onPlaceTaken,
+  onHeldTaken,
 }: ModFrameProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "opening" });
   /** The session whose frame has its port: from then on it can be told things. */
@@ -586,6 +587,8 @@ function SealedFrame({
     waiting(accept ? "accept" : "decline");
   }
   // A MOD-5007 was answered: PM's own strip offers the way to the engine's setup.
+  /** A press of "Add to" came to nothing: said in PM's strip. */
+  const [notHanded, setNotHanded] = useState(false);
   const [engineMissing, setEngineMissing] = useState(false);
 
   /** The session is over (or the frame was stopped): every held call is released unanswered and the
@@ -831,16 +834,24 @@ function SealedFrame({
     return () => clearTimeout(timer);
   }, [session, mode, system, accent, colorblind, depth, reduceMotion]);
 
-  // `map.showPlace`: once this frame is there to hear it, and once only.
+  // `map.showPlace`, or a picked event (`calendar.picked`): once this frame is there to hear it, and once only.
   useEffect(() => {
     const live = liveRef.current;
     if (!held || !live || live.ended || live.over || connected !== live.session) return;
     // The button that was pressed went with its record, and the keyboard with it. A frame may not be able to
     // take the keyboard by itself, so it is given it, unless the person has it somewhere else by now.
     if (document.activeElement === document.body) frameRef.current?.focus();
-    modShowPlace(live.session, held.place).catch(() => {});
-    onPlaceTaken?.(held);
-  }, [held, connected, onPlaceTaken]);
+    if ("place" in held) modShowPlace(live.session, held.place).catch(() => {});
+    else {
+      const { calendarId, id } = held.event;
+      const refused = () => {
+        if (liveRef.current === live && !live.ended) setNotHanded(true);
+      };
+      setNotHanded(false);
+      modHandEvents(live.session, calendarId, [id]).then((told) => told || refused(), refused);
+    }
+    onHeldTaken?.(held);
+  }, [held, connected, onHeldTaken]);
 
   const onLoad = () => {
     const live = liveRef.current;
@@ -901,6 +912,17 @@ function SealedFrame({
             </Button>
           )}
           <Button variant="tertiary" size="sm" onClick={() => setEngineMissing(false)}>
+            Dismiss
+          </Button>
+        </Callout>
+      )}
+      {phase.kind === "open" && notHanded && (
+        <Callout variant="strip" size="md" live className="flex flex-none items-center gap-3">
+          <span className="min-w-0 flex-1">
+            PM couldn&apos;t add that event. It may have no days left to come, or be gone from the
+            calendar.
+          </span>
+          <Button variant="tertiary" size="sm" onClick={() => setNotHanded(false)}>
             Dismiss
           </Button>
         </Callout>

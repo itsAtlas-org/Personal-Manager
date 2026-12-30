@@ -1470,6 +1470,22 @@ export interface CalendarOverlay {
   tab: string | null;
   /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
   entries: { id: string; date: string; label: string; twin?: string }[];
+  /** The repeating events of the person's own that stand for one of its items: by uid, with the mod's name
+   *  for the item (its entry on a day is `<key>:<day>`) and the item's title. Left out when there are none. */
+  events?: { uid: string; key: string; title: string }[];
+}
+
+/** Whose an event of the person's own is, when a mod has it in its list (ownEvents.ts). */
+export interface EventModMark {
+  /** The mod's calendar source. */
+  source: string;
+  /** The mod's name on the Calendar, and its tab's when one can be opened. */
+  label: string;
+  tab: string | null;
+  /** The mod's title for it. */
+  title: string;
+  /** What the mod says of the event's day ("Film box: £9.99"), null when it says nothing of it. */
+  today: string | null;
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
@@ -3156,6 +3172,8 @@ export interface Attendee {
  *  plain date for all-day events. The fields below `uid` are the richer detail the popup shows; they
  *  are populated per provider and default to empty on the assistant/focus read paths. */
 export interface CalendarEvent {
+  /** Only on the copy the Calendar draws: the mod the event belongs to (ownEvents.ts). */
+  mod_mark?: EventModMark;
   id: string;
   calendar_id: string;
   summary: string;

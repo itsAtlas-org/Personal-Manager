@@ -41,7 +41,7 @@ import { onModsChanged, onVaultFault, repairMod, resumeMod, retryAutoInstall } f
 import { runModAction, useModActions } from "../../lib/modActions";
 import { useModRows } from "../../lib/modRows";
 import { pausedForDevMode, type ModInfo } from "../../lib/modsTypes";
-import type { HeldPlace } from "../../lib/showPlace";
+import type { HeldPress } from "../../lib/heldPress";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { SettingsTab } from "../settings/registry";
 import { Button, Callout } from "../ui";
@@ -59,9 +59,9 @@ interface ModTabProps {
   onOpenMods: () => void;
   /** Open Settings on this page (developer mode's switch is on the Developer page). */
   onOpenSettings: (tab: SettingsTab) => void;
-  /** A press of "Show on map" that waits for this mod's frame (showPlace.ts). */
-  held?: HeldPlace | null;
-  onPlaceTaken?: (press: HeldPlace) => void;
+  /** A press that waits for this mod's frame: "Show on map", "Add to" (heldPress.ts). */
+  held?: HeldPress | null;
+  onHeldTaken?: (press: HeldPress) => void;
 }
 
 export function ModTab({
@@ -69,7 +69,7 @@ export function ModTab({
   onOpenMods,
   onOpenSettings,
   held = null,
-  onPlaceTaken,
+  onHeldTaken,
 }: ModTabProps) {
   const { rows, loaded, problem, refresh } = useModRows();
   const mod = rows.find((r) => r.id === modId);
@@ -151,7 +151,7 @@ export function ModTab({
           refresh={refresh}
           onOpenMods={onOpenMods}
           held={held}
-          onPlaceTaken={onPlaceTaken}
+          onHeldTaken={onHeldTaken}
         />
       </ModsDisclaimerGate>
     );
@@ -174,13 +174,13 @@ function RunningMod({
   refresh,
   onOpenMods,
   held,
-  onPlaceTaken,
+  onHeldTaken,
 }: {
   mod: ModInfo;
   refresh: () => Promise<void>;
   onOpenMods: () => void;
-  held: HeldPlace | null;
-  onPlaceTaken?: (press: HeldPlace) => void;
+  held: HeldPress | null;
+  onHeldTaken?: (press: HeldPress) => void;
 }) {
   // Bumped to open a fresh frame (and so a fresh session): after a `replaced`, or "Open it again".
   const [opening, setOpening] = useState(0);
@@ -229,7 +229,7 @@ function RunningMod({
       tier={mod.tier}
       onClosed={onClosed}
       held={held}
-      onPlaceTaken={onPlaceTaken}
+      onHeldTaken={onHeldTaken}
       about={{
         description: mod.description,
         help: mod.help,
