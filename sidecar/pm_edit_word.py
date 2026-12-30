@@ -1356,7 +1356,7 @@ class _Writer:
 def _guard(word):
     """Files PM shows and won't change."""
     raw = word.zip.read(word.part) if word.part in word.names else b""
-    if b"purl.oclc.org" in raw[:20_000]:
+    if any(name in raw[:20_000] for name in V._STRICT):
         raise CantSave("This Word file is in a rare form (Strict) that PM can show but not change.")
     if any(name.startswith("_xmlsignatures/") for name in word.names):
         raise CantSave("This document is signed. Changing it would break the signature.")
