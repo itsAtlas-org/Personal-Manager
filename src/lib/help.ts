@@ -46,7 +46,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching": {
     title: "Watching",
-    body: "Documents and folders you asked PM to watch. While the assistant is on, PM asks about once an hour whether they changed, reads the ones that did, and lists what was added since you began. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads each one again after a sync finds it changed, and lists what was added since you began. A document that no sync looks after is asked about once an hour. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
   },
   "assistant-try": {
     title: "Try the changes",
@@ -456,7 +456,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-tray-icon": {
     title: "Tray / menu bar icon",
-    body: "Adds a PM icon to your system tray, menu bar or panel, with Today's briefing. While it's on, closing the window leaves PM running; quit from the icon's menu with 'Quit PM'. On Linux, use right-click (a left click does nothing). GNOME needs the AppIndicator extension to show the icon.",
+    body: "Adds a PM icon to your system tray, menu bar or panel, with Today's briefing. While it's on, closing the window leaves PM running, and it goes on checking your accounts and folders; quit from the icon's menu with 'Quit PM'. On Linux, use right-click (a left click does nothing). GNOME needs the AppIndicator extension to show the icon.",
   },
   "settings-open-anywhere": {
     title: "Open PM from anywhere",

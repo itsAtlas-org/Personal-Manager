@@ -64,6 +64,10 @@ pub const KEEP_TEXT_DAYS: i64 = 90;
 pub const CHANGED: &str = "mail://changed";
 
 const CADENCE: Duration = Duration::from_secs(5 * 60);
+/// While PM is on screen somebody may be waiting for a mail. Apple has a sign-in and a question about every
+/// folder each time, and says nothing of its limits: it is asked half as often.
+const ON_SCREEN: Duration = Duration::from_secs(60);
+const ON_SCREEN_ICLOUD: Duration = Duration::from_secs(2 * 60);
 const TICK: Duration = Duration::from_secs(60);
 const FIRST_LOOK: Duration = Duration::from_secs(8);
 const POKE_EVERY: Duration = Duration::from_secs(60);
@@ -158,6 +162,8 @@ struct AccountRun {
 pub enum Trigger {
     /// The scheduler's tick: on its cadence.
     Tick,
+    /// The same while PM is on screen: this long after the last pass.
+    OnScreen(Duration),
     /// The Mail tab opened or the window came back: ahead of the cadence, never through a wait.
     Poke,
     /// The person asked: through a wait too.
@@ -167,10 +173,15 @@ pub enum Trigger {
 impl AccountRun {
     fn may_run(&self, now: DateTime<Utc>, trigger: Trigger) -> bool {
         let waits = |t: Option<DateTime<Utc>>| t.is_some_and(|t| now < t);
+        let long = |d: Duration| chrono::Duration::from_std(d).unwrap_or_default();
         match trigger {
             Trigger::Manual => true,
             Trigger::Poke => !waits(self.not_before),
             Trigger::Tick => !waits(self.not_before) && !waits(self.next_due),
+            Trigger::OnScreen(every) => {
+                let due = self.next_due.map(|t| t - long(CADENCE) + long(every));
+                !waits(self.not_before) && !waits(due)
+            }
         }
     }
 
@@ -404,6 +415,20 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
     }
 }
 
+/// Whether somebody can see PM's window: it isn't closed to the tray, nor minimised.
+fn on_screen(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true))
+}
+
+/// How long after a pass the scheduler comes back to an account while PM is on screen.
+fn on_screen_every(provider: Provider) -> Duration {
+    match provider {
+        Provider::Icloud => ON_SCREEN_ICLOUD,
+        Provider::Gmail | Provider::Outlook => ON_SCREEN,
+    }
+}
+
 /// Read the accounts that are due (or the one asked for), one after another. `None` when it couldn't
 /// start: no store is open, or a pass is running.
 pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger) -> Option<()> {
@@ -414,6 +439,7 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         let conn = state.conn().ok()?;
         (state.store_epoch(), store::accounts(&conn).ok()?)
     };
+    let seen = trigger == Trigger::Tick && on_screen(app);
     for account in accounts {
         if state.store_epoch() != epoch {
             break;
@@ -423,6 +449,10 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         }
         let now = Utc::now();
         let mut run = runtime.run_of(&account.source_id, epoch);
+        let trigger = match trigger {
+            Trigger::Tick if seen => Trigger::OnScreen(on_screen_every(account.provider)),
+            other => other,
+        };
         // With no sign-in here (a restored vault, or one that somebody else shares) there is nothing to
         // ask: the page says to reconnect.
         if !run.may_run(now, trigger) || !may_sign_in(&account) {
@@ -636,6 +666,15 @@ mod tests {
         assert!(run.may_run(now, Trigger::Tick));
         run.record(Ok(done.clone()), now);
         assert!(!run.may_run(soon, Trigger::Tick) && run.may_run(soon, Trigger::Poke));
+        // While PM is on screen it is due sooner.
+        let minute = Trigger::OnScreen(ON_SCREEN);
+        assert!(!run.may_run(soon, minute));
+        assert!(run.may_run(now + chrono::Duration::seconds(60), minute));
+        assert!(!run.may_run(now + chrono::Duration::seconds(60), Trigger::Tick));
+        assert!(!run.may_run(
+            now + chrono::Duration::seconds(60),
+            Trigger::OnScreen(on_screen_every(Provider::Icloud))
+        ));
         // More to read, or offline: the next tick goes on.
         run.record(
             Ok(sync::Report {
@@ -650,6 +689,7 @@ mod tests {
         // Busy: only the person's own press goes through.
         run.record(Err(MailError::Busy), now);
         assert!(!run.may_run(soon, Trigger::Tick) && !run.may_run(soon, Trigger::Poke));
+        assert!(!run.may_run(soon, Trigger::OnScreen(Duration::ZERO)));
         assert!(run.may_run(soon, Trigger::Manual));
         let first = run.not_before;
         run.record(Err(MailError::Busy), now);

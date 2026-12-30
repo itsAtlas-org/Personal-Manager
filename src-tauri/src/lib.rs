@@ -44,6 +44,7 @@ mod cloud_sync;
 mod commands;
 mod commands_dev;
 mod components;
+mod connector_schedule;
 mod connector_sync;
 mod connector_text;
 mod contacts_accounts;
@@ -366,8 +367,8 @@ pub struct CloudSyncState {
     /// Connectors tab unmounts on a tab switch, so queueing a second account and stepping away came
     /// back to a row reading "Sync now" beside a sync that was still genuinely owed one (#725).
     ///
-    /// **Both halves are load-bearing.** `SyncQueue::push(None)` clears the specific targets, and the
-    /// app-scope poller fires an all-accounts sync every 15 minutes — so a named request made during
+    /// **Both halves are load-bearing.** `SyncQueue::push(None)` clears the specific targets, and
+    /// PM's own schedule asks for an all-accounts sync every 15 minutes — so a named request made during
     /// a long first sync is folded into an unnamed sweep well before it runs. Mirroring only
     /// `queued` would leave that row blank and reproduce the very bug this fixes.
     pub queued: Vec<String>,
@@ -2575,7 +2576,11 @@ pub fn run() {
             // await and writes nothing after a vault switch.
             contacts_sync::spawn_scheduler(handle.clone());
 
-            // Read the linked mailboxes every five minutes while PM is open. It only reads (I-47), holds no
+            // Drive, OneDrive, the watched folders and the calendars, soon after a vault is opened and
+            // then every fifteen minutes, whether or not a window is there to see.
+            connector_schedule::spawn_scheduler(handle.clone());
+
+            // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
             // store guard while a server answers, and does nothing while no mail account is linked.
             mail::spawn_scheduler(handle.clone());
 

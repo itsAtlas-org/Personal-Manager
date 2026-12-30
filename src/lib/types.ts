@@ -2535,7 +2535,7 @@ export interface DriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -2880,7 +2880,7 @@ export interface OneDriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -2945,7 +2945,7 @@ export interface LocalFolderSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
