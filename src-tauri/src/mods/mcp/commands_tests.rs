@@ -329,7 +329,7 @@ fn connecting_refuses_calendar_details_unknown_scopes_and_no_scopes_and_makes_no
     for bad in [
         scopes(&["calendar.details"]),
         scopes(&["tasks.read", "calendar.details"]),
-        scopes(&["tasks.write"]),
+        scopes(&["calendar.write"]),
         scopes(&["ai"]),
         scopes(&[""]),
         scopes(&[]),

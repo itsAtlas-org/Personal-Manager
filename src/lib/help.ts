@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-log": {
     title: "What the assistant changed",
-    body: "Every change it made, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
   },
   "assistant-apps": {
     title: "What apps asked the assistant",
@@ -1041,7 +1041,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. An app can't change anything itself. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in the Assistant tab with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",

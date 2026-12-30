@@ -6186,6 +6186,8 @@ export type AssistantChange =
     }
   | { kind: "task_status"; id: number; status: TaskStatus }
   | { kind: "delete_task"; id: number }
+  | { kind: "add_milestone"; label: string; project: string; date: string | null }
+  | { kind: "milestone_label"; id: number; label: string }
   | { kind: "milestone_status"; id: number; status: MilestoneStatus }
   | { kind: "milestone_date"; id: number; date: string }
   | { kind: "quiet_milestone"; id: number }
