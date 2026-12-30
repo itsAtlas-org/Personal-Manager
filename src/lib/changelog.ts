@@ -32,6 +32,23 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.306.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mails look the way their sender made them: headings, colours, tables and buttons. PM draws them itself from a safe list, so nothing in a mail can run. Words only goes back to plain text, and PM remembers it.",
+      "Pictures sent inside a mail show at once. Pictures from the web wait for Show pictures, because fetching them can tell the sender you opened the mail. You can always show them for a sender you trust; in Spam they stay off.",
+      "Point at a link in a mail to see where it goes. PM says so when the words name another website.",
+    ],
+  },
+  {
+    version: "3.305.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Mail tab has Spam, Bin and Drafts, and Starred for Gmail (Flagged for iCloud and Outlook), beside Sent and All mail. What lies in Spam, Bin or Drafts shows only there: not in All inboxes, not in the search. PM copies them the next time it looks for mail.",
+      "Labels sit under each other as in Gmail: one with others inside has an arrow that opens them, and PM remembers which you left open. iCloud's and Outlook's folders do the same.",
+    ],
+  },
+  {
     version: "3.303.0-alpha",
     date: "2026-12-30",
     highlights: [

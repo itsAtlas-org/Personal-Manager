@@ -127,7 +127,10 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
         self.store
             .with(|c| store::put_validity(c, folder.id, validity))?;
         self.heads(folder, &status).await?;
-        self.texts(folder).await?;
+        // The text of spam and deleted mail is asked for when one is opened.
+        if !matches!(folder.role, Role::Junk | Role::Trash) {
+            self.texts(folder).await?;
+        }
         if !self.report.more {
             self.store
                 .with(|c| store::put_seen_status(c, folder.id, Some(&status)))?;

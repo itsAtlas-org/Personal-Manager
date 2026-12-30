@@ -401,7 +401,7 @@ fn a_mailbox() -> Outlook {
 }
 
 #[tokio::test]
-async fn the_first_pass_reads_every_folder_but_junk_drafts_and_deleted_mail() {
+async fn the_first_pass_reads_every_folder() {
     let (store, o) = (a_store(), a_mailbox());
     o.change("m7", |l| l.file = true);
     let report = read(&store, &o).await.unwrap();
@@ -425,8 +425,22 @@ async fn the_first_pass_reads_every_folder_but_junk_drafts_and_deleted_mail() {
             ("Archive".to_string(), Role::Archive),
             ("Trips".to_string(), Role::Other),
             ("Trips/Porto".to_string(), Role::Other),
+            ("Drafts".to_string(), Role::Drafts),
+            ("Spam".to_string(), Role::Junk),
+            ("Bin".to_string(), Role::Trash),
         ]
     );
+    // What lies in these three shows only there, and the text of spam and deleted mail waits.
+    let there = |name| {
+        let mail = rows(&store, folder(&store, name)).remove(0);
+        (mail.subject, mail.snippet)
+    };
+    assert_eq!(
+        there("Drafts"),
+        ("Half a draft".into(), "The words of Half a draft.".into())
+    );
+    assert_eq!(there("Spam"), ("You won".into(), String::new()));
+    assert_eq!(there("Bin"), ("Thrown away".into(), String::new()));
     assert_eq!(
         subjects(&store, Scope::Inboxes),
         [
@@ -458,7 +472,7 @@ async fn a_quiet_mailbox_costs_one_question_a_folder_and_changes_nothing() {
     read(&store, &o).await.unwrap();
     let report = read(&store, &o).await.unwrap();
     assert_eq!(report, Report::default());
-    assert_eq!(o.asked_for("/delta"), 5);
+    assert_eq!(o.asked_for("/delta"), 8);
     assert_eq!(o.asked_for("/me/messages/"), 0);
 }
 
@@ -482,6 +496,36 @@ async fn what_happened_since_is_followed() {
     assert!(!inbox[5].unread && inbox[4].unread);
     // Only the new one's text was asked for.
     assert_eq!(o.asked_for("/me/messages/"), 1);
+}
+
+/// Outlook keeps a draft's id while it is written on, and when it is sent.
+#[tokio::test]
+async fn a_draft_is_read_again_when_it_is_written_on_and_leaves_when_it_is_sent() {
+    let (store, o) = (a_store(), a_mailbox());
+    o.change("d1", |l| l.draft = true);
+    o.folder("gone", "An old folder", Some("del"));
+    o.letter("g1", "gone", "2026-12-05", "Long thrown away");
+    read(&store, &o).await.unwrap();
+    // A folder in the bin isn't listed, nor is what is in it.
+    assert_eq!(store::folder_rows(&store.conn).unwrap()[SOURCE].len(), 8);
+
+    o.change("d1", |l| l.subject = "A whole draft".into());
+    o.write("dr", json!({"id": "d1", "isRead": true}));
+    read(&store, &o).await.unwrap();
+    let drafts = rows(&store, folder(&store, "Drafts"));
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].subject, "A whole draft");
+    assert_eq!(drafts[0].snippet, "The words of A whole draft.");
+
+    o.change("d1", |l| {
+        l.draft = false;
+        l.subject = "As it was sent".into();
+    });
+    o.move_to("d1", "out");
+    read(&store, &o).await.unwrap();
+    assert!(rows(&store, folder(&store, "Drafts")).is_empty());
+    let sent = rows(&store, folder(&store, "Sent"));
+    assert_eq!(sent[1].snippet, "The words of As it was sent.");
 }
 
 /// A mail that moves is the same mail: one that was opened in PM doesn't turn up unread, whichever of the
@@ -529,8 +573,9 @@ async fn a_forgotten_place_is_read_from_the_start_without_losing_or_doubling() {
         ]
     );
     assert!(!inbox[6].unread);
-    // The texts PM has aren't asked for again.
-    assert_eq!(o.asked_for("/me/messages/"), 1);
+    // The texts PM has aren't asked for again, but for a draft's: it may have been written on.
+    assert_eq!(o.asked_for("/me/messages/m8"), 1);
+    assert_eq!(o.asked_for("/me/messages/"), 2);
 }
 
 /// A change that names only what changed, of a mail PM hasn't got.
