@@ -1415,6 +1415,25 @@ export interface CalendarOverlay {
   entries: { id: string; date: string; label: string }[];
 }
 
+/** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
+ *  is the mod's words for it, `tab` its tab's name when it has one, `updated_at` when the lines came
+ *  (UTC, null while there are none). In a line, `site` is where a press on it goes, when it opens an
+ *  address: the address itself stays in the backend. Everything in it is the mod's text, never markup. */
+export interface FocusModPanel {
+  mod_id: string;
+  label: string;
+  tab: string | null;
+  updated_at: string | null;
+  lines: { id: string; text: string; detail: string | null; site: string | null }[];
+}
+
+/** What a press on a line came to: `opened`, or PM's question first (`ask`), about the address that goes
+ *  back with a yes. */
+export interface FocusLineOpened {
+  opened: boolean;
+  ask: { address: string; summary: string } | null;
+}
+
 /** One project milestone (card 7). A milestone is either PM-native (a user-set,
  *  editable `due_date`) or calendar-linked (`calendar_linked` / `event_uid` set), in
  *  which case `due_date` is the read-only date synced from the calendar event. */

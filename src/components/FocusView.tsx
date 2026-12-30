@@ -37,6 +37,7 @@ import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
 import { FocusLead } from "./FocusLead";
+import { FocusModPanel } from "./FocusModPanel";
 import { FocusSection } from "./FocusSection";
 import { useFocusDrag } from "./useFocusDrag";
 import { MeetPanel } from "./people/MeetPanel";
@@ -51,6 +52,8 @@ import type {
   ProjectSize,
 } from "../lib/types";
 import { formatDate, formatDateOnly, formatEventWhen } from "../lib/format";
+import { useFocusModPanels } from "../lib/focusModPanels";
+import type { ModView } from "../lib/nav";
 import { runMutation } from "../lib/runMutation";
 import {
   DEFAULT_DIR,
@@ -84,16 +87,19 @@ import {
   FOCUS_ARRANGEMENTS,
   clampFocusSplit,
   focusColumnOf,
+  isModPanel,
   placeFocusPanel,
   readFocusArrangement,
   readFocusHiddenPanels,
   readFocusLayout,
   readFocusSplit,
   stepFocusPanel,
+  withModPanels,
   writeFocusArrangement,
   writeFocusHiddenPanels,
   writeFocusLayout,
   writeFocusSplit,
+  type CoreFocusPanel,
   type FocusArrangement,
   type FocusColumn,
   type FocusLayout,
@@ -125,6 +131,8 @@ interface Props {
   onOpenDocuments?: () => void;
   /** Settings at the calendar connections, for the empty state with none connected. */
   onConnectCalendar?: () => void;
+  /** Open a mod's tab from its panel. */
+  onOpenMod?: (view: ModView) => void;
 }
 
 // Switching tabs unmounts this view, so without a cache every return refetches and
@@ -138,9 +146,10 @@ const NO_MEETINGS: readonly OwedMeeting[] = [];
 
 const SIDES: readonly FocusColumn[] = ["left", "right"];
 const PANEL_LABEL = Object.fromEntries(FOCUS_PANELS.map((p) => [p.id, p.label])) as Record<
-  FocusPanel,
+  CoreFocusPanel,
   string
 >;
+const modView = (panel: { mod_id: string }): ModView => `mod:${panel.mod_id}`;
 /** Moving a panel, as the Pinboard moves a card: Alt with an arrow, and the same steps in a menu. */
 const ALT = IS_MAC ? "⌥" : "Alt+";
 const ALT_NAME = IS_MAC ? "Option" : "Alt";
@@ -171,6 +180,7 @@ export function FocusView({
   onOpenPerson,
   onOpenDocuments,
   onConnectCalendar,
+  onOpenMod,
 }: Props) {
   const { depth, setDepth, hasLevels, system } = useTheme();
   const { minimal, showPower } = useDepth();
@@ -328,12 +338,24 @@ export function FocusView({
     window.addEventListener("pm:settings-changed", onChanged);
     return () => window.removeEventListener("pm:settings-changed", onChanged);
   }, []);
-  const shown = (id: FocusPanel) => !hiddenPanels.has(id);
+  // The panels there are now: PM's own, and one for each mod that runs and has one (#1309).
+  const { panels: modPanels, loaded: modPanelsRead } = useFocusModPanels();
+  const modIds = useMemo(() => modPanels.map(modView), [modPanels]);
+  const panelIds: FocusPanel[] = [...FOCUS_PANELS.map((p) => p.id), ...modIds];
+  const exists = (id: FocusPanel) => !isModPanel(id) || modIds.includes(id);
+  const labelOf = (id: FocusPanel) =>
+    isModPanel(id) ? (modPanels.find((p) => modView(p) === id)?.label ?? id) : PANEL_LABEL[id];
   // The body must never be able to go completely blank, so the last visible panel can't be switched
-  // off — its checkbox is disabled rather than silently ignoring the click.
-  const visibleCount = FOCUS_PANELS.length - hiddenPanels.size;
+  // off — its checkbox is disabled rather than silently ignoring the click. A mod's panel can also go
+  // by itself (a pause), and if it was the last one, the projects are shown in its place.
+  const allOff = modPanelsRead && panelIds.every((id) => hiddenPanels.has(id));
+  const shown = (id: FocusPanel) =>
+    exists(id) && (!hiddenPanels.has(id) || (allOff && id === "projects"));
+  const visibleCount = panelIds.filter(shown).length;
   function togglePanel(id: FocusPanel) {
     const next = new Set(hiddenPanels);
+    // What stood in stays once there is something beside it.
+    if (allOff) next.delete("projects");
     if (next.has(id)) next.delete(id);
     else if (visibleCount > 1) next.add(id);
     else return;
@@ -417,7 +439,10 @@ export function FocusView({
     window.addEventListener("pm:settings-changed", onChanged);
     return () => window.removeEventListener("pm:settings-changed", onChanged);
   }, []);
-  const arrangement = arrangements[page] ?? FOCUS_ARRANGEMENTS[page];
+  const arrangement = useMemo(
+    () => withModPanels(page, arrangements[page] ?? FOCUS_ARRANGEMENTS[page], modIds),
+    [page, arrangements, modIds],
+  );
   // One column on screen, whether chosen or because the window is narrow.
   const oneColumn = layout !== "split" || !wideScreen;
   // At Everything the column holding the table is the wide one, so the right one is weighted. The
@@ -428,7 +453,7 @@ export function FocusView({
   const [said, setSaid] = useState("");
 
   function arrange(id: FocusPanel, next: FocusArrangement | null) {
-    const name = PANEL_LABEL[id];
+    const name = labelOf(id);
     if (!next) return setSaid(`${name} can\u2019t go further that way.`);
     if (next === arrangement) return setSaid(`${name} put back.`);
     writeFocusArrangement(page, next);
@@ -441,7 +466,7 @@ export function FocusView({
     setSaid(`${name} moved to place ${list.indexOf(id) + 1} of ${list.length}${where}.`);
   }
   const drag = useFocusDrag(pageRef, {
-    name: (id) => PANEL_LABEL[id],
+    name: labelOf,
     onDrop: (id, at) => arrange(id, placeFocusPanel(arrangement, id, at.column, at.before)),
     say: setSaid,
   });
@@ -744,7 +769,7 @@ export function FocusView({
   const plain = system === "plain";
   const share = split / (split + (1 - split) * rightWeight);
 
-  const content: Record<FocusPanel, ReactNode> = {
+  const content: Partial<Record<FocusPanel, ReactNode>> = {
     // At Glance the lead and the box are up above the rest.
     lead: !minimal && lead,
     briefing: <Briefing />,
@@ -778,6 +803,9 @@ export function FocusView({
       ),
     projects: projectList,
   };
+  for (const p of modPanels) {
+    content[modView(p)] = <FocusModPanel panel={p} onOpenMod={onOpenMod} />;
+  }
   // A panel can be on with nothing to say. It neither holds a column open nor counts as a step.
   const onPage = (id: FocusPanel) =>
     shown(id) && Boolean(content[id]) && (id !== "meetings" || owed.length > 0);
@@ -789,7 +817,7 @@ export function FocusView({
           key={id}
           id={id}
           column={column}
-          label={PANEL_LABEL[id]}
+          label={labelOf(id)}
           lifted={drag.dragging === id}
           onPointerDown={drag.onPointerDown}
           menu={() => [
@@ -822,7 +850,7 @@ export function FocusView({
   // With everything in one column, a drag offers the other side as somewhere to go.
   const emptySide: FocusColumn | null =
     oneColumn || bothColumns ? null : columnShown.left ? "right" : "left";
-  const panelRows = SIDES.map((side) => ({ side, ids: arrangement[side] }));
+  const panelRows = SIDES.map((side) => ({ side, ids: arrangement[side].filter(exists) }));
 
   return (
     <div className="pm-focus flex h-full flex-col">
@@ -882,7 +910,7 @@ export function FocusView({
                 >
                   {plain ? "View" : "Panels"}
                   <span className="font-num text-xs text-ink3">
-                    {visibleCount}/{FOCUS_PANELS.length}
+                    {visibleCount}/{panelIds.length}
                   </span>
                 </Button>
               )}
@@ -906,11 +934,7 @@ export function FocusView({
                           onContextMenu={(e) => {
                             // Not `wantsAppMenu`: the checkbox is an input, but not one to type in.
                             if (e.defaultPrevented || e.shiftKey) return;
-                            openContextMenu(
-                              e,
-                              PANEL_LABEL[id],
-                              moveItems(id, () => true, true),
-                            );
+                            openContextMenu(e, labelOf(id), moveItems(id, exists, true));
                           }}
                         >
                           <label
@@ -939,7 +963,7 @@ export function FocusView({
                                   arrangement,
                                   id,
                                   step,
-                                  () => true,
+                                  exists,
                                   oneColumn,
                                 );
                                 if (next) refocusRef.current = id;
@@ -947,7 +971,7 @@ export function FocusView({
                               }}
                               className="accent-[var(--accent)]"
                             />
-                            <span className={on ? "" : "text-ink3"}>{PANEL_LABEL[id]}</span>
+                            <span className={on ? "" : "text-ink3"}>{labelOf(id)}</span>
                           </label>
                         </li>
                       );

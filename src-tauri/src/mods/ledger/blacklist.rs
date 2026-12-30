@@ -285,6 +285,7 @@ fn remove_row(
     // Cache-class by rule in API v0 (SYNC-SET.md): a Rebuild re-creates every document id.
     tx.execute("DELETE FROM mod_doc_data WHERE mod_id = ?1", [&view.id])?;
     tx.execute("DELETE FROM mod_overlay WHERE mod_id = ?1", [&view.id])?;
+    tx.execute("DELETE FROM mod_focus_lines WHERE mod_id = ?1", [&view.id])?;
     clear_waiting(&tx, &view.id, None)?;
     tx.commit()?;
     Ok(true)
