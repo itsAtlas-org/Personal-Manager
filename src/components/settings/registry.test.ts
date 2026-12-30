@@ -38,16 +38,22 @@ describe("the Settings rail and the Local AI switch", () => {
       { header: "Only local", tabs: SETTINGS_TABS.filter((t) => t.id === "localai") },
       { header: "Other", tabs: SETTINGS_TABS.filter((t) => t.id === "general") },
     ];
-    expect(visibleGroups(groups, { localAi: false, apps: true, voice: true }).map((g) => g.header)).toEqual([
-      "Other",
-    ]);
+    expect(
+      visibleGroups(groups, { localAi: false, apps: true, voice: true }).map((g) => g.header),
+    ).toEqual(["Other"]);
   });
 
   it("moves a reader off the vanished tab to AI & Models, where the switch's way back on is", () => {
-    expect(fallbackTab("localai", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true })).toBe("ai");
+    expect(
+      fallbackTab("localai", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true }),
+    ).toBe("ai");
     // A tab that is still shown stays put, and so does Local AI while it is on.
-    expect(fallbackTab("localai", SETTINGS_GROUPS, { localAi: true, apps: true, voice: true })).toBe("localai");
-    expect(fallbackTab("storage", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true })).toBe("storage");
+    expect(
+      fallbackTab("localai", SETTINGS_GROUPS, { localAi: true, apps: true, voice: true }),
+    ).toBe("localai");
+    expect(
+      fallbackTab("storage", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true }),
+    ).toBe("storage");
     expect(tabShown("ai", { localAi: false, apps: true, voice: true })).toBe(true);
   });
 
@@ -55,7 +61,9 @@ describe("the Settings rail and the Local AI switch", () => {
     const groups = [
       { header: "Only local", tabs: SETTINGS_TABS.filter((t) => t.id === "localai") },
     ];
-    expect(fallbackTab("localai", groups, { localAi: false, apps: true, voice: true })).toBe("look");
+    expect(fallbackTab("localai", groups, { localAi: false, apps: true, voice: true })).toBe(
+      "look",
+    );
   });
 });
 

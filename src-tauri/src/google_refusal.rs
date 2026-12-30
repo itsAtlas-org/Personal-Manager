@@ -159,7 +159,7 @@ pub(crate) fn is_reason_code(word: &str) -> bool {
 
 /// The `"reason": "…"` codes in a reply. A code is one short word of letters, digits and `_`;
 /// anything else isn't a code, and is left out of the log.
-fn reason_codes(reply: &str) -> Vec<String> {
+pub fn reason_codes(reply: &str) -> Vec<String> {
     let mut codes: Vec<String> = Vec::new();
     for after in reply.split("\"reason\"").skip(1) {
         let value = after.trim_start().strip_prefix(':').map(str::trim_start);
