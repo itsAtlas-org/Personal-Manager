@@ -34,12 +34,18 @@ import type {
   DayPlanState,
   MailAccount,
   MailAfter,
+  MailDraft,
+  MailDraftEdit,
+  MailDraftKind,
   MailExpected,
   MailFiled,
   MailLook,
+  MailLookOver,
   MailPage,
+  MailParty,
   MailReady,
   MailScope,
+  MailSendOutcome,
   MailToFile,
   Meeting,
   OpenedMail,
@@ -122,6 +128,7 @@ import type {
   DevTableCount,
   DevTablePage,
   CloudProviderId,
+  PaidProviderId,
   DirectProvidersState,
   KeyCheckResult,
   LimitView,
@@ -205,6 +212,7 @@ import type {
   PullProgress,
   PullSnapshot,
   LanguageOptions,
+  ICloudDrive,
   LocalFolder,
   LocalFolderSyncState,
   LocalSubfolder,
@@ -234,6 +242,9 @@ import type {
   ImportResult,
   DupesReport,
   EventGuests,
+  CreatedEvent,
+  DueEventReminder,
+  EventKept,
   EventProject,
   EventProjectReach,
   InteractionDraft,
@@ -311,10 +322,15 @@ import type {
   WebChoice,
   VoiceBy,
   VoiceCloudModel,
+  VoiceKeyState,
   VoiceStatus,
   WebSearchState,
+  WatchSorting,
   WatchedEntry,
   Watching,
+  EntriesInProject,
+  EntriesWaiting,
+  EntryDecision,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -560,7 +576,7 @@ export const setDirectDataSharing = (provider: CloudProviderId, shares: boolean)
 
 /** Set a provider's daily spend limit in dollars (OpenRouter included), or clear it with null. Off is
  *  null, never 0: an amount that isn't above zero is refused. The write lifts a pause at once. */
-export const setDailyLimit = (provider: CloudProviderId, usd: number | null) =>
+export const setDailyLimit = (provider: PaidProviderId, usd: number | null) =>
   invoke<void>("set_daily_limit", { provider, usd });
 
 /** OpenRouter's daily limit as its key block shows it. The three direct providers' ride in
@@ -2073,13 +2089,14 @@ export const removeIcloudMail = (appleId: string) =>
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
- *  mail of `reconnect` too. Answers with the address. */
+ *  mail of `reconnect` too, and `sending` to let it send. Answers with the address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
   clientSecret?: string;
   projectOf?: string;
   filing?: boolean;
+  sending?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2087,14 +2104,16 @@ export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null) =>
-  invoke<string>("link_outlook_mail", { reconnect });
+ *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too.
+ *  Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null, sending = false) =>
+  invoke<string>("link_outlook_mail", { reconnect, sending });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
-// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox, and only
+// `sendMailDraft` sends a mail.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
 export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
@@ -2145,8 +2164,47 @@ export const expectedMailFolders = (ids: number[]) =>
 /** The mail in the inboxes that was read and has a folder PM expects, newest first. */
 export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
 
+// Writing and sending. A draft is in PM only. Sending takes two presses: `lookAtMailDraft` says exactly
+// what would go out, and `sendMailDraft` sends that and nothing else.
+
+/** Every mail being written, or that PM isn't sure went out. */
+export const mailDrafts = () => invoke<MailDraft[]>("mail_drafts");
+
+/** Start a mail: a new one from `sourceId`, or one about the mail `about`, from the account it came to. */
+export const startMailDraft = (o: { kind: MailDraftKind; sourceId?: string; about?: number }) =>
+  invoke<MailDraft>("start_mail_draft", o);
+
+/** Keep what was changed in a draft. */
+export const saveMailDraft = (id: number, edit: MailDraftEdit) =>
+  invoke<MailDraft>("save_mail_draft", { id, edit });
+
+/** Throw a draft away. */
+export const discardMailDraft = (id: number) => invoke<void>("discard_mail_draft", { id });
+
+/** What would go out now: from whom, to everybody by name, and every word. Sends nothing. */
+export const lookAtMailDraft = (id: number) => invoke<MailLookOver>("look_at_mail_draft", { id });
+
+/** Send a draft as the person was shown it. One that changed since isn't sent. */
+export const sendMailDraft = (id: number, seal: string) =>
+  invoke<MailSendOutcome>("send_mail_draft", { id, seal });
+
+/** Say whether a mail PM isn't sure of went out. */
+export const decideMailDraft = (id: number, went: boolean) =>
+  invoke<void>("decide_mail_draft", { id, went });
+
+/** Let PM send from an account, or not any more. Gmail and Outlook are turned on by their own sign-in
+ *  (`linkGoogleMail`, `linkOutlookMail`). */
+export const letMailSend = (sourceId: string, on: boolean) =>
+  invoke<void>("let_mail_send", { sourceId, on });
+
+/** People the person wrote to before whose name or address has these words, the most written to first. */
+export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
+
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
+
+/** Look for new mail in one mailbox, and answer when that is done. How it went is in `mailOverview`. */
+export const syncMailbox = (sourceId: string) => invoke<void>("sync_mailbox", { sourceId });
 
 /** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
 export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
@@ -2220,8 +2278,8 @@ export const syncOutlookContactsNow = (email: string) =>
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
 export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
 
-/** Read from Google now (one account, or every one), and answer with the state it left. A pass
- *  already running isn't started twice. Main window only. */
+/** Read from Google now (one account, or every one), and answer with the state it left, after a
+ *  pass that is already running. Main window only. */
 export const syncContactsNow = (email?: string) =>
   invoke<ContactsSyncStatus[]>("sync_contacts_now", { email });
 
@@ -2370,8 +2428,10 @@ export const clearGoogleClient = () => invoke<void>("clear_google_client");
  *  Google service can connect them without the project being pasted again. Emails only. */
 export const googleSavedProjects = () => invoke<string[]>("google_saved_projects");
 
-/** Pull events from every selected calendar (all providers) into the local mirror; returns the count. */
-export const syncCalendar = () => invoke<number>("sync_calendar");
+/** Pull events from every selected calendar (all providers) into the local mirror; returns the count.
+ *  With `sources` (accounts and calendar links, by source id), only from those. */
+export const syncCalendar = (sources?: string[]) =>
+  invoke<number>("sync_calendar", { sources: sources ?? null });
 
 /** Ask Google which of PM's Google calendars changed since the last look, and fetch only those
  *  again: the cheap check run every ~30 s while PM is on screen. Skips (returns at once) while a
@@ -2450,6 +2510,39 @@ export const projectMeetings = (project: string) =>
 export const onEventProjectsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://projects-changed", () => handler());
 
+// Who is coming to an event, and when PM reminds of it. Kept in PM: nobody is invited, and nothing is
+// read from or written to the calendar's provider. Main window or the pop-out Calendar.
+
+/** Who is on the event, and its reminder. `eventId` is PM's own id for the row. */
+export const eventKept = (eventId: string) => invoke<EventKept>("event_kept", { eventId });
+
+/** Put someone on an event, or take them off (`coming` false). Resolves to how it reads now. */
+export const putPersonOnEvent = (
+  eventId: string,
+  person: number,
+  coming: boolean,
+  reach: EventProjectReach,
+) => invoke<EventKept>("put_person_on_event", { eventId, person, coming, reach });
+
+/** Remind of an event so many days before it (0: on the day), or not (null). */
+export const remindOfEvent = (eventId: string, days: number | null, reach: EventProjectReach) =>
+  invoke<EventKept>("remind_of_event", { eventId, days, reach });
+
+/** Keep what a new event was made with: `made` is the permanent ID its create answered with. */
+export const keepForNewEvent = (made: string, people: number[], days: number | null) =>
+  invoke<void>("keep_for_new_event", { made, people, days });
+
+/** The reminders due today, soonest first. */
+export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
+
+/** "Got it": quiet until the event's next time, if it has one. */
+export const dismissEventReminder = (eventId: string) =>
+  invoke<void>("dismiss_event_reminder", { eventId });
+
+/** Fire when who is on an event, or its reminder, may read differently, in any window. */
+export const onEventKeptChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://kept-changed", () => handler());
+
 // Repeat rules (#884, C11): pure reads for the editor's Repeat row. They change nothing.
 
 /** The repeat menu's ready-made rules for an event starting on `day` (YYYY-MM-DD); none when the day
@@ -2527,7 +2620,7 @@ export const createCalendarEvent = (
   notify: Notify | null = null,
   asked: GuestNotice | null = null,
 ) =>
-  invoke<WriteOutcome>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
+  invoke<CreatedEvent>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
 
 /** Delete a mirrored event after an Undo window held by the backend. It goes to Google when the
  *  window ends, only if Google still holds what the user saw (`seen`); `onCalendarDeleteSettled`
@@ -2628,14 +2721,7 @@ export const disconnectDrive = (email: string) =>
  *  keeps going if the user leaves Settings — progress arrives via the global `drive://sync` event
  *  (subscribe with {@link onDriveSync}). The returned promise resolves with the items-touched count
  *  when this call's sync finishes; it's fine to ignore it (the events + status drive the UI). */
-/** Sync Drive. `includeSharedWithMe` defaults to true on the backend when omitted — only the
- *  background poller's frequent passes set it false, because that corpus has no delta cursor and has
- *  to be re-walked in full (see lib/connectorPoll.ts). */
-export const syncDrive = (
-  email: string | null,
-  includeSharedWithMe?: boolean,
-  scheduled?: boolean,
-) => invoke<number>("sync_drive", { account: email, includeSharedWithMe, scheduled });
+export const syncDrive = (email: string | null) => invoke<number>("sync_drive", { account: email });
 
 /** Re-index ONE Drive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2760,8 +2846,8 @@ export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_on
 
 /** Start syncing one account (or all when `email` is null). Detached in the backend — progress
  *  arrives via the global `onedrive://sync` event (subscribe with {@link onOneDriveSync}). */
-export const syncOneDrive = (email: string | null, scheduled?: boolean) =>
-  invoke<number>("sync_onedrive", { account: email, scheduled });
+export const syncOneDrive = (email: string | null) =>
+  invoke<number>("sync_onedrive", { account: email });
 
 /** Re-index ONE OneDrive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2826,10 +2912,18 @@ export const listLocalSubfolders = (key: string, rel: string | null) =>
 export const setLocalExcludes = (key: string, exclude: string[]) =>
   invoke<void>("set_local_excludes", { key, exclude });
 
+/** Whether PM downloads a folder's files that are only in the cloud. Apply a yes with a
+ *  {@link syncLocalFolder}. */
+export const setLocalDownload = (key: string, download: boolean) =>
+  invoke<void>("set_local_download", { key, download });
+
+/** iCloud Drive's folder on this computer. Added with {@link addLocalFolder}, like any other. */
+export const icloudDrive = () => invoke<ICloudDrive>("icloud_drive");
+
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */
-export const syncLocalFolder = (folder: string | null, scheduled?: boolean) =>
-  invoke<number>("sync_local_folder", { folder, scheduled });
+export const syncLocalFolder = (folder: string | null) =>
+  invoke<number>("sync_local_folder", { folder });
 
 /** The current background local-sync snapshot — used to restore the progress UI on returning to Settings. */
 export const localFolderSyncStatus = () => invoke<LocalFolderSyncState>("local_folder_sync_status");
@@ -2900,6 +2994,13 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
 
+/** Whether PM has ElevenLabs' key, and the daily limit for it. */
+export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
+/** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
+export const saveVoiceKey = (key: string) => invoke<void>("save_voice_key", { key });
+/** Forgets it. Whoever had chosen ElevenLabs is back on this computer. */
+export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
+
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----
 
@@ -2920,6 +3021,10 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
+/** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
+export const startModDictation = (session: string, again: number | null) =>
+  invoke<DictationBegun>("start_mod_dictation", { session, again });
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
@@ -2934,9 +3039,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. */
-export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
-  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
+ *  is recorded too. */
+export const startMeeting = (
+  name: string,
+  keepSound: boolean,
+  summary: boolean,
+  computer: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -3011,6 +3121,10 @@ export const closeDocumentView = () => invoke<void>("close_document_view");
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
+
+/** Stop waiting for a browser sign-in (`SignInPage.id`): the page's link no longer works, and whatever
+ *  started it ends as cancelled. */
+export const cancelSignIn = (id: number) => invoke<void>("cancel_sign_in", { id });
 
 /** A browser sign-in started (Google, Microsoft or Proton): PM opened, or couldn't open, the default
  *  browser on its page, and offers the link while it waits. */
@@ -3977,9 +4091,11 @@ export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 /** The documents and folders PM watches for additions (#1513). */
 export const watchList = () => invoke<Watching>("watch_list");
 /** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
-export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+export const watchDocument = (document: number, sorting: WatchSorting) =>
+  invoke<Watching>("watch_document", { document, sorting });
 /** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
-export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+export const watchFolder = (folder: string, sorting: WatchSorting) =>
+  invoke<Watching>("watch_folder", { folder, sorting });
 /** Stop, and delete the entries. The document or folder stays. */
 export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
 /** Read one of them again now. */
@@ -3987,7 +4103,21 @@ export const readWatched = (watch: number) => invoke<Watching>("read_watched", {
 /** What is in one of them, the entries found last first. */
 export const watchedEntries = (watch: number) =>
   invoke<WatchedEntry[]>("watched_entries", { watch });
-/** Fires after what is watched, or what was found in it, changed. */
+/** Whether one watch's new entries are filed in projects, and whether PM asks first. */
+export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
+  invoke<void>("set_watch_sorting", { watch, sorting });
+/** The new entries, and the names in the work log, that wait in Review. */
+export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
+/** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
+export const fileEntries = (decisions: EntryDecision[]) =>
+  invoke<void>("file_entries", { decisions });
+/** Which project a name in the work log is, or null for none of them. */
+export const workNameIs = (name: string, project: string | null) =>
+  invoke<void>("work_name_is", { name, project });
+/** What was filed in a project, and what the work log says about it. */
+export const entriesInProject = (project: string) =>
+  invoke<EntriesInProject>("entries_in_project", { project });
+/** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
 

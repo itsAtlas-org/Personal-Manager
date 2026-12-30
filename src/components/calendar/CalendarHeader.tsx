@@ -124,8 +124,8 @@ export function CalendarHeader({
   const vertical = view === "month" || view === "year";
   // The letters are named only while Settings → Accessibility → Keyboard has them on.
   const characterKeys = useCharacterShortcuts();
-  const prevKeys = pageKeyHint("prev", vertical, characterKeys);
-  const nextKeys = pageKeyHint("next", vertical, characterKeys);
+  const prevKeys = pageKeyHint("prev", vertical);
+  const nextKeys = pageKeyHint("next", vertical);
   const todayKeys = todayKeyHint(characterKeys);
 
   return (

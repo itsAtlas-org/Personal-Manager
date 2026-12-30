@@ -34,7 +34,7 @@ async fn linked() -> (TestStore, Gmail) {
     let (store, gmail) = (a_store(), a_mailbox());
     let trips = ("Label_2".to_string(), "Trips".to_string());
     gmail.labels.borrow_mut().push(trips);
-    store::link_gmail(&store.conn, "mia@example.org", true).unwrap();
+    store::link_gmail(&store.conn, "mia@example.org", true, false).unwrap();
     read(&store, &gmail).await.unwrap();
     gmail.asked.borrow_mut().clear();
     (store, gmail)
@@ -193,7 +193,7 @@ async fn a_mail_leaves_the_label_the_person_is_looking_at() {
     assert_eq!(gmail.worn("a1"), ["Label_1"]);
     assert_alike(&store, &gmail).await;
 
-    // Nothing to ask: it is there already. Nor does anything go to Sent or to all mail.
+    // Nothing to ask: it is there already, or it left the inbox before. Nor does anything go to Sent.
     let groups = |subject: &str, to: &str| {
         let wanted = Wanted {
             id: id_of(&store, subject),
@@ -204,7 +204,61 @@ async fn a_mail_leaves_the_label_the_person_is_looking_at() {
     };
     assert!(groups("Old plans", "Boat").unwrap().is_empty());
     assert!(groups("Boiler", "Inbox").unwrap().is_empty());
-    assert!(groups("Boiler", "Sent").is_err() && groups("Boiler", "All mail").is_err());
+    assert!(groups("Old plans", "All mail").unwrap().is_empty());
+    assert!(groups("Boiler", "Sent").is_err());
+}
+
+/// "Archive" is Gmail's own: the mail leaves the inbox, whatever label is open, and is in All mail.
+#[tokio::test(start_paused = true)]
+async fn an_archived_mail_leaves_the_inbox_and_nothing_else() {
+    let (store, gmail) = linked().await;
+    store::put_opened(&store.conn, id_of(&store, "Boiler"), true).unwrap();
+    let both = [("Boiler", "All mail"), ("Winter storage", "All mail")];
+    let (done, end) = file(&store, &gmail, 7, &both, Some("Boat")).await;
+    end.unwrap();
+    assert_eq!((done.moved.len(), done.missing), (2, 0));
+    assert_eq!(gmail.worn("a4"), ["STARRED"]);
+    assert_eq!(gmail.worn("a2"), ["Label_1"]);
+    assert!(subjects(&store, Scope::Inboxes).is_empty());
+    assert_eq!(subjects(&store, folder(&store, "All mail")).len(), 4);
+    assert_alike(&store, &gmail).await;
+    // Taking mail of this sender out of the way is no folder to expect the next one in.
+    let boiler = id_of(&store, "Boiler");
+    let expected = filed::expected(&store.conn, &[boiler]).unwrap();
+    assert!(!expected[&boiler]
+        .likely
+        .contains(&folder_id(&store, "All mail")));
+
+    let (done, back) = undo(&store, &gmail, 7).await;
+    assert_eq!((done.moved.len(), back.gone, back.stuck), (2, 0, 0));
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED", "UNREAD"]);
+    assert_eq!(gmail.worn("a2"), ["INBOX", "Label_1"]);
+    assert_alike(&store, &gmail).await;
+}
+
+/// The way back for a mail that was filed by mistake, also long after the press.
+#[tokio::test(start_paused = true)]
+async fn a_mail_goes_back_to_the_inbox_out_of_a_label() {
+    let (store, gmail) = linked().await;
+    let back = [("Old plans", "Inbox")];
+    file(&store, &gmail, 7, &back, Some("Boat"))
+        .await
+        .1
+        .unwrap();
+    assert_eq!(gmail.worn("a1"), ["INBOX"]);
+    assert_alike(&store, &gmail).await;
+    undo(&store, &gmail, 7).await;
+    assert_eq!(gmail.worn("a1"), ["Label_1"]);
+    // Still in the inbox too: it only loses the label.
+    let back = [("Winter storage", "Inbox")];
+    file(&store, &gmail, 9, &back, Some("Boat"))
+        .await
+        .1
+        .unwrap();
+    assert_eq!(gmail.worn("a2"), ["INBOX"]);
+    undo(&store, &gmail, 9).await;
+    assert_eq!(gmail.worn("a2"), ["INBOX", "Label_1"]);
+    assert_alike(&store, &gmail).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -367,7 +421,7 @@ async fn nothing_is_filed_until_it_is_turned_on() {
 fn how_long_gmail_takes() {
     let store = a_store();
     let conn = &store.conn;
-    store::link_gmail(conn, "mia@example.org", true).unwrap();
+    store::link_gmail(conn, "mia@example.org", true, false).unwrap();
     conn.execute_batch(
         "INSERT INTO mail_folders(id, source_id, path, name, role) VALUES \
              (1, 'gmail:mia@example.org', '', 'All mail', 'all'), \

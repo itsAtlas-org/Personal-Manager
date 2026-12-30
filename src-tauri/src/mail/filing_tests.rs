@@ -457,7 +457,7 @@ async fn an_account_pm_cannot_file_in_offers_nothing() {
     let refused = filed::must_file(conn, "other:sam").unwrap_err().to_string();
     assert!(refused.contains("Turn on filing"), "{refused}");
     // Outlook is one: PM may only read it (I-47).
-    store::link_outlook(conn, "sam@example.org").unwrap();
+    store::link_outlook(conn, "sam@example.org", false).unwrap();
     assert!(filed::must_file(conn, &store::outlook_source_id("sam@example.org")).is_err());
 }
 

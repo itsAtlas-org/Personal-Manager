@@ -305,6 +305,7 @@ describe("the real mods/atlas.map", () => {
     // 1.4 moved it by one name: `map.showPlace` in MOD_EVENTS.
     // 1.6 moved it by two: `ui.pickCalendarEvents` in PAGE_ACTIONS and `calendar.picked` in MOD_EVENTS, and by
     // `ui.openCalendarSync` and `calendar.syncChanged` in the same two lists.
+    // 1.9 moved it by four: `voice.start` and `voice.stop` there, `voice.heard` and `voice.changed` in the other.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
@@ -323,11 +324,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "bbdafa0eca8bba91a17966932ad57eae42eb592950f116a18d9236647c747cec",
+      "assets/app.js": "73005ae3094125ebaf9882e8b8f1174a0889d78494e2fd17e8293fbb291a4479",
       "assets/style.css": "168ae269f4a901055004bfc7b43c7b0099c7b55b9e1050e11584abc62c2cb9bd",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "12e3bd626c81ae91a2d9f9c37491db4fe6a6d3f2873b41b5e6bdc28c563a519c",
+      "61296317dca5b3f8ea19dc9b430d9b90239e1b5198fa65cb782bc0c4de2c6531",
     );
   }, 60_000);
 

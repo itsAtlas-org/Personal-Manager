@@ -196,7 +196,7 @@ impl Kept {
         let n = self.events.len();
         let mut event = json!({
             "id": format!("AAMkNew/{n}+C=="),
-            "iCalUId": format!("NEW{n}"),
+            "iCalUId": outlook_name("00000000", n),
             "type": "singleInstance",
             "@odata.etag": "W/\"n1\"",
             "createdDateTime": "2026-10-17T12:00:00Z",
@@ -516,12 +516,28 @@ fn occurrence_of(master: &Value, week: i64) -> Value {
     }
     let place = moved(&master["start"]).to_rfc3339_opts(SecondsFormat::Secs, true);
     event["id"] = json!(occurrence_id(id, week));
-    event["iCalUId"] = json!(format!("{}-{week}", master["iCalUId"].as_str().unwrap()));
+    // An occurrence of a series PM made has the series' name with its own day in it (`series_uid`).
+    let name = master["iCalUId"].as_str().unwrap();
+    event["iCalUId"] = match name.strip_prefix(OUTLOOK_NAME) {
+        Some(rest) => json!(format!(
+            "{OUTLOOK_NAME}07EA0A{:02X}{}",
+            week + 1,
+            &rest[8..]
+        )),
+        None => json!(format!("{name}-{week}")),
+    };
     event["type"] = json!("occurrence");
     event["seriesMasterId"] = json!(id);
     event["originalStart"] = json!(place);
     event["recurrence"] = Value::Null;
     event
+}
+
+/// How the names Outlook makes begin, and one of them: `day` is an occurrence's, zeros anywhere else.
+const OUTLOOK_NAME: &str = "040000008200E00074C5B7101A82E008";
+
+fn outlook_name(day: &str, n: usize) -> String {
+    format!("{OUTLOOK_NAME}{day}{n:048X}")
 }
 
 // --- the app around it ---
@@ -1100,8 +1116,11 @@ async fn create(
         new_id: plan::client_event_id,
         new_ref: new_create_ref,
         new_request: new_meet_request,
+        made: Default::default(),
     };
-    create_event(&ctx, draft, retry, answer).await
+    let outcome = create_event(&ctx, draft, retry, answer).await;
+    names_its_row(host, &outcome, ctx.made.get());
+    outcome
 }
 
 #[tokio::test]

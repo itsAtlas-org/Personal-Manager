@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { dayHeading, filedWords, foldersFor, statusLine, textPieces, whereWords } from "./mail";
+import {
+  copyingNow,
+  dayHeading,
+  filedWords,
+  foldersFor,
+  statusLine,
+  textPieces,
+  whereWords,
+} from "./mail";
 import type { MailAccount, MailFolder } from "./types";
 
 const account = (over: Partial<MailAccount> = {}): MailAccount => ({
@@ -14,6 +22,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_send: false,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
@@ -84,6 +93,29 @@ describe("the status line", () => {
   });
 });
 
+describe("how far the copying is", () => {
+  const at = (have: number, of: number, minutes_left: number | null, reading = true) =>
+    account({
+      live: {
+        reading,
+        more: true,
+        offline: false,
+        error: null,
+        copying: { have, of, minutes_left },
+      },
+    });
+  it("gives no time until every mailbox has one", () => {
+    expect(copyingNow([at(10, 100, 3), at(0, 100, null)])?.words).toBe("10 of 200 mails copied");
+    expect(copyingNow([at(10, 100, 300)])?.words).toBe(
+      "10 of 100 mails copied, about 5 hours left",
+    );
+    expect(copyingNow([at(10, 100, 1)])?.words).toMatch(/about a minute left$/);
+  });
+  it("says nothing of one that is done, or that stands still", () => {
+    expect(copyingNow([account(), at(100, 100, 0), at(5, 100, 2, false)])).toBeNull();
+  });
+});
+
 describe("which inbox a mail came to", () => {
   const two = [account(), account({ source_id: "mail:b", address: "b@me.com" })];
   const row = { source_id: "mail:b", folder: "Travel" };
@@ -105,6 +137,11 @@ describe("finding a folder", () => {
     expect(found("", [1])).toEqual(["Work/Travel", "Bills 9", "Bills 10", "Travel", "Unravel"]);
   });
 
+  it("has the inbox after the likely ones, to get out of a wrong folder", () => {
+    const inbox: MailFolder = { id: 9, name: "Inbox", role: "inbox", unread: 0 };
+    expect(foldersFor([...folders, inbox], "", [1]).map((f) => f.name)[1]).toBe("Inbox");
+  });
+
   it("puts a name that begins that way before one that only has it", () => {
     expect(found(" TRAV")).toEqual(["Travel", "Work/Travel"]);
     expect(found("ravel", [4])).toEqual(["Unravel", "Travel", "Work/Travel"]);
@@ -116,9 +153,10 @@ describe("what a press on a folder did", () => {
   const done = { press: 1, moved: [1], missing: 0, stopped: null };
   it("says how many went where, and what didn't", () => {
     expect(filedWords(done, "Trips")).toBe("Moved to Trips.");
+    expect(filedWords(done, "All mail", true)).toBe("Archived.");
     expect(filedWords({ ...done, moved: [1, 2] }, "Trips")).toBe("Moved 2 mails to Trips.");
     expect(filedWords({ ...done, moved: [1, 2], missing: 1 }, null)).toBe(
-      "Moved 2 mails. 1 mail had already left the inbox somewhere else.",
+      "Moved 2 mails. 1 mail had already been moved somewhere else.",
     );
     expect(filedWords({ ...done, moved: [], stopped: "Offline." }, "Trips")).toBe("Offline.");
   });

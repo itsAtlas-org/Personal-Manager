@@ -170,6 +170,15 @@ fn every_kind_is_suggested_without_a_trace_made_on_a_yes_and_undone_whole() {
             id: 1,
             date: "2027-01-20".into(),
         },
+        Change::AddMilestone {
+            label: "Beds dug".into(),
+            project: "Garden".into(),
+            date: Some("2027-02-01".into()),
+        },
+        Change::MilestoneLabel {
+            id: 2,
+            label: "Units fitted".into(),
+        },
         Change::QuietMilestone { id: 1 },
         Change::ResolveFlag { id: 3 },
     ];
@@ -917,4 +926,117 @@ fn an_app_is_told_of_a_no_and_can_only_leave_so_many() {
     // The same one again takes its own place.
     assert_eq!(left(&conn, "Desk", add("Task 3")), Left::Waits);
     assert_eq!(waiting(&conn).unwrap().len(), FROM_APPS_MOST);
+}
+
+/// What `app` asks for, made at once.
+fn asked(conn: &Connection, changes: Vec<Change>) -> Result<Vec<Entry>> {
+    record(conn, "Example App", changes, &now()).map(|(entries, _)| entries)
+}
+
+#[test]
+fn an_apps_change_is_made_at_once_logged_under_its_name_and_undone() {
+    let (_dir, conn) = store();
+    let start = picture(&conn);
+    let waits = suggest(&conn, vec![Change::DeleteTask { id: 3 }]).entries[0].id;
+    let made = asked(
+        &conn,
+        vec![
+            edit(2, serde_json::json!({ "title": "Call the bank back" })),
+            Change::TaskStatus {
+                id: 2,
+                status: "doing".into(),
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(made.len(), 2);
+    for entry in &made {
+        assert_eq!(
+            (entry.state.as_str(), entry.said.as_str()),
+            (APPLIED, "Example App")
+        );
+        assert_eq!(entry.origin.from, From::App);
+        assert!(!entry.small);
+    }
+    assert_eq!(field(&made[1], "status"), (some("todo"), some("doing")));
+    // It takes the place of nothing that waits for the person.
+    assert_eq!(waiting(&conn).unwrap()[0].id, waits);
+
+    let ids: Vec<i64> = made.iter().map(|e| e.id).collect();
+    assert_eq!(back(&conn, &ids).len(), 2);
+    assert_eq!(picture(&conn), start);
+}
+
+#[test]
+fn an_app_gets_all_of_what_it_asks_or_nothing_and_never_a_delete() {
+    let (_dir, conn) = store();
+    let start = picture(&conn);
+    let milestone = |project: &str, label: &str, date: Option<&str>| Change::AddMilestone {
+        label: label.into(),
+        project: project.into(),
+        date: date.map(str::to_owned),
+    };
+    for refused in [
+        // No such task, project, day or name; a calendar's own date; a delete.
+        edit(99, serde_json::json!({ "title": "x" })),
+        milestone("Attic", "Cleared", None),
+        milestone("Garden", "Cleared", Some("2027-02-30")),
+        milestone("Garden", " \u{202e} ", None),
+        Change::MilestoneDate {
+            id: 2,
+            date: "2027-03-01".into(),
+        },
+        Change::DeleteTask { id: 3 },
+    ] {
+        let name = serde_json::to_string(&refused).unwrap();
+        assert!(
+            asked(&conn, vec![add("Buy a rake"), refused]).is_err(),
+            "{name}"
+        );
+        assert_eq!(picture(&conn), start, "{name}");
+        assert!(log(&conn, 0, 10).unwrap().is_empty(), "{name}");
+    }
+    // What is so already is no change, and no row.
+    let same = Change::MilestoneLabel {
+        id: 1,
+        label: "Plan ready".into(),
+    };
+    assert!(asked(&conn, vec![same]).unwrap().is_empty());
+    assert_eq!(picture(&conn), start);
+}
+
+#[test]
+fn a_milestone_that_has_tasks_by_now_is_not_undone_unseen() {
+    let (_dir, conn) = store();
+    let made = asked(
+        &conn,
+        vec![Change::AddMilestone {
+            label: "Beds dug".into(),
+            project: "Garden".into(),
+            date: None,
+        }],
+    )
+    .unwrap();
+    let (id, target) = (made[0].id, made[0].target.unwrap());
+    conn.execute("UPDATE tasks SET milestone_id = ?1 WHERE id = 1", [target])
+        .unwrap();
+    let told = back(&conn, &[id]);
+    let [Outcome::Changed { since, .. }] = &told[..] else {
+        panic!("undone unseen: {told:?}");
+    };
+    assert_eq!(
+        (since[0].name.as_str(), &since[0].to),
+        ("tasks", &some("1"))
+    );
+    let (gone, _) = undo(&conn, &[id], true).unwrap();
+    assert_eq!(gone, [Outcome::Done { id }]);
+    assert!(milestones::stored(&conn, target).unwrap().is_none());
+    assert_eq!(
+        tasks::stored(&conn, 1)
+            .unwrap()
+            .unwrap()
+            .fields()
+            .milestone_id,
+        None
+    );
 }

@@ -15,8 +15,8 @@ use serde_json::Value;
 use super::{
     ai, calendar_calls, doc_storage, documents, embeddings, focus_calls, limits, link_calls,
     map_calls, milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls, place_calls,
-    project_calls, search_calls, storage, surface, sync_calls, task_calls, Authorised, Host,
-    ModError, PageAction, Reply,
+    project_calls, search_calls, storage, surface, sync_calls, task_calls, voice_calls, Authorised,
+    Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,7 @@ pub enum Method {
     EmbeddingsSignature,
     UiOpenDocument,
     AiComplete,
+    AiKept,
     NetFetch,
     SecretsSet,
     Notify,
@@ -72,6 +73,10 @@ pub enum Method {
     CalendarSyncGet,
     CalendarSyncKeep,
     UiOpenCalendarSync,
+    // Words spoken into the mod's own text box, API 1.9.
+    VoiceStatus,
+    VoiceStart,
+    VoiceStop,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -79,7 +84,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 45] = [
+    pub const ALL: [Method; 49] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -92,6 +97,7 @@ impl Method {
         Self::EmbeddingsSignature,
         Self::UiOpenDocument,
         Self::AiComplete,
+        Self::AiKept,
         Self::NetFetch,
         Self::SecretsSet,
         Self::Notify,
@@ -125,6 +131,9 @@ impl Method {
         Self::CalendarSyncGet,
         Self::CalendarSyncKeep,
         Self::UiOpenCalendarSync,
+        Self::VoiceStatus,
+        Self::VoiceStart,
+        Self::VoiceStop,
     ];
 
     pub fn name(self) -> &'static str {
@@ -141,6 +150,7 @@ impl Method {
             Self::EmbeddingsSignature => "embeddings.signature",
             Self::UiOpenDocument => "ui.openDocument",
             Self::AiComplete => "ai.complete",
+            Self::AiKept => "ai.kept",
             Self::NetFetch => "net.fetch",
             Self::SecretsSet => "secrets.set",
             Self::Notify => "notify",
@@ -174,6 +184,9 @@ impl Method {
             Self::CalendarSyncGet => "calendar.sync.get",
             Self::CalendarSyncKeep => "calendar.sync.keep",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
+            Self::VoiceStatus => "voice.status",
+            Self::VoiceStart => "voice.start",
+            Self::VoiceStop => "voice.stop",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -214,6 +227,7 @@ pub(super) async fn run<H: Host>(
         Method::EmbeddingsSignature => embeddings::signature(host, auth, args).await,
         Method::UiOpenDocument => documents::open_document(host, auth, args).await,
         Method::AiComplete => ai::complete(host, auth, args).await,
+        Method::AiKept => ai::kept(host, auth, args),
         Method::NetFetch => net_fetch::fetch(host, auth, args).await,
         Method::SecretsSet => surface::key_slots_set(host, auth, args).await,
         Method::Notify => surface::notify(host, auth, args).await,
@@ -247,6 +261,9 @@ pub(super) async fn run<H: Host>(
         Method::CalendarSyncGet => sync_calls::get(host, auth, args).await,
         Method::CalendarSyncKeep => sync_calls::keep(host, auth, args).await,
         Method::UiOpenCalendarSync => sync_calls::open(args),
+        Method::VoiceStatus => voice_calls::status(host, auth, args).await,
+        Method::VoiceStart => voice_calls::start(args),
+        Method::VoiceStop => voice_calls::stop(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

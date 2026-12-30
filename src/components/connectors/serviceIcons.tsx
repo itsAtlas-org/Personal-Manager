@@ -62,3 +62,8 @@ export const LinkGlyph = () => (
     <path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1" />
   </Glyph>
 );
+export const KeyGlyph = () => (
+  <Glyph>
+    <path d="M7.5 11a4.75 4.75 0 1 0 0 9.5 4.75 4.75 0 0 0 0-9.5zM11 12l9.5-9.5M16.5 6.5l3 3" />
+  </Glyph>
+);

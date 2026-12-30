@@ -757,7 +757,7 @@ function Linked({
             failed
               ? "try again"
               : service === "google-mail"
-                ? "press Check now in the Mail tab"
+                ? "press Refresh in the Mail tab"
                 : "press Sync now in Settings → Connectors"
           }
         />

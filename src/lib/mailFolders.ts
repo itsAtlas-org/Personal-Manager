@@ -5,7 +5,7 @@
 // order mail apps use, then the person's own. A name with a slash in it stands under the folder the part
 // before the slash names, as Gmail shows its labels, also when there is no such folder of its own.
 
-import { folderEntry, starredEntry } from "./mailPrefs";
+import { allEntry, folderEntry, starredEntry } from "./mailPrefs";
 import type { MailAccount, MailFolder, MailScope } from "./types";
 
 export interface FolderNode {
@@ -29,6 +29,12 @@ function parts(name: string): string[] {
   const all = name.split("/");
   return all.some((p) => p.trim() === "") ? [name] : all;
 }
+
+/** The last part of a nested name, which is what tells `Work/2026/Trips` from its neighbours. */
+export const folderEnd = (name: string): string => parts(name).slice(-1)[0];
+
+/** The folders a nested one stands in, "Work / 2026". Empty for one that stands in none. */
+export const foldersAbove = (name: string): string => parts(name).slice(0, -1).join(" / ");
 
 const one = (account: MailAccount, f: MailFolder, name: string): FolderNode => ({
   entry: folderEntry(account, f),
@@ -91,6 +97,65 @@ export function folderNodes(
   return seen([starred, ...usual, ...own]);
 }
 
+const ALL_NAMES: [MailFolder["role"], string][] = [
+  ["drafts", "Drafts"],
+  ["sent", "Sent"],
+  ["archive", "Archive"],
+  ["junk", "Spam"],
+  ["trash", "Bin"],
+];
+
+/** The folders every mailbox has, each for all accounts together. None with a single account: its own
+ *  are the same. */
+export function allNodes(
+  accounts: readonly MailAccount[],
+  hidden: ReadonlySet<string> = new Set(),
+): FolderNode[] {
+  if (accounts.length < 2) return [];
+  const node = (entry: string, name: string, scope: MailScope, unread = 0): FolderNode => ({
+    entry,
+    path: name,
+    name,
+    scope,
+    unread,
+    inside: [],
+  });
+  const folders = accounts.flatMap((a) => a.folders);
+  const usual = ALL_NAMES.flatMap(([role, name]) => {
+    const these = folders.filter((f) => f.role === role);
+    if (these.length === 0) return [];
+    const unread = UNCOUNTED.has(role) ? 0 : these.reduce((n, f) => n + f.unread, 0);
+    return [node(allEntry(role), name, { kind: "role", role }, unread)];
+  });
+  return [
+    node(allEntry("starred"), "Starred", { kind: "flagged" }),
+    ...usual,
+    node(allEntry("everything"), "All mail", { kind: "everything" }),
+  ].filter((n) => !hidden.has(n.entry));
+}
+
+/** Whether mail may still come to a list PM shows as empty, since the mailbox isn't all copied. */
+export function stillComing(scope: MailScope, accounts: readonly MailAccount[]): boolean {
+  return accounts
+    .filter((a) => !a.needs_reconnect)
+    .some((a) => {
+      if (a.last_synced_at === null && a.folders.length === 0) return true;
+      switch (scope.kind) {
+        case "folder":
+          return a.folders.some((f) => f.id === scope.id && f.coming);
+        case "inboxes":
+          return a.folders.some((f) => f.role === "inbox" && f.coming);
+        case "role":
+          return a.folders.some((f) => f.role === scope.role && f.coming);
+        case "flagged":
+          if (scope.source_id !== undefined && scope.source_id !== a.source_id) return false;
+          return a.folders.some((f) => f.coming);
+        case "everything":
+          return a.folders.some((f) => f.coming);
+      }
+    });
+}
+
 /** Every node, each before what is in it. */
 export const flat = (nodes: readonly FolderNode[]): FolderNode[] =>
   nodes.flatMap((n) => [n, ...flat(n.inside)]);
@@ -104,4 +169,5 @@ export const sameScope = (a: MailScope | null, b: MailScope | null): boolean =>
   b !== null &&
   a.kind === b.kind &&
   (a.kind !== "folder" || (b.kind === "folder" && a.id === b.id)) &&
+  (a.kind !== "role" || (b.kind === "role" && a.role === b.role)) &&
   (a.kind !== "flagged" || (b.kind === "flagged" && a.source_id === b.source_id));

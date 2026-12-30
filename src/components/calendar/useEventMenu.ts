@@ -28,8 +28,10 @@ import {
   isTaskEvent,
   taskIdOfEvent,
 } from "../../kit/lib/calendar-layout";
+import { takersOf, type AddToMod } from "../../lib/addToMod";
 import { overlayTab } from "../../lib/calendarOverlays";
 import type { ModView } from "../../lib/nav";
+import { drawnTitle } from "../../lib/ownEvents";
 import { changeTaskStatus } from "../../lib/ipc";
 import { eventIsPast } from "../../lib/meetings";
 import { openLink } from "../../lib/linkFailure";
@@ -69,6 +71,8 @@ export interface EventMenuDeps {
   /** The mods' groups, for which tab an entry of one opens. */
   overlays: readonly CalendarOverlay[];
   onOpenMod?: (view: ModView) => void;
+  /** The mods a repeating event can be added to. */
+  addToMod?: AddToMod;
   /** Quick create is open: a click on any event goes back to its box, so the menu offers only that. */
   quickOpen?: boolean;
 }
@@ -138,10 +142,12 @@ export function eventMenu(
   const openProject = deps.onOpenProject;
   const logMeeting = deps.logMeeting;
   const pickProject = deps.pickProject;
+  const mark = ev.mod_mark;
+  const openMod = deps.onOpenMod;
   const link = ev.html_link;
   const call = ev.conference_url;
   return {
-    label: `Event ${ev.summary}`,
+    label: `Event ${drawnTitle(ev)}`,
     // Joined by `tidy`: a group the event doesn't offer leaves no empty gap between separators.
     items: tidy([
       { label: "Open details", onSelect: () => deps.openDetails(ev, anchor()) },
@@ -154,6 +160,13 @@ export function eventMenu(
       ...(pickProject && ev.uid?.trim()
         ? [{ label: "Project…", onSelect: () => pickProject(ev, anchor()) }]
         : []),
+      ...(mark && mark.tab !== null && openMod
+        ? [{ label: `Open in ${mark.tab}`, onSelect: () => openMod(mark.source as ModView) }]
+        : []),
+      ...takersOf(ev, deps.addToMod, mark?.source).map(({ id, name }) => ({
+        label: `Add to ${name}`,
+        onSelect: () => deps.addToMod?.add(id, ev),
+      })),
       { kind: "separator" },
       ...(link
         ? [

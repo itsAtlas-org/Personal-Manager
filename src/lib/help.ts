@@ -24,13 +24,9 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Chats",
     body: "Ask questions in plain words. A chat sees nothing of what you keep in PM until you allow it: PM asks when a question needs your files, calendar, projects or contacts. Open a project to chat about that project only.",
   },
-  "nav-assistant": {
-    title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, set what chats can see, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
-  },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
+    body: "Turn the assistant on or off here; you talk to it in the box on Focus. It is off by default, and nothing is sent to an AI model before you ask for something. It reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
@@ -38,7 +34,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-log": {
     title: "What the assistant changed",
-    body: "Every change it made, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
   },
   "assistant-apps": {
     title: "What apps asked the assistant",
@@ -46,7 +42,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching": {
     title: "Watching",
-    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads them about once an hour and lists what was added since you began. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads each one again after a sync finds it changed, and lists what was added since you began. A document that no sync looks after is asked about once an hour. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries go to the assistant's model with the daily plan, to pick the line on top of Focus, and up to eight that fit go with a question you type there.",
+  },
+  "assistant-watching-file": {
+    title: "What happens to new entries",
+    body: "Suggest a project and ask me: your background AI model reads each new entry, suggests one of your projects, and the entry waits in Review until you say yes. File them by itself: it goes to that project's page at once, and only one that fits nowhere waits. PM learns from where you put them. What was in the document before you began isn't filed. The document itself is never changed, and with nothing new no model is asked.",
   },
   "assistant-try": {
     title: "Try the changes",
@@ -66,11 +66,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-meetings": {
     title: "Meetings",
-    body: "Record a meeting with your microphone and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
+    body: "Record a meeting or an online call and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
   },
   "meetings-record": {
     title: "Record a meeting",
-    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. Your microphone is all PM hears, so in an online call the others are in it only if they come out of your speakers. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. Headphones give the clearest words. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
   },
   "meetings-after": {
     title: "After a meeting",
@@ -82,11 +82,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
+  },
+  "mail-refresh": {
+    title: "Refresh your mail",
+    body: "Looks for new mail in every account now. PM also looks by itself every few minutes, when you open the tab and when you come back to the window. Point at it to see when it last did.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. Under All emails you find what every inbox has, such as Starred, Drafts, Sent and Spam, for all of them together. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows, with a search at the top of the list. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
   "mail-list": {
     title: "The mail list",
@@ -94,11 +98,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-file": {
     title: "Filing a mail",
-    body: "Move to puts the mail in the folder PM expects, in your mailbox too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. In Gmail a folder is a label: the mail gets it and leaves the inbox, or the label you have open, and stays in All mail. A mail you read in PM is marked read when you file it. Undo puts it back.",
+    body: "Move to puts the mail in the folder PM expects, in your mailbox too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. In Gmail a folder is a label: the mail gets it and leaves the inbox, or the label you have open, and stays in All mail. The box with an arrow archives: the mail only leaves the inbox. Move to inbox brings a mail back and takes off the label you have open, or the only one it has. A mail you read in PM is marked read when you file it. Undo puts it back, and so does Ctrl+Z (⌘Z on a Mac), one press after the other.",
   },
   "mail-file-gmail": {
     title: "Turn on filing for Gmail",
-    body: "PM only reads a Gmail account until you turn this on. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail.",
+    body: "PM only reads a Gmail account until you turn this on. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail with this.",
   },
   "mail-sort": {
     title: "Sort what you've read",
@@ -106,11 +110,27 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. Words only shows just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+  },
+  "mail-write": {
+    title: "Writing and answering",
+    body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words. PM can't attach files yet, and a mail you hand on goes without its files.",
+  },
+  "mail-send-check": {
+    title: "Before it goes",
+    body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, and every word. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
+  },
+  "mail-send-on": {
+    title: "Turn on sending",
+    body: "PM can't send from an account until you turn this on for it. Google and Microsoft then ask, in your browser, to let PM send; for iCloud your app-specific password is enough. Each mail still asks before it goes, and the assistant can't send any. Turn it off again in Settings, Connectors.",
+  },
+  "mail-not-sent": {
+    title: "Not sent",
+    body: "The mails you began, and any that couldn't go. They are in PM only, so not in your mailbox's Drafts. If PM lost the connection just as one went out, it says so and asks you to look in Sent, because sending it again could send it twice.",
   },
   "mail-pictures": {
     title: "Pictures in a mail",
-    body: "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on, and you can take it back. In Spam they stay off. Tiny pictures that only report back are left out.",
+    body: "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on; the ⋯ beside the mail's buttons takes it back. In Spam they stay off. Tiny pictures that only report back are left out.",
   },
   "nav-people": {
     title: "People",
@@ -456,7 +476,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-tray-icon": {
     title: "Tray / menu bar icon",
-    body: "Adds a PM icon to your system tray, menu bar or panel, with Today's briefing. While it's on, closing the window leaves PM running; quit from the icon's menu with 'Quit PM'. On Linux, use right-click (a left click does nothing). GNOME needs the AppIndicator extension to show the icon.",
+    body: "Adds a PM icon to your system tray, menu bar or panel, with Today's briefing. While it's on, closing the window leaves PM running, and it goes on checking your accounts and folders; quit from the icon's menu with 'Quit PM'. On Linux, use right-click (a left click does nothing). GNOME needs the AppIndicator extension to show the icon.",
   },
   "settings-open-anywhere": {
     title: "Open PM from anywhere",
@@ -507,7 +527,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-a11y-keys": {
     title: "Single-key shortcuts",
-    body: "The Calendar's t (today), c (new event), Shift+C (quick create), j or n (forward) and k or p (back). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
+    body: "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
   },
 
   // Command palette (Step 5b)
@@ -680,6 +700,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Auto-filed",
     body: "Low-importance items are folded away here. They're still filed when you approve, and stay searchable.",
   },
+  "review-watched": {
+    title: "From documents you watch",
+    body: "New entries PM found in documents you watch, with the project it suggests. Choose another one if it's wrong, then press File: the entry is on that project's page from then on, and PM learns from it. Leave out files it nowhere. A question about a name comes from the work log of your other AI apps: answer it once. What PM does with each document's new entries is chosen under Watching, where the assistant's other choices are.",
+  },
   "review-row": {
     title: "Reviewing a document",
     body: "Set the project, importance and tags, then approve. Why PM suggests this shows the reason for a suggestion. Right-click a row (Shift+F10) to open it, approve it or apply its filing to the rest of its folder.",
@@ -712,7 +736,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-access": {
     title: "PM data",
-    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use the Assistant tab.",
+    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use Settings, under Assistant.",
   },
   "chat-access-ask": {
     title: "Let this chat see it?",
@@ -799,7 +823,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← or k/p back, → or j/n forward, t today; ↑ and ↓ too in Month and Year). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -816,7 +840,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. Project links it to a project, only in PM. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). With the Finances mod, Add to Finances turns a repeating event into a subscription there. On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
@@ -826,7 +850,7 @@ export const HELP: Record<string, HelpEntry> = {
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: the calendar gets the plain name, and PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
@@ -930,7 +954,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-indexing-speed": {
     title: "Indexing speed",
-    body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars always sync at full speed. Changes apply at once, even mid-sync, and never change what gets indexed.",
+    body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars and mail don't wait for it: a first copy of a mailbox goes as fast as Google, Microsoft or Apple allow. Changes apply at once, even mid-sync, and never change what gets indexed.",
   },
   "settings-appearance": {
     title: "Look and colours",
@@ -985,7 +1009,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-voice-by": {
     title: "Who writes down what you say",
-    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI and ElevenLabs while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+  },
+  "settings-voice-key": {
+    title: "ElevenLabs API key",
+    body: "ElevenLabs turns speech into words and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
   },
   "settings-voice-model": {
     title: "Speech model on this computer",
@@ -1057,11 +1085,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. An app can't change anything itself. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in Settings, under Assistant with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect accounts and folders so PM can find and use what's in them: Google, Microsoft, Apple, folders on this computer and calendar subscriptions, one row each. Each service connects and disconnects on its own. New calendars start ticked. Sign-in details stay in your keychain.",
+    body: "Connect accounts and folders so PM can find and use what's in them: Google, Microsoft, Apple, folders on this computer and calendar subscriptions. By company or By kind sorts the same things two ways. Sync everything reads calendars, contacts, email and files side by side, and each thing has its own sync button. Each service connects and disconnects on its own. New calendars start ticked. Sign-in details stay in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
@@ -1143,6 +1171,10 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-local-folders": {
     title: "Folders on this device",
     body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
+  },
+  "settings-icloud-drive": {
+    title: "iCloud Drive",
+    body: "Finds iCloud Drive's folder on this Mac or PC and adds it to the folders PM watches. Apple offers other apps no sign-in for iCloud Drive, so there is nothing to sign in to, and Linux has no such folder. Files that are only in iCloud aren't downloaded unless you choose that on the folder's row.",
   },
   "settings-local-report": {
     title: "Folder sync results",
@@ -1278,6 +1310,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Sort your projects",
     body: "Smart, the default, puts due-soon projects first by date, then the rest by importance; ties go to one with a meeting today or tomorrow, then the one you worked on last. Or sort by Deadline, Importance, Size or Recent active. ↑/↓ reverses the order. Your choice is remembered on this computer.",
   },
+  "event-reminders": {
+    title: "Reminders of events",
+    body: "Events you asked PM to remind you of, with who is coming. Set it in an event's details in the Calendar: on the day, or up to a month before. A name opens that person. Got it puts the line away; a repeating event comes back the next time. PM doesn't send notifications outside its window, and your calendar's own notifications stay as they are.",
+  },
   "focus-strip": {
     title: "Line of the day",
     body: "One line a day. While the assistant is on it is PM's pick: an entry of a document you watch, or a story you saved in News. On a day with much in it, PM picks a quote or a reminder, or leaves the place to your own quotes. The words are the entry's own, with what it says under Check and Source; PM hasn't checked them. Later sends it away for a week. A line that was shown isn't picked again for 30 days. Switch it off under Panels.",
@@ -1296,7 +1332,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",
@@ -1304,7 +1340,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-agenda": {
     title: "Upcoming",
-    body: "Your next events from connected calendars; PM can't change them here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
+    body: "What is next: events from your calendars, open tasks, milestones and dates your mods add, as on the Calendar. What you switch off in the Calendar's list (tasks, milestones, a mod) is off here too. Click a task to edit it or a milestone to open its project; PM can't change events here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
   },
   "focus-card": {
     title: "Project",
@@ -1321,6 +1357,10 @@ export const HELP: Record<string, HelpEntry> = {
   "project-milestones": {
     title: "Milestones",
     body: "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
+  },
+  "project-entries": {
+    title: "From documents you watch",
+    body: "Entries of watched documents that were filed in this project, newest first, and what the work log of your other AI apps says about it. Choose another project under an entry to move it, or No project to take it out. The document they come from isn't changed.",
   },
   "project-meetings": {
     title: "Meetings",

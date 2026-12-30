@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Sending: the one place where a mail leaves PM (INVARIANTS.md I-47). Only `commands/mail_send.rs` calls
+//! this, for the person's own press on what they were just shown; no pass, schedule, model, mod or connected
+//! app does, and nothing is sent later by itself.
+//!
+//! [`outbox`] says what goes out and keeps it from going twice. Here is the way: Gmail's and Microsoft's own
+//! APIs, or Apple's mail server. Those two put a copy in Sent themselves; for iCloud PM does.
+
+use chrono::Local;
+use tauri::{AppHandle, Manager};
+
+use super::imap::{Client, MailError, Wire};
+use super::letter::Letter;
+use super::outbox::{self, Claimed};
+use super::store::{self, Account, AtServer, Provider, Role};
+use super::text::Answering;
+use super::{announce, gmail_client, outlook_client, signed_in, smtp};
+use crate::error::{Error, Result};
+use crate::icloud_accounts;
+use crate::AppState;
+
+type Step<T> = std::result::Result<T, MailError>;
+
+/// What became of a mail that was handed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fate {
+    Sent,
+    /// Nobody got it.
+    No(MailError),
+    /// The line went dead at the end: it may have gone out.
+    Unsure,
+}
+
+pub const NOT_ALLOWED: MailError =
+    MailError::Failed("PM may not send from this account any more. Turn on sending for it again.");
+pub const NOT_TAKEN: MailError =
+    MailError::Failed("The mail server didn't take this mail. Check the addresses and try again.");
+pub const TOO_MANY: MailError = MailError::Failed(
+    "The mail server takes no more mail from this account for now. Try again later.",
+);
+
+/// How sending came out, for the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Sent,
+    /// It went out, and there is no copy of it in Sent.
+    SentWithoutCopy,
+    /// It is a draft again, which says why.
+    NotSent,
+    Unsure,
+}
+
+/// What an answer to a mail needs of it, from the server.
+pub async fn answering(app: &AppHandle, at: &AtServer) -> Step<Answering> {
+    let account = {
+        let state = app.state::<AppState>();
+        let conn = state.conn().map_err(|_| MailError::StoreChanged)?;
+        let account = store::account(&conn, &at.source_id).ok().flatten();
+        account.ok_or(MailError::Gone)?
+    };
+    if account.refused {
+        return Err(MailError::SignedOut);
+    }
+    match (account.provider, &at.remote_id) {
+        (Provider::Gmail, Some(id)) => gmail_client(&account).answering(id).await,
+        (Provider::Outlook, Some(id)) => outlook_client(&account).answering(id).await,
+        (Provider::Gmail | Provider::Outlook, None) => Err(MailError::Gone),
+        (Provider::Icloud, _) => {
+            let mut client = signed_in(&account).await?;
+            let found = from_folder(&mut client, at).await?;
+            client.logout().await;
+            Ok(found)
+        }
+    }
+}
+
+async fn from_folder<W: Wire>(client: &mut Client<W>, at: &AtServer) -> Step<Answering> {
+    // In another life of the folder the number is another mail's.
+    if Some(client.examine(&at.path).await?) != at.uid_validity {
+        return Err(MailError::Gone);
+    }
+    client.answering(at.uid).await?.ok_or(MailError::Gone)
+}
+
+/// Turn sending on for an iCloud account: its password allows it from the start, so this only asks Apple's
+/// server whether it does. Gmail's and Outlook's take a new sign-in (`commands::mail_google`,
+/// `commands::mail_outlook`).
+pub async fn turn_on_for_icloud(app: &AppHandle, source_id: &str) -> Result<()> {
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    let account = store::account(&*state.conn()?, source_id)?
+        .filter(|a| a.provider == Provider::Icloud)
+        .ok_or_else(|| Error::Other("This mail account isn't in PM any more.".into()))?;
+    let password = password_of(&account)?;
+    smtp::lets_in(&account.sign_in.address, &password).await?;
+    let conn = state.conn()?;
+    state.check_same_vault(epoch)?;
+    store::let_send(&conn, source_id, true)
+}
+
+fn password_of(account: &Account) -> Step<crate::secret::Secret> {
+    icloud_accounts::read_password(&account.owner)
+        .map_err(|_| MailError::Failed("PM couldn't read the app-specific password."))?
+        .ok_or(MailError::SignedOut)
+}
+
+/// Send a draft, if what the person saw (`seen`) is what goes out.
+pub async fn send(app: &AppHandle, id: i64, seen: &str) -> Result<Outcome> {
+    let state = app.state::<AppState>();
+    let (epoch, on_its_way, claimed) = {
+        let conn = state.conn()?;
+        let on_its_way = state.mail.sending(id);
+        let now = Local::now().fixed_offset();
+        let claimed = outbox::claim(&conn, id, seen, now)?;
+        (state.store_epoch(), on_its_way, claimed)
+    };
+    announce(app);
+    let (fate, copy) = hand_over(&claimed).await;
+    let source_id = claimed.account.source_id;
+    {
+        let conn = state.conn()?;
+        // In another vault this number is another draft's. In its own the mail is found on its way, which
+        // PM then asks the person about.
+        state.check_same_vault(epoch)?;
+        outbox::settle(&conn, id, fate)?;
+        match fate {
+            Fate::No(NOT_ALLOWED) => store::let_send(&conn, &source_id, false)?,
+            Fate::No(MailError::SignedOut) => store::mark_refused(&conn, &source_id)?,
+            _ => {}
+        }
+    }
+    drop(on_its_way);
+    announce(app);
+    if !matches!(fate, Fate::No(_)) {
+        // Sent has it now, or shows that it hasn't.
+        super::start(app, Some(source_id));
+    }
+    Ok(match fate {
+        Fate::Sent if copy => Outcome::Sent,
+        Fate::Sent => Outcome::SentWithoutCopy,
+        Fate::No(e) => {
+            // Fixed words, no address.
+            eprintln!("mail: a mail wasn't sent: {}", e.words());
+            Outcome::NotSent
+        }
+        Fate::Unsure => {
+            eprintln!("mail: nobody said whether a mail was sent");
+            Outcome::Unsure
+        }
+    })
+}
+
+/// Hand a mail to its account's server, and say whether Sent has a copy.
+async fn hand_over(claimed: &Claimed) -> (Fate, bool) {
+    let Claimed {
+        account,
+        letter,
+        thread,
+    } = claimed;
+    match account.provider {
+        Provider::Gmail => {
+            let mail = letter.written(true);
+            let mut client = gmail_client(account);
+            (client.send(&mail, thread.as_deref()).await, true)
+        }
+        Provider::Outlook => {
+            let mail = letter.written(true);
+            (outlook_client(account).send(&mail).await, true)
+        }
+        Provider::Icloud => {
+            let password = match password_of(account) {
+                Ok(password) => password,
+                Err(e) => return (Fate::No(e), false),
+            };
+            let to: Vec<String> = letter.everybody().map(|p| p.address.clone()).collect();
+            let from = &account.sign_in.address;
+            let fate = smtp::send(from, &password, &to, &letter.written(false)).await;
+            let copy = fate == Fate::Sent && copy_in_sent(account, letter).await.is_ok();
+            (fate, copy)
+        }
+    }
+}
+
+/// Apple's server only passes mail on: the copy in Sent is the sender's own to make.
+async fn copy_in_sent(account: &Account, letter: &Letter) -> Step<()> {
+    let mut client = signed_in(account).await?;
+    keep(&mut client, letter).await?;
+    client.logout().await;
+    Ok(())
+}
+
+async fn keep<W: Wire>(client: &mut Client<W>, letter: &Letter) -> Step<()> {
+    let sent = store::folder_for(&client.folders().await?, Role::Sent).ok_or(MailError::Gone)?;
+    let mail = letter.written(true);
+    client.keep_sent(&sent, &letter.message_id, &mail).await
+}
+
+#[cfg(test)]
+#[path = "send_tests.rs"]
+mod tests;

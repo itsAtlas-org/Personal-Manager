@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::fold::fold_key;
+use super::on_events::EventRow;
 use super::sources::parse_ident_list;
 use super::{
     empty_to_none, in_tx, new_ident, no_such_person, note_former_name, now, refuse, rekey_person,
@@ -709,6 +710,9 @@ pub struct UndoStep {
     /// `(project, created_at)`.
     folded_projects: Vec<(String, String)>,
     added_projects: Vec<String>,
+    /// Calendar events the folded person was put on, and the ones the survivor gained from them.
+    folded_events: Vec<EventRow>,
+    added_events: Vec<EventRow>,
     moved_sources: Vec<i64>,
     /// Waiting creates the merge dropped because the survivor already has a contact (or another
     /// create) on that account, as they stood after the move; Undo puts them back first.
@@ -962,6 +966,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows
     };
+    let folded_events = super::on_events::rows_of(tx, from)?;
     let moved_sources = ids_of(
         tx,
         "SELECT id FROM person_sources WHERE person_id = ?1 ORDER BY id",
@@ -1070,6 +1075,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
             added_projects.push(project.clone());
         }
     }
+    let added_events = super::on_events::follow_merge(tx, &folded_events, into)?;
 
     // Every source link moves: the survivor keeps each provider link, or the next sync re-creates
     // the duplicate.
@@ -1183,6 +1189,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         added_timeline,
         folded_projects,
         added_projects,
+        folded_events,
+        added_events,
         moved_me,
         relinked,
         moved_sources,
@@ -1448,6 +1456,7 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
             params![s.folded, project, created_at],
         )?;
     }
+    super::on_events::unfollow_merge(tx, s.folded, s.survivor, &s.folded_events, &s.added_events)?;
     // The dropped creates come back with their own ids on the survivor, then the loop below moves
     // the folded person's own back with the rest.
     for create in &s.dropped_creates {

@@ -14,7 +14,7 @@ import {
 } from "../../lib/ipc";
 import { formatDateTime } from "../../lib/format";
 import type { AssistantEntry, AssistantLog as Log, AssistantOutcome } from "../../lib/types";
-import { Button, Callout, Card } from "../ui";
+import { Button, Callout, SectionLabel } from "../ui";
 import { ChangeText, MovedOn } from "./ChangeText";
 import { origin, verb } from "./changeWords";
 
@@ -86,27 +86,39 @@ export function AssistantLog() {
   const entries = log?.entries ?? [];
   const chosen = entries.filter((e) => e.state === "applied" && picked.has(e.id)).map((e) => e.id);
   return (
-    <section aria-labelledby="assistant-log" aria-busy={busy} data-help="assistant-log">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id="assistant-log" className="pm-h2 mr-auto">
-          What it changed
-        </h2>
-        {chosen.length > 0 && (
-          <Button variant="tertiary" disabled={busy} onClick={() => setPicked(new Set())}>
-            Clear selection
-          </Button>
-        )}
-        {entries.length > 0 && (
-          <Button
-            disabled={busy || log?.standing === 0}
-            onClick={() =>
-              void undo(chosen.length ? undoAssistantChanges(chosen) : undoLastAssistantChange())
-            }
-          >
-            {chosen.length ? `Undo ${chosen.length} selected` : "Undo last"}
-          </Button>
-        )}
-      </div>
+    <section
+      id="sec-assistant-log"
+      data-settings-section
+      aria-labelledby="assistant-log"
+      aria-busy={busy}
+      data-help="assistant-log"
+    >
+      <SectionLabel
+        id="assistant-log"
+        action={
+          entries.length > 0 && (
+            <div className="flex gap-2">
+              {chosen.length > 0 && (
+                <Button variant="tertiary" disabled={busy} onClick={() => setPicked(new Set())}>
+                  Clear selection
+                </Button>
+              )}
+              <Button
+                disabled={busy || log?.standing === 0}
+                onClick={() =>
+                  void undo(
+                    chosen.length ? undoAssistantChanges(chosen) : undoLastAssistantChange(),
+                  )
+                }
+              >
+                {chosen.length ? `Undo ${chosen.length} selected` : "Undo last"}
+              </Button>
+            </div>
+          )
+        }
+      >
+        What it changed
+      </SectionLabel>
       {error && <Callout className="mt-3">{error}</Callout>}
       {log && entries.length === 0 && (
         <p className="mt-2 text-sm text-ink3">
@@ -114,7 +126,7 @@ export function AssistantLog() {
         </p>
       )}
       {entries.length > 0 && (
-        <Card className="mt-3 px-4">
+        <div className="mt-3">
           <ul className="divide-y divide-rule">
             {entries.map((entry) => {
               const stands = entry.state === "applied";
@@ -173,7 +185,7 @@ export function AssistantLog() {
               );
             })}
           </ul>
-        </Card>
+        </div>
       )}
       {more && entries.length > 0 && (
         <Button

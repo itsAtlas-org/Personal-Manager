@@ -46,26 +46,6 @@ export function PopOutIcon() {
   );
 }
 
-/** A microphone: speak instead of typing. */
-export function MicrophoneIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="h-3.5 w-3.5"
-    >
-      <rect x="9" y="2.5" width="6" height="12" rx="3" />
-      <path d="M5 11.5a7 7 0 0 0 14 0" />
-      <path d="M12 18.5V22" />
-    </svg>
-  );
-}
-
 /** A small downward chevron: this button opens something under it. */
 export function ChevronDownIcon() {
   return (
@@ -80,6 +60,89 @@ export function ChevronDownIcon() {
       className="h-3 w-3"
     >
       <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+/** A closed envelope with a dot on its corner: mark a mail unread. */
+export function UnreadIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M14 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6" />
+      <path d="m2.5 7.5 9.5 6 5-3.2" />
+      <circle cx="19.5" cy="5.5" r="2.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Lines of text: the words of a mail without its formatting. */
+export function WordsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M4 6h16" />
+      <path d="M4 12h16" />
+      <path d="M4 18h10" />
+    </svg>
+  );
+}
+
+/** A page with a picture and text: a mail as its sender made it. */
+export function FormattedIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M7 7.5h4v4H7z" />
+      <path d="M14.5 8H17" />
+      <path d="M14.5 11H17" />
+      <path d="M7 16h10" />
+    </svg>
+  );
+}
+
+/** A box with an arrow going in: put a mail away, out of the inbox. */
+export function ArchiveIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" />
+      <rect x="3" y="3" width="18" height="5" rx="1" />
+      <path d="M12 11v6" />
+      <path d="m9 14.5 3 3 3-3" />
     </svg>
   );
 }
@@ -122,6 +185,64 @@ export function GrowIcon({ back = false }: { back?: boolean }) {
           back ? "M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" : "M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"
         }
       />
+    </svg>
+  );
+}
+
+/** An arrow back: answer a mail. */
+export function ReplyIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m9 7-6 5 6 5" />
+      <path d="M3 12h11a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+/** Two arrows back: answer everybody. */
+export function ReplyAllIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m7 7-5 5 5 5" />
+      <path d="m13 7-5 5 5 5" />
+      <path d="M8 12h7a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+/** An arrow on: hand a mail on. */
+export function ForwardIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m15 7 6 5-6 5" />
+      <path d="M21 12H10a6 6 0 0 0-6 6v1" />
     </svg>
   );
 }

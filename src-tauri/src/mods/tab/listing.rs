@@ -25,7 +25,7 @@ use crate::mods::autoinstall::{self, Pilot};
 use crate::mods::index::Index;
 use crate::mods::ledger::{self, Resumed, Waiting, WaitingKind};
 use crate::mods::own_key;
-use crate::mods::package::{ApiRange, PEOPLE_PLACES, VOICE_INPUT, VOICE_MEETINGS};
+use crate::mods::package::{ApiRange, CALENDAR_PICK, PEOPLE_PLACES, VOICE_INPUT, VOICE_MEETINGS};
 use crate::mods::policy;
 use crate::mods::secrets::{self, SlotStatus};
 use crate::mods::store;
@@ -94,6 +94,10 @@ pub struct ModDto {
     /// has a tab, it may know where people are, and it was built for an API that has the event. What
     /// "Show on map" on a record in People goes by.
     pub shows_places: bool,
+    /// Whether the mod's tab can be handed one of the person's repeating events now (`calendar.picked`): it
+    /// is running and has a tab, and it may have what they pick. What "Add to" on an event in the Calendar
+    /// goes by.
+    pub takes_events: bool,
     /// The mod's own help (`contributions.help`), for PM's "About this mod" panel. Author-written
     /// text: the page draws the title as a plain line and the body only through its sanitizing
     /// Markdown component, never as HTML.
@@ -348,6 +352,7 @@ fn pending_dto(pilot: &Pilot) -> ModDto {
         voice_input: false,
         voice_meetings: false,
         shows_places: false,
+        takes_events: false,
         help: Vec::new(),
         has_icon: false,
         update: None,
@@ -659,6 +664,11 @@ fn dto(
         && permissions
             .iter()
             .any(|p| p.id == PEOPLE_PLACES && p.access == "allowed");
+    let takes_events = state.running
+        && m.nav_tab.is_some()
+        && permissions
+            .iter()
+            .any(|p| p.id == CALENDAR_PICK && p.access == "allowed");
     ModDto {
         id: row.id.clone(),
         pending: false,
@@ -691,6 +701,7 @@ fn dto(
         voice_input: m.voice_input,
         voice_meetings: m.voice_meetings,
         shows_places,
+        takes_events,
         help: m.help.clone(),
         has_icon: icon_path(m.icon.as_deref(), &row.files).is_some(),
         update: waiting.and_then(|w| update_dto(&row.version, w)),
@@ -1107,6 +1118,43 @@ mod tests {
             }
             assert_eq!(map.permissions.len(), 2);
         }
+    }
+
+    /// What "Add to" on an event in the Calendar goes by, by the same rule.
+    #[test]
+    fn a_mod_takes_events_only_while_it_runs_may_have_them_and_has_a_tab() {
+        let takes = |tab: bool, declared: &[&str], decision: &str, row: Row| {
+            let (_dir, c) = test_store();
+            let mut manifest = manifest(declared);
+            manifest["apiVersion"] = json!({"min": "1.6", "target": "1.6"});
+            if !tab {
+                manifest["contributions"] = json!({});
+            }
+            let row = Row {
+                id: "atlas.a-list",
+                manifest,
+                ..row
+            };
+            insert(&c, &row);
+            for permission in declared {
+                c.execute(
+                    "INSERT INTO mod_grants(mod_id, permission, decision) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![row.id, permission, decision],
+                )
+                .unwrap();
+            }
+            list(&c, &CTX).unwrap()[0].takes_events
+        };
+        let list = ["storage", "calendar.pick"];
+        assert!(takes(true, &list, "granted", Row::default()));
+        assert!(!takes(false, &list, "granted", Row::default()));
+        assert!(!takes(true, &list, "denied", Row::default()));
+        assert!(!takes(true, &["storage"], "granted", Row::default()));
+        let paused = Row {
+            state: "paused",
+            ..Row::default()
+        };
+        assert!(!takes(true, &list, "granted", paused));
     }
 
     /// What "Show on map" goes by: every part of it has to hold at once, and none of it is the mod's name.

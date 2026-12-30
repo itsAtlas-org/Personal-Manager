@@ -24,6 +24,219 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.351.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "New entries in a document you watch can be filed in your projects. PM suggests a project for each one, and it waits in Review until you say yes, choose another, or leave it out. PM learns from where you put them.",
+      "Trust it with a document? Under Watching you can let PM file that one's entries by itself. Only an entry that fits none of your projects waits then. Documents you already watch aren't filed until you choose one of the two there.",
+      "A project's page shows the entries filed in it, with a way to move or remove each.",
+      "If PM reads a work log of your other AI apps, what the log says about a project is on that project's page too. PM asks once about a name it doesn't know.",
+      "Ask about a project in the Focus box and PM looks at the entries filed in it.",
+    ],
+  },
+  {
+    version: "3.350.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Google Drive, OneDrive, your folders and your calendars are checked every 15 minutes by PM itself, not by its window. So it goes on when you close the window and the tray icon is on.",
+      "A document you watch is read soon after a sync finds it changed, instead of once an hour. A document that no sync looks after is still asked about once an hour.",
+      "While PM is on screen, Gmail and Outlook are asked for new mail about every minute, and iCloud Mail about every two. In the background it stays at five.",
+    ],
+  },
+  {
+    version: "3.349.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Answer, answer everybody, forward and write mail in the Mail tab, from Gmail, Outlook and iCloud. You turn sending on for each account the first time you want it, and off again in Settings › Connectors.",
+      "Before a mail goes, PM shows from whom it goes, everybody who gets it and every word, and marks whoever wasn't on the mail you answer. Nothing goes until you press Send there, and the assistant can't send any.",
+      "What you write is kept as you type. A mail that couldn't go waits under “Not sent” and says why. PM never sends it later by itself, and never twice.",
+    ],
+  },
+  {
+    version: "3.348.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Settings › Voice has a fourth choice beside this computer, OpenRouter and OpenAI: ElevenLabs, with your own key. You see the words while you speak (Scribe v3 Live), and a recorded meeting is written by Scribe v3.",
+      "The key goes in right there and stays on this computer, with a daily limit of its own. Your speech leaves the computer only while ElevenLabs is chosen, and PM says so. Take the key out and Voice goes back to this computer.",
+    ],
+  },
+  {
+    version: "3.347.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Meetings records an online call from both sides: what your computer plays is written down together with your microphone. “Record what this computer plays too” is on, and you can turn it off before you start.",
+      "While the others speak PM turns your microphone down, so a call you hear from the speakers isn't written down twice.",
+      "It works on Linux, on Windows, and on a Mac from macOS 14.2 on. A Mac asks you once.",
+    ],
+  },
+  {
+    version: "3.346.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The assistant uses the documents you watch when you ask it something in Focus. Ask what is new in them, or name one of them and a day, and it answers from its entries. Before, it only saw them once a day, with your plan.",
+      "This takes no extra calls to the AI model. Chats don't get these entries.",
+    ],
+  },
+  {
+    version: "3.345.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents have the formatting you know from Google Docs and Word: underline, highlight, text colour, sub and superscript, alignment, and headings from 1 to 6. The buttons are at the bottom of the document, and Clear formatting takes it all off again.",
+      "Colours can be read in every look PM has. Copy the text to another app and it takes the exact colours along.",
+      "Find and replace: press Ctrl+F (⌘F) in a document. Undo takes a replace back.",
+      "The top of a document says how many words it has, and how many you selected.",
+      "All of it works in the Markdown view too.",
+    ],
+  },
+  {
+    version: "3.344.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents open looking like the file they are. Word files and Google Docs keep their headings, lists, tables and pictures, PDFs show their pages, presentations their slides, spreadsheets their cells, and photos are shown as photos. Text is one press away.",
+      "Zoom with − and + above the document, or hold Ctrl (⌘ on a Mac) and scroll. The window button beside the title opens the document in a large window.",
+      "The author, the dates and everything else PM knows about a document are now behind the ⓘ button, so the document has the whole height.",
+      "PM reads the file again each time you open it, from this computer, Google Drive or OneDrive, and keeps no copy of it.",
+    ],
+  },
+  {
+    version: "3.343.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "You can leave News while a briefing is being written. PM keeps the answer, and the briefing is there when you open News again, unless PM was closed or locked in between.",
+      "News is version 1.4.0.",
+    ],
+  },
+  {
+    version: "3.342.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Watching a document costs less. PM still asks once an hour, but only whether the document changed, and downloads it when it did. For a document that changes once a day, that is one download a day instead of 24. The AI model never took part in these checks.",
+      "The work log on the Dev tab is read the same way.",
+    ],
+  },
+  {
+    version: "3.341.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Assistant tab moved into Settings, under AI: its switches, the daily plan, what waits for your yes, what it changed and what apps asked it. You still talk to it in the box on Focus.",
+    ],
+  },
+  {
+    version: "3.340.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM's assistant gives one finished answer when another app asks it something: no corrections in the middle, no missing names, planned days as a range, and only what was asked for.",
+      "Ask a chat or the Focus box what is on this week, and events that are over stay out. The next question no longer takes back what PM just told you.",
+      "“What is the most important thing I have to get done” now looks at every open task.",
+      "With web on Auto, a chat searches for trains, flights and the weather, and tells you how to have it search when it didn't.",
+    ],
+  },
+  {
+    version: "3.339.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing on the Pinboard too: with Voice on, the microphone is on its notes, titles, lists and timelines, and Ctrl+Shift+D (⌘⇧D on a Mac) works there. PM listens and hands the Pinboard the words, never the sound.",
+      "In a small note the text now makes room for the microphone instead of running under it.",
+    ],
+  },
+  {
+    version: "3.338.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "New document has everything in one window. Click its title to change it, choose the project beside it, and press Save. There is no second window to go through.",
+      "The top of a document says who wrote it, when it was made and when it was last edited. What you write in PM is by You, where it used to say Unknown.",
+      "The buttons are at the bottom, beside Close and Save: undo and redo, headings, bold, lists, checklists, links, tables and the rest.",
+      "The Markdown view has the same buttons and shortcuts. Enter goes on with a list, Tab moves an item in, and Table lets you choose its size.",
+    ],
+  },
+  {
+    version: "3.337.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A calendar event that belongs to Finances now looks like it: it shows what it costs, the name Finances and its colour, and its details open Finances. It stays your own event.",
+      "Turn a repeating event into a subscription: press it, or right-click it, and choose Add to Finances. Finances opens with it and asks only what it costs.",
+    ],
+  },
+  {
+    version: "3.336.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "“Sync everything” at the top right of Settings › Connectors asks every calendar, address book, mailbox, drive and folder you connected. A line under it shows what runs, what waits and what didn't work, with “Try again”.",
+      "Every connected thing has its own “Sync now” too. Calendars, contacts, email and files sync side by side, and it goes on when you leave Settings.",
+      "Sort Connectors by company (Google, Microsoft, Apple) or by kind: Calendar, Contacts, Cloud storage and Email. By kind, the folders on this computer are under Cloud storage and calendar links under Calendar.",
+      "Every connector is laid out the same way over the full width, so Google Calendar no longer leaves half of it empty.",
+    ],
+  },
+  {
+    version: "3.335.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail shows how far it is with copying your mail: a bar, how many mails, and about how long it still takes.",
+      "All your mail accounts are copied at the same time, and Spam, Bin and Drafts come before the old mail. An empty Bin now says so instead of saying that PM is copying.",
+      "Refresh in Mail's top corner, the round arrow the Calendar has, looks for new mail in every account at once.",
+      "“All emails” above your folders holds Starred, Drafts, Sent, Archive, Spam, Bin and All mail of every account together. Fold it with the arrow, or right-click to hide it.",
+    ],
+  },
+  {
+    version: "3.334.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Upcoming on Focus shows your tasks, milestones and the dates your mods add beside your events, in the list and in the days, as the Calendar does. Click a task to edit it, or a milestone to open its project. What you switch off in the Calendar's list is off here too.",
+      "Pinboard cards wear the same colours in every look again, light and dark: the ones they had before the looks came. Turn “Standard colours” off at the top of the Pinboard for each look's own.",
+      "The message that waits for a sign-in in your browser has a ✕. It also stops the sign-in, so you can press Connect again at once.",
+      "In the Calendar, ↑ and ↓ scroll the hours in Day and Week, and the Agenda's list. J, N, K and P no longer move the Calendar: the arrows do.",
+    ],
+  },
+  {
+    version: "3.333.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail: archive with one press. The box with an arrow in an open mail takes it out of the inbox; in Gmail it stays in All mail.",
+      "Move to inbox brings a mail back out of a folder or label. Ctrl+Z (⌘Z on a Mac) takes back what you just filed, one press after the other.",
+      "An open mail's buttons stand in one row, with small icons for Mark unread and Words only. Once a sender's pictures always show, the way back is in the ⋯ menu.",
+      "Nested folders are shown by the end of their name, and the folder list is wider, scrolls, and says where each one stands.",
+      "Right-click the empty space in Mail's column: the list of what to show now has a search at the top.",
+    ],
+  },
+  {
+    version: "3.332.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can read iCloud Drive on a Mac, and on a PC with iCloud for Windows. Press Add iCloud Drive in Settings › Connectors, under Apple (iCloud), or in setup. There is no sign-in: Apple offers other apps none for iCloud Drive, so PM reads the folder it keeps on your computer. Apple makes none for Linux, and PM says so there.",
+      "Files that are only in iCloud, and not on your computer, aren't downloaded behind your back. The folder's row in Settings says how many there are and how big they are, and a button downloads them so PM can read them.",
+      "The same goes for any folder you add from now on that OneDrive, Dropbox or another service keeps in step. Folders you already added work as before.",
+      "When macOS doesn't let PM into a folder, PM says so and where to change it, in place of a message that some files couldn't be listed.",
+    ],
+  },
+  {
+    version: "3.331.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put people on a calendar event without inviting them. Nobody is emailed, and only PM knows: they are in the event's details, and each name opens that contact.",
+      "Type @ in an event's title or location to pick a contact. The calendar gets the plain name, and in PM it is a link.",
+      "Choose Reminder in an event's details and Focus tells you ahead of time, as in Concert with Sam, in a week. It can be on the day or up to a month before, and stays until the event is over or you press Got it.",
+    ],
+  },
+  {
+    version: "3.325.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "An app you connect to PM, such as Claude Code, can add and change tasks and milestones, if you tick that for it in Settings › Connected apps. Both ticks are off until you choose them.",
+      "PM makes the change right away. The Assistant tab lists each one with the app's name, and you can undo it there however much later.",
+      "An app can't delete anything or change your calendar, and it can make 200 changes a day at most.",
+    ],
+  },
+  {
+    version: "3.323.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to move an event: “move the dentist to Friday at 10”. With the assistant on, PM shows the old and the new time, and after Move it the Calendar moves it, asks what it always asks, and has Undo.",
+      "“Add an event lunch with Sam tomorrow at 12:30” opens the Calendar's own form, filled in. Nothing is saved until you press Save there.",
+      "It works for every calendar PM may change: Google, Outlook and iCloud. Deleting an event, inviting people and changing how it repeats stay in the Calendar.",
+      "“On Tuesday”, asked for on a Tuesday, now means the next one, for tasks too.",
+    ],
+  },
+  {
     version: "3.323.0-alpha",
     date: "2026-12-30",
     highlights: [

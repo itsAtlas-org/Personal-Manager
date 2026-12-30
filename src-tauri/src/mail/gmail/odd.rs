@@ -16,11 +16,15 @@ pub enum Asked {
     History,
     Mail,
     Headers,
+    /// Where answers to a mail go, and which conversation it is in.
+    Answering,
     LongText,
     Picture,
     /// Changing the labels of one mail or several, and making a label.
     Change,
     NewLabel,
+    /// Sending a mail of the person's.
+    Send,
 }
 
 /// What was wrong with it.
@@ -55,10 +59,12 @@ impl Asked {
             Asked::History => "the history",
             Asked::Mail => "a mail",
             Asked::Headers => "a mail's headers",
+            Asked::Answering => "where answers go",
             Asked::LongText => "a long text",
             Asked::Picture => "a picture of a mail",
             Asked::Change => "a change of labels",
             Asked::NewLabel => "a new label",
+            Asked::Send => "a mail to send",
         };
         match query.iter().find(|(name, _)| *name == "labelIds") {
             Some((_, label)) if OWN.contains(label) => format!("{words} (label {label})"),
@@ -137,10 +143,12 @@ impl Odd {
             Asked::History => "history",
             Asked::Mail => "mail",
             Asked::Headers => "headers",
+            Asked::Answering => "answering",
             Asked::LongText => "longtext",
             Asked::Picture => "picture",
             Asked::Change => "change",
             Asked::NewLabel => "newlabel",
+            Asked::Send => "send",
         };
         match self.how {
             How::Status(status, None) => format!("{asked}-{status}"),

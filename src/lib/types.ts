@@ -157,6 +157,8 @@ export interface RouteStatusResult {
 
 /** A cloud provider's stored token (llm_gateway.rs CloudProvider). */
 export type CloudProviderId = "openrouter" | "openai" | "gemini" | "anthropic";
+/** Whoever PM can spend money with: ElevenLabs answers no chat, it only turns speech into words. */
+export type PaidProviderId = CloudProviderId | "elevenlabs";
 /** The two AI roles a provider is chosen for. */
 export type RoleName = "chat" | "background";
 /** The roles with an ordered list of models. The assistant's is Background's until the person gives it
@@ -378,7 +380,14 @@ export interface VoiceTrial {
 }
 
 /** This computer, or the company the user chose instead (Rust `speech::cloud::By`). */
-export type VoiceBy = "here" | "openrouter" | "openai";
+export type VoiceBy = "here" | "openrouter" | "openai" | "elevenlabs";
+
+/** Whether PM has ElevenLabs' key, never the key, and the daily limit for it (Rust
+ *  `commands::voice::VoiceKey`). */
+export interface VoiceKeyState {
+  key: "present" | "absent" | "unreadable";
+  limit: LimitView;
+}
 
 /** One of OpenRouter's speech models that keep nothing. */
 export interface VoiceCloudModel {
@@ -434,6 +443,9 @@ export interface Meeting {
   behind: number;
   /** How loud it is, from 0 to 1. */
   level: number;
+  /** How it goes with what this computer plays: not asked for, nothing played yet, heard, or why it
+   *  can't be had. */
+  computer: { is: "off" | "quiet" | "heard" } | { is: "trouble"; why: string };
   /** The last passages, and the one being said. */
   words: string[];
   saying: string;
@@ -796,7 +808,7 @@ export interface ModelSpend {
 }
 
 /** Which road a Usage row took: OpenRouter, one of the person's own keys, or this computer. */
-export type ServedRoad = "openrouter" | "openai" | "gemini" | "anthropic" | "local";
+export type ServedRoad = PaidProviderId | "local";
 
 /** Spend for one mod, all time. `name` is null once the mod is uninstalled (its history stays); the
  *  page words that as "removed mod". `cost_usd` is null when nothing it spent could be priced. */
@@ -1519,6 +1531,22 @@ export interface CalendarOverlay {
   tab: string | null;
   /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
   entries: { id: string; date: string; label: string; twin?: string }[];
+  /** The repeating events of the person's own that stand for one of its items: by uid, with the mod's name
+   *  for the item (its entry on a day is `<key>:<day>`) and the item's title. Left out when there are none. */
+  events?: { uid: string; key: string; title: string }[];
+}
+
+/** Whose an event of the person's own is, when a mod has it in its list (ownEvents.ts). */
+export interface EventModMark {
+  /** The mod's calendar source. */
+  source: string;
+  /** The mod's name on the Calendar, and its tab's when one can be opened. */
+  label: string;
+  tab: string | null;
+  /** The mod's title for it. */
+  title: string;
+  /** What the mod says of the event's day ("Film box: £9.99"), null when it says nothing of it. */
+  today: string | null;
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
@@ -1952,6 +1980,8 @@ export interface MailFolder {
   name: string;
   role: "inbox" | "sent" | "archive" | "other" | "all" | "drafts" | "junk" | "trash";
   unread: number;
+  /** PM hasn't had all of it yet. */
+  coming?: boolean;
 }
 
 /** A linked mailbox, in the Mail tab's list. */
@@ -1968,11 +1998,15 @@ export interface MailAccount {
   needs_reconnect: boolean;
   /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
   can_file: boolean;
+  /** The person lets PM send from it. */
+  can_send: boolean;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
     /** PM hasn't all of it yet. */
     more: boolean;
+    /** How far PM is, while it copies what is there. The minutes are null until it can tell. */
+    copying?: { have: number; of: number; minutes_left: number | null };
     offline: boolean;
     error: string | null;
     /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
@@ -1985,8 +2019,10 @@ export type MailScope =
   | { kind: "inboxes" }
   | { kind: "everything" }
   | { kind: "folder"; id: number }
-  /** An account's mail with a star. */
-  | { kind: "flagged"; source_id: string };
+  /** Mail with a star: an account's, or without one everybody's. */
+  | { kind: "flagged"; source_id?: string }
+  /** The folders every account has for the same thing, together. */
+  | { kind: "role"; role: MailFolder["role"] };
 
 /** Where a page of the list ended. */
 export interface MailAfter {
@@ -2091,6 +2127,56 @@ export interface OpenedMail {
   mail: MailMessage;
   no_text: string | null;
 }
+
+/** A mail being written (`mail::outbox::Draft`). It is in PM only until it is sent. */
+export interface MailDraft {
+  id: number;
+  source_id: string;
+  kind: MailDraftKind;
+  /** The mail it answers or hands on, while PM has it. */
+  about: number | null;
+  from_name: string;
+  to: MailParty[];
+  cc: MailParty[];
+  bcc: MailParty[];
+  subject: string;
+  text: string;
+  quote: { head: string; text: string; forwarded: boolean } | null;
+  /** "unsure": it may have gone out, and only the person can find out. */
+  state: "draft" | "sending" | "unsure";
+  /** Why it didn't go out. */
+  said: string | null;
+  /** The address the answered mail came from, when the answer doesn't go there. */
+  came_from: string | null;
+  /** How many files of a mail that is handed on don't go along. */
+  files_left: number;
+  changed_at: string;
+}
+export type MailDraftKind = "new" | "reply" | "reply_all" | "forward";
+
+/** What the person changed in a draft. */
+export interface MailDraftEdit extends Pick<
+  MailDraft,
+  "source_id" | "from_name" | "to" | "cc" | "bcc" | "subject" | "text"
+> {
+  /** Whether what is quoted stays. */
+  quoted: boolean;
+}
+
+/** A mail as it would go out (`mail::outbox::Look`). */
+export interface MailLookOver {
+  from: MailParty;
+  to: MailParty[];
+  cc: MailParty[];
+  bcc: MailParty[];
+  /** Of an answer: who gets it that wasn't on the mail it answers. */
+  added: string[];
+  subject: string;
+  words: string;
+  /** Sending asks for it: one changed letter makes another. */
+  seal: string;
+}
+export type MailSendOutcome = "sent" | "sent_without_copy" | "not_sent" | "unsure";
 
 /** One element of a mail as its sender made it (`mail::page::Element`): only what is on Rust's lists. */
 export interface MailElement {
@@ -2584,7 +2670,7 @@ export interface DriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -2929,7 +3015,7 @@ export interface OneDriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -2968,6 +3054,19 @@ export interface LocalFolder {
   twice: boolean;
   /** The key of a watched folder inside this one. */
   contains: string | null;
+  /** Whether this is iCloud Drive's own folder. */
+  icloud: boolean;
+  /** Whether PM downloads files that are only in the cloud, to read them. Null on a folder from before
+   *  PM asked: it does, as it always has. */
+  download: boolean | null;
+  /** The files the last sync left unread because they are only in the cloud. */
+  cloud_only: { files: number; bytes: number };
+}
+
+/** iCloud Drive's folder on this computer (mirrors the Rust `ICloudDrive`): `path` is null without one. */
+export interface ICloudDrive {
+  system: "macos" | "windows" | "linux";
+  path: string | null;
 }
 
 /** One immediate subfolder for the local folder picker: its root-relative path (what an exclude
@@ -2994,7 +3093,7 @@ export interface LocalFolderSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -3205,6 +3304,8 @@ export interface Attendee {
  *  plain date for all-day events. The fields below `uid` are the richer detail the popup shows; they
  *  are populated per provider and default to empty on the assistant/focus read paths. */
 export interface CalendarEvent {
+  /** Only on the copy the Calendar draws: the mod the event belongs to (ownEvents.ts). */
+  mod_mark?: EventModMark;
   id: string;
   calendar_id: string;
   summary: string;
@@ -3771,7 +3872,8 @@ export type SeriesScope = "this" | "following" | "all";
  *  call asked for; `call_failed`: saved, but Google didn't make it (C18). `links_left_behind`: on
  *  the other calendar it became a new event in Google, so a milestone or reminder to prepare linked
  *  to it stays with the old one (C18d). `project_link_not_carried`: a "this and following" change
- *  landed on an event in a project, and its new part couldn't be linked to that project (#1333). */
+ *  landed on an event in a project, or with people or a reminder of its own in PM, and its new part
+ *  couldn't be given them (#1333). */
 export type WriteWarning =
   | "mirror_refresh_pending"
   | "left_on_old_series"
@@ -3832,6 +3934,10 @@ export interface MilestoneMove {
   /** The new part wasn't in PM's calendar yet when the change landed. */
   pending: boolean;
 }
+
+/** How a create ended, and the new event's permanent ID once its service answered with one. Mirrors
+ *  `Created` in src-tauri/src/commands/calendar_edit.rs. */
+export type CreatedEvent = WriteOutcome & { made?: string };
 
 /** What a save came to. `saved` and `no_change` are the successes. */
 export type WriteOutcome =
@@ -4026,6 +4132,38 @@ export interface EventMilestone {
 
 /** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
 export type EventProjectReach = "every" | "only_this";
+
+/** Someone the user put on an event, in PM alone. Mirrors `EventPerson` in src-tauri/src/people/on_events.rs. */
+export interface EventPerson {
+  id: number;
+  uid: string;
+  name: string;
+  /** The first name alone, for a title that calls them by it. */
+  given: string;
+  /** On this occurrence alone, not every time it repeats. */
+  only_this: boolean;
+}
+
+/** What PM keeps beside an event, for its details. Mirrors `EventKept` there. */
+export interface EventKept {
+  /** False when its calendar gives it no permanent ID, so nothing can be kept. */
+  linkable: boolean;
+  repeats: boolean;
+  people: EventPerson[];
+  /** PM's own reminder: so many days before (0: on the day), or none. */
+  remind: { days: number; only_this: boolean } | null;
+}
+
+/** A PM reminder that is due. Mirrors `DueReminder` there. */
+export interface DueEventReminder {
+  event_id: string;
+  title: string;
+  start: string;
+  all_day: boolean;
+  /** Days until it starts; 0 is today. */
+  days_left: number;
+  people: EventPerson[];
+}
 
 /** A project's next linked meeting. Mirrors `NextMeeting` in src-tauri/src/projects.rs. */
 export interface NextMeeting {
@@ -6073,7 +6211,7 @@ export interface DayPlan extends DayPlanLists {
   cost_usd: number | null;
 }
 
-/** The "Daily plan" part of the Assistant tab. */
+/** The "Daily plan" part of the Assistant page in Settings. */
 export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;
@@ -6178,7 +6316,12 @@ export interface Watch {
   read_at: string | null;
   /** Why the last read of one of them failed. */
   error: string | null;
+  /** Whether its new entries are filed in projects. */
+  sorting: WatchSorting;
 }
+
+/** What PM does with a new entry: nothing, suggest a project and wait for the user, or file it at once. */
+export type WatchSorting = "off" | "ask" | "itself";
 
 export interface Watching {
   /** The assistant is on here, so PM reads them by itself. */
@@ -6203,6 +6346,55 @@ export interface WatchedEntry {
   found_at: string | null;
   /** The title of the document it is in. */
   document: string;
+}
+
+// ---- Entries filed in projects (#1513): `assistant/entry_filing.rs` ----
+
+/** An entry and the project it is in, or may belong to. Outside text, like {@link WatchedEntry}. */
+export interface EntryFiling extends Omit<WatchedEntry, "document"> {
+  /** The name of its document, and the document while PM has it. */
+  place: string;
+  document: number | null;
+  project: string | null;
+  /** Why the model thinks so; empty without a suggestion. */
+  reason: string;
+  /** The user filed it, or said yes. */
+  by_person: boolean;
+  /** When it was suggested or filed. */
+  at: string;
+}
+
+/** A name in the work log PM has no project for, with what the log says about it. */
+export interface WorkName {
+  name: string;
+  lines: string[];
+}
+
+/** What waits in Review out of the watched documents and the work log. */
+export interface EntriesWaiting {
+  entries: EntryFiling[];
+  names: WorkName[];
+  /** The projects to choose from. */
+  projects: string[];
+}
+
+/** Where the user says an entry belongs; null is nowhere. */
+export interface EntryDecision {
+  entry: number;
+  project: string | null;
+}
+
+/** What was filed in a project, and what the work log says about it. */
+export interface EntriesInProject {
+  entries: EntryFiling[];
+  work: {
+    app: string | null;
+    document: number;
+    updated: string | null;
+    /** `text` is what stands after the name. */
+    lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
+  } | null;
+  projects: string[];
 }
 
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----
@@ -6235,6 +6427,8 @@ export type AssistantChange =
     }
   | { kind: "task_status"; id: number; status: TaskStatus }
   | { kind: "delete_task"; id: number }
+  | { kind: "add_milestone"; label: string; project: string; date: string | null }
+  | { kind: "milestone_label"; id: number; label: string }
   | { kind: "milestone_status"; id: number; status: MilestoneStatus }
   | { kind: "milestone_date"; id: number; date: string }
   | { kind: "quiet_milestone"; id: number }
@@ -6311,7 +6505,18 @@ export type FocusOrdered =
   | { result: "proposed"; proposed: AssistantProposed }
   /** The line fits several things: the person picks one, which goes back as it came. */
   | { result: "which"; options: { label: string; draft: AssistantDraft }[] }
+  /** A new event, and an event (or each the line may mean) at another time: for the Calendar tab to make. */
+  | { result: "new_event"; title: string; at: EventAt }
+  | { result: "move_event"; events: CalendarEvent[]; at: EventAt }
   | { result: "nothing"; why: string };
+
+/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the person's own clock.
+ *  Mirrors `At` in src-tauri/src/assistant/events.rs. */
+export interface EventAt {
+  day: string | null;
+  start: string | null;
+  end: string | null;
+}
 
 /** A change that isn't written down yet. Only handed back. */
 export interface AssistantDraft {

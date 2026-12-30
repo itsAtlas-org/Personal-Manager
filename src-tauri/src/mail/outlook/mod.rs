@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Outlook, through Microsoft Graph: personal accounts (outlook.com, hotmail.com) and work or school ones
-//! (Microsoft 365) alike. It can only read (INVARIANTS.md I-47): the one thing it sends is a `GET`, to
-//! Graph, with a sign-in that Microsoft limits to reading mail.
+//! (Microsoft 365) alike. Everything here is a `GET` to Graph (INVARIANTS.md I-47), with a sign-in that
+//! Microsoft limits to reading mail until the person turns sending on.
 //!
 //! - Here: the sign-in, the questions PM asks, and what a refusal means.
 //! - [`parse`]: Graph's answers as mails. Pure.
 //! - [`sync`]: one account's pass.
+//! - [`send`]: sending one mail, for the person's own press and nothing else.
 //!
 //! **Ids.** PM asks for the ids that last ([`LASTING`]): a mail keeps its id when it is moved to another
 //! folder. A folder's own id always lasts.
@@ -17,6 +18,7 @@
 //! moment it waits, and where it asks for longer the pass ends and a later one goes on.
 
 pub mod parse;
+pub mod send;
 pub mod sync;
 
 use std::collections::{HashMap, HashSet};
@@ -27,7 +29,7 @@ use serde::Deserialize;
 
 use super::imap::MailError;
 use super::store::Role;
-use super::text::clean_line;
+use super::text::{clean_line, Answering};
 use crate::error::Error;
 use crate::microsoft::{self, GraphReply};
 use crate::secrets;
@@ -157,6 +159,8 @@ pub struct Listed {
     /// With the folders it is in: `Trips/Porto`.
     pub name: String,
     pub role: Role,
+    /// How many mails Outlook says are in it.
+    pub mails: usize,
 }
 
 /// Where PM stands in a folder's changes, as an address Graph gave.
@@ -254,7 +258,7 @@ impl<A: Ask> Client<A> {
                 &steps,
                 &[
                     ("$top", "100"),
-                    ("$select", "id,displayName,childFolderCount"),
+                    ("$select", "id,displayName,childFolderCount,totalItemCount"),
                 ],
             )?;
             for f in self.all::<RawFolder>(first, &[LASTING]).await? {
@@ -280,6 +284,7 @@ impl<A: Ask> Client<A> {
                     id: f.id,
                     name,
                     role,
+                    mails: usize::try_from(f.total_item_count.unwrap_or(0)).unwrap_or(0),
                 });
                 if out.len() > MOST_FOLDERS {
                     return Err(DIDNT_UNDERSTAND);
@@ -361,6 +366,12 @@ impl<A: Ask> Client<A> {
         Ok(mail)
     }
 
+    /// What an answer to a mail needs of it.
+    pub async fn answering(&self, id: &str) -> Answer<Answering> {
+        let mail = self.mail(id, "id,replyTo,internetMessageHeaders").await?;
+        Ok(mail.answering())
+    }
+
     /// One mail with its page, when it is opened.
     pub async fn page(&self, id: &str) -> Answer<RawMail> {
         self.mail(id, "id,body").await
@@ -416,6 +427,7 @@ struct RawFolder {
     kind: Option<String>,
     display_name: Option<String>,
     child_folder_count: Option<i64>,
+    total_item_count: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -454,18 +466,19 @@ mod tests {
     }
 
     /// PM reads an Outlook mailbox and does nothing else to it: two functions of `microsoft.rs` are named
-    /// here, both can only `GET`, and only from Graph.
+    /// here, both can only `GET`, and only from Graph. One other, in `send.rs`, sends a mail of the person's.
     #[test]
-    fn outlook_is_only_ever_asked() {
-        let mut calls = 0;
+    fn outlook_is_only_ever_asked_outside_sending() {
+        let (mut calls, mut sends) = (0, 0);
         for (name, source) in crate::mail::sources() {
             if !name.starts_with("outlook/") {
                 continue;
             }
             calls += source.matches("microsoft::authorized_read(").count();
             calls += source.matches("microsoft::read_with_token(").count();
+            sends += source.matches("authorized_send").count();
+            assert!(name == "outlook/send.rs" || !source.contains("authorized_send"));
             for other in [
-                "authorized_send",
                 "authorized_get",
                 "get_json_with_token",
                 "access_token",
@@ -479,7 +492,7 @@ mod tests {
                 assert!(!source.contains(other), "{name} names {other}");
             }
         }
-        assert_eq!(calls, 2);
+        assert_eq!((calls, sends), (2, 1));
         let microsoft = include_str!("../../microsoft.rs");
         let read = microsoft
             .split("pub async fn read_with_token(")
@@ -489,5 +502,13 @@ mod tests {
             .next()
             .unwrap();
         assert!(read.contains("only_graph(url)?;") && read.contains(".get(url)"));
+        // The one that sends has one address, and it isn't its caller's to choose.
+        let send = microsoft
+            .split("pub async fn authorized_send_mail(")
+            .nth(1)
+            .unwrap();
+        let (takes, does) = send.split_once('{').unwrap();
+        assert!(!takes.contains("url"));
+        assert!(does.split("\n}").next().unwrap().contains("/me/sendMail"));
     }
 }

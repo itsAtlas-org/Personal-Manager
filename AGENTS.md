@@ -92,7 +92,7 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
+    `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
@@ -168,12 +168,19 @@ release remain the open post-v1 work.
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
     of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
-    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
-    Both are read at the source by one schedule, `commands/read_at_source.rs`, about once an hour while the
-    assistant is on and before a plan is made. Another document to read again and again joins it there, named by
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
+    gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
+    `assistant/entry_filing.rs` files new entries in projects, as the Archivist does documents: `commands/entry_filing.rs`
+    asks the background model a few at a time, only when one is new, and they wait in Review
+    (`src/components/EntriesToFile.tsx`) unless the person lets that watch file by itself. It also knows which
+    project a name in the work log is, with no model.
+    Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
+    on and before a plan is made: it asks the source for its word for the text (a checksum or a time), and
+    fetches the text only when that changed. No model is asked. Another document to read again and again joins it there, named by
     `assistant/source.rs`'s key; don't write a second reader.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
-    `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
+    `decide` makes them on the person's yes, `record` makes what a connected app was allowed to
+    change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
     things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
@@ -187,7 +194,8 @@ release remain the open post-v1 work.
     What needs the web a chat looks up (I-17): `assistant/lookup.rs` (what passes between the two) and
     `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
     A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
-    `changes::propose` (I-46).
+    `changes::propose` (I-46). One about the calendar is read by `assistant/events.rs`, shown by
+    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22).
     Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
@@ -264,7 +272,9 @@ release remain the open post-v1 work.
     join the answer's sources after their own files, behind the same fences (`send_message` is its only
     caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
-    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
+    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
+    too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
+    computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
@@ -274,6 +284,9 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
+    `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
+    same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
+    `commands/event_people.rs` is the commands, and no model path reads either);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
     and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it
@@ -326,12 +339,13 @@ release remain the open post-v1 work.
     same question cores: it does not go through the dispatcher, so the grant check lives in two
     places (a frame's grants in `api/`, an app's scopes in `mcp/`) over one `Projection` and one core
     per call (`task_calls::list_core` and the like, which the frame handlers wrap), and `Authorised`
-    is never reused for an app. `mods/mcp/` changes nothing, is off per device (`data_dir/mods-mcp.json`),
+    is never reused for an app. `mods/mcp/` is off per device (`data_dir/mods-mcp.json`),
     and reached by an app through `PM --mcp` (`mcp_shim.rs`); the Settings section is offered in a
     release build on Linux only (`mcp::commands::OFFERED_OSES`, after its live test); another OS is
     added to that list only after its own live test. An app's question to the assistant is answered from
     that app's own reads and nothing else (`mcp/to_assistant.rs`, `assistant/for_app.rs`), and what it suggests
-    waits for a yes.
+    waits for a yes. With a tick of its own an app adds and changes tasks or milestones (`mcp/writes.rs`), through
+    `assistant/changes.rs`'s `record`, and never deletes one.
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a
@@ -347,7 +361,7 @@ release remain the open post-v1 work.
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
     the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places` and `voice.words` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -457,20 +471,27 @@ release remain the open post-v1 work.
   Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
   passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
   **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
-  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
-  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
-  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  and the words, one at a time for the app (I-48). `src/kit/dictation/` puts one microphone button on
+  whichever text box has the cursor and writes the words in as typing does: `components/DictationHost.tsx`
+  mounts it in every window of PM's (`src/lib/dictation/`), and `ModDictation` in a page of a mod that may ask for
+  `voice.words` (first party only; `mods/api/voice_calls.rs`, and `components/mods/frameVoice.ts`, which starts
+  nothing without the person's own press). A mod gets the words, never the sound. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
   confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
   `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
   development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
   **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
-  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
-  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
-  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
-  one more `By` and one more `Listener`.
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams over one
+  WebSocket on PM's own HTTP client (`speech/line.rs`), with the user's own key, to OpenAI (`openai_speech.rs`) or
+  ElevenLabs (`elevenlabs_speech.rs`). Both go through `llm_gateway::speech_call`, which asks the daily limit, and
+  book a `speech` usage row. A further service is one more `By` and, for live words, one more `Protocol`: what
+  its messages look like, and nothing about when they are sent. ElevenLabs answers no chat, so its key is kept
+  from Settings → Voice (`commands/voice.rs`) and `CloudProvider::ElevenLabs` is in no list of models.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
-  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
+  so the others in an online call, goes in with the microphone's sound (`system_sound.rs`, with the way each
+  system gives it in `system_sound/`: the sound server's monitor on Linux, loopback on Windows, a Core Audio tap
+  on a Mac from 14.2 on). The tab
   (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
   (`voice.meetings`).
 

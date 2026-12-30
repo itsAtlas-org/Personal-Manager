@@ -7,6 +7,7 @@
 // its address behind other words is listed under them with where it really goes.
 
 import { useState, type ReactNode } from "react";
+import { openContextMenu } from "../../lib/contextMenu";
 import { formatBytes, formatWhen } from "../../lib/format";
 import {
   labelsToShow,
@@ -16,10 +17,18 @@ import {
   subjectWords,
   textPieces,
 } from "../../lib/mail";
-import { starWord } from "../../lib/mailFolders";
+import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
-import type { MailAccount, MailParty, OpenedMail } from "../../lib/types";
-import { Button, Callout } from "../ui";
+import type { MailAccount, MailDraftKind, MailParty, OpenedMail } from "../../lib/types";
+import { Button, Callout, IconButton } from "../ui";
+import {
+  FormattedIcon,
+  ForwardIcon,
+  ReplyAllIcon,
+  ReplyIcon,
+  UnreadIcon,
+  WordsIcon,
+} from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
 import { MailPage } from "./MailPage";
 import { useMailPage } from "./useMailPage";
@@ -27,8 +36,11 @@ import { useMailPage } from "./useMailPage";
 const LINK =
   "[overflow-wrap:anywhere] text-accent-text underline underline-offset-2 hover:brightness-110";
 
-const Chip = ({ children }: { children: ReactNode }) => (
-  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3">
+const Chip = ({ title, children }: { title?: string; children: ReactNode }) => (
+  <span
+    title={title}
+    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3"
+  >
     {children}
   </span>
 );
@@ -40,14 +52,25 @@ const People = ({ label, list }: { label: string; list: readonly MailParty[] }) 
     </p>
   );
 
-/** What to do with the mail's pictures from the web. Fetching them can tell the sender it was opened. */
-function WebPictures({ page, from }: { page: ReturnType<typeof useMailPage>; from: string }) {
-  const [problem, setProblem] = useState<string | null>(null);
+/** A folder or label by the end of its name, the whole of it when pointed at. */
+const FolderChip = ({ name }: { name: string }) => {
+  const end = folderEnd(name);
+  return <Chip title={end === name ? undefined : name}>{end}</Chip>;
+};
+
+/** What to do with the mail's pictures from the web. Fetching them can tell the sender it was opened.
+ *  Nothing once they always show: the way back is in the mail's ⋯ menu. */
+function WebPictures({
+  page,
+  from,
+  onAlways,
+}: {
+  page: ReturnType<typeof useMailPage>;
+  from: string;
+  onAlways: () => void;
+}) {
   const may = page.look?.web_pictures;
-  const always = (on: boolean) => {
-    setProblem(null);
-    page.setAlways(on).catch((e) => setProblem(String(e)));
-  };
+  if (may === "always") return null;
   return (
     <div
       className="flex flex-wrap items-center gap-1.5 text-xs text-ink3"
@@ -64,25 +87,18 @@ function WebPictures({ page, from }: { page: ReturnType<typeof useMailPage>; fro
             </Button>
           )}
           {page.fetching && "Getting the pictures\u2026"}
-          {may === "always" ? (
-            <Button size="xs" variant="tertiary" onClick={() => always(false)}>
-              Ask before showing pictures from {from}
-            </Button>
-          ) : (
-            <Button
-              size="xs"
-              variant="tertiary"
-              onClick={() => {
-                if (!page.pressed) void page.showPictures();
-                always(true);
-              }}
-            >
-              Always show pictures from {from}
-            </Button>
-          )}
+          <Button
+            size="xs"
+            variant="tertiary"
+            onClick={() => {
+              if (!page.pressed) void page.showPictures();
+              onAlways();
+            }}
+          >
+            Always show pictures from {from}
+          </Button>
         </>
       )}
-      {problem}
     </div>
   );
 }
@@ -92,7 +108,11 @@ interface Props {
   /** The account it came to, and that account's colour. */
   account: MailAccount | undefined;
   color: string;
-  /** The buttons that file it. */
+  /** Answer it or hand it on. Left out for a mail that isn't finished itself. */
+  onWrite?: (kind: MailDraftKind) => void;
+  /** It has more people on it than the person and its sender. */
+  others: boolean;
+  /** The buttons that file it, on the row of what it is. */
   actions?: ReactNode;
   /** Show the words alone, and change that. */
   wordsOnly: boolean;
@@ -106,6 +126,8 @@ export function MailReader({
   opened,
   account,
   color,
+  onWrite,
+  others,
   actions,
   wordsOnly,
   onWordsOnly,
@@ -117,36 +139,84 @@ export function MailReader({
   const there = account ? MAIL_PROVIDER[account.provider] : "your mailbox";
   const page = useMailPage(row.id, !wordsOnly);
   const { look } = page;
+  const [problem, setProblem] = useState<string | null>(null);
+  const always = (on: boolean) => {
+    setProblem(null);
+    page.setAlways(on).catch((e) => setProblem(String(e)));
+  };
   return (
     <article className="flex flex-col gap-5 p-6" data-help="mail-open">
       <header className="flex flex-col gap-3">
         <h2 className="pm-person-name break-words font-head text-xl font-semibold text-ink">
           {subjectWords(row.subject)}
         </h2>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Chip>
-            <AccountDot color={color} />
-            <span className="min-w-0 truncate">{account?.address}</span>
-          </Chip>
-          <Chip>{row.folder}</Chip>
-          {labelsToShow(row, true, null).map((label) => (
-            <Chip key={label}>{label}</Chip>
-          ))}
-          {row.flagged && <Chip>{starWord(account?.provider)}</Chip>}
-          {row.answered && <Chip>Replied</Chip>}
-          {/* Not for a mail that was read at the server: PM can't make that unread. */}
-          {!row.read_there && (
-            <Button size="xs" variant="tertiary" onClick={onUnread}>
-              Mark unread
-            </Button>
-          )}
-          {(look || wordsOnly) && (
-            <Button size="xs" variant="tertiary" onClick={() => onWordsOnly(!wordsOnly)}>
-              {wordsOnly ? "Show formatting" : "Words only"}
-            </Button>
-          )}
+        {/* One row where there is room for it: the address gives way first, then the buttons go under. */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-1.5">
+            <span className="flex min-w-0 max-w-full items-center gap-1.5">
+              <Chip title={account?.address}>
+                <AccountDot color={color} />
+                <span className="min-w-0 truncate">{account?.address}</span>
+              </Chip>
+              <span className="flex max-w-[70%] shrink-0">
+                <FolderChip name={row.folder} />
+              </span>
+            </span>
+            {labelsToShow(row, true, null).map((label) => (
+              <FolderChip key={label} name={label} />
+            ))}
+            {row.flagged && <Chip>{starWord(account?.provider)}</Chip>}
+            {row.answered && <Chip>Replied</Chip>}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {onWrite && (
+              <span className="flex items-center" data-help="mail-write">
+                <IconButton label="Reply" onClick={() => onWrite("reply")}>
+                  <ReplyIcon />
+                </IconButton>
+                {others && (
+                  <IconButton label="Reply to all" onClick={() => onWrite("reply_all")}>
+                    <ReplyAllIcon />
+                  </IconButton>
+                )}
+                <IconButton label="Forward" onClick={() => onWrite("forward")}>
+                  <ForwardIcon />
+                </IconButton>
+              </span>
+            )}
+            {actions}
+            {/* Not for a mail that was read at the server: PM can't make that unread. */}
+            {!row.read_there && (
+              <IconButton label="Mark unread" onClick={onUnread}>
+                <UnreadIcon />
+              </IconButton>
+            )}
+            {(look || wordsOnly) && (
+              <IconButton
+                label={wordsOnly ? "Show formatting" : "Words only"}
+                onClick={() => onWordsOnly(!wordsOnly)}
+              >
+                {wordsOnly ? <FormattedIcon /> : <WordsIcon />}
+              </IconButton>
+            )}
+            {look && look.on_the_web.length > 0 && look.web_pictures === "always" && (
+              <IconButton
+                label="More for this mail"
+                aria-haspopup="menu"
+                onClick={(e) =>
+                  openContextMenu(e, "More for this mail", [
+                    {
+                      label: `Ask before showing pictures from ${partyName(row.from)}`,
+                      onSelect: () => always(false),
+                    },
+                  ])
+                }
+              >
+                ⋯
+              </IconButton>
+            )}
+          </div>
         </div>
-        {actions}
       </header>
       <div className="flex gap-3">
         <span
@@ -171,7 +241,10 @@ export function MailReader({
           <People label="Cc" list={mail.cc} />
         </div>
       </div>
-      {look && look.on_the_web.length > 0 && <WebPictures page={page} from={partyName(row.from)} />}
+      {look && look.on_the_web.length > 0 && (
+        <WebPictures page={page} from={partyName(row.from)} onAlways={() => always(true)} />
+      )}
+      {problem !== null && <Callout as="p">{problem}</Callout>}
       {look ? (
         <MailPage nodes={look.nodes} sheet={look.sheet} pictures={page.pictures} />
       ) : no_text !== null ? (

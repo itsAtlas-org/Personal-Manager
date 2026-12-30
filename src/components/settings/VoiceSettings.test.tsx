@@ -19,6 +19,10 @@ const ipc = vi.hoisted(() => ({
   setVoiceBy: vi.fn(),
   setVoiceCloudModel: vi.fn(),
   voiceCloudModels: vi.fn(),
+  voiceKey: vi.fn(),
+  saveVoiceKey: vi.fn(),
+  clearVoiceKey: vi.fn(),
+  setDailyLimit: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -26,7 +30,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
-import type { VoiceJob, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
+import type { VoiceJob, VoiceKeyState, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
 import { figures, VoiceSettings } from "./VoiceSettings";
 
 const MB = 1024 * 1024;
@@ -89,6 +93,21 @@ const trial: VoiceTrial = {
   rewrites: 0,
 };
 
+const noKey: VoiceKeyState = {
+  key: "absent",
+  limit: {
+    limit_usd: null,
+    spent_today_usd: 0,
+    unpriced_today: 0,
+    reached: false,
+    unreadable: false,
+    resumes_at: "2020-03-05T00:00:00Z",
+    free_key: false,
+    suggested_usd: 5,
+  },
+};
+const aKey: VoiceKeyState = { ...noKey, key: "present" };
+
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const press = (name: string) => act(async () => void fireEvent.click(button(name)));
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -102,6 +121,7 @@ const open = async (status: VoiceStatus) => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();
+  ipc.voiceKey.mockResolvedValue(noKey);
 });
 afterEach(() => {
   cleanup();
@@ -280,6 +300,45 @@ describe("Settings → Voice", () => {
     await press("Send it there");
     expect(screen.getByRole("alert").textContent).toBe("PM has no key for OpenRouter.");
     expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+  });
+
+  it("asks for ElevenLabs' key first, and then the same question as for the others", async () => {
+    await open(nothing);
+    const field = () => screen.queryByLabelText<HTMLInputElement>("ElevenLabs API key");
+    expect(field()).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
+    expect(document.activeElement).toBe(field());
+    expect([screen.queryByRole("dialog"), ipc.setVoiceBy.mock.calls.length]).toEqual([null, 0]);
+
+    // A key that was refused stays in the field.
+    ipc.saveVoiceKey.mockRejectedValueOnce("Not saved. ElevenLabs doesn't accept your key.");
+    fireEvent.change(field()!, { target: { value: " sk_made-up " } });
+    await press("Save key");
+    expect(ipc.saveVoiceKey).toHaveBeenCalledWith("sk_made-up");
+    expect(screen.getByRole("alert").textContent).toContain("Not saved.");
+    expect(field()!.value).toBe(" sk_made-up ");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    ipc.saveVoiceKey.mockResolvedValue(undefined);
+    ipc.voiceKey.mockResolvedValue(aKey);
+    await press("Save key");
+    expect(field()!.value).toBe("");
+    expect(words()).toContain("may train its models on them, unless you turn that off");
+    ipc.setVoiceBy.mockResolvedValue({ ...nothing, by: "elevenlabs" });
+    await press("Send it there");
+    expect(ipc.setVoiceBy).toHaveBeenCalledWith("elevenlabs");
+    expect(screen.getByLabelText<HTMLInputElement>(/^ElevenLabs\s*Your/).checked).toBe(true);
+  });
+
+  it("is back on this computer when ElevenLabs' key goes", async () => {
+    ipc.voiceKey.mockResolvedValue(aKey);
+    await open({ ...nothing, by: "elevenlabs" });
+    expect(screen.getByTestId("daily-limit-elevenlabs")).toBeTruthy();
+    ipc.clearVoiceKey.mockResolvedValue(nothing);
+    ipc.voiceKey.mockResolvedValue(noKey);
+    await press("Remove ElevenLabs key");
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(screen.queryByLabelText("ElevenLabs API key")).toBeNull();
   });
 
   it("lists OpenRouter's models once it is chosen, and tries again after a failure", async () => {

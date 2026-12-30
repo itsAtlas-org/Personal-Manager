@@ -13,10 +13,8 @@ use serde::Deserialize;
 
 use crate::mail::imap::TEXT_LIMIT;
 use crate::mail::shape::{file, sent_name, MailFile, TextPart, MAX_FILES};
-use crate::mail::text::{self, clean_line, Head, Party, Text};
-
-/// The most addresses PM keeps of one To or Cc line.
-const MAX_PEOPLE: usize = 100;
+use crate::mail::text::MAX_PEOPLE;
+use crate::mail::text::{self, clean_line, Answering, Head, Party, Text};
 
 /// A mail, or as much of one as Graph gave. Graph writes `null` for what a mail doesn't have.
 #[derive(Default, Deserialize)]
@@ -28,6 +26,7 @@ pub struct RawMail {
     from: Option<Recipient>,
     to_recipients: Option<Vec<Recipient>>,
     cc_recipients: Option<Vec<Recipient>>,
+    reply_to: Option<Vec<Recipient>>,
     received_date_time: Option<String>,
     is_read: Option<bool>,
     is_draft: Option<bool>,
@@ -148,19 +147,38 @@ impl RawMail {
 
     /// The mailing list it came through. Only a whole mail says.
     pub fn list(&self) -> Option<String> {
-        let line = self
+        text::head(self.line("List-ID").as_bytes()).list
+    }
+
+    /// What an answer to it needs. Only a mail asked for that says.
+    pub fn answering(&self) -> Answering {
+        let lines = ["References", "In-Reply-To"].map(|name| self.line(name));
+        Answering {
+            reply_to: people(&self.reply_to),
+            ..text::answering(lines.concat().as_bytes())
+        }
+    }
+
+    /// A header as a line, or nothing.
+    fn line(&self, name: &str) -> String {
+        let value = self
             .internet_message_headers
             .iter()
             .flatten()
             .find(|h| {
                 h.name
                     .as_deref()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("List-ID"))
-            })?
-            .value
-            .as_deref()?;
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+            .and_then(|h| h.value.as_deref());
         // One line, whatever is in it: a value can't begin a header of its own.
-        text::head(format!("List-ID: {}\r\n\r\n", clean_line(line)).as_bytes()).list
+        value.map_or(String::new(), |v| {
+            let v: String = v
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            format!("{name}: {v}\r\n")
+        })
     }
 
     pub(super) fn has_files(&self) -> bool {

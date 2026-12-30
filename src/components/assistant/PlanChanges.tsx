@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the day's plan would change (#1444), shown with the plan: the same Yes, Edit, No and Undo as under the
-// Focus box (AssistantAsk), one for each. All of it also waits in the Assistant tab (AssistantWaiting), so
+// Focus box (AssistantAsk), one for each. All of it also waits in the Assistant page in Settings (AssistantWaiting), so
 // nothing is lost when the plan isn't in sight. Seen in the small briefing window as well.
 
 import { useEffect, useState } from "react";
@@ -17,7 +17,7 @@ export function usePlanChanges(shown: boolean) {
   useEffect(() => {
     if (!shown) return setWaits([]);
     let gone = false;
-    // The plan is good without them, so a read that fails says nothing here: the Assistant tab does.
+    // The plan is good without them, so a read that fails says nothing here: the Assistant page in Settings does.
     const read = () =>
       assistantWaiting().then(
         (all) => gone || setWaits(all.filter((e) => e.origin.from === "report")),

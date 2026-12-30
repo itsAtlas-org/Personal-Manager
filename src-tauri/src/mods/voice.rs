@@ -6,7 +6,8 @@
 //! Without either PM never opens it.
 //!
 //! **The switch is all such a mod is.** The microphone, the engine and the words are PM's own, and none of
-//! them reaches the mod: it declares nothing it could be given, and its page is never even loaded.
+//! them reaches the mod: it declares nothing it could be given, and its page is never even loaded. A mod that
+//! has text boxes of its own asks PM for words another way (`api::voice_calls`), while this switch is on.
 
 use rusqlite::{params, Connection};
 use tauri::{AppHandle, Emitter, Manager};
@@ -73,10 +74,14 @@ pub fn require_either(state: &AppState) -> Result<()> {
     require_on(state, Switch::Meetings).or_else(|_| require_on(state, Switch::TextBoxes))
 }
 
-/// Tell every window, and close the microphone if its switch went off while it was open. What was recorded
+/// Tell every window and every mod that may have words, and close the microphone if its switch went off while it was open. What was recorded
 /// of a meeting until then is still written down.
 pub fn announce_changed(app: &AppHandle) {
     let _ = app.emit(VOICE_CHANGED, ());
+    let frames = app.clone();
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        super::api::voice_changed(&frames);
+    }));
     let (dictating, recording) = (
         app.state::<Dictation>().is_on(),
         app.state::<Recorder>().is_on(),

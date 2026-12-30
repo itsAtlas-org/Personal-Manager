@@ -8,7 +8,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { assistantBundle } from "../../lib/ipc";
 import type { AssistantMode, AssistantPart, AssistantSection } from "../../lib/types";
-import { Button, Callout, Card, SegmentedControl, Select, Skeleton, cn } from "../ui";
+import { Button, Callout, SectionLabel, SegmentedControl, Select, Skeleton, cn } from "../ui";
 import { SOURCES, SourceIcon, TEXT_ICON } from "./sources";
 
 /** The models a person can have, by how much they can read at once. */
@@ -83,11 +83,16 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
 
   const part = read?.[project] ?? read?.[0];
   return (
-    <section aria-labelledby="assistant-reads" aria-busy={busy} data-help="assistant-reads">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 id="assistant-reads" className="pm-h2 mr-auto">
-          What the assistant reads
-        </h2>
+    <section
+      id="sec-assistant-reads"
+      className="@container"
+      data-settings-section
+      aria-labelledby="assistant-reads"
+      aria-busy={busy}
+      data-help="assistant-reads"
+    >
+      <SectionLabel id="assistant-reads">What the assistant reads</SectionLabel>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <SegmentedControl
           ariaLabel="How much it reads"
           options={MODES}
@@ -165,7 +170,7 @@ function Reading({
   const shown =
     open === TEXT ? null : (rows.find((s) => s.kind === open) ?? rows.find((s) => s.lines.length));
   return (
-    <Card className="mt-3 grid @[40rem]:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="mt-3 grid rounded-[var(--radius-sm)] border border-rule @[40rem]:grid-cols-[15rem_minmax(0,1fr)]">
       <ul className="grid content-start gap-x-2 gap-y-0.5 border-b border-rule p-2 @[26rem]:grid-cols-2 @[40rem]:grid-cols-1 @[40rem]:border-b-0 @[40rem]:border-r">
         {rows.map((s) => (
           <Row
@@ -182,7 +187,7 @@ function Reading({
       <div className="min-w-0 p-4">
         {shown ? <Lines section={shown} /> : <ExactText part={part}>{children}</ExactText>}
       </div>
-    </Card>
+    </div>
   );
 }
 

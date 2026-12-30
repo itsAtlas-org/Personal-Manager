@@ -38,6 +38,8 @@ import type {
   AccessAsk,
   Calendar,
   CalendarEvent,
+  EventModMark,
+  EventPerson,
   Flag,
   OwedKnownGuest,
   OwedMeeting,
@@ -56,6 +58,7 @@ import { responseLabel, type Reply } from "../../../lib/calendarEdit/guests";
 import { linkTarget, parseDescription } from "../../../lib/calendarEdit/descriptionHtml";
 import { eventFlags, eventGuests, getPerson, openUrl, owedMeetings } from "../../../lib/ipc";
 import { dismissLinkFailure } from "../../../lib/linkFailure";
+import { titleParts } from "../../../lib/eventPeople";
 import { eventIsPast, isOwedEvent } from "../../../lib/meetings";
 import { useRestoreFocus } from "../../../lib/useRestoreFocus";
 import { useDepth } from "../../../theme";
@@ -66,6 +69,8 @@ import { Markdown } from "../../../lib/markdown";
 import { RsvpControl } from "../edit/RsvpControl";
 import { ServiceContext, serviceOf } from "../edit/service";
 import { EventProject } from "./EventProject";
+import { NamedTitle } from "./NamedTitle";
+import { PeopleOnEvent } from "./PeopleOnEvent";
 import { Field } from "./PopoverField";
 import { RichDescription } from "./RichDescription";
 import { stopLinkAuxClick, useMailLink } from "./useMailLink";
@@ -87,6 +92,11 @@ interface Props {
   /** Open a person's record (spec 3.1). Given, a guest PM knows from People is a link to their
    *  record; without it (Focus › Upcoming) every guest is plain text and PM never looks them up. */
   onOpenPerson?: (uid: string) => void;
+  /** The mod that has this event in its list, and the way to its tab when one can be opened. */
+  mark?: EventModMark;
+  onOpenMod?: () => void;
+  /** The mods it can be added to. */
+  addTo?: readonly { name: string; onAdd: () => void }[];
   /** What PM may do to the event (#884). Passed only by CalendarView; without it the popover is
    *  read-only, as FocusUpcoming shows it. */
   editing?: PopoverEditing;
@@ -244,6 +254,9 @@ export function CalendarEventPopover({
   onClose,
   onOpenProject,
   onOpenPerson,
+  mark,
+  onOpenMod,
+  addTo,
   editing,
   onLogMeeting,
   closeRef,
@@ -387,6 +400,14 @@ export function CalendarEventPopover({
     };
   }, [event.id, event.recurring, event.series_id, describeSeries]);
 
+  // Who is on it in PM, for their names in the title: this event's alone, as the project's is.
+  const [onIt, setOnIt] = useState<{ id: string; people: EventPerson[] } | null>(null);
+  const onPeople = useCallback(
+    (people: EventPerson[]) => setOnIt({ id: event.id, people }),
+    [event.id],
+  );
+  const inPm = onIt?.id === event.id ? onIt.people : [];
+
   // The project there is to open (the linked one, else a milestone's), as the Project line reports
   // it, kept with the event it's of.
   const [linked, setLinked] = useState<{ id: string; project: string | null } | null>(null);
@@ -523,6 +544,8 @@ export function CalendarEventPopover({
       ? onLogMeeting
       : null;
   const hasActions = !!(
+    onOpenMod ||
+    addTo?.length ||
     event.html_link ||
     openInProject ||
     logMeeting ||
@@ -554,7 +577,9 @@ export function CalendarEventPopover({
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2.5">
         <div className="min-w-0">
-          <h2 className="break-words font-head text-sm font-semibold text-ink">{title}</h2>
+          <h2 className="break-words font-head text-sm font-semibold text-ink">
+            <NamedTitle parts={titleParts(title, inPm)} onOpenPerson={onOpenPerson} />
+          </h2>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink3">
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
@@ -589,6 +614,10 @@ export function CalendarEventPopover({
               {own.name}
             </span>
           </Field>
+        )}
+        {mark && (
+          // The mod's own words, and no more than the views draw.
+          <Field label={mark.label}>{mark.today ?? mark.title}</Field>
         )}
         {event.location && <Field label="Where">{event.location}</Field>}
 
@@ -679,6 +708,14 @@ export function CalendarEventPopover({
             </p>
           </Field>
         )}
+
+        <PeopleOnEvent
+          key={`people-${event.id}`}
+          eventId={event.id}
+          past={eventIsPast(event, new Date())}
+          onOpenPerson={onOpenPerson}
+          onPeople={onPeople}
+        />
 
         <EventProject
           key={event.id}
@@ -775,6 +812,16 @@ export function CalendarEventPopover({
               Open in Project
             </Button>
           )}
+          {onOpenMod && mark && (
+            <Button variant="tertiary" size="sm" onClick={onOpenMod}>
+              Open in {mark.tab}
+            </Button>
+          )}
+          {addTo?.map(({ name, onAdd }) => (
+            <Button key={name} variant="tertiary" size="sm" onClick={onAdd}>
+              Add to {name}
+            </Button>
+          ))}
           {logMeeting && (
             <Button
               variant="secondary"
