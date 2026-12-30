@@ -12,11 +12,11 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Webview, Window};
 
+use crate::daily_limit::{self, LimitView};
 use crate::error::{Error, Result};
-use crate::llm_gateway::{self, CloudProvider};
+use crate::llm_gateway::{self, CloudProvider, KeyPresence};
 use crate::mods;
 use crate::mods::voice::{self, Switch};
-use crate::openai_speech::FILES_MODEL;
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
 use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
@@ -25,6 +25,7 @@ use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Recorder};
 use crate::speech::{Speech, Status, Trouble};
 use crate::AppState;
+use crate::{elevenlabs_speech, openai_speech, secrets};
 
 /// Do `what` off the async runtime, and say how things stand after it.
 async fn then_status(
@@ -166,6 +167,74 @@ pub async fn set_voice_cloud_model(app: AppHandle, model: String) -> Result<Stat
     then_status(app, move |speech| speech.choose_cloud_model(&model)).await
 }
 
+/// What Settings shows of a key that only speech uses: whether there is one, never the key itself (AGENTS
+/// rule 5), and the daily limit for its company.
+#[derive(Serialize)]
+pub struct VoiceKey {
+    key: KeyPresence,
+    limit: LimitView,
+}
+
+/// ElevenLabs' key. The other companies answer chats too, so theirs are under AI & Models.
+#[tauri::command]
+pub async fn voice_key(app: AppHandle) -> Result<VoiceKey> {
+    crate::blocking::spawn_blocking_result("voice", move || {
+        // The keychain before the database guard. One that can't be read never fails the command.
+        let key = match secrets::get_elevenlabs_key() {
+            Ok(Some(_)) => KeyPresence::Present,
+            Ok(None) => KeyPresence::Absent,
+            Err(_) => KeyPresence::Unreadable,
+        };
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let limit = daily_limit::view_now(&conn, CloudProvider::ElevenLabs, false);
+        Ok(VoiceKey { key, limit })
+    })
+    .await
+}
+
+/// Keep ElevenLabs' key, once ElevenLabs has said that it may turn speech into words. No sound is sent for
+/// that and nothing is charged.
+#[tauri::command]
+pub async fn save_voice_key(key: String) -> Result<()> {
+    let key = Secret::from(key.trim().to_owned());
+    let tried = key.clone();
+    crate::blocking::spawn_blocking_result("voice", move || {
+        let held = |k: &str| {
+            llm_gateway::is_a_stored_key_of_another_provider(CloudProvider::ElevenLabs, k)
+        };
+        // Before anything is sent: another company's key must not go to this one.
+        if !elevenlabs_speech::well_formed(tried.expose()) || held(tried.expose()) {
+            return Err(Error::Other(
+                "Not saved. That doesn't look like an ElevenLabs key. Copy it again from \
+                 elevenlabs.io, under API keys."
+                    .into(),
+            ));
+        }
+        Ok(())
+    })
+    .await?;
+    elevenlabs_speech::check(key.expose())
+        .await
+        .map_err(|e| Error::Other(format!("Not saved. {e}")))?;
+    crate::blocking::spawn_blocking_result("voice", move || {
+        secrets::set_elevenlabs_key(key.expose())
+    })
+    .await
+}
+
+/// Forget ElevenLabs' key. Whoever had chosen it is back on this computer's own model: without a key nothing
+/// would be written down at all.
+#[tauri::command]
+pub async fn clear_voice_key(app: AppHandle) -> Result<Status> {
+    crate::blocking::spawn_blocking_result("voice", secrets::clear_elevenlabs_key).await?;
+    then_status(app, |speech| match speech.by() {
+        By::ElevenLabs => speech.choose_by(By::Here),
+        _ => Ok(()),
+    })
+    .await
+}
+
 /// Puts what speech cost in the log of the vault that is open now, and in no other.
 fn book(app: &AppHandle) -> Book {
     let app = app.clone();
@@ -196,9 +265,9 @@ fn ears(app: &AppHandle) -> Result<Listen> {
     let key = llm_gateway::speech_key(app, company)?;
     let book = book(app);
     let language = speech.cloud_language();
-    if by == By::OpenAi {
+    if let Some(protocol) = by.live() {
         return Ok(Box::new(move || {
-            Ok(Box::new(Live::open(&key, language.as_deref(), book)?) as Ears)
+            Ok(Box::new(Live::open(protocol, &key, language.as_deref(), book)?) as Ears)
         }));
     }
     let way = way(app, company, key)?;
@@ -211,7 +280,8 @@ fn ears(app: &AppHandle) -> Result<Listen> {
 fn way(app: &AppHandle, company: CloudProvider, key: Secret) -> Result<Way> {
     let speech = app.state::<Speech>().inner().clone();
     let model = match company {
-        CloudProvider::OpenAi => FILES_MODEL.to_owned(),
+        CloudProvider::OpenAi => openai_speech::FILES_MODEL.to_owned(),
+        CloudProvider::ElevenLabs => elevenlabs_speech::FILES_MODEL.to_owned(),
         _ => speech.cloud_model().ok_or_else(|| {
             Error::Other(
                 "Choose one of OpenRouter's speech models in Settings, under Voice.".into(),
@@ -308,7 +378,7 @@ fn listen(
     Ok(Begun {
         id,
         company: by.company().map(CloudProvider::display_name),
-        live: again.is_none() && by != By::OpenRouter,
+        live: again.is_none() && (by == By::Here || by.live().is_some()),
     })
 }
 

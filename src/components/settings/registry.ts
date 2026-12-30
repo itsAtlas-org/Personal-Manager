@@ -372,8 +372,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-voice-by",
             label: "Who writes down what you say",
-            hint: "This computer, OpenRouter or OpenAI",
-            keywords: "cloud private local openrouter openai key language",
+            hint: "This computer, OpenRouter, OpenAI or ElevenLabs",
+            keywords: "cloud private local openrouter openai elevenlabs scribe key language",
           },
           {
             id: "sec-voice-model",

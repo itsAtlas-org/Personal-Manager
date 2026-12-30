@@ -608,7 +608,8 @@ Speech goes the same way (`openrouter::transcribe`): the same two pins on every 
 models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
 can't be read, or names none, offers none.
 
-A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key) follows THAT provider's
+A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key, and an
+ElevenLabs key, which only turns speech into words: I-48) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
 provider and off by default; the warning is shown wherever the provider is chosen; a role's list of
 models (which can mix OpenRouter, a provider's own key and this computer, in the person's order) takes
@@ -2207,7 +2208,8 @@ yes) changes this entry on purpose, in the same pull request.
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `speech/line.rs`,
+`openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in

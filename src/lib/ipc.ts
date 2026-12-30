@@ -121,6 +121,7 @@ import type {
   DevTableCount,
   DevTablePage,
   CloudProviderId,
+  PaidProviderId,
   DirectProvidersState,
   KeyCheckResult,
   LimitView,
@@ -307,6 +308,7 @@ import type {
   WebChoice,
   VoiceBy,
   VoiceCloudModel,
+  VoiceKeyState,
   VoiceStatus,
   WebSearchState,
   WatchedEntry,
@@ -556,7 +558,7 @@ export const setDirectDataSharing = (provider: CloudProviderId, shares: boolean)
 
 /** Set a provider's daily spend limit in dollars (OpenRouter included), or clear it with null. Off is
  *  null, never 0: an amount that isn't above zero is refused. The write lifts a pause at once. */
-export const setDailyLimit = (provider: CloudProviderId, usd: number | null) =>
+export const setDailyLimit = (provider: PaidProviderId, usd: number | null) =>
   invoke<void>("set_daily_limit", { provider, usd });
 
 /** OpenRouter's daily limit as its key block shows it. The three direct providers' ride in
@@ -2871,6 +2873,13 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
+/** Whether PM has ElevenLabs' key, and the daily limit for it. */
+export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
+/** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
+export const saveVoiceKey = (key: string) => invoke<void>("save_voice_key", { key });
+/** Forgets it. Whoever had chosen ElevenLabs is back on this computer. */
+export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
 
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----

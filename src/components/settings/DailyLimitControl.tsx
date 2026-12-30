@@ -16,11 +16,11 @@ import {
   pausedLine,
 } from "../../lib/dailyLimit";
 import { setDailyLimit } from "../../lib/ipc";
-import type { CloudProviderId, LimitView } from "../../lib/types";
+import type { LimitView, PaidProviderId } from "../../lib/types";
 import { Callout, Field, Input, SectionInfo, SettingRow, Toggle, VisuallyHidden } from "../ui";
 
 interface Props {
-  provider: CloudProviderId;
+  provider: PaidProviderId;
   /** As the person names it: "Anthropic", "Google Gemini", "OpenRouter". */
   name: string;
   limit: LimitView;

@@ -2,6 +2,10 @@
 
 Voice's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.1.2
+
+- Help names ElevenLabs too, as a company that can write down what you say.
+
 ## 1.1.1
 
 - Help says that the Pinboard has the microphone too.

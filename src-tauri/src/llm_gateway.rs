@@ -628,6 +628,14 @@ fn key_for(provider: CloudProvider, role: Role) -> Result<Option<Secret>> {
 /// missing. No role and no route: nothing else answers when this one can't.
 pub(crate) fn speech_key(app: &AppHandle, provider: CloudProvider) -> Result<Secret> {
     let name = provider.display_name();
+    if provider == CloudProvider::ElevenLabs {
+        // It does nothing else, so choosing it under Voice is all the turning on there is.
+        return secrets::get_elevenlabs_key()?.ok_or_else(|| {
+            Error::Other(format!(
+                "PM has no key for {name}. Add it in Settings, under Voice."
+            ))
+        });
+    }
     let on = !provider.is_direct()
         || crate::direct_providers::opted_in(&*app.state::<AppState>().conn()?, provider)?;
     if !on {
@@ -661,6 +669,10 @@ pub(crate) fn is_a_stored_key_of_another_provider(own: CloudProvider, candidate:
     let direct = crate::direct_providers::PROVIDERS
         .iter()
         .map(|d| (d.provider, (d.get_key)().ok().flatten()))
+        .chain([(
+            CloudProvider::ElevenLabs,
+            secrets::get_elevenlabs_key().ok().flatten(),
+        )])
         .collect::<Vec<_>>();
     let stored = keys_of_others(own, &openrouter, &direct);
     let stored: Vec<&str> = stored.iter().map(|k| k.expose()).collect();
@@ -1124,6 +1136,10 @@ pub enum CloudProvider {
     Anthropic,
     Gemini,
     OpenAi,
+    /// Speech to words and nothing else (`elevenlabs_speech.rs`): no role, list or stored setting can name
+    /// it, so it is never read back as one either.
+    #[serde(skip_deserializing)]
+    ElevenLabs,
 }
 
 impl CloudProvider {
@@ -1136,6 +1152,7 @@ impl CloudProvider {
             CloudProvider::Anthropic => "anthropic",
             CloudProvider::Gemini => "gemini",
             CloudProvider::OpenAi => "openai",
+            CloudProvider::ElevenLabs => "elevenlabs",
         }
     }
 
@@ -1165,6 +1182,7 @@ impl CloudProvider {
             CloudProvider::Anthropic => "Anthropic",
             CloudProvider::Gemini => "Google Gemini",
             CloudProvider::OpenAi => "OpenAI",
+            CloudProvider::ElevenLabs => "ElevenLabs",
         }
     }
 }
@@ -2546,9 +2564,20 @@ async fn cloud_complete_via(
             CloudProvider::Anthropic => {
                 crate::anthropic_direct::complete(arm, messages, cache_prefix, max_tokens).await
             }
+            CloudProvider::ElevenLabs => Err(answers_no_chat(arm.provider)),
         }
     })
     .await
+}
+
+/// For a company that only turns speech into words. Nothing can put one in a [`CloudArm`]: no setting and no
+/// list reads as it ([`CloudProvider::from_setting`]).
+fn answers_no_chat(provider: CloudProvider) -> Error {
+    Error::refused_before_send(
+        provider,
+        crate::error::FailureClass::Other,
+        format!("{} doesn't answer chats.", provider.display_name()),
+    )
 }
 
 /// Run ONE cloud attempt under its own wire mark and say, on a failure, what it proved. This is the
@@ -2997,6 +3026,7 @@ where
             CloudProvider::Anthropic => {
                 crate::anthropic_direct::stream_chat(arm, messages, cache_through, on_token).await
             }
+            CloudProvider::ElevenLabs => Err(answers_no_chat(arm.provider)),
         }
     })
     .await
