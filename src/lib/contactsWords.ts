@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the contacts screens say for Google and iCloud (spec 9.1 and 9.4), as pure functions so the
+// What the contacts screens say for Google, iCloud and Outlook (spec 9.1 and 9.4), as pure functions so the
 // Settings card, the record and the People tab say the same thing in the same words, and so each
 // sentence can be tested without drawing a screen. Nothing here reads a store or the clock: callers
 // pass in what the backend told them.
@@ -11,7 +11,13 @@
 
 import { formatClockIso, formatDateFull } from "./format";
 import { contactsApiDisabled } from "./contactsApiDisabled";
-import { contactsBookName, providerCompany, providerName, providerNames } from "./contactsProvider";
+import {
+  canSendTo,
+  contactsBookName,
+  providerCompany,
+  providerName,
+  providerNames,
+} from "./contactsProvider";
 import { formatPartial } from "./partialDate";
 import type {
   ContactChange,
@@ -58,9 +64,10 @@ export const MODE_WORDS = {
 } as const;
 
 /** Under "Keep in sync" on an account that was copied once. PM let go of that sign-in after the
- *  copy, so choosing it opens Google's sign-in in the browser: said before the click, since a radio
+ *  copy, so choosing it opens the provider's sign-in in the browser: said before the click, since a radio
  *  that opens a browser page by itself is a surprise. */
-export const LIVE_SIGNS_IN_AGAIN = "Opens Google to sign in again.";
+export const signsInAgainWords = (provider: string) =>
+  `Opens ${providerCompany(provider)} to sign in again.`;
 
 export const CONTACTS_BLURB =
   "Copy your Google contacts into People once, or keep them in sync. PM keeps its own copy, so you can stop syncing at any time and keep everyone. PM only sends your changes to Google after you turn on “Send my PM changes to Google”.";
@@ -123,9 +130,31 @@ const APPLE_MODE_WORDS = {
   },
 } as const;
 
+// --- And for an Outlook account, which PM only reads ------------------------------------------------
+
+const OUTLOOK_MODE_WORDS = {
+  once: {
+    label: MODE_WORDS.once.label,
+    detail:
+      "PM copies your Outlook contacts now and then lets go of the sign-in. Nothing in PM changes Outlook. Contact photos and a few rare fields stay in Outlook.",
+  },
+  live: {
+    label: MODE_WORDS.live.label,
+    detail:
+      "PM checks Outlook every 15 minutes while it's open, and when you open People or come back to the window. What you change in PM stays in PM.",
+  },
+} as const;
+
+export const OUTLOOK_BLURB =
+  "Copy your Outlook contacts into People once, or keep them in sync. PM keeps its own copy, so you can stop syncing at any time and keep everyone. PM only reads Outlook, so nothing you do in PM changes your contacts there.";
+
 /** The two modes' words for a provider. */
 export const modeWords = (provider: string) =>
-  provider === "icloud" ? APPLE_MODE_WORDS : MODE_WORDS;
+  provider === "icloud"
+    ? APPLE_MODE_WORDS
+    : provider === "microsoft"
+      ? OUTLOOK_MODE_WORDS
+      : MODE_WORDS;
 
 /** Under "Keep in sync" on an Apple account that was copied once: PM deleted the password. */
 export const APPLE_LIVE_NEEDS_PASSWORD = "Needs an app-specific password again.";
@@ -202,13 +231,13 @@ export const applePasswordDeletedFor = (appleId: string) =>
 export const signedOutWords = (acct: string, provider = "google") =>
   provider === "icloud"
     ? `Apple signed PM out of Contacts for ${acct}. Reconnect with a new app-specific password to keep syncing. Your people are safe in PM.`
-    : `Google signed PM out of Contacts for ${acct}. Reconnect to keep syncing. Your people are safe in PM.`;
+    : `${providerCompany(provider)} signed PM out of Contacts for ${acct}. Reconnect to keep syncing. Your people are safe in PM.`;
 
 /** The short form the People tab's notice uses (spec 9.1). */
 export const signedOutNotice = (acct: string, provider = "google") =>
   `${providerCompany(provider)} signed PM out of Contacts for ${acct}. Reconnect.`;
 
-/** Whether an account needs its sign-in again: Google signed it out, or a restored store brought
+/** Whether an account needs its sign-in again: the provider signed it out, or a restored store brought
  *  its row without the sign-in. */
 export const needsReconnect = (a: ContactsAccount, s?: ContactsSyncStatus) =>
   a.needs_reconnect || s?.signed_out === true;
@@ -242,9 +271,14 @@ export function sendGate(a: ContactsAccount | undefined, s?: ContactsSyncStatus)
   return isSending({ ...a, paused_since: null }, s) ? "sync" : "both";
 }
 
+/** On a person's record, under a contact kept in sync with a provider PM only reads. */
+export const onlyReadWords = (provider: string) =>
+  `PM only reads ${providerName(provider)}, so what you change here stays in PM.`;
+
 /** On a person's record, under a contact that reads as synced, or waits to be sent, while PM sends
  *  nothing to its account (`gate` isn't `"open"`): why, and what to do. */
 export function notSendingWords(a: ContactsAccount, gate: SendGate, reconnect: boolean): string {
+  if (!canSendTo(a.provider)) return onlyReadWords(a.provider);
   const not = `PM isn't sending your changes to ${providerName(a.provider)}`;
   const where = "in Settings, under Connectors.";
   const send = `turn on “${sendSwitchWords(a.provider)}”`;
@@ -392,15 +426,37 @@ export const NOT_NOW_WORDS = {
   lists: "“Not now” keeps your lists in sync and leaves sending Paused.",
 } as const;
 
-/** Which side is which: "lists" are the account's, "labels" are PM's. (Google's call theirs labels
- *  too.) */
+/** Which side is which: "lists" are the account's, "labels" are PM's. (Google calls theirs labels
+ *  too, and Outlook has categories.) */
 export const listsIntro = (provider: string) =>
   provider === "icloud"
     ? "Your iCloud Contacts lists and your PM labels."
-    : "Your Google Contacts lists (Google calls them labels) and your PM labels.";
+    : provider === "microsoft"
+      ? "Your Outlook categories and your PM labels."
+      : "Your Google Contacts lists (Google calls them labels) and your PM labels.";
+
+/** What the choice is about, above it. */
+export const listsTitle = (provider: string) => (provider === "microsoft" ? "Categories" : "Lists");
+
+const OUTLOOK_LISTS_WORDS = {
+  keep: {
+    label: "Bring categories in as labels",
+    detail:
+      "Each category on your Outlook contacts shows up as a label in PM, and putting it on or taking it off a contact there follows. What you do to a label in PM stays in PM.",
+  },
+  once: {
+    label: "Copy the categories once",
+    detail: "PM brings your Outlook categories in as labels, then the two stay apart.",
+  },
+  off: {
+    label: "Leave categories alone",
+    detail: "PM doesn't read your Outlook categories. Labels you already have in PM stay.",
+  },
+} as const;
 
 /** The three choices on a Keep in sync account. */
 export const listsWords = (provider: string) => {
+  if (provider === "microsoft") return OUTLOOK_LISTS_WORDS;
   const name = providerName(provider);
   return {
     keep: {
@@ -419,7 +475,7 @@ export const listsWords = (provider: string) => {
 };
 
 /** The two choices on a Copy once contacts account. */
-export const COPY_LISTS_WORDS = {
+const COPY_LISTS_WORDS = {
   keep: {
     label: "Copy the lists with the contacts",
     detail: "Each list comes in as a label in PM when PM copies your contacts.",
@@ -430,11 +486,25 @@ export const COPY_LISTS_WORDS = {
   },
 } as const;
 
+const COPY_CATEGORIES_WORDS = {
+  keep: {
+    label: "Copy the categories with the contacts",
+    detail: "Each category comes in as a label in PM when PM copies your contacts.",
+  },
+  off: {
+    label: OUTLOOK_LISTS_WORDS.off.label,
+    detail: "PM copies your contacts without their categories.",
+  },
+} as const;
+
+export const copyListsWords = (provider: string) =>
+  provider === "microsoft" ? COPY_CATEGORIES_WORDS : COPY_LISTS_WORDS;
+
 /** Under "Copy the lists once": when it was done, or that it is still owed. `copied` is a civil day,
  *  read at midday so no time zone moves it. */
-export const listsCopiedWords = (copied: string | null, paused: boolean) =>
+export const listsCopiedWords = (copied: string | null, paused: boolean, provider = "google") =>
   copied
-    ? `Lists copied on ${formatDateFull(`${copied}T12:00:00`)}`
+    ? `${listsTitle(provider)} copied on ${formatDateFull(`${copied}T12:00:00`)}`
     : paused
       ? "PM copies them when Sync is on."
       : "Not copied yet.";
@@ -454,13 +524,15 @@ export function removeIntro(
   )} keeps its copy, photos included.`;
   if (!holdsSignIn) return keeps;
   const signIn =
-    provider !== "icloud"
-      ? "Google's permission is revoked if nothing else in PM uses it."
-      : passwordKeptFor
-        ? `PM keeps the app-specific password, because your iCloud ${passwordKeptFor} ${
-            passwordKeptFor === "mail" ? "uses" : "use"
-          } it.`
-        : "PM deletes its copy of the app-specific password; delete it at account.apple.com too.";
+    provider === "microsoft"
+      ? "Microsoft keeps PM on its list of apps you allowed until you remove it there."
+      : provider !== "icloud"
+        ? "Google's permission is revoked if nothing else in PM uses it."
+        : passwordKeptFor
+          ? `PM keeps the app-specific password, because your iCloud ${passwordKeptFor} ${
+              passwordKeptFor === "mail" ? "uses" : "use"
+            } it.`
+          : "PM deletes its copy of the app-specific password; delete it at account.apple.com too.";
   return `PM stops syncing ${email} and lets go of its sign-in. ${signIn} ${keeps}`;
 }
 
@@ -495,7 +567,8 @@ export type SourceRowKind =
  *  each, with the controls its kind has. */
 export function sourceKind(s: PersonSource, a: ContactsAccount | undefined): SourceRowKind {
   if (s.provider === "vcard") return "file";
-  if (s.provider !== "google" && s.provider !== "icloud") return "other";
+  if (s.provider !== "google" && s.provider !== "icloud" && s.provider !== "microsoft")
+    return "other";
   switch (s.state) {
     case "pending_create":
       // Not sent yet reads "Waiting to send"; sent and not yet seen reads "Checking".
@@ -571,9 +644,9 @@ export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
     case "copied":
       return `Copied from ${book} (${acct}) on ${formatDateFull(s.synced_at ?? s.created_at)}`;
     case "not_syncing":
-      return s.provider === "icloud"
-        ? `Not syncing with iCloud (${acct})`
-        : `Not syncing (${acct})`;
+      return s.provider === "google"
+        ? `Not syncing (${acct})`
+        : `Not syncing with ${providerName(s.provider)} (${acct})`;
     case "unsent":
       return `Waiting to send to ${providerName(s.provider)}.`;
     case "checking":
@@ -778,8 +851,9 @@ export const labelDeletedWords = (name: string, provider = "google") =>
 export const labelCollidesWords = (label: string, theirName: string, provider: string) =>
   `${label} is now called ${theirName} in ${contactsBookName(provider)}, and PM already has a label ${theirName}.`;
 
-/** What the account's lists are called there: Google has labels too. */
-const listWord = (provider: string) => (provider === "icloud" ? "list" : "label");
+/** What the account's lists are called there: Google has labels too, and Outlook has categories. */
+const listWord = (provider: string) =>
+  provider === "icloud" ? "list" : provider === "microsoft" ? "category" : "label";
 
 /** The label-delete confirm's note for an account that is sending: what goes there with the label.
  *  `waits`: its Sync is paused, and what is owed goes once it is on. */
@@ -799,14 +873,14 @@ export const LABEL_ACCOUNTS_UNKNOWN =
   "PM couldn't check which accounts have this label. If you keep lists in sync with one PM sends to, PM deletes it there too.";
 
 /** The label-delete confirm's note for an account that is not sending (spec 7.5, Labels). An
- *  unchanged iCloud list is read again only when PM reads the whole address book (a Copy again, or
- *  Keep in sync's weekly full read), not at every sync. */
+ *  unchanged iCloud list, or an Outlook category, is read again only when PM reads the whole address book
+ *  (a Copy again, or Keep in sync's weekly full read), not at every sync. */
 export const labelStaysWords = (acct: string, provider = "google") =>
   `Its ${listWord(provider)} stays in ${contactsBookName(provider)} for ${acct}, and ${
-    provider === "icloud"
-      ? "can come back as a label the next time PM reads all of its contacts"
-      : "will come back as a label on the next sync"
-  } unless you turn sending on.`;
+    provider === "google"
+      ? "will come back as a label on the next sync"
+      : "can come back as a label the next time PM reads all of its contacts"
+  }${canSendTo(provider) ? " unless you turn sending on" : ""}.`;
 
 // --- The import's ticks (P1, spec 9.2) --------------------------------------------------------------
 

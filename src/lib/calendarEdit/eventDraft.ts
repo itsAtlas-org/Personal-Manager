@@ -48,7 +48,13 @@ import type {
 import { resolveWallTime, wallInstant, wallTimeOf } from "../wallTime";
 import { sameDescription } from "./descriptionHtml";
 import { addressKey, changeNotice, isEmail } from "./guests";
-import { calendarDefaults, copyReminders, sameReminders, type KindSwitchNote } from "./reminders";
+import {
+  calendarDefaults,
+  copyReminders,
+  newRow,
+  sameReminders,
+  type KindSwitchNote,
+} from "./reminders";
 import {
   copyRule,
   followStartDate,
@@ -929,18 +935,20 @@ export function switchNewKind(
  *  round 2). `note` says what the editor should say: that a list of the user's own was replaced, by
  *  the defaults or by the event's own list in Google (C13 review round 1). The defaults a switch put
  *  there going back off say nothing. Notifications the user can't change are never touched
- *  (C1-L14): the save would be refused. */
+ *  (C1-L14): the save would be refused. `outlook`: an Outlook event has no defaults to go back to, so
+ *  its one notification becomes the usual one for the new kind (#1490). */
 export function remindersAfterKindSwitch(
   base: EditorFields,
   draft: EditorFields,
   editable: boolean,
   reset: boolean,
+  outlook = false,
 ): { draft: EditorFields; note: KindSwitchNote | null; reset: boolean } {
   if (!editable) return { draft, note: null, reset: false };
   if (draft.time.kind === base.time.kind) {
     if (draft.reminders.use_default && !reset) return { draft, note: null, reset: false };
     const replaced =
-      !draft.reminders.use_default && !sameReminders(draft.reminders, base.reminders);
+      !reset && !draft.reminders.use_default && !sameReminders(draft.reminders, base.reminders);
     return {
       draft: { ...draft, reminders: copyReminders(base.reminders) },
       note: !replaced ? null : base.reminders.use_default ? "defaults" : "event",
@@ -948,7 +956,44 @@ export function remindersAfterKindSwitch(
     };
   }
   if (draft.reminders.use_default) return { draft, note: null, reset };
+  if (outlook) {
+    const allDay = draft.time.kind === "all_day";
+    const overrides = draft.reminders.overrides.length > 0 ? [newRow([], allDay)] : [];
+    return {
+      draft: { ...draft, reminders: { use_default: false, overrides } },
+      note: null,
+      reset: true,
+    };
+  }
   return { draft: { ...draft, reminders: calendarDefaults() }, note: "defaults", reset: true };
+}
+
+/** `draft` as an Outlook calendar can take it (#1490): no colour, no "Public", nothing set for guests
+ *  one by one, and one notification that isn't an email. `left` names what went, for a line under the
+ *  calendar. */
+export function fitToOutlook(draft: EditorFields): { draft: EditorFields; left: string[] } {
+  const left: string[] = [];
+  const next = { ...draft };
+  if (draft.colour.kind !== "calendar") {
+    next.colour = { kind: "calendar" };
+    left.push("colour");
+  }
+  if (draft.visibility === "public") {
+    next.visibility = "default";
+    left.push("“Public”");
+  }
+  if (PERMS.some((p) => draft.guest_perms[p] !== GOOGLE_PERMS[p])) {
+    next.guest_perms = { ...GOOGLE_PERMS };
+    left.push("guest permissions");
+  }
+  if (!draft.reminders.use_default) {
+    const shown = draft.reminders.overrides.filter((r) => r.method === "popup").slice(0, 1);
+    if (shown.length < draft.reminders.overrides.length) {
+      next.reminders = { use_default: false, overrides: shown };
+      left.push("notifications past the first");
+    }
+  }
+  return { draft: left.length > 0 ? next : draft, left };
 }
 
 /** `next`, a draft whose time just changed from `was`'s, with its rule following the start date

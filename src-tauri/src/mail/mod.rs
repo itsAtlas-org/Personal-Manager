@@ -6,13 +6,14 @@
 //! a sign-in of its own.
 //!
 //! - [`imap`]: iCloud's client. It talks to Apple's mail server and nothing else.
-//! - [`gmail`]: Gmail's client and its pass. It can only read, and only through Gmail's API.
+//! - [`gmail`]: Gmail's client and its pass, only through Gmail's API. It reads; [`gmail::change`] is the
+//!   one part that changes a label.
 //! - [`outlook`]: Outlook's client and its pass. It can only read, and only through Microsoft Graph.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: one iCloud account's pass.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
-//!   iCloud's only, for now ([`filed::can_file`]).
+//!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
 //! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
@@ -117,6 +118,7 @@ pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignI
                 return Ok(Some(SignIn {
                     address: address.to_string(),
                     login: login.to_string(),
+                    files: false,
                 }));
             }
             Err(MailError::SignedOut) => {}
@@ -250,6 +252,10 @@ impl Runtime {
             all.retain(|_, (e, _)| *e == epoch);
             all.insert(source_id.to_string(), (epoch, run));
         }
+    }
+
+    fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
     }
 
     /// Forget what is known of an account: it was linked again, or taken out.
@@ -567,6 +573,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
+        ("gmail/change.rs", shipped(include_str!("gmail/change.rs"))),
         ("gmail/odd.rs", shipped(include_str!("gmail/odd.rs"))),
         ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),

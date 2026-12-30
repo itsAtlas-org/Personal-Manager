@@ -20,6 +20,7 @@ import {
   icloudAccountsStatus,
   linkGoogleContacts,
   linkGoogleMail,
+  linkOutlookContacts,
   linkIcloudAccount,
   linkOutlookMail,
   mailOverview,
@@ -156,6 +157,7 @@ export function useSignIns() {
         "outlook-calendar": known("outlook-calendar", calendars("outlook:")),
         "apple-calendar": known("apple-calendar", calendars("icloudcal:")),
         "google-contacts": known("google-contacts", linkedPeople("google")),
+        "outlook-contacts": known("outlook-contacts", linkedPeople("microsoft")),
         "apple-contacts": known("apple-contacts", linkedPeople("icloud")),
         "google-mail": known("google-mail", mail("gmail")),
         "outlook-mail": known("outlook-mail", mail("outlook")),
@@ -217,6 +219,8 @@ export function useSignIns() {
       }
       case "google-contacts":
         return (await linkGoogleContacts(mode)).account.email;
+      case "outlook-contacts":
+        return (await linkOutlookContacts(mode)).email;
       case "google-mail":
         return linkGoogleMail({});
       case "outlook-mail":

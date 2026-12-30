@@ -26,6 +26,7 @@ mod canon;
 mod chat_access;
 mod connectors;
 mod contacts_google;
+mod contacts_microsoft;
 mod conversations;
 // `pub(crate)`: the entry gate (`gate_entry`, `gate_entry_now`) is the one rule for putting a provider
 // in front of a reply, and the not-working card (`crate::offers`) asks it too.
@@ -73,6 +74,7 @@ pub use canon::*;
 pub use chat_access::*;
 pub use connectors::*;
 pub use contacts_google::*;
+pub use contacts_microsoft::*;
 pub use conversations::*;
 pub use direct_keys::*;
 pub use export::*;
