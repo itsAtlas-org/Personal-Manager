@@ -66,7 +66,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
 | `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `help`. |
-| `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). |
+| `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). PM's assistant may read what is in them, and may use a model in the cloud: begin a key with `private-` to keep it from that. |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
 | `answersSuspend` | `true` if the mod wants time to save before PM takes its frame down (below). |

@@ -49,6 +49,10 @@ pub fn names(conn: &Connection) -> Result<Vec<String>> {
     Ok(names.collect::<std::result::Result<_, _>>()?)
 }
 
+/// How a storage key begins that a mod keeps from the assistant, such as Finances's bank payments: what is
+/// read here may go to an AI model in the cloud.
+const PRIVATE_KEY: &str = "private-";
+
 /// The words in what each mod has stored, at most `lines` of each value. The Pinboard's board has a section
 /// of its own, so it isn't here.
 pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
@@ -56,6 +60,7 @@ pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
         "SELECT substr(m.name, 1, 40), kv.class = 'content', kv.value \
            FROM mod_kv kv JOIN mods m ON m.id = kv.mod_id \
           WHERE m.id <> ?1 AND m.state NOT IN (?2, ?3) AND length(CAST(kv.value AS BLOB)) <= ?4 \
+            AND substr(kv.key, 1, length(?6)) <> ?6 \
           ORDER BY kv.class = 'content' DESC, kv.updated_at DESC, kv.mod_id, kv.key LIMIT ?5",
     )?;
     let rows = stmt.query_map(
@@ -64,7 +69,8 @@ pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
             STATE_PAUSED,
             STATE_INSTALLING,
             VALUE_MAX_BYTES,
-            VALUES_MOST
+            VALUES_MOST,
+            PRIVATE_KEY
         ],
         |r| {
             Ok((
@@ -183,13 +189,28 @@ mod tests {
         store("acme.notes", "content", r#"["Written by the person"]"#);
         store("acme.off", "content", r#"["Should not be read"]"#);
         store(PINBOARD_MOD_ID, "content", r#"["Has its own section"]"#);
+        for (key, value) in [
+            ("private-payments", r#"["Kept from the assistant"]"#),
+            ("privately", r#"["Only begins alike"]"#),
+        ] {
+            conn.execute(
+                "INSERT INTO mod_kv(mod_id, key, class, value) \
+                 VALUES ('atlas.news', ?1, 'cache', ?2)",
+                params![key, value],
+            )
+            .unwrap();
+        }
         conn.execute("UPDATE mods SET state = 'paused' WHERE id = 'acme.off'", [])
             .unwrap();
         let said = stored(&conn, LINES_MOST).unwrap();
         let lines: Vec<&str> = said.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(
             lines,
-            ["Test: Written by the person", "Test: Fetched from a site"]
+            [
+                "Test: Written by the person",
+                "Test: Fetched from a site",
+                "Test: Only begins alike"
+            ]
         );
         assert!(said[0].own && !said[1].own);
     }

@@ -2,6 +2,16 @@
 
 Finances's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.0
+
+- Add bank statements as CSV files. You say once which column is what, and the next file from that bank is
+  read the same way: one signed amount or money out and in apart, lines above the table, either date order,
+  several currencies, and a fee.
+- Files may overlap: no payment is counted twice.
+- What went out and came in, month by month, with the payments behind it.
+- Payments that look like a subscription are suggested. None is added without you.
+- The file is read in the tab and not kept, and PM's assistant doesn't read the payments. Needs PM 3.312.0.
+
 ## 1.2.0
 
 - PM can keep your subscriptions in your Google Calendar, once you turn that on: one repeating event each,

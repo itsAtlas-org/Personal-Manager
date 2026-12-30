@@ -2,7 +2,7 @@
   "id": "atlas.finances",
   "name": "Finances",
   "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "apiVersion": { "min": "1.6", "target": "1.6" },
   "publisher": {
     "tier": "first",
@@ -15,7 +15,7 @@
   "permissions": [
     {
       "id": "storage",
-      "why": "Keeps your subscriptions in your vault, and puts their dates on PM's Calendar."
+      "why": "Keeps your subscriptions, and the payments from statements you add, in your vault, and puts their dates on PM's Calendar."
     },
     { "id": "ui.tab", "why": "Shows your subscriptions in a tab of their own." },
     {
@@ -47,6 +47,16 @@
         "body": "If you already keep subscriptions in a calendar, press Bring in from a calendar. PM opens a list of its own: pick the calendar, tick the events that are subscriptions and hand them over. Yearly ones are in it too.\nFinances gets only the ticked ones: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.\nA calendar doesn't say what something costs, so what you brought in waits at the top until you have typed the amount. Nothing changes in the calendar itself."
       },
       {
+        "id": "finances-statements",
+        "title": "Bank statements",
+        "body": "Download a statement from your bank as a CSV file and press Add a bank statement. The first time, say which column is the date, the amount and so on. Finances remembers it for that bank's next file. It shows what it read before you add it.\nFiles may overlap: a payment that is here already isn't counted again. Keep each account under a name of its own. Two payments that look exactly alike on one day are both kept.\nLines without a date, such as payments that aren't booked yet, are left out. Add a later file and they come in then.\nThe file is read in this tab and not kept. The payments stay in your vault, travel with a backup, and are left out of what PM's assistant may read. Nothing goes to your bank, and Finances never signs in there."
+      },
+      {
+        "id": "finances-found",
+        "title": "What looks like a subscription",
+        "body": "Finances looks for the same payee, about the same amount and an even pace: three payments a month apart, say, or two a year apart. What has stopped by the end of your statements isn't shown.\nIt adds nothing by itself. Press Add, or Change first to put the name or the day right. Not one takes it away for good.\nNo AI model is involved: it only counts days and compares names."
+      },
+      {
         "id": "finances-calendar",
         "title": "On PM's Calendar",
         "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. A day that is in Google Calendar too shows once.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
@@ -62,7 +72,9 @@
     "keys": [
       { "key": "subscriptions", "class": "content" },
       { "key": "waiting", "class": "content" },
-      { "key": "settings", "class": "content" }
+      { "key": "settings", "class": "content" },
+      { "key": "private-payments", "class": "content" },
+      { "key": "private-statements", "class": "content" }
     ]
   },
   "entry": { "page": "app/index.html" },

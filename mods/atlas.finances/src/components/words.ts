@@ -40,3 +40,16 @@ export function awayText(day: Day, today: Day): string {
 /** "14-02, in 12 days". */
 export const dayText = (day: Day, today: Day): string =>
   `${formatDateOnly(day)}, ${awayText(day, today)}`;
+
+/** "1 payment", "1,204 payments". */
+export const countText = (n: number, one: string): string =>
+  `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
+
+const MONTH = new Intl.DateTimeFormat(undefined, {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "November 2026", from "2026-11". */
+export const monthText = (month: string): string => MONTH.format(new Date(`${month}-01T00:00:00Z`));

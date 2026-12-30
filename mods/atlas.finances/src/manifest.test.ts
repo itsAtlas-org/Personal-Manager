@@ -65,7 +65,7 @@ const namedEvents = named(eventRows.keys());
 
 /** Every call of a run through the page: it opens on a subscription whose event was deleted in Google
  *  Calendar. That is put back, the amounts are left out there, the subscription is stopped, and an event is
- *  brought in from a calendar. */
+ *  brought in from a calendar, and a bank statement is added. */
 let run: MemoryPm;
 
 beforeAll(async () => {
@@ -107,6 +107,16 @@ beforeAll(async () => {
     run.emit("calendar.picked", {
       events: [{ uid: null, title: "Example Film", next: "2027-05-09", repeat: null }],
     });
+    await run.quiet();
+  });
+  await act(async () => {
+    const file = new File(["Date,What,Amount\n28/11/2026,Example Shop,-3.00\n"], "november.csv");
+    fireEvent.change(screen.getByLabelText("A bank statement file"), { target: { files: [file] } });
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  fireEvent.change(screen.getByLabelText("Name of the account"), { target: { value: "Main" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 payment" }));
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -173,6 +183,8 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
     { key: "subscriptions", class: "content" },
     { key: "waiting", class: "content" },
     { key: "settings", class: "content" },
+    { key: "private-payments", class: "content" },
+    { key: "private-statements", class: "content" },
   ]);
   expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key).sort());
   expect(given("storage.set", "key")).toEqual(keys.map((k) => k.key).sort());

@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.312.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod reads bank statements: add a CSV file from your bank, say once which column is what, and see what went out and came in each month. Files can overlap, because no payment is counted twice.",
+      "Payments that look like a subscription are suggested, and none is added without you.",
+      "A mod can keep some of what it stores from PM's assistant. Finances does that with your bank payments.",
+    ],
+  },
+  {
     version: "3.311.0-alpha",
     date: "2026-12-30",
     highlights: [

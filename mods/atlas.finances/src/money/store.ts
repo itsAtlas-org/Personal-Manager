@@ -13,6 +13,7 @@ import {
   setGoogle,
 } from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue } from "../lib/shelf";
+import { NO_STATEMENTS, statementStore } from "../statement/store";
 import { calendarEntries } from "./calendar";
 import { NO_SETTINGS, readSettings, syncItems, writeSettings, type Settings } from "./google";
 import { readDraft, readSubscriptions, SUBSCRIPTIONS_MOST, writeSubscriptions } from "./stored";
@@ -51,6 +52,7 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     subscriptions: [],
     waiting: [],
     google: { on: false, problem: false, changes: [] },
+    statements: NO_STATEMENTS,
     amounts: NO_SETTINGS.amounts,
     locked: false,
     notice: null,
@@ -144,6 +146,12 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     queue,
   });
 
+  const papers = statementStore({
+    queue,
+    show: (statements, problem) =>
+      set({ statements, ...(problem === null ? {} : { notice: `${NOT_SAVED} ${problem}` }) }),
+  });
+
   /** What PM says of Google Calendar now. A failure keeps what is shown. */
   const lookAtGoogle = () =>
     queue(async () => {
@@ -211,6 +219,7 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
       await kept.open();
       await waits.open();
       await settings.open();
+      await papers.open();
       set({ ready: true });
       if (closed || state.locked) return;
       look();
@@ -266,6 +275,16 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
       answered(id);
     },
     keepMine: answered,
+    addStatement(layout, payments) {
+      if (state.statements.locked) return;
+      set({ notice: papers.add(layout, payments) });
+    },
+    forgetAccount: (account) => papers.forget(account),
+    addFound(key, draft) {
+      if (addOne(draft, null)) papers.answer(key);
+    },
+    notOne: (key) => papers.answer(key),
+    say: (words) => set({ notice: words }),
     dismissNotice: () => set({ notice: null }),
     async idle() {
       let last: unknown;

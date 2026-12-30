@@ -9,6 +9,7 @@ import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, sub, type MemoryPm } from "../testing";
 import type { Entry } from "./calendar";
 import type { SyncItem } from "./google";
+import type { Layout } from "../statement/layout";
 import { createMoneyStore } from "./store";
 import type { MoneyStore, Subscription, SubscriptionDraft, Waiting } from "./types";
 
@@ -64,6 +65,7 @@ describe("the store", () => {
       subscriptions: [sub()],
       waiting: [],
       google: { on: false, problem: false, changes: [] },
+      statements: { payments: [], layouts: [], answered: [], locked: false },
       amounts: true,
       locked: false,
       notice: null,
@@ -351,5 +353,101 @@ describe("Google Calendar", () => {
     store.googleChanged();
     await settled(pm);
     expect(store.get().google.on).toBe(true);
+  });
+});
+
+describe("bank statements", () => {
+  const layout: Layout = {
+    mark: "date|what|amount",
+    date: 0,
+    order: "dmy",
+    text: 1,
+    amount: { kind: "one", column: 2, minusOut: true },
+    fee: null,
+    feeInside: false,
+    currencies: null,
+    currency: "GBP",
+    account: "Main",
+  };
+  const pay = (day: string, amount: number) => ({
+    day,
+    amount,
+    currency: "GBP",
+    text: "Example Shop",
+    account: "",
+  });
+  const file = [pay("2026-11-02", -500), pay("2026-11-01", -300)];
+
+  it("a file's payments are kept once, with how it is laid out, and never on the Calendar", async () => {
+    const pm = await open();
+    store.addStatement(layout, file);
+    await settled(pm);
+    expect(store.get().notice).toBe("2 payments came in.");
+    store.addStatement({ ...layout, order: "mdy" }, [pay("2026-11-03", -1), ...file]);
+    await settled(pm);
+    expect(store.get().notice).toBe(
+      "1 payment came in. 2 were here already and aren't counted again.",
+    );
+    expect(store.get().statements.payments.map((p) => [p.day, p.account])).toEqual([
+      ["2026-11-03", "Main"],
+      ["2026-11-02", "Main"],
+      ["2026-11-01", "Main"],
+    ]);
+    expect(store.get().statements.layouts).toEqual([{ ...layout, order: "mdy" }]);
+    expect(last(pm)).toEqual([]);
+    // Both keys are ones PM's assistant doesn't read.
+    expect([...pm.storage.keys()].sort()).toEqual(["private-payments", "private-statements"]);
+    const seed = Object.fromEntries([...pm.storage].map(([key, row]) => [key, row.value]));
+    store.close();
+    const later = await memoryPm({ seed });
+    store = createMoneyStore({
+      today: () => today,
+      newId: () => "x",
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    void store.start();
+    await settled(later);
+    expect(store.get().statements.payments).toHaveLength(3);
+  });
+
+  it("one account's payments go without the others'", async () => {
+    const pm = await open();
+    store.addStatement(layout, file);
+    store.addStatement({ ...layout, account: "Card" }, file);
+    store.forgetAccount("Main");
+    await settled(pm);
+    expect(store.get().statements.payments.map((p) => p.account)).toEqual(["Card", "Card"]);
+  });
+
+  it("a suggestion that was answered is remembered, and added only on a yes", async () => {
+    const pm = await open();
+    store.notOne("EXAMPLE FILM GBP 1month 1");
+    expect(store.get().subscriptions).toEqual([]);
+    store.addFound("EXAMPLE MUSIC GBP 1month 1", draftOf());
+    await settled(pm);
+    expect(store.get().subscriptions).toHaveLength(1);
+    expect(store.get().statements.answered).toEqual([
+      "EXAMPLE FILM GBP 1month 1",
+      "EXAMPLE MUSIC GBP 1month 1",
+    ]);
+  });
+
+  it("what can't be read is left alone", async () => {
+    const pm = await memoryPm({ seed: { "private-payments": { v: 9 } } });
+    today = "2026-12-20";
+    store = createMoneyStore({
+      today: () => today,
+      newId: () => "x",
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    void store.start();
+    await settled(pm);
+    expect(store.get().statements.locked).toBe(true);
+    store.addStatement(layout, file);
+    await settled(pm);
+    expect(pm.storage.get("private-payments")?.value).toEqual({ v: 9 });
+    expect(pm.storage.has("private-statements")).toBe(false);
   });
 });

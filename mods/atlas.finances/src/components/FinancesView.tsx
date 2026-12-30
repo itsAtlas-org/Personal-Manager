@@ -4,7 +4,7 @@
 // The page: what the subscriptions come to, the ones that go on with the next charge first, and the ones
 // that were stopped.
 
-import { useId, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button, Callout, ConfirmDialog } from "../../../../src/kit";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { formatDateOnly } from "../../../../src/kit/lib/format";
@@ -14,8 +14,13 @@ import { offersOf } from "../money/google";
 import { nextCancelBy, nextCharge } from "../money/recur";
 import { totals } from "../money/totals";
 import type { Day, MoneyStore, Subscription, Waiting } from "../money/types";
+import { suggest, type Found } from "../statement/suggest";
 import { FromCalendar } from "./FromCalendar";
+import { Group } from "./Group";
 import { Changed, WhereTheyAre } from "./InGoogle";
+import { StatementButton, type StatementFile } from "./StatementButton";
+import { StatementForm } from "./StatementForm";
+import { FoundInStatements, StatementMonths } from "./Statements";
 import { SubscriptionForm } from "./SubscriptionForm";
 import { useMoney } from "./useMoney";
 import { dayText, rhythmText } from "./words";
@@ -24,12 +29,16 @@ const LOCKED =
   "Finances couldn't read your subscriptions, so it has left them as they are. Open this tab again, or update Finances, to try again.";
 
 export function FinancesView({ store }: { store: MoneyStore }) {
-  const { ready, subscriptions, waiting, locked, google } = useMoney(store);
+  const { ready, subscriptions, waiting, locked, google, statements } = useMoney(store);
   const today = todayIso(useNowTick());
   /** The form is open: on one of them, or on a new one. */
   const [editing, setEditing] = useState<Subscription | "new" | null>(null);
   /** The form is open on an event that was brought in. */
   const [finishing, setFinishing] = useState<Waiting | null>(null);
+  /** The form is open on payments that look like one. */
+  const [changing, setChanging] = useState<Found | null>(null);
+  /** A statement file that was chosen, until it is added. */
+  const [file, setFile] = useState<StatementFile | null>(null);
   const [deleting, setDeleting] = useState<Subscription | null>(null);
 
   const going = subscriptions
@@ -40,6 +49,10 @@ export function FinancesView({ store }: { store: MoneyStore }) {
     .filter((s) => s.stopped !== null)
     .sort((a, b) => ((a.stopped ?? "") < (b.stopped ?? "") ? 1 : -1));
   const offers = offersOf(subscriptions, google.changes);
+  const found = useMemo(
+    () => suggest(statements.payments, subscriptions, statements.answered),
+    [statements, subscriptions],
+  );
   const newest = subscriptions[subscriptions.length - 1];
   const currency = newest?.currency ?? homeCurrency(navigator.languages);
 
@@ -60,15 +73,18 @@ export function FinancesView({ store }: { store: MoneyStore }) {
         <Button data-help="finances-import" onClick={() => store.pick()}>
           Bring in from a calendar
         </Button>
+        {!statements.locked && <StatementButton onOpen={setFile} onProblem={store.say} />}
       </div>
     );
-    if (subscriptions.length === 0 && waiting.length === 0) {
+    const papers = statements.payments.length > 0;
+    if (subscriptions.length === 0 && waiting.length === 0 && !papers) {
       return (
         <div data-help="finances-subscriptions" className="space-y-4">
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">No subscriptions yet</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
-            Add what you pay for again and again, or bring it in from a calendar that has it.
-            Finances adds it up and puts the next charges on PM's Calendar.
+            Add what you pay for again and again, bring it in from a calendar that has it, or add a
+            bank statement and Finances looks for it there. It adds it all up and puts the next
+            charges on PM's Calendar.
           </p>
           {add}
         </div>
@@ -95,6 +111,12 @@ export function FinancesView({ store }: { store: MoneyStore }) {
             ))}
           </Group>
         )}
+        <FoundInStatements
+          found={found}
+          onAdd={({ key, draft }) => store.addFound(key, draft)}
+          onEdit={setChanging}
+          onLeaveOut={({ key }) => store.notOne(key)}
+        />
         {offers.length > 0 && (
           <Group title="Changed in Google Calendar" help="finances-google">
             {offers.map((offer) => (
@@ -155,6 +177,13 @@ export function FinancesView({ store }: { store: MoneyStore }) {
             ))}
           </Group>
         )}
+        {statements.locked && (
+          <Callout tone="warning">
+            Finances couldn't read what came in from your statements, so it has left it as it is.
+            Open this tab again, or update Finances, to try again.
+          </Callout>
+        )}
+        <StatementMonths payments={statements.payments} onForget={store.forgetAccount} />
       </div>
     );
   };
@@ -188,6 +217,31 @@ export function FinancesView({ store }: { store: MoneyStore }) {
           onSave={(draft) => {
             store.finish(finishing.id, draft);
             setFinishing(null);
+          }}
+        />
+      )}
+      {changing !== null && (
+        <SubscriptionForm
+          sub={null}
+          start={changing.draft}
+          today={today}
+          currency={currency}
+          onClose={() => setChanging(null)}
+          onSave={(draft) => {
+            store.addFound(changing.key, draft);
+            setChanging(null);
+          }}
+        />
+      )}
+      {file !== null && (
+        <StatementForm
+          file={file}
+          statements={statements}
+          currency={currency}
+          onClose={() => setFile(null)}
+          onSave={(layout, payments) => {
+            store.addStatement(layout, payments);
+            setFile(null);
           }}
         />
       )}
@@ -235,29 +289,6 @@ function CancelBy({ sub, today }: { sub: Subscription; today: Day }) {
   const day = nextCancelBy(sub, today);
   if (day === null) return null;
   return <p>Last day to cancel: {dayText(day, today)}</p>;
-}
-
-function Group({
-  title,
-  help,
-  children,
-}: {
-  title: string;
-  help: "finances-subscriptions" | "finances-import" | "finances-google";
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} data-help={help}>
-      <h2
-        id={id}
-        className="pm-h2 border-b border-rule pb-2 font-head text-xl font-semibold text-ink"
-      >
-        {title}
-      </h2>
-      <ul className="divide-y divide-rule">{children}</ul>
-    </section>
-  );
 }
 
 function Row({
