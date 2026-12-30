@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { globalChats, projectChats } from "./chatNav";
+import { chatsFromFocus, globalChats, projectChats } from "./chatNav";
 import type { Conversation } from "./types";
 
 function conv(id: number, title: string, project?: string | null): Conversation {
@@ -13,6 +13,17 @@ describe("globalChats", () => {
   it("keeps only unscoped conversations, in the given order", () => {
     const list = [conv(1, "one"), conv(2, "two", "Alpha"), conv(3, "three", null)];
     expect(globalChats(list).map((c) => c.id)).toEqual([1, 3]);
+  });
+
+  it("leaves what the Focus box looked up to a section of its own", () => {
+    const list = [
+      conv(1, "one"),
+      { ...conv(2, "two"), from_focus: true },
+      { ...conv(3, "moved", "Atlas"), from_focus: true },
+    ];
+    expect(globalChats(list).map((c) => c.id)).toEqual([1]);
+    expect(chatsFromFocus(list).map((c) => c.id)).toEqual([2]);
+    expect(projectChats(list, [])[0].chats.map((c) => c.id)).toEqual([3]);
   });
 
   it("treats an empty-string project as global", () => {

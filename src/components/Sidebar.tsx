@@ -58,7 +58,8 @@ import {
 import { otherMods, useCalendarOverlays } from "../lib/calendarOverlays";
 import { CalendarSourceList } from "./calendar/CalendarSourceList";
 import { Button, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
-import { globalChats, projectChats } from "../lib/chatNav";
+import { chatsFromFocus, globalChats, projectChats } from "../lib/chatNav";
+import { AttentionDot } from "./AttentionDot";
 import { Briefing } from "./Briefing";
 import { readBriefingInSidebar, subscribeBriefingPrefs } from "../lib/briefingPrefs";
 import { readChatSectionOpen, writeChatSectionOpen, type ChatSectionId } from "../lib/chatPrefs";
@@ -378,6 +379,7 @@ export function Sidebar({
     );
   }, [conversations, knownProjects, archivedNames]);
   const unscoped = useMemo(() => globalChats(conversations), [conversations]);
+  const fromFocus = useMemo(() => chatsFromFocus(conversations), [conversations]);
   // Settings renders as an overlay over a still-mounted Sidebar, so a read-at-mount would leave the
   // toggle looking broken until the user navigated away and back. Subscribe instead.
   const [briefingInSidebar, setBriefingInSidebar] = useState(readBriefingInSidebar);
@@ -457,6 +459,18 @@ export function Sidebar({
     const slots = sourceShapeIndex(calOverview?.calendars.map((c) => c.id) ?? []);
     return (id: string) => slots.get(id);
   }, [calOverview]);
+  const chatRow = (c: Conversation) => (
+    <ConversationRow
+      key={c.id}
+      conversation={c}
+      active={c.id === activeId}
+      onSelect={onSelect}
+      onMove={setPendingMove}
+      onDelete={setPendingDelete}
+      onRename={onRename ? (conv) => onRename(conv.id) : undefined}
+    />
+  );
+
   return (
     <aside
       aria-label="Sidebar"
@@ -616,18 +630,21 @@ export function Sidebar({
                 empty="No global chats yet."
                 defaultOpen
               >
-                {unscoped.map((c) => (
-                  <ConversationRow
-                    key={c.id}
-                    conversation={c}
-                    active={c.id === activeId}
-                    onSelect={onSelect}
-                    onMove={setPendingMove}
-                    onDelete={setPendingDelete}
-                    onRename={onRename ? (conv) => onRename(conv.id) : undefined}
-                  />
-                ))}
+                {unscoped.map(chatRow)}
               </ChatSection>
+
+              {/* What the Focus box looked up on the web. Folded, because its answers are in Focus. */}
+              {fromFocus.length > 0 && (
+                <ChatSection
+                  id="focus"
+                  title="From Focus"
+                  count={fromFocus.length}
+                  empty=""
+                  defaultOpen={false}
+                >
+                  {fromFocus.map(chatRow)}
+                </ChatSection>
+              )}
             </div>
           )}
           {view === "project" && (
@@ -1075,18 +1092,5 @@ function MoveConversationDialog({
         ))}
       </Select>
     </Dialog>
-  );
-}
-
-/** A small accent dot marking a row worth visiting — quieter than a count, and carrying no number
- *  because there is nothing to count. Exported so Settings' own nav can mark the same thing. */
-export function AttentionDot({ label }: { label: string }) {
-  return (
-    <span
-      role="status"
-      aria-label={label}
-      title={label}
-      className="ml-2 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-    />
   );
 }

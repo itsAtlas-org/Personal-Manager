@@ -597,7 +597,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
     for (source, function, waits, asks) in [
         (
             include_str!("../commands/conversations.rs"),
-            "pub async fn send_message(",
+            "pub(super) async fn send(",
             "llm_gateway::stream_chat(",
             "hold_same_vault_async(epoch)",
         ),
@@ -945,7 +945,7 @@ fn a_message_and_its_reply_are_each_saved_under_a_hold() {
     assert!(gather.contains(message));
     assert_eq!(source.matches(message).count(), 1);
     assert_eq!(source.matches("gather_turn(&").count(), 1);
-    let body = &source[source.find("pub async fn send_message(").unwrap()..];
+    let body = &source[source.find("pub(super) async fn send(").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("{text}"));
     let asking = at("state.hold_vault_async().await");

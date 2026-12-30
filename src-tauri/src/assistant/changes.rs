@@ -114,7 +114,7 @@ impl Origin {
 /// `assistant_changes.state`: the whole set, held to the table's CHECK by a test.
 #[cfg(test)]
 const STATES: [&str; 4] = [PROPOSED, APPLIED, UNDONE, REJECTED];
-const PROPOSED: &str = "proposed";
+pub(super) const PROPOSED: &str = "proposed";
 const APPLIED: &str = "applied";
 const UNDONE: &str = "undone";
 const REJECTED: &str = "rejected";
@@ -247,7 +247,7 @@ impl Change {
 }
 
 /// A change as a caller hands it in, with why and what it is based on.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Draft {
     pub change: Change,
     #[serde(default)]
@@ -296,6 +296,20 @@ pub struct Entry {
     /// When it was decided, or suggested while it waits; and when it was undone.
     pub at: String,
     pub undone_at: Option<String>,
+    /// The id of its task or milestone, once there is one.
+    #[serde(skip)]
+    target: Option<i64>,
+}
+
+impl Entry {
+    /// The task (`true`) or milestone it is about, once there is one.
+    pub(super) fn target(&self) -> Option<(bool, i64)> {
+        match self.change.target().0 {
+            Thing::Task => Some((true, self.target?)),
+            Thing::Milestone => Some((false, self.target?)),
+            Thing::Flag => None,
+        }
+    }
 }
 
 /// How one row of a [`decide`] or an [`undo`] went.
@@ -859,6 +873,7 @@ impl Row {
             since,
             at: self.at,
             undone_at: self.undone_at,
+            target: self.target,
         })
     }
 }
@@ -1033,6 +1048,21 @@ pub fn waiting(conn: &Connection) -> Result<Vec<Entry>> {
         }
     }
     Ok(found)
+}
+
+/// The last batch asked for in the Focus box since `since`, of which something waits or was made: what a line
+/// there may go on from ("make it Friday").
+pub(super) fn last_from_focus(conn: &Connection, since: &str) -> Result<Vec<Entry>> {
+    rows(
+        conn,
+        "WHERE c.batch_id = (SELECT max(id) FROM assistant_batches \
+                              WHERE came_from = ?1 AND created_at >= ?2) \
+            AND c.state IN (?3, ?4) ORDER BY c.id",
+        params![From::Focus.word(), since, PROPOSED, APPLIED],
+    )?
+    .into_iter()
+    .map(|row| row.entry(conn))
+    .collect()
 }
 
 /// What the assistant changed, the newest first, undone or not: `most` rows after the first `skip`.

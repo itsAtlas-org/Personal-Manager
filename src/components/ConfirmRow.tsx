@@ -19,7 +19,7 @@ export function ConfirmRow({
   prompt: ReactNode;
   yes: { label: string };
   /** With `equal`, two answers of the same weight and not one with a way out. */
-  no?: { label: string; equal?: boolean };
+  no?: { label: string; equal?: boolean; disabled?: boolean };
   onYes: () => void;
   onNo: () => void;
   busy?: boolean;
@@ -52,7 +52,7 @@ export function ConfirmRow({
           variant={no.equal ? "secondary" : "tertiary"}
           size="sm"
           onClick={onNo}
-          disabled={busy}
+          disabled={busy || no.disabled}
         >
           {no.label}
         </Button>
