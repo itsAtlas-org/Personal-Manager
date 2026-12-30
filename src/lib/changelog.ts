@@ -85,6 +85,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.309.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Changes you make in Google Calendar keep showing in PM within half a minute while PM downloads a calendar's old events, which can take minutes for a big calendar. Before, they waited until the download was done, and so did Refresh and the months further ahead.",
+    ],
+  },
+  {
     version: "3.308.0-alpha",
     date: "2026-12-30",
     highlights: [
