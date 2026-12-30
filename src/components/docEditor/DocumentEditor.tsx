@@ -26,9 +26,11 @@ import {
   linkTarget,
   openLinkPanel,
   removeLink,
+  setColour,
   setLink,
 } from "../../lib/docEditor/editing";
 import {
+  plainColour,
   type PlainLink,
   plainLinkTarget,
   plainState,
@@ -36,6 +38,16 @@ import {
   removePlainLink,
   setPlainLink,
 } from "../../lib/docEditor/plainEditing";
+import {
+  finding,
+  goToSpot,
+  type Query,
+  replaceSpots,
+  setQuery,
+  spotAt,
+  spotFrom,
+  spotsIn,
+} from "../../lib/docEditor/find";
 import { type DocumentSession, noEngine } from "../../lib/docEditor/session";
 import {
   beforeLosingText,
@@ -50,10 +62,12 @@ import { Button, Callout, ConfirmDialog, IconButton, Toggle, VisuallyHidden } fr
 import { DocumentFacts, DocumentTitle } from "./DocumentFacts";
 import { EngineNote } from "./EngineNote";
 import { EditorToolbar, type ToolbarHandle, type ToolbarKey } from "./EditorToolbar";
+import { FindPanel } from "./FindPanel";
 import { IntoView } from "./IntoView";
 import { type PlainDocHandle, PlainDocEditor } from "./PlainDocEditor";
 import { type RichDocHandle, RichDocEditor } from "./RichDocEditor";
 import { SaveAsDialog } from "./SaveAsDialog";
+import { openToolbarMenu } from "./toolbarMenus";
 
 const TOO_LONG =
   "This is over 2 MB of text, which is the most PM can save in one document. Take some out, or move part of it to another document.";
@@ -117,6 +131,15 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     () => (richState ? formatState(richState) : plainState(shownPlain, cursor.from, cursor.to)),
     [richState, shownPlain, cursor],
   );
+  /** Find and replace is open, with these words to start with; and what it looks for. `n` counts the
+   *  openings: asked for again, it starts afresh. */
+  const [search, setSearch] = useState<{ words: string; n: number } | null>(null);
+  const [sought, setSought] = useState<Query>({ words: "", matchCase: false });
+  const spots = useMemo(() => {
+    if (!search) return [];
+    return richState ? (finding.getState(richState)?.spots ?? []) : spotsIn(shownPlain, sought);
+  }, [search, richState, shownPlain, sought]);
+  const nth = spotAt(spots, richState ? richState.selection : cursor) + 1;
   const isNew = session.id == null;
   const title = session.shownTitle;
   const busy = saving != null || session.reloading;
@@ -180,6 +203,35 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     else if (maySave) void session.save();
   }, [canSave, maySave, saveAs, session]);
 
+  const openFind = useCallback(() => {
+    const { rich } = session;
+    let words = "";
+    if (rich) {
+      const { from, to, $from, $to } = rich.state.selection;
+      if ($from.sameParent($to)) words = rich.state.doc.textBetween(from, to);
+    } else {
+      plain.current?.run((all, from, to) => {
+        words = all.slice(from, to);
+        return null;
+      });
+    }
+    // Words over several lines are a passage to work on, not something to look for.
+    if (words.includes("\n")) words = "";
+    setSearch((was) => ({ words, n: (was?.n ?? 0) + 1 }));
+  }, [session]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f" || asking) return;
+      // Never the browser's own, which would look through the whole window.
+      e.preventDefault();
+      if (!e.repeat) openFind();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [asking, openFind]);
+
   // On the window: a press on the dialog's own background leaves focus outside this component.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -213,9 +265,70 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     else plain.current?.focus();
   }
 
+  function look(to: Query) {
+    setSought(to);
+    if (rich) {
+      editor.current?.apply(setQuery(to));
+      editor.current?.apply(goToSpot(0));
+    } else {
+      const spot = spotFrom(spotsIn(shownPlain, to), cursor, 0);
+      if (spot) plain.current?.show(spot);
+    }
+  }
+  // A page put in the place of the one that was looked through (Reload) is looked through too.
+  const unlooked = search != null && rich != null && finding.getState(rich.state) == null;
+  useEffect(() => {
+    if (unlooked) editor.current?.apply(setQuery(sought));
+  }, [unlooked, sought]);
+  function goTo(dir: 1 | -1) {
+    if (rich) editor.current?.apply(goToSpot(dir));
+    else {
+      const spot = spotFrom(spots, cursor, dir);
+      if (spot) plain.current?.show(spot);
+    }
+  }
+  function replace(words: string, all: boolean) {
+    if (rich) {
+      editor.current?.apply(replaceSpots(words, all));
+      if (!all) editor.current?.apply(goToSpot(0));
+      return;
+    }
+    const at = all ? spots : spots.slice(nth - 1, nth);
+    if (!at.length) return;
+    const [from, to] = [at[0].from, at[at.length - 1].to];
+    let insert = "";
+    let done = from;
+    for (const s of at) {
+      insert += shownPlain.slice(done, s.from) + words;
+      done = s.to;
+    }
+    const end = from + insert.length;
+    plain.current?.put({ from, to, insert, select: [end, end] });
+    if (all) return;
+    const after = shownPlain.slice(0, from) + insert + shownPlain.slice(to);
+    const next = spotFrom(spotsIn(after, sought), { from: end, to: end }, 0);
+    if (next) plain.current?.show(next);
+  }
+  function closeFind() {
+    setSearch(null);
+    if (rich) editor.current?.run(setQuery(null));
+    else plain.current?.focus();
+  }
+
   function press(key: ToolbarKey, button: HTMLElement) {
     if (key === "link") toggleLink();
-    else if (key === "table") editor.current?.tableMenu(button);
+    else if (key === "find") {
+      if (search) closeFind();
+      else openFind();
+    } else if (key === "styles" || key === "colour" || key === "highlight" || key === "side") {
+      openToolbarMenu(key, button, now, {
+        format: (what) => (rich ? editor.current?.run(COMMANDS[what]) : plain.current?.press(what)),
+        colour: (which, colour) =>
+          rich
+            ? editor.current?.run(setColour(which, colour))
+            : plain.current?.run((text, from, to) => plainColour(text, from, to, which, colour)),
+      });
+    } else if (key === "table") editor.current?.tableMenu(button);
     else if (rich) editor.current?.run(COMMANDS[key]);
     else plain.current?.press(key);
   }
@@ -230,6 +343,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   function showMarkdown(on: boolean) {
     if (link) editor.current?.run(closeLinkPanel);
     setAsked(null);
+    if (search) closeFind();
     setCursor({ from: 0, to: 0 });
     session.showMarkdown(on);
   }
@@ -253,22 +367,26 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       <div className="flex shrink-0 items-start gap-3 border-b border-border px-5 py-3">
         <div className="min-w-0 flex-1" data-help="document-editor-title">
           <DocumentTitle session={session} titleId={titleId} onEnter={toText} />
-          <DocumentFacts session={session} />
+          <DocumentFacts session={session} cursor={cursor} />
         </div>
         <div className="flex shrink-0 items-center gap-2" data-help="document-editor-markdown">
-          <span id={`${titleId}-md`} className="text-sm text-ink3">
-            Markdown
-          </span>
-          <Toggle
-            aria-labelledby={`${titleId}-md`}
-            checked={!rich}
-            disabled={session.longText}
-            title={session.longText ? (session.plainOnly ?? undefined) : undefined}
-            onChange={(on) => {
-              setSwitched(true);
-              showMarkdown(on);
-            }}
-          />
+          {!session.elsewhere && (
+            <>
+              <span id={`${titleId}-md`} className="text-sm text-ink3">
+                Markdown
+              </span>
+              <Toggle
+                aria-labelledby={`${titleId}-md`}
+                checked={!rich}
+                disabled={session.longText}
+                title={session.longText ? (session.plainOnly ?? undefined) : undefined}
+                onChange={(on) => {
+                  setSwitched(true);
+                  showMarkdown(on);
+                }}
+              />
+            </>
+          )}
           <IconButton
             label="Close"
             variant="subtle"
@@ -310,6 +428,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={toggleLink}
+              found={spots.length ? { text: shownPlain, spots, now: nth - 1 } : null}
               onSelect={(from, to) =>
                 setCursor((was) => (was.from === from && was.to === to ? was : { from, to }))
               }
@@ -402,6 +521,19 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         </div>
       )}
 
+      {search && (
+        <FindPanel
+          key={search.n}
+          words={search.words}
+          count={spots.length}
+          nth={nth}
+          onQuery={look}
+          onGo={goTo}
+          onReplace={replace}
+          onClose={closeFind}
+        />
+      )}
+
       {(wait || told) && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2 text-sm text-ink3">
           <span aria-hidden="true" className="min-w-0">
@@ -433,6 +565,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             ref={toolbar}
             now={now}
             linking={linking}
+            finding={search != null}
             onPress={press}
             onTable={addTable}
             onLeave={toText}
@@ -442,7 +575,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           <Button variant="tertiary" onClick={() => leave(closeEditor)}>
             Close
           </Button>
-          {!isNew && (
+          {!isNew && !session.elsewhere && (
             <Button
               variant={canSave ? "secondary" : "primary"}
               aria-keyshortcuts={`${ARIA_MOD}+Shift+S`}

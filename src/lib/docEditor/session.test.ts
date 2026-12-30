@@ -22,12 +22,14 @@ vi.mock("../ipc", () => ipc);
 
 import { onDocumentWritten, withWritten } from "../documentWrites";
 import { MAX_TEXT_BYTES, RICH_TEXT_BYTES } from "./open";
-import { DocumentSession } from "./session";
+import { docSchema as S } from "./schema";
+import { DocumentSession, type ElsewhereFile } from "./session";
 import {
   answerUnsavedAsk,
   beforeLosingText,
   closeEditor,
   editDocument,
+  editElsewhere,
   editorShown,
   newDocument,
 } from "./shown";
@@ -659,6 +661,77 @@ describe("the title and the project", () => {
     s.setProject("Attic");
     await s.reload();
     expect([s.typedTitle, s.project, s.dirty()]).toEqual(["Newer", "Kitchen", false]);
+  });
+});
+
+describe("a file that lives elsewhere", () => {
+  const page = (words: string) =>
+    S.nodes.doc.create(null, S.nodes.paragraph.create({ align: "justify" }, S.text(words)));
+  const file = (over: Partial<ElsewhereFile> = {}): ElsewhereFile => ({
+    row: row(),
+    policy: { mode: "in_place", reason: "" },
+    page: page("There"),
+    save: vi.fn(async () => ({ status: "saved" as const, document: row() })),
+    read: vi.fn(async () => page("New")),
+    ...over,
+  });
+
+  it("hands its writer the page itself, and only a changed one", async () => {
+    const f = file();
+    const s = DocumentSession.elsewhere(f);
+    expect(s.dirty()).toBe(false);
+    await s.save();
+    expect(f.save).not.toHaveBeenCalled();
+    type(s, "Hi ");
+    expect(s.dirty()).toBe(true);
+    await s.save();
+    expect(f.save).toHaveBeenCalledExactlyOnceWith(s.rich!.state.doc);
+    expect(s.dirty()).toBe(false);
+    expect(s.notice?.text).toBe("Saved");
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    // For "Copy my text".
+    expect(s.text()).toContain("Hi There");
+  });
+
+  it("has no Markdown to switch to, and needs no document engine", async () => {
+    ipc.sidecarStatus.mockResolvedValue({ state: "missing" });
+    await editElsewhere("Notes", async () => file());
+    const shown = editorShown();
+    if (shown.state !== "open") throw new Error(shown.state);
+    const { session } = shown;
+    session.showMarkdown(true);
+    expect(session.rich).not.toBeNull();
+    expect(session.engine.state).toBe("ready");
+    expect(ipc.sidecarStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps the text when the file has changed or can't be reached, and takes it again on Reload", async () => {
+    const save = vi
+      .fn<ElsewhereFile["save"]>()
+      .mockResolvedValueOnce({ status: "refused", because: "stale", message: "It has changed." })
+      .mockRejectedValueOnce("No connection.");
+    const s = DocumentSession.elsewhere(file({ save }));
+    type(s, "Hi ");
+    await s.save();
+    expect(s.notice).toEqual({ kind: "refused", because: "stale", text: "It has changed." });
+    await s.save();
+    expect(s.notice).toEqual({ kind: "failed", text: "No connection." });
+    expect(s.dirty()).toBe(true);
+    await s.reload();
+    expect(s.rich!.state.doc.textContent).toBe("New");
+    expect(s.dirty()).toBe(false);
+    expect(s.reloading).toBe(false);
+  });
+
+  it("is moved to another project without a write to the file", async () => {
+    ipc.setDocumentMetadata.mockResolvedValue(row({ project: "Garden" }));
+    const f = file({ row: row({ tags: [], importance: null }) });
+    const s = DocumentSession.elsewhere(f);
+    s.setProject("Garden");
+    await s.save();
+    expect(ipc.setDocumentMetadata).toHaveBeenCalledWith(7, "Garden", [], [], null);
+    expect(f.save).not.toHaveBeenCalled();
+    expect(s.dirty()).toBe(false);
   });
 });
 

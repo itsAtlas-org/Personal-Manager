@@ -6,6 +6,14 @@
 // it in the box. What the text means is decided by the codec (parse.ts) when it goes back to the page;
 // this only has to know the marks it writes itself, line by line.
 
+import {
+  type Side,
+  sideTags,
+  tagsFor,
+  textTag,
+  type TextTag,
+  type TextTagName,
+} from "../markdownTags";
 import type { FormatKey, FormatState } from "./editing";
 import type { ListKind } from "./lists";
 
@@ -111,30 +119,73 @@ const fenceAt = (text: string, at: number): Fence | null =>
 
 // --- marks inside a line -------------------------------------------------------------------------
 
-type MarkKey = "bold" | "italic" | "strike" | "code";
+type SignKey = "bold" | "italic" | "strike" | "code";
+type TagKey = "underline" | "sub" | "sup" | "colour" | "highlight";
+type MarkKey = SignKey | TagKey;
 
-/** A stretch of one line that carries a mark: `from` to `to` with its `size` marks at either end. */
+const TAG_KEYS: Record<TextTagName, TagKey> = {
+  u: "underline",
+  sub: "sub",
+  sup: "sup",
+  span: "colour",
+  mark: "highlight",
+};
+const TAG_OF = Object.fromEntries(
+  Object.entries(TAG_KEYS).map(([tag, key]) => [key, tag]),
+) as Record<TagKey, TextTagName>;
+const MARK_KEYS: readonly MarkKey[] = [
+  "code",
+  "bold",
+  "italic",
+  "strike",
+  ...Object.values(TAG_KEYS),
+];
+const isTagKey = (key: string): key is TagKey => key in TAG_OF;
+
+/** A stretch of one line that carries a mark: `from` to `to`, `open` and `close` characters of it at its
+ *  ends. */
 interface Span {
   from: number;
   to: number;
-  size: number;
+  open: number;
+  close: number;
+  /** A tag's colour. */
+  colour?: string | null;
 }
+
+const both = (size: number) => ({ open: size, close: size });
 
 /** The stretches of a line that carry each mark, by Markdown's rules as far as a toolbar needs them: a
  *  mark opens before a character and closes after one, and an underscore only at the edge of a word. */
 function spansIn(line: string): Record<MarkKey, Span[]> {
-  const spans: Record<MarkKey, Span[]> = { bold: [], italic: [], strike: [], code: [] };
+  const spans = Object.fromEntries(MARK_KEYS.map((k): [string, Span[]] => [k, []])) as Record<
+    MarkKey,
+    Span[]
+  >;
   let open: { run: string; at: number }[] = [];
-  const RUN = /\\.|`+|\*+|_+|~~/g;
+  let tags: (TextTag & { at: number; end: number })[] = [];
+  const RUN = /\\.|`+|\*+|_+|~~|<[^<>]*>/g;
   for (let m = RUN.exec(line); m; m = RUN.exec(line)) {
     const run = m[0];
     const at = m.index;
     const end = at + run.length;
     if (run[0] === "\\") continue;
+    if (run[0] === "<") {
+      const starts = textTag(run);
+      if (starts) tags.push({ ...starts, at, end });
+      const closes = /^<\/(\w+)>$/.exec(run)?.[1].toLowerCase();
+      const mate = closes ? tags.map((t) => t.tag as string).lastIndexOf(closes) : -1;
+      if (mate < 0) continue;
+      const { tag, colour, ...from } = tags[mate];
+      tags = tags.slice(0, mate);
+      const size = { open: from.end - from.at, close: run.length };
+      if (from.end < at) spans[TAG_KEYS[tag]].push({ from: from.at, to: end, ...size, colour });
+      continue;
+    }
     if (run[0] === "`") {
       const close = closingTicks(line, end, run.length);
       if (close < 0) continue;
-      spans.code.push({ from: at, to: close + run.length, size: run.length });
+      spans.code.push({ from: at, to: close + run.length, ...both(run.length) });
       RUN.lastIndex = close + run.length;
       continue;
     }
@@ -146,12 +197,12 @@ function spansIn(line: string): Record<MarkKey, Span[]> {
     if (mate >= 0 && /\S/.test(before) && !word(after)) {
       const from = open[mate].at;
       open = open.slice(0, mate);
-      if (run === "~~") spans.strike.push({ from, to: end, size: 2 });
+      if (run === "~~") spans.strike.push({ from, to: end, ...both(2) });
       else {
         // Three are both: the two outside are the bold's here, whichever way round they are read.
-        if (run.length > 1) spans.bold.push({ from, to: end, size: 2 });
-        if (run.length === 1) spans.italic.push({ from, to: end, size: 1 });
-        if (run.length === 3) spans.italic.push({ from: from + 2, to: end - 2, size: 1 });
+        if (run.length > 1) spans.bold.push({ from, to: end, ...both(2) });
+        if (run.length === 1) spans.italic.push({ from, to: end, ...both(1) });
+        if (run.length === 3) spans.italic.push({ from: from + 2, to: end - 2, ...both(1) });
       }
     } else if (/\S/.test(after) && !word(before)) open.push({ run, at });
   }
@@ -164,7 +215,7 @@ function closingTicks(line: string, at: number, size: number): number {
   return -1;
 }
 
-const MARKS: Record<Exclude<MarkKey, "code">, string> = {
+const MARKS: Record<Exclude<SignKey, "code">, string> = {
   bold: "**",
   italic: "*",
   strike: "~~",
@@ -172,11 +223,19 @@ const MARKS: Record<Exclude<MarkKey, "code">, string> = {
 
 /** `words` with the mark round them, the spaces at either end left outside: a mark beside a space is
  *  just a character. */
-function marked(words: string, key: MarkKey): { before: string; core: string; after: string } {
+function marked(
+  words: string,
+  key: MarkKey,
+  colour: string | null = null,
+): { before: string; core: string; after: string } {
   const core = words.trim();
   if (!core) return { before: "", core: words, after: "" };
   const lead = words.slice(0, words.indexOf(core));
   const trail = words.slice(lead.length + core.length);
+  if (isTagKey(key)) {
+    const [open, close] = tagsFor({ tag: TAG_OF[key], colour });
+    return { before: lead + open, core, after: close + trail };
+  }
   let mark = key === "code" ? "`" : MARKS[key];
   let pad = "";
   if (key === "code") {
@@ -187,16 +246,15 @@ function marked(words: string, key: MarkKey): { before: string; core: string; af
   }
   return { before: lead + mark + pad, core, after: pad + mark + trail };
 }
-const withMark = (words: string, key: MarkKey): string => {
-  const { before, core, after } = marked(words, key);
-  return before + core + after;
-};
+
+/** Nothing but other marks and space: no words to carry one. */
+const isBare = (words: string) => /^[*_~`\s]*$/.test(words.replace(/<[^<>]*>/g, ""));
 
 /** Whether all of `from` to `to` of the line carries the mark. */
 const carrier = (spans: Span[], from: number, to: number): Span | undefined =>
   spans.find((s) => (s.from <= from && to <= s.to && from < to) || inSpan(s, from, to));
 const inSpan = (s: Span, from: number, to: number) =>
-  s.from + s.size <= from && to <= s.to - s.size;
+  s.from + s.open <= from && to <= s.to - s.close;
 
 /** The part of a line that is chosen, without its marks at the start and the spaces round the words. */
 function chosen(line: string, from: number, to: number): [number, number] {
@@ -209,47 +267,56 @@ function chosen(line: string, from: number, to: number): [number, number] {
   return [a, b];
 }
 
-/** One line with the mark put on or taken off `from` to `to`, and where those words are then. */
-function markLine(
-  line: string,
-  key: MarkKey,
-  from: number,
-  to: number,
-  on: boolean,
-): { line: string; from: number; to: number } {
-  const spans = spansIn(line)[key];
-  if (!on) {
-    const s = carrier(spans, from, to);
-    if (!s) return { line, from, to };
-    const inner = line.slice(s.from + s.size, s.to - s.size);
-    const a = Math.min(Math.max(from - s.from - s.size, 0), inner.length);
-    const b = Math.max(a, Math.min(to - s.from - s.size, inner.length));
-    // Only the words chosen lose it. The ones on either side of them keep theirs.
-    const whole = a === b || key === "code";
-    // (Marks alone are another mark's, round the same words.)
-    const kept = (words: string) =>
-      whole || /^[*_~`\s]*$/.test(words) ? words : withMark(words, key);
-    const head = kept(inner.slice(0, a));
-    const tail = kept(inner.slice(b));
-    const at = s.from + head.length;
-    return {
-      line: line.slice(0, s.from) + head + inner.slice(a, b) + tail + line.slice(s.to),
-      from: at,
-      to: at + b - a,
+/** A line, and where the words chosen in it are. */
+interface Chosen {
+  line: string;
+  from: number;
+  to: number;
+}
+
+/** The line with the mark taken off `from` to `to`. The words of a stretch on either side of those keep
+ *  theirs, but code is taken off whole, and so is a stretch the cursor is only in. */
+function takeOff({ line, from, to }: Chosen, key: MarkKey): Chosen {
+  const met = spansIn(line)[key].filter((s) =>
+    from === to ? inSpan(s, from, to) : s.from < to && from < s.to,
+  );
+  for (const s of met.sort((x, y) => y.from - x.from)) {
+    const [start, end] = [s.from + s.open, s.to - s.close];
+    const whole = from === to || key === "code";
+    const a = whole ? start : Math.min(Math.max(from, start), end);
+    const b = whole ? end : Math.min(Math.max(to, a), end);
+    const kept = (words: string) => {
+      const core = words.trim();
+      if (!core || isBare(core)) return words;
+      return words.replace(core, () => line.slice(s.from, start) + core + line.slice(end, s.to));
     };
+    const head = kept(line.slice(start, a));
+    const now = head + line.slice(a, b) + kept(line.slice(b, end));
+    const moved = (at: number) => {
+      if (at <= s.from) return at;
+      if (at >= s.to) return at + now.length - (s.to - s.from);
+      return s.from + head.length + Math.min(Math.max(at, a), b) - a;
+    };
+    line = line.slice(0, s.from) + now + line.slice(s.to);
+    [from, to] = [moved(from), moved(to)];
   }
-  // What carries it already, wholly or in part, is taken in, or its marks would end the new ones.
-  const met = spans.filter((s) => s.from < to && from < s.to);
+  return { line, from, to };
+}
+
+/** The line with the mark put on `from` to `to`. What carries it already, wholly or in part, is taken in,
+ *  or its marks would end the new ones. */
+function putOn({ line, from, to }: Chosen, key: MarkKey, colour: string | null = null): Chosen {
+  const met = spansIn(line)[key].filter((s) => s.from < to && from < s.to);
   const a = Math.min(from, ...met.map((s) => s.from));
   const b = Math.max(to, ...met.map((s) => s.to));
   let words = line.slice(a, b);
   for (const s of met.sort((x, y) => y.from - x.from)) {
     words =
       words.slice(0, s.from - a) +
-      line.slice(s.from + s.size, s.to - s.size) +
+      line.slice(s.from + s.open, s.to - s.close) +
       words.slice(s.to - a);
   }
-  const { before, core, after } = marked(words, key);
+  const { before, core, after } = marked(words, key, colour);
   return {
     line: line.slice(0, a) + before + core + after + line.slice(b),
     from: a + before.length,
@@ -257,56 +324,111 @@ function markLine(
   };
 }
 
-function toggleMark(text: string, from: number, to: number, key: MarkKey): PlainEdit | null {
+/** The lines `from` to `to` is in, each with what is chosen in it. */
+function chosenLines(text: string, from: number, to: number): Chosen[] {
+  let at = lineStart(text, from);
+  return text
+    .slice(at, lineEnd(text, to))
+    .split("\n")
+    .map((line) => {
+      const base = at;
+      at += line.length + 1;
+      const [a, b] = chosen(line, from - base, Math.min(to - base, line.length));
+      return { line, from: a, to: b };
+    });
+}
+
+/** `edit` done to every line with words chosen in it, or to the one the cursor is in. */
+function inLines(
+  text: string,
+  from: number,
+  to: number,
+  edit: (c: Chosen) => Chosen,
+): PlainEdit | null {
   const start = lineStart(text, from);
-  const end = lineEnd(text, to);
-  const lines = text.slice(start, end).split("\n");
-  let at = start;
-  const parts = lines.map((line) => {
-    const base = at;
-    at += line.length + 1;
-    return { line, picked: chosen(line, from - base, Math.min(to - base, line.length)) };
-  });
-  if (from === to) {
-    const [{ line, picked }] = parts;
-    const [a] = picked;
-    if (carrier(spansIn(line)[key], a, a)) {
-      const off = markLine(line, key, a, a, false);
-      return {
-        from: start,
-        to: end,
-        insert: off.line,
-        select: [start + off.from, start + off.from],
-      };
-    }
-    const mark = key === "code" ? "`" : MARKS[key];
-    // Pressed again before anything is typed, the marks go.
-    const cursor = from - start;
-    if (line.slice(cursor - mark.length, cursor) === mark && line.startsWith(mark, cursor)) {
-      const back = from - mark.length;
-      return { from: back, to: from + mark.length, insert: "", select: [back, back] };
-    }
-    const inside = Math.max(from, start + a) + mark.length;
-    return {
-      from: inside - mark.length,
-      to: inside - mark.length,
-      insert: mark + mark,
-      select: [inside, inside],
-    };
-  }
-  const full = parts.filter(({ picked: [a, b] }) => a < b);
-  if (full.length === 0) return null;
-  const on = !full.every(({ line, picked: [a, b] }) => carrier(spansIn(line)[key], a, b));
-  let out = "";
+  const lines = chosenLines(text, from, to);
+  if (from !== to && !lines.some((c) => c.from < c.to)) return null;
+  let insert = "";
   let select: [number, number] | null = null;
-  parts.forEach(({ line, picked: [a, b] }, i) => {
-    if (i > 0) out += "\n";
-    const base = start + out.length;
-    const done = a < b ? markLine(line, key, a, b, on) : { line, from: a, to: b };
-    out += done.line;
-    if (a < b) select = [select ? select[0] : base + done.from, base + done.to];
+  lines.forEach((c, i) => {
+    if (i > 0) insert += "\n";
+    const base = start + insert.length;
+    const has = from === to || c.from < c.to;
+    const done = has ? edit(c) : c;
+    insert += done.line;
+    if (has) select = [select ? select[0] : base + done.from, base + done.to];
   });
-  return { from: start, to: end, insert: out, select: select! };
+  return { from: start, to: lineEnd(text, to), insert, select: select! };
+}
+
+/** Marks at the cursor, for what is typed next. Pressed again before anything is, they go. */
+function marksHere(text: string, at: number, open: string, close: string): PlainEdit {
+  if (text.slice(at - open.length, at) === open && text.startsWith(close, at)) {
+    const back = at - open.length;
+    return { from: back, to: at + close.length, insert: "", select: [back, back] };
+  }
+  const start = lineStart(text, at);
+  const [first] = chosen(text.slice(start, lineEnd(text, at)), at - start, at - start);
+  const here = Math.max(at, start + first);
+  const inside = here + open.length;
+  return { from: here, to: here, insert: open + close, select: [inside, inside] };
+}
+
+function toggleMark(text: string, from: number, to: number, key: MarkKey): PlainEdit | null {
+  const lines = chosenLines(text, from, to);
+  const carried = (c: Chosen) => !!carrier(spansIn(c.line)[key], c.from, c.to);
+  if (from === to) {
+    if (carried(lines[0])) return inLines(text, from, to, (c) => takeOff(c, key));
+    if (isTagKey(key)) return marksHere(text, from, ...tagsFor({ tag: TAG_OF[key], colour: null }));
+    const mark = key === "code" ? "`" : MARKS[key];
+    return marksHere(text, from, mark, mark);
+  }
+  const off = lines.every((c) => c.from >= c.to || carried(c));
+  // Above the line or under it, not both.
+  const other = key === "sub" ? "sup" : key === "sup" ? "sub" : null;
+  return inLines(text, from, to, (c) => {
+    if (off) return takeOff(c, key);
+    return putOn(other ? takeOff(c, other) : c, key);
+  });
+}
+
+/** Colour what is chosen, or what is typed next: `setColour` in editing.ts, in the Markdown. */
+export function plainColour(
+  text: string,
+  from: number,
+  to: number,
+  which: "colour" | "highlight",
+  colour: string | null,
+): PlainEdit | null {
+  if (fenceAt(text, from)) return null;
+  const none = colour === "none";
+  if (from === to) {
+    const start = lineStart(text, from);
+    const line = text.slice(start, lineEnd(text, from));
+    const at = carrier(spansIn(line)[which], from - start, from - start);
+    if (at) {
+      const [open, close] = none ? ["", ""] : tagsFor({ tag: TAG_OF[which], colour });
+      const words = line.slice(at.from + at.open, at.to - at.close);
+      const cursor = from - at.open + open.length;
+      const insert = open + words + close;
+      return { from: start + at.from, to: start + at.to, insert, select: [cursor, cursor] };
+    }
+    return none ? null : marksHere(text, from, ...tagsFor({ tag: TAG_OF[which], colour }));
+  }
+  return inLines(text, from, to, (c) => {
+    const bare = takeOff(c, which);
+    return none ? bare : putOn(bare, which, colour);
+  });
+}
+
+/** Take every mark off what is chosen, or off the words the cursor is in. */
+function clearMarks(text: string, from: number, to: number): PlainEdit | null {
+  const any = chosenLines(text, from, to).some(({ line, from, to }) =>
+    Object.values(spansIn(line)).some((spans) =>
+      spans.some((s) => (from === to ? inSpan(s, from, to) : s.from < to && from < s.to)),
+    ),
+  );
+  return any ? inLines(text, from, to, (c) => MARK_KEYS.reduce(takeOff, c)) : null;
 }
 
 // --- whole lines ---------------------------------------------------------------------------------
@@ -393,11 +515,124 @@ function numberAbove(text: string, from: number, line: Line): number {
   return same && kindOf(above) === "number" ? Number.parseInt(above.marker, 10) : 0;
 }
 
-const toggleHeading = (text: string, from: number, to: number, level: number): PlainEdit =>
+const toLevel = (text: string, from: number, to: number, level: number): PlainEdit =>
   changeLines(text, from, to, (_all, lines) => {
     const off = lines.every((l) => levelOf(l) === level);
-    for (const l of lines) l.heading = off ? "" : `${"#".repeat(level)} `;
+    for (const l of lines) l.heading = off || !level ? "" : `${"#".repeat(level)} `;
   });
+
+/** A table's row of dashes. */
+const DASHES = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** The table the cursor is in: its row of dashes, and which column. */
+function columnAt(text: string, at: number) {
+  let top = lineStart(text, at);
+  while (top > 0 && text.slice(lineStart(text, top - 1), top - 1).includes("|")) {
+    top = lineStart(text, top - 1);
+  }
+  const from = lineEnd(text, top) + 1;
+  const dashes = text.slice(from, lineEnd(text, from));
+  const head = text.slice(top, from);
+  if (!head.includes("|") || !dashes.includes("|") || !DASHES.test(dashes)) return null;
+  const before = text.slice(lineStart(text, at), at).replace(/\\./g, "");
+  const col = before.trimStart().replace(/^\|/, "").split("|").length - 1;
+  return { from, dashes, col };
+}
+
+const DASH_SIDE = { left: "---", center: ":---:", right: "---:" };
+
+/** The paragraphs and headings of `text` that some of `from` to `to` is in, each with the side it is on.
+ *  Not those in a list, a quote or a table. */
+function sidesIn(text: string, from: number, to: number) {
+  const out: { from: number; to: number; side: Side | null; outer: [number, number] }[] = [];
+  const lineAt = (at: number) => text.slice(at, lineEnd(text, at));
+  const alone = (line: string) => /^[ ]{0,3}#{1,6}(?:\s|$)/.test(line);
+  /** Whether the line there is of a paragraph with those beside it. */
+  const joins = (at: number) =>
+    lineAt(at).trim() !== "" && !alone(lineAt(at)) && !fenceAt(text, at);
+  let at = lineStart(text, from);
+  while (at > 0 && joins(at) && joins(lineStart(text, at - 1))) at = lineStart(text, at - 1);
+  while (at <= to && at <= text.length) {
+    const first = lineAt(at);
+    let end = lineEnd(text, at);
+    while (joins(at) && end < text.length && joins(end + 1)) end = lineEnd(text, end + 1);
+    const l = readLine(first);
+    const words = first.trim() && !l.marker && !l.quote && !RULE.test(first.trim());
+    if (
+      words &&
+      !/^(?:<\/?div\b|[ ]{4}|\t)/i.test(first) &&
+      !fenceAt(text, at) &&
+      !columnAt(text, at)
+    ) {
+      const open = /<div align="(center|right|justify)">\n\n+$/i.exec(text.slice(0, at));
+      const close = /^\n+\n<\/div>/.exec(text.slice(end));
+      const held = open && close;
+      out.push({
+        from: at,
+        to: end,
+        side: held ? (open[1].toLowerCase() as Side) : null,
+        outer: held ? [open.index, end + close[0].length] : [at, end],
+      });
+    }
+    at = end + 1;
+  }
+  return out;
+}
+
+function toSide(text: string, from: number, to: number, side: "left" | Side): PlainEdit | null {
+  const column = columnAt(text, from);
+  if (column) {
+    if (side === "justify") return null;
+    const { dashes, col } = column;
+    const bar = /^[ \t]*\|/.exec(dashes)?.[0] ?? "";
+    const cells = dashes.slice(bar.length).split("|");
+    if (col >= cells.length) return null;
+    cells[col] = cells[col].replace(/:?-+:?/, DASH_SIDE[side]);
+    const insert = bar + cells.join("|");
+    const moved = from > column.from ? insert.length - dashes.length : 0;
+    const end = column.from + dashes.length;
+    return { from: column.from, to: end, insert, select: [from + moved, to + moved] };
+  }
+  const blocks = sidesIn(text, from, to);
+  if (!blocks.length) return null;
+  const start = blocks[0].outer[0];
+  const end = blocks[blocks.length - 1].outer[1];
+  let insert = "";
+  let done = start;
+  const select = [from, to];
+  for (const b of blocks) {
+    insert += text.slice(done, b.outer[0]);
+    const above = start + insert.length;
+    let lead = "";
+    let tail = "";
+    if (side !== "left") {
+      const [open, close] = sideTags(side);
+      const before = insert ? insert : text.slice(0, start);
+      if (before && !/\n[ \t]*\n$/.test(before)) lead = "\n";
+      lead += `${open}\n\n`;
+      tail = `\n\n${close}${/^\n?$|^\n[ \t]*(?:\n|$)/.test(text.slice(b.outer[1])) ? "" : "\n"}`;
+    }
+    [from, to].forEach((at, i) => {
+      if (at >= b.from && at <= b.to) select[i] = above + lead.length + at - b.from;
+    });
+    insert += lead + text.slice(b.from, b.to) + tail;
+    done = b.outer[1];
+  }
+  return { from: start, to: end, insert, select: [select[0], Math.max(select[0], select[1])] };
+}
+
+/** Which side the paragraph or the column the cursor is in is set to. */
+function sideNow(text: string, at: number): "left" | Side {
+  const column = columnAt(text, at);
+  if (!column) return sidesIn(text, at, at)[0]?.side ?? "left";
+  const cell =
+    column.dashes
+      .replace(/^[ \t]*\|/, "")
+      .split("|")
+      [column.col]?.trim() ?? "";
+  if (!cell.endsWith(":")) return "left";
+  return cell.startsWith(":") ? "center" : "right";
+}
 
 const toggleQuote = (text: string, from: number, to: number): PlainEdit =>
   changeLines(text, from, to, (all, lines) => {
@@ -457,13 +692,32 @@ export function plainFormat(
   if (key === "codeBlock") return toggleCode(text, from, to);
   if (fenceAt(text, from)) return null;
   switch (key) {
+    case "paragraph":
+      return toLevel(text, from, to, 0);
     case "h1":
     case "h2":
     case "h3":
-      return toggleHeading(text, from, to, Number(key[1]));
+    case "h4":
+    case "h5":
+    case "h6":
+      return toLevel(text, from, to, Number(key[1]));
+    case "clear":
+      return clearMarks(text, from, to);
+    case "left":
+    case "center":
+    case "right":
+    case "justify":
+      return toSide(text, from, to, key);
+    case "indent":
+      return plainIndent(text, from, to, 1);
+    case "outdent":
+      return plainIndent(text, from, to, -1);
     case "bold":
     case "italic":
+    case "underline":
     case "strike":
+    case "sub":
+    case "sup":
     case "code":
       return toggleMark(text, from, to, key);
     case "quote":
@@ -486,19 +740,38 @@ export function plainState(text: string, from: number, to: number): FormatState 
   const on = (key: MarkKey) => !!spans && !!carrier(spans[key], a, b);
   const level = code ? 0 : levelOf(l);
   const kind = code ? null : kindOf(l);
+  const side = code ? "left" : sideNow(text, from);
+  const colour = (key: "colour" | "highlight") => {
+    const span = spans?.[key].find((s) => (a === b ? inSpan(s, a, b) : s.from < b && a < s.to));
+    return span ? (span.colour ?? null) : "none";
+  };
   const pressed: Record<FormatKey, boolean> = {
     undo: false,
     redo: false,
+    paragraph: !code && level === 0,
     h1: level === 1,
     h2: level === 2,
     h3: level === 3,
+    h4: level === 4,
+    h5: level === 5,
+    h6: level === 6,
     bold: on("bold"),
     italic: on("italic"),
+    underline: on("underline"),
     strike: on("strike"),
+    sub: on("sub"),
+    sup: on("sup"),
     code: on("code"),
+    clear: false,
+    left: !code && side === "left",
+    center: side === "center",
+    right: side === "right",
+    justify: side === "justify",
     bullet: kind === "bullet",
     number: kind === "number",
     checkbox: kind === "checkbox",
+    indent: false,
+    outdent: false,
     quote: !code && l.quote !== "",
     codeBlock: code,
     rule: false,
@@ -506,12 +779,17 @@ export function plainState(text: string, from: number, to: number): FormatState 
   const enabled = { ...pressed };
   for (const key of Object.keys(enabled) as FormatKey[]) enabled[key] = !code;
   enabled.undo = enabled.redo = enabled.codeBlock = true;
+  for (const key of ["clear", "left", "center", "right", "justify", "indent", "outdent"] as const) {
+    enabled[key] = plainFormat(text, from, to, key) != null;
+  }
   return {
     pressed,
     enabled,
     link: !code && plainLinkAt(text, from, to) != null,
     canLink: !code && !text.slice(from, to).includes("\n"),
     inTable: false,
+    colour: colour("colour"),
+    highlight: colour("highlight"),
   };
 }
 

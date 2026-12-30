@@ -19,6 +19,7 @@ import {
   exitCode,
   lift,
   setBlockType,
+  splitBlockAs,
   toggleMark,
   wrapIn,
 } from "prosemirror-commands";
@@ -26,10 +27,12 @@ import { history, redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { InputRule, inputRules, undoInputRule } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
 import { wrapInList } from "prosemirror-schema-list";
-import { isInTable, tableEditing } from "prosemirror-tables";
+import { isInTable, selectedRect, tableEditing } from "prosemirror-tables";
 import type { Node as PMNode } from "prosemirror-model";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
+import type { Side } from "../markdownTags";
+import { finding } from "./find";
 import { canOpenLink } from "./links";
 import {
   backspaceAfterList,
@@ -45,9 +48,9 @@ import {
   toggleTick,
 } from "./lists";
 import { linkedWords } from "./parse";
-import { onlySayable } from "./sayable";
+import { canTakeSide, onlySayable } from "./sayable";
 import { docSchema as S, isCode } from "./schema";
-import { rawOf } from "./shape";
+import { alignsOf, rawOf } from "./shape";
 import {
   arrowInTable,
   deleteSelectedTable,
@@ -62,14 +65,21 @@ import {
 export type FormatKey =
   | "undo"
   | "redo"
-  | "h1"
-  | "h2"
-  | "h3"
+  | "paragraph"
+  | `h${1 | 2 | 3 | 4 | 5 | 6}`
   | "bold"
   | "italic"
+  | "underline"
   | "strike"
+  | "sub"
+  | "sup"
   | "code"
+  | "clear"
+  | "left"
+  | Side
   | ListKind
+  | "indent"
+  | "outdent"
   | "quote"
   | "codeBlock"
   | "rule";
@@ -89,15 +99,130 @@ const inText =
   (state, dispatch, view) =>
     isCode(state.selection.$from.parent) ? false : cmd(state, dispatch, view);
 
-const heading =
+const levelOf = (n: PMNode): number => (n.type === S.nodes.heading ? (n.attrs.level as number) : 0);
+
+/** Make the paragraphs chosen headings of this level, or plain text (0). Each stays on its side. */
+const toLevel =
   (level: number): Command =>
   (state, dispatch) => {
-    const { parent } = state.selection.$from;
-    const off = parent.type === S.nodes.heading && parent.attrs.level === level;
-    return off
-      ? setBlockType(S.nodes.paragraph)(state, dispatch)
-      : setBlockType(S.nodes.heading, { level })(state, dispatch);
+    const { from, to } = state.selection;
+    const type = level ? S.nodes.heading : S.nodes.paragraph;
+    const can = setBlockType(type, level ? { level } : null)(state);
+    if (!can || !dispatch) return can;
+    const { tr } = state;
+    const attrs = (old: PMNode) => ({
+      ...(level && { level }),
+      align: (old.attrs.align as Side | undefined) ?? null,
+    });
+    dispatch(tr.setBlockType(from, to, type, attrs).scrollIntoView());
+    return true;
   };
+
+/** The button of a level, pressed again, makes it plain text. */
+const heading =
+  (level: number): Command =>
+  (state, dispatch) =>
+    toLevel(levelOf(state.selection.$from.parent) === level ? 0 : level)(state, dispatch);
+
+/** Set the paragraphs and headings chosen to a side. In a table the whole column goes, which is what
+ *  Markdown can say. */
+const toSide =
+  (align: "left" | Side): Command =>
+  (state, dispatch) => {
+    const { from, to } = state.selection;
+    if (isInTable(state)) {
+      if (align === "justify") return false;
+      if (!dispatch) return true;
+      const { table, tableStart, left, right, map } = selectedRect(state);
+      const now = alignsOf(table);
+      const aligns = Array.from({ length: map.width }, (_, c) =>
+        c < left || c >= right ? now[c] : align === "left" ? "none" : align,
+      );
+      dispatch(state.tr.setNodeAttribute(tableStart - 1, "aligns", aligns));
+      return true;
+    }
+    const { tr } = state;
+    let any = false;
+    state.doc.nodesBetween(from, to, (n, pos) => {
+      if (n.type !== S.nodes.paragraph && n.type !== S.nodes.heading) return !n.isTextblock;
+      if (!sayAnything(state) && !canTakeSide(state.doc.resolve(pos))) return false;
+      any = true;
+      tr.setNodeAttribute(pos, "align", align === "left" ? null : align);
+      return false;
+    });
+    if (any) dispatch?.(tr);
+    return any;
+  };
+
+/** Which side the cursor's paragraph, or its column, is set to. */
+function sideNow(state: EditorState): "left" | Side {
+  if (isInTable(state)) {
+    const { table, left } = selectedRect(state);
+    const side = alignsOf(table)[left];
+    return side === "center" || side === "right" ? side : "left";
+  }
+  return (state.selection.$from.parent.attrs.align as Side | null | undefined) ?? "left";
+}
+
+/** Everything a button can put on words. A link is no formatting, and the rest is how the file has it. */
+const LOOKS = [
+  S.marks.strong,
+  S.marks.em,
+  S.marks.underline,
+  S.marks.strike,
+  S.marks.sub,
+  S.marks.sup,
+  S.marks.code,
+  S.marks.colour,
+  S.marks.highlight,
+];
+
+/** Take the formatting off what is chosen, and off what is typed next. */
+const clear: Command = (state, dispatch) => {
+  const { from, to, empty, $from } = state.selection;
+  const on = LOOKS.some((type) => markOn(state, type));
+  if (!on) return false;
+  if (!dispatch) return true;
+  const { tr } = state;
+  if (empty) {
+    const marks = state.storedMarks ?? $from.marks();
+    tr.setStoredMarks(marks.filter((m) => !LOOKS.includes(m.type)));
+  } else for (const type of LOOKS) tr.removeMark(from, to, type);
+  dispatch(tr);
+  return true;
+};
+
+/** Colour what is chosen, or what is typed next: the words, or what is behind them. `colour` is `#rrggbb`,
+ *  `null` the usual highlighter; "none" takes it off. */
+export function setColour(which: "colour" | "highlight", colour: string | null): Command {
+  const type = S.marks[which];
+  return inText((state, dispatch) => {
+    const { from, to, empty, $from } = state.selection;
+    if (empty && !$from.parent.type.allowsMarkType(type)) return false;
+    if (!dispatch) return true;
+    const mark = colour === "none" ? null : type.create({ colour });
+    const { tr } = state;
+    if (empty) tr.removeStoredMark(type);
+    else tr.removeMark(from, to, type);
+    if (mark && empty) tr.addStoredMark(mark);
+    else if (mark) tr.addMark(from, to, mark);
+    dispatch(tr);
+    return true;
+  });
+}
+
+/** The colour there: `#rrggbb`, null for the usual highlighter, "none" where there isn't one. */
+function colourNow(state: EditorState, type: MarkType): string | null {
+  const { from, to, empty, $from } = state.selection;
+  let mark = empty ? type.isInSet(state.storedMarks ?? $from.marks()) : undefined;
+  if (!empty) {
+    state.doc.nodesBetween(from, to, (n) => {
+      if (n.isText) mark ??= type.isInSet(n.marks);
+      return !mark;
+    });
+  }
+  return mark ? (mark.attrs.colour as string | null) : "none";
+}
 
 const quote: Command = (state, dispatch) => {
   if (!inside(state, S.nodes.blockquote)) return wrapIn(S.nodes.blockquote)(state, dispatch);
@@ -153,16 +278,30 @@ const rule: Command = (state, dispatch) => {
 export const COMMANDS: Record<FormatKey, Command> = {
   undo,
   redo,
+  paragraph: inText(toLevel(0)),
   h1: inText(heading(1)),
   h2: inText(heading(2)),
   h3: inText(heading(3)),
+  h4: inText(heading(4)),
+  h5: inText(heading(5)),
+  h6: inText(heading(6)),
   bold: inText(toggleMark(S.marks.strong)),
   italic: inText(toggleMark(S.marks.em)),
+  underline: inText(toggleMark(S.marks.underline)),
   strike: inText(toggleMark(S.marks.strike)),
+  sub: inText(toggleMark(S.marks.sub)),
+  sup: inText(toggleMark(S.marks.sup)),
   code: inText(toggleMark(S.marks.code)),
+  clear: inText(clear),
+  left: toSide("left"),
+  center: toSide("center"),
+  right: toSide("right"),
+  justify: toSide("justify"),
   bullet: inText(toggleList("bullet")),
   number: inText(toggleList("number")),
   checkbox: inText(toggleList("checkbox")),
+  indent: sinkItem,
+  outdent: liftItem,
   quote: inText(quote),
   codeBlock,
   rule,
@@ -175,6 +314,9 @@ export interface FormatState {
   link: boolean;
   canLink: boolean;
   inTable: boolean;
+  /** The colour of the words and what is behind them, as `setColour` takes them. */
+  colour: string | null;
+  highlight: string | null;
 }
 
 function markOn(state: EditorState, type: MarkType): boolean {
@@ -186,20 +328,35 @@ function markOn(state: EditorState, type: MarkType): boolean {
 export function formatState(state: EditorState): FormatState {
   const { parent } = state.selection.$from;
   const list = listKindAt(state);
-  const level = parent.type === S.nodes.heading ? (parent.attrs.level as number) : 0;
+  const level = levelOf(parent);
+  const align = sideNow(state);
   const pressed: Record<FormatKey, boolean> = {
     undo: false,
     redo: false,
+    paragraph: parent.type === S.nodes.paragraph,
     h1: level === 1,
     h2: level === 2,
     h3: level === 3,
+    h4: level === 4,
+    h5: level === 5,
+    h6: level === 6,
     bold: markOn(state, S.marks.strong),
     italic: markOn(state, S.marks.em),
+    underline: markOn(state, S.marks.underline),
     strike: markOn(state, S.marks.strike),
+    sub: markOn(state, S.marks.sub),
+    sup: markOn(state, S.marks.sup),
     code: markOn(state, S.marks.code),
+    clear: false,
+    left: align === "left" && !isCode(parent),
+    center: align === "center",
+    right: align === "right",
+    justify: align === "justify",
     bullet: list === "bullet",
     number: list === "number",
     checkbox: list === "checkbox",
+    indent: false,
+    outdent: false,
     quote: inside(state, S.nodes.blockquote),
     codeBlock: parent.type === S.nodes.code_block,
     rule: false,
@@ -214,6 +371,8 @@ export function formatState(state: EditorState): FormatState {
     link: !!linkAt(state),
     canLink: canLink(state),
     inTable: isInTable(state),
+    colour: colourNow(state, S.marks.colour),
+    highlight: colourNow(state, S.marks.highlight),
   };
 }
 
@@ -565,6 +724,15 @@ const hardBreak: Command = (state, dispatch) => {
   return true;
 };
 
+/** Enter at the end of a paragraph or heading set to a side goes on there. */
+const enterOnSide: Command = (state, dispatch) => {
+  const { align } = state.selection.$from.parent.attrs;
+  if (!align) return false;
+  return splitBlockAs((_n, atEnd) =>
+    atEnd ? { type: S.nodes.paragraph, attrs: { align } } : null,
+  )(state, dispatch);
+};
+
 /** Enter after ``` (with a language or without) opens a code block, as a space after it does. */
 const enterAfterFence: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
@@ -665,15 +833,29 @@ const keys = keymap({
   "Mod-y": redo,
   "Mod-b": COMMANDS.bold,
   "Mod-i": COMMANDS.italic,
+  "Mod-u": COMMANDS.underline,
   "Mod-Shift-x": COMMANDS.strike,
+  "Mod-,": COMMANDS.sub,
+  "Mod-.": COMMANDS.sup,
+  "Mod-\\": COMMANDS.clear,
   "Mod-e": COMMANDS.code,
   "Mod-Alt-1": COMMANDS.h1,
   "Mod-Alt-2": COMMANDS.h2,
+  "Mod-Alt-0": COMMANDS.paragraph,
   "Mod-Alt-3": COMMANDS.h3,
+  "Mod-Alt-4": COMMANDS.h4,
+  "Mod-Alt-5": COMMANDS.h5,
+  "Mod-Alt-6": COMMANDS.h6,
+  "Mod-Shift-l": COMMANDS.left,
+  "Mod-Shift-e": COMMANDS.center,
+  "Mod-Shift-r": COMMANDS.right,
+  "Mod-Shift-j": COMMANDS.justify,
+  "Mod-]": COMMANDS.indent,
+  "Mod-[": COMMANDS.outdent,
   "Mod-Shift-8": COMMANDS.bullet,
   "Mod-Shift-7": COMMANDS.number,
   "Mod-Shift-9": COMMANDS.checkbox,
-  Enter: chainCommands(lineAboveTable, enterInTable, enterAfterFence, enterInList),
+  Enter: chainCommands(lineAboveTable, enterInTable, enterAfterFence, enterInList, enterOnSide),
   "Mod-Enter": chainCommands(toggleTick, exitCode),
   "Shift-Enter": chainCommands(hardBreak, (state) => isInTable(state)),
   ArrowUp: chainCommands(arrowInTable(-1), arrowOutOfCode(-1)),
@@ -741,7 +923,12 @@ const sides: Plugin<DecorationSet> = new Plugin({
   props: { decorations: (state) => sides.getState(state) },
 });
 
-export function editorState(doc: PMNode): EditorState {
+/** In the state of a page that isn't saved as Markdown, and so can hold what that can't say. */
+const anything = new Plugin({});
+const sayAnything = (state: EditorState): boolean => state.plugins.includes(anything);
+
+/** `markdown`: the page is saved as Markdown. */
+export function editorState(doc: PMNode, { markdown = true } = {}): EditorState {
   return EditorState.create({
     doc,
     plugins: [
@@ -750,11 +937,12 @@ export function editorState(doc: PMNode): EditorState {
       keymap(rawKeys),
       keymap(baseKeymap),
       history(),
-      onlySayable,
+      markdown ? onlySayable : anything,
       tableEditing(),
       headerRow,
       sides,
       linkPanel,
+      finding,
       placeholder,
     ],
   });

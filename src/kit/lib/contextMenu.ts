@@ -39,7 +39,7 @@ export type MenuItem =
       toggle?: boolean;
     }
   | { kind: "separator" }
-  /** A row of colour choices (a note's tint), each a radio. */
+  /** A row of colour choices (a note's tint), each a radio. `color` is a token's name, or `#rrggbb`. */
   | {
       kind: "swatches";
       label: string;

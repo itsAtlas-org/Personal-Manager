@@ -1250,6 +1250,116 @@ describe("the title and the project", () => {
   });
 });
 
+describe("the menus of the toolbar", () => {
+  const choose = (button: string, item: string) => {
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: item }));
+  };
+  const markdown = () => {
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /, as Markdown$/ });
+    box.focus();
+    box.setSelectionRange(0, 3);
+    fireEvent.select(box);
+  };
+  const select = () =>
+    act(() => {
+      const { state } = session().rich!;
+      session().setState(state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, 4))));
+    });
+
+  it.each([
+    ["on the page", select],
+    ["in the Markdown", markdown],
+  ])(
+    "colour, highlight, align and set the style of the words chosen, %s",
+    async (_where, start) => {
+      await openDocument({ body: "one two" });
+      start();
+      choose("Text colour", "Red");
+      expect(session().text()).toBe('<span style="color:#c5221f">one</span> two');
+      choose("Text colour", "Automatic");
+      choose("Highlight", "Yellow");
+      expect(session().text()).toBe("<mark>one</mark> two");
+      choose("Highlight", "None");
+      choose("More text styles", "Heading 5");
+      choose("Align", "Centre");
+      expect(session().text()).toBe('<div align="center">\n\n##### one two\n\n</div>');
+      fireEvent.click(screen.getByRole("button", { name: "More text styles" }));
+      const now = screen.getByRole("menuitemradio", { name: "Heading 5" });
+      expect(now.getAttribute("aria-checked")).toBe("true");
+      // Chosen again it stays: only its own button takes a heading off.
+      fireEvent.click(now);
+      expect(session().text()).toContain("##### one");
+    },
+  );
+});
+
+describe("find and replace", () => {
+  const find = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Find" });
+  const status = () => within(screen.getByRole("search")).getByRole("status").textContent;
+  const markdown = () => fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+
+  it.each([
+    ["on the page", () => {}],
+    ["in the Markdown", markdown],
+  ])("goes from one to the next and changes them, %s", async (_where, start) => {
+    await openDocument({ body: "red one\n\nred two\n\nRed three" });
+    start();
+    press("f", { ctrlKey: true });
+    expect(document.activeElement).toBe(find());
+    fireEvent.change(find(), { target: { value: "red" } });
+    expect(status()).toBe("1 of 3");
+    press("Enter");
+    expect(status()).toBe("2 of 3");
+    press("Enter", { shiftKey: true });
+    press("Enter", { shiftKey: true });
+    expect(status()).toBe("3 of 3");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Match case" }));
+    expect(status()).toBe("1 of 2");
+    const other = screen.getByRole("textbox", { name: "Replace with" });
+    fireEvent.change(other, { target: { value: "blue" } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(session().text()).toBe("blue one\n\nred two\n\nRed three");
+    expect(status()).toBe("1 of 1");
+    fireEvent.click(screen.getByRole("button", { name: "Replace all" }));
+    expect(session().text()).toBe("blue one\n\nblue two\n\nRed three");
+    expect(status()).toBe("1 replaced");
+  });
+
+  it("Escape closes it, not the document, and goes back to the text", async () => {
+    await openDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Find and replace" }));
+    fireEvent.change(find(), { target: { value: "nowhere" } });
+    expect(status()).toBe("Not found");
+    press("Escape");
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Notes" })).toBeTruthy();
+    expect(document.activeElement).toBe(page());
+  });
+
+  it("looks through the document again when it is reloaded", async () => {
+    await openDocument({ body: "red" });
+    press("f", { ctrlKey: true });
+    fireEvent.change(find(), { target: { value: "red" } });
+    ipc.documentEditText.mockResolvedValue(edit({ body: "red red" }));
+    await act(() => session().reload());
+    expect(status()).toMatch(/of 2$/);
+  });
+});
+
+describe("the length of the text", () => {
+  it("is said at the top, and how much of it is chosen", async () => {
+    await openDocument({ body: "one two **three**" });
+    expect(screen.getByText("3 words").title).toBe("13 characters");
+    act(() => {
+      const { state } = session().rich!;
+      session().setState(state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, 8))));
+    });
+    expect(screen.getByText("2 of 3 words").title).toBe("7 characters selected");
+  });
+});
+
 describe("the Markdown view", () => {
   const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: /, as Markdown$/ });
   const start = async (body: string, from: number, to = from) => {

@@ -16,6 +16,7 @@ import {
   SCHEMA,
 } from "./markdown";
 import { remarkPlainLines } from "./markdownPlainLines";
+import { remarkTextTags } from "./markdownTags";
 
 // The markdown pipeline is PM's single sanitizing boundary for untrusted, ingested content. These lock
 // the two pure pieces of that boundary so a refactor can't silently weaken it (T-07), plus the SHAPE
@@ -97,23 +98,28 @@ describe("SCHEMA", () => {
 
   // The assertion above reads hast-util-sanitize's own allow-list, because SCHEMA never sets
   // `tagNames` of its own — it would only catch PM literally appending "script". This is the
-  // PM-side pin: the ONLY things we widen are `attributes.a`. Everything else,
+  // PM-side pin: the ONLY things we widen are `attributes.a` and what `markdownTags.ts` makes (`u`,
+  // `mark`, and a colour on `mark` and `span`). Everything else,
   // `protocols` above all (the list that makes a `javascript:` href die at the sanitizer even if
   // urlTransform were bypassed), has to stay exactly the library default.
-  it("widens the default schema in exactly one place and no other", () => {
+  it("widens the default schema in exactly two places and no other", () => {
     const differing = Object.keys(defaultSchema).filter(
       (k) =>
         SCHEMA[k as keyof typeof SCHEMA] !== defaultSchema[k as keyof typeof defaultSchema] &&
         k !== "attributes",
     );
-    expect(differing).toEqual([]);
+    expect(differing).toEqual(["tagNames"]);
+    expect(SCHEMA.tagNames).toEqual([...defaultSchema.tagNames!, "u", "mark"]);
     expect(Object.keys(SCHEMA).sort()).toEqual(Object.keys(defaultSchema).sort());
 
     const attrs = SCHEMA.attributes as Record<string, unknown>;
     const defaults = (defaultSchema.attributes ?? {}) as Record<string, unknown>;
     const changedAttrs = Object.keys(defaults).filter((k) => attrs[k] !== defaults[k]);
     expect(changedAttrs).toEqual(["a"]);
-    expect(Object.keys(attrs).sort()).toEqual(Object.keys(defaults).sort());
+    expect(Object.keys(attrs).sort()).toEqual([...Object.keys(defaults), "mark", "span"].sort());
+    const colour = [["dataColour", /^#[0-9a-f]{6}$/]];
+    expect(attrs.mark).toEqual(colour);
+    expect(attrs.span).toEqual(colour);
   });
 
   // The one class a `ul` may carry is the library's own `contains-task-list`, VALUE-PINNED: the
@@ -153,15 +159,12 @@ describe("SCHEMA", () => {
 // Remark plugins run on mdast, upstream of the whole rehype chain, so none of them can put anything
 // past the sanitizer no matter what it emits. These pin which surfaces get which.
 describe("the remark pipeline", () => {
-  it("leaves the default surface untouched", () => {
-    expect(REMARK_PLUGINS).toHaveLength(1);
-    expect(REMARK_PLUGINS[0]).toBe(remarkGfm);
+  it("reads GitHub's Markdown and the text tags everywhere", () => {
+    expect(REMARK_PLUGINS).toEqual([remarkGfm, remarkTextTags]);
   });
 
   it("adds the plain-lines parser setting only on the opted-in surface", () => {
-    expect(REMARK_PLUGINS_PLAIN_LINES).toHaveLength(2);
-    expect(REMARK_PLUGINS_PLAIN_LINES[0]).toBe(remarkGfm);
-    expect(REMARK_PLUGINS_PLAIN_LINES[1]).toBe(remarkPlainLines);
+    expect(REMARK_PLUGINS_PLAIN_LINES).toEqual([remarkGfm, remarkTextTags, remarkPlainLines]);
   });
 
   it("does not touch the rehype array, whose ORDER is the security property", () => {

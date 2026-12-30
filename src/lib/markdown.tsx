@@ -14,7 +14,9 @@
 //
 // Three layers of defence:
 //   1. No raw-HTML passthrough — we do NOT add `rehype-raw`, so any literal HTML in the source is
-//      dropped rather than parsed (react-markdown's default).
+//      dropped rather than parsed (react-markdown's default). The few tags the document editor writes
+//      (`markdownTags.ts`: `<u>`, `<mark>`, a colour, …) are matched letter for letter in the Markdown's
+//      own tree, and any other stays dropped.
 //   2. `rehype-sanitize` runs LAST with a GitHub-flavoured allowlist schema — it strips any unsafe
 //      element/attribute/URL protocol that slipped through, including `javascript:`/`data:` hrefs.
 //   3. `urlTransform` (`safeUrl`) gates every link URL to an http/https/mailto allowlist as the
@@ -35,23 +37,30 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeExternalLinks from "rehype-external-links";
 
 import { remarkPlainLines } from "./markdownPlainLines";
+import { remarkTextTags } from "./markdownTags";
 import { TARGET_PREFIX } from "./targets";
+import { hexColour, highlightVars, textColourVars } from "./textColour";
 
 // Taken from react-markdown's own props rather than importing `unified` directly: `unified` is a
 // transitive dependency, not a declared one, so a type imported from it rides on hoisting.
 type RehypePlugins = NonNullable<React.ComponentProps<typeof ReactMarkdown>["rehypePlugins"]>;
 type RemarkPlugins = NonNullable<React.ComponentProps<typeof ReactMarkdown>["remarkPlugins"]>;
 
-// Extend the default (safe) schema in exactly one place: `a` gets `target`/`rel`, so the
-// external-links plugin's output survives sanitization. Everything else stays at the conservative
-// default allowlist, including the one class a `ul` may carry (the library's own
+// Extend the default (safe) schema in exactly two places: `a` gets `target`/`rel`, so the
+// external-links plugin's output survives sanitization, and the text tags of `markdownTags.ts` get `u`
+// and `mark` as elements and a colour, which has to be `#rrggbb`, on `mark` and `span`. Everything else
+// stays at the conservative default allowlist, including the one class a `ul` may carry (the library's own
 // `contains-task-list`, by pinned literal value). Exported for the T-07 unit test, which locks the
 // allowlist against a regression that widens it further.
+const COLOUR: [string, RegExp] = ["dataColour", /^#[0-9a-f]{6}$/];
 export const SCHEMA = {
   ...defaultSchema,
+  tagNames: [...(defaultSchema.tagNames ?? []), "u", "mark"],
   attributes: {
     ...defaultSchema.attributes,
     a: [...(defaultSchema.attributes?.a ?? []), "target", "rel"],
+    mark: [COLOUR],
+    span: [COLOUR],
   },
 };
 
@@ -100,10 +109,14 @@ export const REHYPE_PLUGINS: RehypePlugins = [
 // (the Pinboard's own dash points are drawn by the Pinboard mod's editor, not here). Unlike the
 // rehype array, order here carries no security property: remark plugins run on mdast, upstream of
 // the entire rehype chain and therefore of the sanitizer.
-export const REMARK_PLUGINS: RemarkPlugins = [remarkGfm];
+export const REMARK_PLUGINS: RemarkPlugins = [remarkGfm, remarkTextTags];
 
 // `remarkPlainLines` is opt-in, for an event's description (see `markdownPlainLines`).
-export const REMARK_PLUGINS_PLAIN_LINES: RemarkPlugins = [remarkGfm, remarkPlainLines];
+export const REMARK_PLUGINS_PLAIN_LINES: RemarkPlugins = [
+  remarkGfm,
+  remarkTextTags,
+  remarkPlainLines,
+];
 
 /**
  * An image in rendered Markdown, which never has a source (`safeUrl`): it shows as its alt text in
@@ -137,10 +150,35 @@ function PmLink({
   );
 }
 
-const COMPONENTS = { img: MarkdownImage };
+interface Coloured {
+  "data-colour"?: string;
+  children?: React.ReactNode;
+}
+
+/** Highlighted words. Drawn in the colour they say, with black or white on it (`textColour.ts`). */
+function MarkdownMark({ "data-colour": colour, children }: Coloured) {
+  return (
+    <mark className="pm-highlight" style={highlightVars(colour ? hexColour(colour) : null)}>
+      {children}
+    </mark>
+  );
+}
+
+/** Words with a colour of their own, as it can be read on this page. */
+function MarkdownColour({ "data-colour": colour, children }: Coloured) {
+  const hex = colour && hexColour(colour);
+  if (!hex) return <span>{children}</span>;
+  return (
+    <span className="pm-text-colour" style={textColourVars(hex)}>
+      {children}
+    </span>
+  );
+}
+
+const COMPONENTS = { img: MarkdownImage, mark: MarkdownMark, span: MarkdownColour };
 // Module-level for the same reason as the plugin arrays: a stable identity across renders.
-const COMPONENTS_NO_LINKS = { img: MarkdownImage, a: InertLink };
-const COMPONENTS_PM_LINKS = { img: MarkdownImage, a: PmLink };
+const COMPONENTS_NO_LINKS = { ...COMPONENTS, a: InertLink };
+const COMPONENTS_PM_LINKS = { ...COMPONENTS, a: PmLink };
 
 /**
  * Render user-authored Markdown through the app's single sanitizing boundary. Element styling lives in

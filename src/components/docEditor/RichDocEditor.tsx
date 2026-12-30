@@ -174,6 +174,8 @@ function catchPaste(view: EditorView, done: (text: string) => void): void {
 export interface RichDocHandle {
   focus: () => void;
   run: (command: Command) => void;
+  /** The same, with focus left where it is: in the find line. */
+  apply: (command: Command) => void;
   /** Open the rows-and-columns menu at a button. */
   tableMenu: (button: HTMLElement) => void;
 }
@@ -211,6 +213,10 @@ export function RichDocEditor(props: Props) {
       if (!view) return;
       command(view.state, view.dispatch, view);
       view.focus();
+    },
+    apply: (command) => {
+      const view = viewRef.current;
+      if (view) command(view.state, view.dispatch, view);
     },
     tableMenu: (button) => {
       const view = viewRef.current;

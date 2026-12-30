@@ -988,6 +988,12 @@ elsewhere and a `beforeinput` paste over before the library does and gives it te
 (`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
 the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
 
+The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
+colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter
+for letter, on its list, and any other stays text the reader drops. A colour goes through the sanitizer as
+`data-colour`, whose value the schema pins to `#rrggbb`, and becomes a style only in React or by
+`style.setProperty`. A new tag is a new line on that list and in that schema, never a wider pattern.
+
 ### I-24 · A mod frame is `<iframe sandbox="allow-scripts" allow="">` in `ModFrame.tsx`, and no frame is anywhere else — **Enforced**
 
 The only `<iframe>` in `src/` is the one in `src/components/mods/ModFrame.tsx`, written with the literal

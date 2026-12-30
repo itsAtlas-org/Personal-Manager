@@ -5,7 +5,7 @@
 // saved with the text, and who wrote the document and when. For a document PM won't write over
 // ("copy_only") they are only shown: Save as asks for the new one's.
 
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useDeferredValue, useId, useMemo, useRef } from "react";
 
 import { openContextMenu } from "../../lib/contextMenu";
 import {
@@ -15,6 +15,15 @@ import {
   PROJECT_TOO_LONG,
   TITLE_TOO_LONG,
 } from "../../lib/docEditor/session";
+import {
+  type Count,
+  countMarkdown,
+  countPage,
+  countText,
+  sayCharacters,
+  sayWords,
+} from "../../lib/docEditor/count";
+import type { Spot } from "../../lib/docEditor/find";
 import { formatDateOnly, formatDateTime } from "../../lib/format";
 import { knownFacts, UNKNOWN, YOU } from "../../lib/sourceFacts";
 import { IconButton, Input, useFieldA11y, VisuallyHidden } from "../ui";
@@ -52,8 +61,8 @@ export function DocumentTitle({
         type="text"
         value={session.typedTitle}
         placeholder={NEW_TITLE}
-        title="Click to change the title"
-        readOnly={session.saving != null}
+        title={session.elsewhere ? undefined : "Click to change the title"}
+        readOnly={session.saving != null || session.elsewhere}
         onChange={(e) => session.setTitle(e.target.value)}
         onBlur={() => {
           // A document that has a title can't be left without one.
@@ -87,7 +96,30 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function DocumentFacts({ session }: { session: DocumentSession }) {
+/** How long the text is, and what is chosen of it. */
+function Length({ session, cursor }: { session: DocumentSession; cursor: Spot }) {
+  const state = session.rich?.state;
+  // Behind the typing in a long document, never in its way.
+  const doc = useDeferredValue(state?.doc);
+  const plain = useDeferredValue(session.plain);
+  const all = useMemo(() => (doc ? countPage(doc) : countMarkdown(plain)), [doc, plain]);
+  const { from, to } = state ? state.selection : cursor;
+  const text = state?.doc ?? session.plain;
+  const some = useMemo((): Count | null => {
+    if (from === to) return null;
+    if (typeof text !== "string") return countPage(text, from, to);
+    return countText(text.replace(/\r\n?/g, "\n").slice(from, to));
+  }, [text, from, to]);
+  return (
+    <span
+      title={some ? `${sayCharacters(some.characters)} selected` : sayCharacters(all.characters)}
+    >
+      {some ? `${some.words.toLocaleString()} of ${sayWords(all.words)}` : sayWords(all.words)}
+    </span>
+  );
+}
+
+export function DocumentFacts({ session, cursor }: { session: DocumentSession; cursor: Spot }) {
   const { row, project, canSave } = session;
   const listId = useId();
   const box = useRef<HTMLInputElement>(null);
@@ -176,6 +208,7 @@ export function DocumentFacts({ session }: { session: DocumentSession }) {
             {by && by !== author && ` by ${by}`}
           </Fact>
         )}
+        <Length session={session} cursor={cursor} />
         <span>{saved}</span>
       </div>
       {over ? (
