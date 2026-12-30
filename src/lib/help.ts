@@ -507,7 +507,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-a11y-keys": {
     title: "Single-key shortcuts",
-    body: "The Calendar's t (today), c (new event), Shift+C (quick create), j or n (forward) and k or p (back). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
+    body: "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
   },
 
   // Command palette (Step 5b)
@@ -1288,7 +1288,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-agenda": {
     title: "Upcoming",
-    body: "Your next events from connected calendars; PM can't change them here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
+    body: "What is next: events from your calendars, open tasks, milestones and dates your mods add, as on the Calendar. What you switch off in the Calendar's list (tasks, milestones, a mod) is off here too. Click a task to edit it or a milestone to open its project; PM can't change events here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
   },
   "focus-card": {
     title: "Project",
