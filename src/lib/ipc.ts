@@ -31,6 +31,7 @@ import type {
   MailAfter,
   MailExpected,
   MailFiled,
+  MailLook,
   MailPage,
   MailReady,
   MailScope,
@@ -2023,6 +2024,18 @@ export const listMail = (wanted: {
 
 /** Open a mail: PM remembers that it was. A text PM doesn't keep is asked of the server. */
 export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
+
+/** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
+export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
+
+/** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
+ *  can't be had. */
+export const mailWebPicture = (id: number, number: number) =>
+  invoke<string | null>("mail_web_picture", { id, number });
+
+/** Always show the web pictures of whoever sent this mail, or ask again from now on. */
+export const showPicturesFrom = (id: number, always: boolean) =>
+  invoke<void>("show_pictures_from", { id, always });
 
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>

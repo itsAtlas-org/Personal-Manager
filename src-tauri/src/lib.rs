@@ -235,6 +235,7 @@ mod usage_keys;
 mod vault;
 mod versions;
 mod web_decide;
+mod web_picture;
 mod websearch;
 mod wipe;
 mod wire_mark;
@@ -1675,6 +1676,8 @@ impl AppState {
         // So is a search kept for a message in one of its chats, and the links under its answers.
         self.web_unanswered.vault_changed(self.store_epoch());
         self.web_links.vault_changed(self.store_epoch());
+        // And the mails that were on screen.
+        self.mail.pages.forget();
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -2920,6 +2923,9 @@ pub fn run() {
             commands::unlink_outlook_mail,
             commands::list_mail,
             commands::open_mail,
+            commands::mail_page,
+            commands::mail_web_picture,
+            commands::show_pictures_from,
             commands::mark_mail_opened,
             commands::sync_mail_now,
             commands::sync_mail_if_due,

@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// One mail, as plain words. Nothing a sender wrote is markup here: the text is split into strings, a
-// web address that stands in it links to exactly itself, and a link that hid its address behind other
-// words is listed under the mail with where it really goes.
+// One mail. Its words are there at once, out of PM's copy; how its sender made it comes a moment later
+// from the mailbox (MailPage.tsx) and takes their place. Nothing a sender wrote is markup here: the words
+// are split into strings, a web address that stands in them links to exactly itself, and a link that hid
+// its address behind other words is listed under them with where it really goes.
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatBytes, formatWhen } from "../../lib/format";
 import {
   labelsToShow,
@@ -19,6 +20,8 @@ import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailParty, OpenedMail } from "../../lib/types";
 import { Button, Callout } from "../ui";
 import { AccountDot } from "./MailBoxes";
+import { MailPage } from "./MailPage";
+import { useMailPage } from "./useMailPage";
 
 const LINK =
   "[overflow-wrap:anywhere] text-accent-text underline underline-offset-2 hover:brightness-110";
@@ -36,6 +39,53 @@ const People = ({ label, list }: { label: string; list: readonly MailParty[] }) 
     </p>
   );
 
+/** What to do with the mail's pictures from the web. Fetching them can tell the sender it was opened. */
+function WebPictures({ page, from }: { page: ReturnType<typeof useMailPage>; from: string }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const may = page.look?.web_pictures;
+  const always = (on: boolean) => {
+    setProblem(null);
+    page.setAlways(on).catch((e) => setProblem(String(e)));
+  };
+  return (
+    <div
+      className="flex flex-wrap items-center gap-1.5 text-xs text-ink3"
+      data-help="mail-pictures"
+      aria-live="polite"
+    >
+      {may === "never" ? (
+        "Pictures from the web are off in Spam."
+      ) : (
+        <>
+          {!page.pressed && (
+            <Button size="xs" onClick={() => void page.showPictures()}>
+              Show pictures
+            </Button>
+          )}
+          {page.fetching && "Getting the pictures\u2026"}
+          {may === "always" ? (
+            <Button size="xs" variant="tertiary" onClick={() => always(false)}>
+              Ask before showing pictures from {from}
+            </Button>
+          ) : (
+            <Button
+              size="xs"
+              variant="tertiary"
+              onClick={() => {
+                if (!page.pressed) void page.showPictures();
+                always(true);
+              }}
+            >
+              Always show pictures from {from}
+            </Button>
+          )}
+        </>
+      )}
+      {problem}
+    </div>
+  );
+}
+
 interface Props {
   opened: OpenedMail;
   /** The account it came to, and that account's colour. */
@@ -43,15 +93,29 @@ interface Props {
   color: string;
   /** The buttons that file it. */
   actions?: ReactNode;
+  /** Show the words alone, and change that. */
+  wordsOnly: boolean;
+  onWordsOnly: (only: boolean) => void;
   onUnread: () => void;
   /** Ask the server for its text again. */
   onRetry: () => void;
 }
 
-export function MailReader({ opened, account, color, actions, onUnread, onRetry }: Props) {
+export function MailReader({
+  opened,
+  account,
+  color,
+  actions,
+  wordsOnly,
+  onWordsOnly,
+  onUnread,
+  onRetry,
+}: Props) {
   const { mail, no_text } = opened;
   const { row } = mail;
   const there = account ? MAIL_PROVIDER[account.provider] : "your mailbox";
+  const page = useMailPage(row.id, !wordsOnly);
+  const { look } = page;
   return (
     <article className="flex flex-col gap-5 p-6" data-help="mail-open">
       <header className="flex flex-col gap-3">
@@ -73,6 +137,11 @@ export function MailReader({ opened, account, color, actions, onUnread, onRetry 
           {!row.read_there && (
             <Button size="xs" variant="tertiary" onClick={onUnread}>
               Mark unread
+            </Button>
+          )}
+          {(look || wordsOnly) && (
+            <Button size="xs" variant="tertiary" onClick={() => onWordsOnly(!wordsOnly)}>
+              {wordsOnly ? "Show formatting" : "Words only"}
             </Button>
           )}
         </div>
@@ -101,7 +170,10 @@ export function MailReader({ opened, account, color, actions, onUnread, onRetry 
           <People label="Cc" list={mail.cc} />
         </div>
       </div>
-      {no_text !== null ? (
+      {look && look.on_the_web.length > 0 && <WebPictures page={page} from={partyName(row.from)} />}
+      {look ? (
+        <MailPage nodes={look.nodes} sheet={look.sheet} pictures={page.pictures} />
+      ) : no_text !== null ? (
         <Callout>
           <p>PM couldn&rsquo;t get the text of this mail. {no_text}</p>
           <Button className="mt-2" size="sm" onClick={onRetry}>
@@ -123,7 +195,15 @@ export function MailReader({ opened, account, color, actions, onUnread, onRetry 
       ) : (
         <p className="text-sm text-ink3">This mail has no text.</p>
       )}
-      {mail.cut && (
+      {page.failed !== null && no_text === null && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-ink3">
+          Only the words: the formatting didn&rsquo;t come. {page.failed}
+          <Button size="xs" variant="tertiary" onClick={page.retry}>
+            Try again
+          </Button>
+        </p>
+      )}
+      {!look && mail.cut && (
         <p className="text-xs text-ink3">
           This mail is very long, so PM shows only its start. The rest is in {there}.
         </p>
@@ -141,7 +221,8 @@ export function MailReader({ opened, account, color, actions, onUnread, onRetry 
           <p className="text-xs text-ink3">Open them in {there} for now.</p>
         </section>
       )}
-      {mail.links.length > 0 && (
+      {/* In the page, each link says where it goes when it is pointed at. */}
+      {!look && mail.links.length > 0 && (
         <details>
           <summary className="cursor-pointer text-xs font-semibold text-ink3">
             Links in this mail ({mail.links.length})

@@ -32,7 +32,9 @@ pub mod gmail;
 pub mod imap;
 pub mod learn;
 pub mod outlook;
+pub mod page;
 pub mod shape;
+pub mod shown;
 pub mod store;
 pub mod sync;
 pub mod text;
@@ -208,6 +210,8 @@ pub struct Runtime {
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
     /// Filing goes one press at a time, over a connection that is kept between two.
     filing: tokio::sync::Mutex<Option<filing::Kept>>,
+    /// The pages of the mails opened last.
+    pub pages: shown::Pages,
 }
 
 /// What the Mail tab says of an account's reading.
@@ -572,7 +576,9 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
             shipped(include_str!("outlook/parse.rs")),
         ),
         ("outlook/sync.rs", shipped(include_str!("outlook/sync.rs"))),
+        ("page.rs", shipped(include_str!("page.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
+        ("shown.rs", shipped(include_str!("shown.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
         ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
         (
@@ -672,7 +678,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 12] = [
+        const MAY: [&str; 13] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
@@ -680,6 +686,7 @@ mod tests {
             "commands/mail_google.rs",
             "commands/mail_outlook.rs",
             "commands/connectors.rs",
+            "commands/mail_page.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",

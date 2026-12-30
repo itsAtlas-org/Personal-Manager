@@ -17,6 +17,7 @@ pub enum Asked {
     Mail,
     Headers,
     LongText,
+    Picture,
 }
 
 /// What was wrong with it.
@@ -52,6 +53,7 @@ impl Asked {
             Asked::Mail => "a mail",
             Asked::Headers => "a mail's headers",
             Asked::LongText => "a long text",
+            Asked::Picture => "a picture of a mail",
         };
         match query.iter().find(|(name, _)| *name == "labelIds") {
             Some((_, label)) if OWN.contains(label) => format!("{words} (label {label})"),
@@ -131,6 +133,7 @@ impl Odd {
             Asked::Mail => "mail",
             Asked::Headers => "headers",
             Asked::LongText => "longtext",
+            Asked::Picture => "picture",
         };
         match self.how {
             How::Status(status, None) => format!("{asked}-{status}"),

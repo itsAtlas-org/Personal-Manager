@@ -213,6 +213,10 @@ pub fn unlink_outlook(conn: &Connection, email: &str) -> Result<()> {
 
 fn drop_row(conn: &Connection, source_id: &str) -> Result<()> {
     conn.execute("DELETE FROM connector_sources WHERE id = ?1", [source_id])?;
+    if accounts(conn)?.is_empty() {
+        // The last mailbox takes with it what PM knows of who writes to it.
+        crate::db::delete_setting(conn, super::shown::PICTURES_FROM)?;
+    }
     Ok(())
 }
 
@@ -918,6 +922,16 @@ pub fn mail(conn: &Connection, id: i64) -> Result<Option<(Mail, Option<AtServer>
 }
 
 /// Remember that a mail was opened in PM, or (`false`) that it wasn't.
+/// Whether a mail lies in Spam.
+pub fn in_spam(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+          WHERE m.id = ?1 AND f.role = 'junk')",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn put_opened(conn: &Connection, id: i64, opened: bool) -> Result<()> {
     conn.execute(
         "UPDATE mail_messages SET opened_at = \
