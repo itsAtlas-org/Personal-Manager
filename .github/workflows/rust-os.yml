@@ -171,12 +171,12 @@ jobs:
           PM_SPEECH_SMOKE_DATA: ${{ runner.temp }}/speech
           PM_SPEECH_SMOKE_MODEL: ${{ inputs.speech-model && '1' || '' }}
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml speech:: -- --include-ignored --nocapture"
-      # The document engine on the Python PM would pick here: that it starts in its sandbox, and that it can
-      # neither reach the network nor read a file it wasn't given.
+      # The document engine on the Python PM would pick here (the newest it takes, `MAX_PYTHON` in sidecar.rs):
+      # that it starts in its sandbox, and that it can neither reach the network nor read a file it wasn't given.
       - name: "cargo test (the real document engine, confined)"
         env:
           PM_SANDBOX_SMOKE_VENV: ${{ runner.temp }}/documents/venv
         run: |
-          python3 -m venv "$PM_SANDBOX_SMOKE_VENV"
+          python3.14 -m venv "$PM_SANDBOX_SMOKE_VENV"
           "$PM_SANDBOX_SMOKE_VENV/bin/python" -m pip install --quiet --only-binary :all: --require-hashes -r sidecar/requirements.lock
           cargo test --lib --manifest-path src-tauri/Cargo.toml confined_worker_smoke_macos -- --ignored --nocapture
