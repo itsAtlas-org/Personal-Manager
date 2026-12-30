@@ -457,6 +457,10 @@ release remain the open post-v1 work.
   book a `speech` usage row. A further service is one more `By` and, for live words, one more `Protocol`: what
   its messages look like, and nothing about when they are sent. ElevenLabs answers no chat, so its key is kept
   from Settings → Voice (`commands/voice.rs`) and `CloudProvider::ElevenLabs` is in no list of models.
+  **Tidying up, when the user turned it on:** once the last words are in the box, the Background model is asked
+  once for a clean text of them (`speech/tidy.rs` has what it is asked and which answers PM takes, `tidier` in
+  `commands/voice.rs` sends it), and that takes their place. Rust does it with the words it heard itself, so a
+  mod's page can't have a text of its own rewritten that way.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

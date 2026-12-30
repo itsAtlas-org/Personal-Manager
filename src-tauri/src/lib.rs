@@ -2639,6 +2639,8 @@ pub fn run() {
             commands::set_voice_by,
             commands::voice_cloud_models,
             commands::set_voice_cloud_model,
+            commands::set_voice_tidy,
+            commands::voice_tidied_by,
             commands::voice_key,
             commands::save_voice_key,
             commands::clear_voice_key,

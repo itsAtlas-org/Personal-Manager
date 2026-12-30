@@ -376,6 +376,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: "cloud private local openrouter openai elevenlabs scribe key language",
           },
           {
+            id: "sec-voice-tidy",
+            label: "Tidy up what you said",
+            hint: "No “um”s, and mended sentences",
+            keywords: "clean filler words punctuation grammar um background model rewrite",
+          },
+          {
             id: "sec-voice-model",
             label: "Speech model on this computer",
             hint: "The model that turns speech into words",

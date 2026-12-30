@@ -56,6 +56,13 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 export class Writer {
   /** The passage that may still change, as it stands left of the cursor. */
   private tail = "";
+  /** All that went in, which ends with it. */
+  private all = "";
+  /** The same as it was spoken, once a clean text has its place. */
+  private spoken: string | null = null;
+  /** Where it begins, in a typed box, and what stands before the first word. */
+  private readonly from: number;
+  private readonly first: string;
   /** What goes before the next word: a space, and a full stop held back. */
   private lead: string;
   private readonly isLine: boolean;
@@ -64,14 +71,17 @@ export class Writer {
 
   constructor(readonly field: Field) {
     this.isLine = isInput(field);
+    this.from = 0;
     if (isTyped(field)) {
       const at = field.selectionStart ?? field.value.length;
+      this.from = at;
       const end = field.selectionEnd ?? at;
       // The cursor away and back, so undo takes the spoken words and leaves what was typed before them.
       field.setSelectionRange(0, 0);
       field.setSelectionRange(at, end);
     }
-    this.lead = asksForSpace(this.before()) ? " " : "";
+    this.first = asksForSpace(this.before()) ? " " : "";
+    this.lead = this.first;
   }
 
   /** `done` won't change any more, `text` may. False when the words couldn't go in. */
@@ -85,8 +95,40 @@ export class Writer {
       this.lead = `${held} `;
     }
     const tail = saying && this.lead + this.hold(saying)[0];
-    if (!this.replace(settled + tail)) return false;
+    if (!this.replace(this.tail, settled + tail)) return false;
+    this.all = this.all.slice(0, this.all.length - this.tail.length) + settled + tail;
     this.tail = tail;
+    return true;
+  }
+
+  /** Puts a clean text in the place of all that was said. False when that isn't there any more. */
+  tidy(text: string): boolean {
+    const clean = this.first + this.hold(oneLine(text))[0];
+    if (!this.wrote || !this.replace(this.all, clean)) return false;
+    this.spoken = this.all;
+    this.all = clean;
+    this.tail = "";
+    return true;
+  }
+
+  /** What was said, before a clean text took its place. */
+  get asSpoken(): string {
+    return (this.spoken ?? this.all).trim();
+  }
+
+  /** Puts back what was said, wherever the user is in the box by now. False when the clean text isn't there
+   *  any more as it was. */
+  untidy(): boolean {
+    const { field, spoken } = this;
+    if (spoken === null) return false;
+    if (isTyped(field)) {
+      const to = this.from + this.all.length;
+      if (field.value.slice(this.from, to) !== this.all) return false;
+      field.setSelectionRange(this.from, to);
+    } else if (!this.before().endsWith(this.all) || !this.select(this.all.length)) return false;
+    this.insert(spoken);
+    this.all = spoken;
+    this.spoken = null;
     return true;
   }
 
@@ -100,16 +142,16 @@ export class Writer {
     return this.isLine && /[^.]\.$/.test(passage) ? [passage.slice(0, -1), "."] : [passage, ""];
   }
 
-  /** Puts `next` where the tail is, leaving alone what they begin with alike. */
-  private replace(next: string): boolean {
-    if (next === this.tail) return true;
+  /** Puts `next` where `now` stands left of the cursor, leaving alone what they begin with alike. */
+  private replace(now: string, next: string): boolean {
+    if (next === now) return true;
     // The first words take the place of a selection, as typing does.
-    if (this.wrote && !this.before().endsWith(this.tail)) return false;
+    if (this.wrote && !this.before().endsWith(now)) return false;
     let same = 0;
-    while (same < next.length && next[same] === this.tail[same]) same++;
+    while (same < next.length && next[same] === now[same]) same++;
     // Never through the middle of a character that takes two.
     if (/[\ud800-\udbff]/.test(next[same - 1] ?? "")) same--;
-    const back = this.tail.length - same;
+    const back = now.length - same;
     if (back > 0 && !this.select(back)) return false;
     this.wrote = true;
     this.insert(next.slice(same));

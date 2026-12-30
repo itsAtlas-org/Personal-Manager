@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use super::*;
 use crate::direct_test_support::{serve, Reply};
-use crate::llm_gateway::{ask_once, CloudArm, CloudProvider, LocalArm, RoutePlan, Rung};
+use crate::llm_gateway::{
+    ask_once, first_asked, CloudArm, CloudProvider, FirstAsked, LocalArm, RoutePlan, Rung,
+};
 use crate::local_slot::LocalRuntime;
 use crate::secret::Secret;
 
@@ -345,6 +347,56 @@ async fn a_resting_server_sends_the_question_to_the_cloud() {
     });
     assert!(ask_once(&plan, &rt, &question(), PATIENCE).await.is_none());
     assert_eq!(asked_cloud.load(Ordering::SeqCst), 1);
+}
+
+/// For a question PM names the reader of beforehand: a model on this computer has none, and one in Ollama's
+/// cloud or on another computer has, wherever the server for it is.
+#[tokio::test]
+async fn who_reads_the_question_is_known_before_it_is_asked() {
+    let rt = runtime();
+    let sent_to = |base: &str, model: &str| {
+        let arm = LocalArm {
+            model: model.into(),
+            ..local(base)
+        };
+        FirstAsked::Local(&arm).sent_to()
+    };
+    assert_eq!(sent_to("http://127.0.0.1:11434", "gemma"), None);
+    assert_eq!(
+        sent_to("http://127.0.0.1:11434", "big:cloud"),
+        Some("Ollama's cloud")
+    );
+    assert_eq!(
+        sent_to("http://10.0.0.5:11434", "gemma"),
+        Some("your Local AI server")
+    );
+
+    let plan = Plan::Route(RoutePlan::LocalThenCloud {
+        local: local("http://127.0.0.1:9"),
+        cloud: cloud(),
+    });
+    let first = first_asked(&plan, &rt, &[]).await.unwrap();
+    assert_eq!((first.model(), first.sent_to()), ("gemma", None));
+    for _ in 0..3 {
+        rt.record(crate::local_slot::CallOutcome::Strike);
+    }
+    let first = first_asked(&plan, &rt, &[]).await.unwrap();
+    assert_eq!(
+        (first.model(), first.sent_to()),
+        ("a/b", Some("OpenRouter"))
+    );
+}
+
+/// A longer answer than a line, for a question that says how long.
+#[tokio::test]
+async fn a_question_may_ask_for_a_longer_answer() {
+    let (url, seen) = ollama("Buy milk.");
+    let arm = local(&url);
+    let outcome = FirstAsked::Local(&arm)
+        .ask(&runtime(), &question(), PATIENCE, 200)
+        .await;
+    assert_eq!(outcome.unwrap().completion.text, "Buy milk.");
+    assert_eq!(seen.lock().unwrap()[2].json()["max_tokens"], 200);
 }
 
 /// The question goes where the reply would go first: past a resting server to the cloud, and in a list

@@ -975,6 +975,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "ElevenLabs API key",
     body: "ElevenLabs turns speech into words and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
   },
+  "settings-voice-tidy": {
+    title: "Tidy up what you said",
+    body: "Off until you turn it on. After you stop speaking into a text box, your Background model takes out “um”s and repeated words and mends punctuation and broken sentences. The line under the switch says which model that is, and who reads your words when it is in the cloud. ‘Back to what I said’ beside the box undoes it, and typing on before it is ready leaves your words as they are. Kept on this computer only.",
+  },
   "settings-voice-model": {
     title: "Speech model on this computer",
     body: "The program and the model that turn speech into words on this computer. Nothing is downloaded until you press Download, and you can remove it all again. Kept on this computer only: another computer asks again.",

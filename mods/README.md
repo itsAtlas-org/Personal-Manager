@@ -303,6 +303,7 @@ What PM holds to, whatever the page does:
 
 - **PM has the microphone.** Your page gets the words and how loud it is, never the sound. By what the person chose
   in Settings, the words are worked out on their computer or by a company, and the sign beside the box names it.
+  The same goes for tidying them up, which PM does with the words it heard, never with a text of your page's.
 - **The person begins it.** PM listens only while the press or the key that asked for it is fresh. A `voice.start`
   out of a timer is answered with `declined`.
 - **It ends** when the person stops, types, presses somewhere else or leaves your tab, after a minute without a
@@ -351,7 +352,7 @@ lasting on them yet:
 | `voice.status` | `voice.words` | Whether the Voice mod runs, so whether a box may have a microphone ([above](#speaking-into-a-text-box)). |
 | `voice.start` | `voice.words` | Have PM listen, on the person's own press only. |
 | `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. |
-| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, or why it ended. |
+| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, a tidied-up text of it all where the person has that on, or why it ended. |
 | `voice.changed` (event) | `voice.words` | Voice was turned on, off or paused; ask `voice.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,

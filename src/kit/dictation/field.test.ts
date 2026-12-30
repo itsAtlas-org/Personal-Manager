@@ -164,6 +164,47 @@ describe("Writer: words into a box", () => {
     expect(el.value).toBe("\u{1F603}");
   });
 
+  it("puts a clean text in the place of what was said, and what was said back", () => {
+    const el = area("Hello world", 6);
+    const w = new Writer(el);
+    w.take(["Um send it."], "to");
+    w.take(["To to Ann."], "");
+    expect(el.value).toBe("Hello Um send it. To to Ann.world");
+    expect(w.tidy("Send it to Ann.")).toBe(true);
+    w.end();
+    expect(el.value).toBe("Hello Send it to Ann. world");
+    // Wherever the user is in the box by now.
+    el.setRangeText("Oh, ", el.value.length, el.value.length, "end");
+    expect(w.asSpoken).toBe("Um send it. To to Ann.");
+    expect(w.untidy()).toBe(true);
+    expect(el.value).toBe("Hello Um send it. To to Ann. worldOh, ");
+    expect(w.untidy()).toBe(false);
+  });
+
+  it("puts neither where the other no longer stands", () => {
+    const el = area();
+    const w = new Writer(el);
+    expect(w.tidy("Nothing was said.")).toBe(false);
+    w.take(["um one two"], "");
+    el.value = "um one";
+    expect(w.tidy("One two.")).toBe(false);
+    expect(el.value).toBe("um one");
+    el.value = "um one two";
+    expect(w.tidy("One two.")).toBe(true);
+    el.value = "One, two.";
+    expect(w.untidy()).toBe(false);
+    expect(el.value).toBe("One, two.");
+    expect(w.asSpoken).toBe("um one two");
+  });
+
+  it("leaves out the full stop of a clean line too", () => {
+    const el = line();
+    const w = new Writer(el);
+    w.take(["um meeting with Ann."], "");
+    expect(w.tidy("Meeting with Ann.")).toBe(true);
+    expect(el.value).toBe("Meeting with Ann");
+  });
+
   it("writes nothing for silence", () => {
     const el = area("a");
     const w = new Writer(el);
@@ -215,6 +256,16 @@ describe("Writer: words into an editor", () => {
     w.take(["Then more."], "");
     w.end();
     expect(el.innerHTML.replace(/&nbsp;/g, " ")).toBe("<p>Before In between. Then more. after</p>");
+  });
+
+  it("takes a clean text in its place, and gives back what was said", () => {
+    const el = editor("<p>Before</p>", (e) => e.firstChild!.firstChild!, 6);
+    const w = new Writer(el);
+    w.take(["um in in between."], "");
+    expect(w.tidy("In between.")).toBe(true);
+    expect(el.innerHTML).toBe("<p>Before In between.</p>");
+    expect(w.untidy()).toBe(true);
+    expect(el.innerHTML).toBe("<p>Before um in in between.</p>");
   });
 
   it("begins in an empty one", () => {

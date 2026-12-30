@@ -402,12 +402,21 @@ export interface VoiceStatus {
   by: VoiceBy;
   /** OpenRouter's id for its chosen speech model. */
   cloudModel: string | null;
+  /** Whether what is said into a text box is tidied up. */
+  tidy: boolean;
   /** The chosen model and the engine are both on this computer. */
   ready: boolean;
   job: VoiceJob | null;
   /** How the last job went wrong, until the next one begins. */
   trouble: string | null;
   trial: VoiceTrial | null;
+}
+
+/** The model that tidies up what was said (Rust `commands::voice::TidiedBy`). */
+export interface VoiceTidiedBy {
+  model: string;
+  /** Who reads the words for that, or null when they stay on this computer. */
+  sentTo: string | null;
 }
 
 /** Listening that has begun (Rust `commands::voice::Begun`). */
@@ -427,6 +436,11 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
+  /** The last words are out, and a model tidies them up. Who reads them for that, or null when they stay on
+   *  this computer. */
+  | { kind: "tidying"; sent_to: string | null }
+  /** The clean text, in place of all the words. */
+  | { kind: "tidied"; text: string }
   /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };

@@ -1966,37 +1966,85 @@ pub(crate) async fn ask_once(
     messages: &[ChatMessage],
     deadline: Duration,
 ) -> Option<LlmOutcome> {
-    let asked = async {
-        let resting = !rt.available();
-        match plan {
-            Plan::Route(RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. }) => {
-                ask_cloud(arm, messages, deadline).await
-            }
-            Plan::Route(RoutePlan::LocalThenCloud { cloud, .. }) if resting => {
-                ask_cloud(cloud, messages, deadline).await
-            }
-            Plan::Route(RoutePlan::LocalOnly(_)) if resting => None,
-            Plan::Route(RoutePlan::LocalOnly(local) | RoutePlan::LocalThenCloud { local, .. }) => {
-                ask_local(rt, local, messages, deadline).await
-            }
-            Plan::Ladder(ladder) => {
-                let checks = Checks {
-                    health: crate::entry_health::global(),
-                    estimate: prompt_estimate(messages),
-                    windows: &[],
-                    paused: &paused_now,
-                    limit: &limit_now,
-                };
-                match &ladder.rungs[first_rung_reached(checks, &ladder.rungs, resting).await?] {
-                    Rung::Local(local) => ask_local(rt, local, messages, deadline).await,
-                    Rung::Cloud(arm) => ask_cloud(arm, messages, deadline).await,
-                    Rung::Unusable { .. } => None,
-                }
+    // Each arm keeps its own time: one around the lot would cut a cold load short.
+    let first = first_asked(plan, rt, messages).await?;
+    first.ask(rt, messages, deadline, SHORT_ANSWER_TOKENS).await
+}
+
+/// The model of a plan that is asked first as things stand.
+pub(crate) enum FirstAsked<'a> {
+    Local(&'a LocalArm),
+    Cloud(&'a CloudArm),
+}
+
+/// Which model a request with these messages would go to first. `None` when there is none to ask now.
+pub(crate) async fn first_asked<'a>(
+    plan: &'a Plan,
+    rt: &crate::local_slot::LocalRuntime,
+    messages: &[ChatMessage],
+) -> Option<FirstAsked<'a>> {
+    let resting = !rt.available();
+    match plan {
+        Plan::Route(RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. }) => {
+            Some(FirstAsked::Cloud(arm))
+        }
+        Plan::Route(RoutePlan::LocalThenCloud { cloud, .. }) if resting => {
+            Some(FirstAsked::Cloud(cloud))
+        }
+        Plan::Route(RoutePlan::LocalOnly(_)) if resting => None,
+        Plan::Route(RoutePlan::LocalOnly(local) | RoutePlan::LocalThenCloud { local, .. }) => {
+            Some(FirstAsked::Local(local))
+        }
+        Plan::Ladder(ladder) => {
+            let checks = Checks {
+                health: crate::entry_health::global(),
+                estimate: prompt_estimate(messages),
+                windows: &[],
+                paused: &paused_now,
+                limit: &limit_now,
+            };
+            match &ladder.rungs[first_rung_reached(checks, &ladder.rungs, resting).await?] {
+                Rung::Local(local) => Some(FirstAsked::Local(local)),
+                Rung::Cloud(arm) => Some(FirstAsked::Cloud(arm)),
+                Rung::Unusable { .. } => None,
             }
         }
-    };
-    // Each arm keeps its own time: one around the lot would cut a cold load short.
-    asked.await
+    }
+}
+
+impl FirstAsked<'_> {
+    pub(crate) fn model(&self) -> &str {
+        match self {
+            Self::Local(local) => &local.model,
+            Self::Cloud(arm) => arm.models.first().map(String::as_str).unwrap_or_default(),
+        }
+    }
+
+    /// Who reads what it is sent, as a sentence names them. `None` when that stays on this computer.
+    pub(crate) fn sent_to(&self) -> Option<&'static str> {
+        match self {
+            Self::Cloud(arm) => Some(arm.provider.display_name()),
+            Self::Local(local) => {
+                let here = openai_compat::host_is_loopback_literal(&local.base_url);
+                (!here || openai_compat::names_a_cloud_model(&local.model))
+                    .then(|| crate::offers::local_place(here, Some(&local.model)))
+            }
+        }
+    }
+
+    /// ONE request, as [`ask_once`] says. A model on this computer writes `most` tokens at most.
+    pub(crate) async fn ask(
+        &self,
+        rt: &crate::local_slot::LocalRuntime,
+        messages: &[ChatMessage],
+        deadline: Duration,
+        most: u32,
+    ) -> Option<LlmOutcome> {
+        match self {
+            Self::Local(local) => ask_local(rt, local, messages, deadline, most).await,
+            Self::Cloud(arm) => ask_cloud(arm, messages, deadline).await,
+        }
+    }
 }
 
 /// A cloud arm with as little thinking as its model allows, as the small background jobs have where a
@@ -2047,6 +2095,7 @@ async fn ask_local(
     local: &LocalArm,
     messages: &[ChatMessage],
     deadline: Duration,
+    most: u32,
 ) -> Option<LlmOutcome> {
     let begun = Instant::now();
     if !rt.local_ai_on()
@@ -2076,7 +2125,7 @@ async fn ask_local(
         token,
         messages,
         left,
-        SHORT_ANSWER_TOKENS,
+        most,
     );
     let mut completion = tokio::select! {
         // The wait for the slot counts too.

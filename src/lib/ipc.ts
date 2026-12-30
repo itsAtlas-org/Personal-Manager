@@ -310,6 +310,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceStatus,
+  VoiceTidiedBy,
   WebSearchState,
   WatchedEntry,
   Watching,
@@ -2873,6 +2874,11 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
+/** Whether PM's Background model tidies up what was said into a text box. */
+export const setVoiceTidy = (on: boolean) => invoke<VoiceStatus>("set_voice_tidy", { on });
+/** The model that would do that now, or null when there is none. */
+export const voiceTidiedBy = () => invoke<VoiceTidiedBy | null>("voice_tidied_by");
 
 /** Whether PM has ElevenLabs' key, and the daily limit for it. */
 export const voiceKey = () => invoke<VoiceKeyState>("voice_key");

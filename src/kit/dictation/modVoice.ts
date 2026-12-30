@@ -37,7 +37,7 @@ const orNull = <T>(is: (v: unknown) => v is T, v: unknown): v is T | null => v =
 /** The event as PM sent it, or null for one this page doesn't know: a later PM may tell more. */
 function readDictationEvent(v: unknown): DictationEvent | null {
   if (!isRecord(v)) return null;
-  const { kind, level, hint, done, text, why, again } = v;
+  const { kind, level, hint, done, text, sent_to, why, again } = v;
   switch (kind) {
     case "open":
       return { kind };
@@ -49,6 +49,10 @@ function readDictationEvent(v: unknown): DictationEvent | null {
       return Array.isArray(done) && done.every(isText) && isText(text)
         ? { kind, done, text }
         : null;
+    case "tidying":
+      return orNull(isText, sent_to) ? { kind, sent_to } : null;
+    case "tidied":
+      return isText(text) ? { kind, text } : null;
     case "over":
       return orNull(isText, why) && orNull(isNumber, again) ? { kind, why, again } : null;
     default:

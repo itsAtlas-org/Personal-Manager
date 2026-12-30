@@ -15,6 +15,10 @@
 // Where a company gives the words only after the end, leaving would lose all that was said. So they are
 // still fetched, and shown beside the page to copy when the box is no longer the one the cursor is in. And
 // where the company couldn't be reached Rust keeps the sound, until the user has tried again or lets it go.
+//
+// When the user wants what they say tidied up, a model does that once the last words are in the box, and the
+// clean text takes their place. What was said is a press away until the user is in another box. Going on by
+// hand meanwhile keeps the words as they are.
 
 import type { DictationBegun, DictationEvent } from "../../lib/types";
 import { fieldOf, toSelectionEnd, Writer, type Field } from "./field";
@@ -33,13 +37,14 @@ export interface Voice {
 
 export interface Dictating {
   field: Field;
-  /** `opening` until the microphone is open, `ending` while the last words are worked out. */
-  phase: "opening" | "listening" | "ending";
+  /** `opening` until the microphone is open, `ending` while the last words are worked out, `tidying` while a
+   *  model makes a clean text of them. */
+  phase: "opening" | "listening" | "ending" | "tidying";
   /** How loud it is, from 0 to 1. */
   level: number;
   /** Nothing at all comes from the microphone: what to do about it. */
   hint: string | null;
-  /** The company that hears it, or null when it stays on this computer. */
+  /** The company that hears it, or reads it to tidy it up. Null when it stays on this computer. */
   company: string | null;
   /** Whether words come while the user speaks. */
   live: boolean;
@@ -53,7 +58,17 @@ export interface DictationState {
   words: string | null;
   /** What was said and couldn't be sent, by its number, and why. The sound is in Rust. */
   unsent: { id: number; why: string; field: Field } | null;
+  /** What was said was tidied up. The user may want it as they said it. */
+  tidied: Writer | null;
 }
+
+const NOTHING: DictationState = {
+  now: null,
+  trouble: null,
+  words: null,
+  unsent: null,
+  tidied: null,
+};
 
 /** Below this it is the room, or a microphone that isn't open yet. */
 const HEARD = 0.02;
@@ -61,9 +76,12 @@ const HEARD = 0.02;
  *  system's question whether it may use the microphone. */
 const AWAY_MS = 1000;
 
+/** Whether the cursor is in `field`. */
+const isIn = (field: Field): boolean => fieldOf(document.activeElement) === field;
+
 /** What one window has: what is shown, and the one that runs. */
 class Board {
-  state: DictationState = { now: null, trouble: null, words: null, unsent: null };
+  state = NOTHING;
   /** The one that runs, apart from what is shown: whatever comes for another one is late. */
   running: Session | null = null;
   readonly listeners = new Set<() => void>();
@@ -91,6 +109,9 @@ class Session {
   private left = false;
   private writer: Writer;
   private live = true;
+  /** The words are all in the box, and a model tidies them up. */
+  tidying = false;
+  private tidied = false;
   /** Said, but not in the box. */
   private kept: string[] = [];
 
@@ -127,15 +148,19 @@ class Session {
   /** The user went on by hand. */
   leave(): void {
     this.left = true;
-    this.end(this.live || !this.heard ? "drop" : "stop");
+    this.end(this.live || !this.heard || this.tidying ? "drop" : "stop");
   }
 
   end(how: "stop" | "drop"): void {
     if (this.asked === "drop" || this.asked === how) return;
+    // The microphone is closed by then, and the last words are out.
+    if (how === "stop" && this.tidying) return;
     this.asked = how;
     if (this.id !== null) this.tell(how);
-    if (how === "drop") this.over(null);
-    else this.board.change({ phase: "ending", level: 0 });
+    if (how === "drop") {
+      if (this.tidying) this.writer.end();
+      this.over(null);
+    } else this.board.change({ phase: "ending", level: 0 });
   }
 
   private tell(how: "stop" | "drop"): void {
@@ -170,6 +195,15 @@ class Session {
           if (!this.writer.take(event.done, event.text)) this.end("drop");
         } else this.put(event.done);
         break;
+      case "tidying":
+        this.tidying = true;
+        // The user has gone on since, or is in another box: what was said stays as it is.
+        if (this.left || this.kept.length > 0) this.end("drop");
+        else board.change({ phase: "tidying", level: 0, company: event.sent_to });
+        break;
+      case "tidied":
+        this.tidied = isIn(this.field) && this.writer.tidy(event.text);
+        break;
       case "over":
         if (this.kept.length === 0) this.writer.end();
         this.over(event.why, event.again);
@@ -187,8 +221,7 @@ class Session {
 
   /** Words that come after the end: into the box while it is still the one, or kept. */
   private put(done: string[]): void {
-    const here = fieldOf(document.activeElement) === this.field;
-    if (here && this.kept.length === 0) {
+    if (isIn(this.field) && this.kept.length === 0) {
       // What was typed or selected in the meantime stays, and the words come after it.
       if (this.left) toSelectionEnd(this.field);
       if (!this.writer.wrote) this.writer = new Writer(this.field);
@@ -204,7 +237,8 @@ class Session {
     const unsent = again === null ? null : { id: again, why: why ?? "", field: this.field };
     // Beside whatever still waits to be copied from an earlier one.
     const words = [board.state.words, this.kept.join(" ")].filter(Boolean).join("\n");
-    board.set({ now: null, trouble: unsent ? null : why, words: words || null, unsent });
+    const tidied = this.tidied ? this.writer : null;
+    board.set({ now: null, trouble: unsent ? null : why, words: words || null, unsent, tidied });
   }
 }
 
@@ -227,15 +261,21 @@ export class Dictation {
   /** Any sound yet? Until then the system may be asking the user whether PM may use the microphone. */
   readonly hasHeard = (): boolean => this.board.running?.heard ?? false;
 
+  /** The microphone is closed and the words are in the box. */
+  readonly isTidying = (): boolean => this.board.running?.tidying ?? false;
+
   readonly field = (): Field | null => this.board.state.now?.field ?? null;
 
   readonly start = (field: Field): void => {
+    // Whoever speaks again doesn't wait for the last one to be tidied up.
+    if (this.isTidying()) this.leave();
     if (this.board.running) return;
     // Rust lets go of what couldn't be sent, too.
     this.board.set({
       now: { field, phase: "opening", level: 0, hint: null, company: null, live: true },
       trouble: null,
       unsent: null,
+      tidied: null,
     });
     this.go(new Session(this.board, field));
   };
@@ -275,9 +315,23 @@ export class Dictation {
     this.putAway();
   };
 
-  /** Take down the line that says why the last one ended. */
+  /** The clean text is fine. */
+  readonly keep = (): void => {
+    if (this.board.state.tidied) this.board.set({ tidied: null });
+  };
+
+  /** Take down the line that says why the last one ended, or that it was tidied up. */
   readonly dismiss = (): void => {
     if (this.board.state.trouble !== null) this.board.set({ trouble: null });
+    this.keep();
+  };
+
+  /** What was said, as it was said: in the box, or beside the page when it can't go there any more. */
+  readonly untidy = (): void => {
+    const { tidied, words } = this.board.state;
+    if (!tidied) return;
+    const said = isIn(tidied.field) && tidied.untidy() ? [] : [tidied.asSpoken];
+    this.board.set({ tidied: null, words: [words, ...said].filter(Boolean).join("\n") || null });
   };
 
   /** The user has the words that couldn't go into their box. */

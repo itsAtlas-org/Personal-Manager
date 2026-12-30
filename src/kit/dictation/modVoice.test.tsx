@@ -129,7 +129,9 @@ describe("the microphone in a mod's page", () => {
     expect(stops()).toEqual([{ id: 7 }]);
     await hear(
       7,
-      { kind: "words", done: ["Buy milk."], text: "" },
+      { kind: "words", done: ["Buy um buy milk."], text: "" },
+      { kind: "tidying", sent_to: "OpenAI" },
+      { kind: "tidied", text: "Buy milk." },
       { kind: "over", why: null, again: null },
     );
     expect(box().value).toBe("Buy milk.");

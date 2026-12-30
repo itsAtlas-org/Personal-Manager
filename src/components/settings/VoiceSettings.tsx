@@ -9,6 +9,7 @@ import {
   setVoiceModel,
   setVoiceBy,
   setVoiceCloudModel,
+  setVoiceTidy,
   installVoice,
   removeVoice,
   stopVoice,
@@ -38,6 +39,7 @@ import {
   SettingRow,
 } from "../ui";
 import { VoiceKey, useVoiceKey } from "./VoiceKey";
+import { VoiceTidy } from "./VoiceTidy";
 
 /** How often the page asks how far a job is. A try shows words as they come, so sooner. */
 const ASK_AGAIN = { install: 500, remove: 500, try: 200 } as const;
@@ -259,6 +261,8 @@ export function VoiceSettings() {
           <p>What a company charges is in Usage, and your daily limit for it counts here too.</p>
         </SectionInfo>
       </div>
+
+      <VoiceTidy on={status.tidy} onChange={(on) => run(() => setVoiceTidy(on))} />
 
       <div
         id="sec-voice-model"

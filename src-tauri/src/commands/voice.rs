@@ -14,16 +14,16 @@ use tauri::{AppHandle, Manager, Webview, Window};
 
 use crate::daily_limit::{self, LimitView};
 use crate::error::{Error, Result};
-use crate::llm_gateway::{self, CloudProvider, KeyPresence};
+use crate::llm_gateway::{self, CloudProvider, KeyPresence, LlmOutcome, Role};
 use crate::mods;
 use crate::mods::voice::{self, Switch};
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
 use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
-use crate::speech::dictation::{Dictation, Event, Listener};
+use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Tidying};
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Recorder};
-use crate::speech::{Speech, Status, Trouble};
+use crate::speech::{tidy, Speech, Status, Trouble};
 use crate::AppState;
 use crate::{elevenlabs_speech, openai_speech, secrets};
 
@@ -238,6 +238,101 @@ pub async fn clear_voice_key(app: AppHandle) -> Result<Status> {
     .await
 }
 
+/// Whether what is said into a text box is tidied up from now on.
+#[tauri::command]
+pub async fn set_voice_tidy(app: AppHandle, on: bool) -> Result<Status> {
+    then_status(app, move |speech| speech.choose_tidy(on)).await
+}
+
+/// The model that would tidy up now.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TidiedBy {
+    model: String,
+    /// Who reads the words for that, or `None` when they stay on this computer.
+    sent_to: Option<&'static str>,
+}
+
+/// Who tidies up, for the switch: PM's Background model, the first that can answer. `None` when there is
+/// none.
+#[tauri::command]
+pub async fn voice_tidied_by(app: AppHandle) -> Result<Option<TidiedBy>> {
+    let asked = app.clone();
+    let plan = crate::blocking::spawn_blocking_result("voice", move || {
+        llm_gateway::resolve_plan(&asked, Role::Background)
+    })
+    .await?;
+    let Some(plan) = plan else { return Ok(None) };
+    let rt = &app.state::<AppState>().local_ai;
+    let first = llm_gateway::first_asked(&plan, rt, &[]).await;
+    Ok(first.map(|first| TidiedBy {
+        model: first.model().to_owned(),
+        sent_to: first.sent_to(),
+    }))
+}
+
+/// What makes a clean text of what was said, when the user wants one.
+fn tidier(app: &AppHandle) -> Option<Tidy> {
+    if !app.state::<Speech>().tidies() {
+        return None;
+    }
+    let app = app.clone();
+    let epoch = app.state::<AppState>().store_epoch();
+    Some(Box::new(move |said, say| {
+        if !tidy::is_worth_it(&said) {
+            return;
+        }
+        let by = |sent_to| {
+            let _ = say.send(Tidying::By(sent_to));
+        };
+        let clean = tauri::async_runtime::block_on(tidied(&app, epoch, &said, by));
+        let clean = clean
+            .map_err(|why| format!("PM couldn't tidy that up, so it stays as you said it. {why}"));
+        let _ = say.send(Tidying::Done(clean));
+    }))
+}
+
+/// Ask PM's Background model for the clean text of `said`, once. `by` is told who reads it, before it is
+/// sent.
+async fn tidied(
+    app: &AppHandle,
+    epoch: u64,
+    said: &str,
+    by: impl FnOnce(Option<&'static str>),
+) -> Result<String> {
+    let state = app.state::<AppState>();
+    let plan = llm_gateway::resolve_plan(app, Role::Background)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Background)))?;
+    let messages = tidy::ask(said);
+    let model = llm_gateway::first_asked(&plan, &state.local_ai, &messages)
+        .await
+        .ok_or_else(|| {
+            Error::Other("None of your Background models can be asked right now.".into())
+        })?;
+    state.check_same_vault(epoch)?;
+    by(model.sent_to());
+    let LlmOutcome { completion, meta } = model
+        .ask(
+            &state.local_ai,
+            &messages,
+            tidy::patience(said),
+            tidy::tokens(said),
+        )
+        .await
+        .ok_or_else(|| Error::Other("Your Background model didn't answer.".into()))?;
+    {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        let used = completion.model.as_deref().or(Some(model.model()));
+        super::log_usage(&conn, "background", used, &completion.usage, &meta);
+    }
+    let answer = completion
+        .usable_text()
+        .ok_or_else(|| Error::Other("Your Background model's answer couldn't be used.".into()))?;
+    tidy::kept(said, answer)
+        .ok_or_else(|| Error::Other("Your Background model changed too much.".into()))
+}
+
 /// Puts what speech cost in the log of the vault that is open now, and in no other.
 fn book(app: &AppHandle) -> Book {
     let app = app.clone();
@@ -373,9 +468,9 @@ fn listen(
     let by = app.state::<Speech>().by();
     let dictation = app.state::<Dictation>();
     let id = match again {
-        None => dictation.begin(Microphone::open, ears(app)?, tell),
+        None => dictation.begin(Microphone::open, ears(app)?, tidier(app), tell),
         Some(id) => dictation
-            .again(id, late_ears(app)?, tell)
+            .again(id, late_ears(app)?, tidier(app), tell)
             .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?,
     };
     Ok(Begun {
