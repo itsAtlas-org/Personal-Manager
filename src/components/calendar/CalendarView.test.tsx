@@ -84,6 +84,7 @@ const ipc = vi.hoisted(() => ({
   answerMeeting: vi.fn(),
   searchPeople: vi.fn(),
   peopleGuestMatches: vi.fn(),
+  expectedGuests: vi.fn(),
   getPerson: vi.fn(),
   openUrl: vi.fn(),
   requestCalendarAccess: vi.fn(),
@@ -373,6 +374,7 @@ beforeEach(() => {
   ipc.onEventProjectsChanged.mockResolvedValue(() => {});
   ipc.owedMeetings.mockResolvedValue([]);
   ipc.peopleGuestMatches.mockResolvedValue([]);
+  ipc.expectedGuests.mockResolvedValue([]);
   // The Repeat row in quick create and the full editor: no ready-made rules, so just its own rows.
   ipc.recurrencePresets.mockResolvedValue([]);
   tasks = [];

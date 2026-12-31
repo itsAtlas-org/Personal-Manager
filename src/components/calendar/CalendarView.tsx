@@ -40,6 +40,7 @@ import {
   onCalendarWriteLanded,
   onTasksChanged,
   peopleGuestMatches,
+  expectedGuests,
   requestCalendarAccess,
   syncCalendar,
 } from "../../lib/ipc";
@@ -2568,6 +2569,7 @@ export function CalendarView({
           account={accountOf(editing)}
           suggestions={suggestions}
           guestsFromPeople={guestsFromPeople}
+          expectedGuests={expectedGuests}
           milestone={
             editing.uid
               ? (milestones.find((m) => m.event_uid && m.event_uid === editing.uid) ?? null)
@@ -2610,6 +2612,7 @@ export function CalendarView({
           hidden={hidden}
           suggestions={suggestions}
           guestsFromPeople={guestsFromPeople}
+          expectedGuests={expectedGuests}
           colorOf={colorOf}
           shapeOf={shapeOf}
           focusRef={focusCreateRef}
@@ -2655,6 +2658,7 @@ export function CalendarView({
           placement={creating.beside ? "beside" : "below"}
           timeTouched={creating.timeTouched}
           onDraft={onQuickDraft}
+          expectedGuests={expectedGuests}
           onMore={onQuickMore}
           onTaskMore={onQuickTaskMore}
           onClose={onQuickClose}

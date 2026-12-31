@@ -25,6 +25,7 @@ import type {
   Calendar,
   CalendarAccount,
   CalendarOverview,
+  ExpectedGuest,
   NewEventDraft,
   TaskInput,
   RepeatPreset,
@@ -81,6 +82,7 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 }));
 
 import { QuickCreatePopover, type LeftDraft } from "./QuickCreatePopover";
+import type { AskExpected } from "./useExpectedGuests";
 import { WriteNotices } from "./WriteNotices";
 
 const ME = "gcal:me@x.com";
@@ -266,6 +268,7 @@ function open(
     placement?: "below" | "beside";
     timeTouched?: boolean;
     overview?: CalendarOverview;
+    expectedGuests?: AskExpected;
   } = {},
 ) {
   const shown = over.overview ?? overview;
@@ -313,6 +316,7 @@ function open(
         returnFocusTo={header}
         focusRef={focusRef}
         resume={over.resume}
+        expectedGuests={over.expectedGuests}
         onDraft={onDraft}
         onMore={onMore}
         onTaskMore={onTaskMore}
@@ -406,7 +410,7 @@ describe("QuickCreatePopover", () => {
     // The calendar, every field of the draft, and no token or answer: no repeat, and no guests, so
     // no one to notify (C12d: the guest list goes, empty); the calendar's notifications and colour,
     // as null (C13: quick create has neither row); no video call asked for (C18b).
-    expect(createEvent.mock.calls).toEqual([[PERSONAL, sentFor("Dentist").draft, null]]);
+    expect(createEvent.mock.calls).toEqual([[PERSONAL, sentFor("Dentist").draft, null, null]]);
     expect(Object.keys(createEvent.mock.calls[0][1]).sort()).toEqual([
       "colour",
       "description",
@@ -583,8 +587,8 @@ describe("QuickCreatePopover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
     expect(createEvent.mock.calls).toEqual([
-      [PERSONAL, sentFor("Dentist").draft, null],
-      [PERSONAL, sentFor("Dentist").draft, "ref-1"],
+      [PERSONAL, sentFor("Dentist").draft, null, null],
+      [PERSONAL, sentFor("Dentist").draft, "ref-1", null],
     ]);
   });
 
@@ -1390,7 +1394,7 @@ describe("QuickCreatePopover", () => {
     fireEvent.keyDown(title(), { key: "Enter" });
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
     expect(createEvent.mock.calls).toEqual([
-      [PERSONAL, { ...sentFor("Standup").draft, recurrence: weeklyOn("mon") }, null],
+      [PERSONAL, { ...sentFor("Standup").draft, recurrence: weeklyOn("mon") }, null, null],
     ]);
   });
 
@@ -1564,7 +1568,7 @@ describe("QuickCreatePopover video call (C18b)", () => {
     fireEvent.keyDown(title(), { key: "Enter" });
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
     expect(createEvent.mock.calls).toEqual([
-      [PERSONAL, { ...sentFor("Dentist").draft, meet: true }, null],
+      [PERSONAL, { ...sentFor("Dentist").draft, meet: true }, null, null],
     ]);
   });
 
@@ -1630,6 +1634,106 @@ describe("QuickCreatePopover video call (C18b)", () => {
     fireEvent.keyDown(title(), { key: "Enter" });
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
     expect(createEvent.mock.calls[0][1].meet).toBe(false);
+  });
+});
+
+// --- who the meeting is expected to have, offered with Google Meet ---
+
+describe("QuickCreatePopover suggested guests", () => {
+  const SAM: ExpectedGuest = {
+    email: "sam@example.org",
+    name: "Sam Okafor",
+    why: { kind: "before", title: "Design review" },
+  };
+  const NOOR: ExpectedGuest = {
+    email: "noor@example.org",
+    name: null,
+    why: { kind: "met", times: 4 },
+  };
+  const asks = () => vi.fn<AskExpected>(async () => [SAM, NOOR]);
+  const offered = () => screen.queryByRole("group", { name: "Suggested guests" });
+  const addSam = () => screen.findByRole("button", { name: "Add Sam Okafor as a guest" });
+
+  it("offers nobody until Google Meet is chosen, and adds only who is pressed", async () => {
+    const expectedGuests = asks();
+    const { onMore } = open({ overview: meetOverview, expectedGuests });
+    fireEvent.change(title(), { target: { value: "Design review" } });
+    expect(expectedGuests).not.toHaveBeenCalled();
+    fireEvent.click(meetButton()!, { detail: 1 });
+    const sam = await addSam();
+    expect(expectedGuests).toHaveBeenCalledWith({ title: "Design review", guests: [], people: [] });
+    expect(sam.title).toBe("sam@example.org · At “Design review” before");
+    expect(screen.getByRole("button", { name: "Add noor@example.org as a guest" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Guests" })).toBeNull();
+    fireEvent.click(sam);
+    // On the list at once, no longer offered, and the keyboard is back in the title.
+    expect(
+      within(screen.getByRole("group", { name: "Guests" })).getByText("Sam Okafor"),
+    ).toBeTruthy();
+    expect(within(offered()!).queryByText("Sam Okafor")).toBeNull();
+    expect(document.activeElement).toBe(title());
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    expect(onMore.mock.calls[0][0].draft.guests).toMatchObject([
+      { email: "sam@example.org", name: "Sam Okafor" },
+    ]);
+  });
+
+  it("asks whether to email the guests before anything is sent", async () => {
+    createEvent.mockResolvedValue(saved);
+    const { onClose } = open({ overview: meetOverview, expectedGuests: asks() });
+    fireEvent.change(title(), { target: { value: "Design review" } });
+    fireEvent.click(meetButton()!, { detail: 1 });
+    fireEvent.click(await addSam());
+    fireEvent.keyDown(title(), { key: "Enter" });
+    let question = await screen.findByRole("dialog", { name: /guest/i });
+    expect(createEvent).not.toHaveBeenCalled();
+    // Back sends nothing and keeps the draft; a second Save asks again.
+    fireEvent.click(within(question).getByRole("button", { name: "Back" }));
+    expect(createEvent).not.toHaveBeenCalled();
+    expect(title().value).toBe("Design review");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    question = await screen.findByRole("dialog", { name: /guest/i });
+    fireEvent.click(within(question).getByRole("radio", { name: /Don.t send/ }));
+    fireEvent.click(within(question).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+    expect(createEvent).toHaveBeenCalledTimes(1);
+    const [, draft, token, answer] = createEvent.mock.calls[0] as unknown as [
+      string,
+      NewEventDraft,
+      string | null,
+      { notify: string; asked: { count: number } },
+    ];
+    expect(draft.guests).toEqual([{ email: "sam@example.org", optional: false }]);
+    expect(token).toBeNull();
+    expect(answer.notify).toBe("none");
+  });
+
+  it("a guest comes off again, and with a calendar that would organise the event", async () => {
+    open({
+      overview: meetOverview,
+      expectedGuests: vi.fn(async () => [SAM, { ...NOOR, email: "work@x.com" }]),
+    });
+    fireEvent.click(meetButton()!, { detail: 1 });
+    fireEvent.click(await addSam());
+    fireEvent.click(screen.getByRole("button", { name: "Add work@x.com as a guest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take Sam Okafor off this event" }));
+    const guests = screen.getByRole("group", { name: "Guests" });
+    expect(guests.textContent).toContain("work@x.com");
+    expect(guests.textContent).not.toContain("Sam");
+    fireEvent.click(screen.getByRole("button", { name: "Calendar: Personal" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Work" }), { detail: 1 });
+    expect(screen.queryByRole("group", { name: "Guests" })).toBeNull();
+    expect(screen.getByText(/work@x.com organises this event now/)).toBeTruthy();
+    expect(offered(), "Work has no Google Meet").toBeNull();
+  });
+
+  it("a lookup that fails offers nobody and says nothing", async () => {
+    const expectedGuests = vi.fn<AskExpected>(() => Promise.reject(new Error("no")));
+    open({ overview: meetOverview, expectedGuests });
+    fireEvent.click(meetButton()!, { detail: 1 });
+    await waitFor(() => expect(expectedGuests).toHaveBeenCalled());
+    expect(offered()).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

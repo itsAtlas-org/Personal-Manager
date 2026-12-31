@@ -6122,6 +6122,32 @@ export interface PeopleGuestMatch {
   primary: boolean;
 }
 
+/** The meeting being made, for who to offer as its guests (`people::expected::Meeting`). */
+export interface MeetingToFill {
+  title: string;
+  /** The addresses on its guest list already. */
+  guests: string[];
+  /** The contacts put on it with "@", by id. */
+  people: number[];
+}
+
+/** Why somebody is offered (`people::expected::Why`): expected at this meeting, or (`met`) one of the
+ *  people the user meets most. */
+export type ExpectedWhy =
+  | { kind: "named" }
+  | { kind: "coming" }
+  | { kind: "before"; title: string }
+  | { kind: "project"; name: string }
+  | { kind: "with"; name: string }
+  | { kind: "met"; times: number };
+
+/** Somebody to offer as a guest before anything is typed (`people::expected::Expected`). */
+export interface ExpectedGuest {
+  email: string;
+  name: string | null;
+  why: ExpectedWhy;
+}
+
 /** Who a card ticked: someone in People (also one in Trash, who is brought back) or a new guest. */
 export type PersonRef = { id: number } | { new: { name: string; email: string } };
 

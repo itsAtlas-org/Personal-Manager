@@ -134,7 +134,12 @@ import {
   targetById,
   type CreateTargets,
 } from "../../../lib/calendarEdit/createTargets";
-import { sameAddress, type GuestSuggestion } from "../../../lib/calendarEdit/guests";
+import {
+  newGuest,
+  organiserLeftText,
+  sameAddress,
+  type GuestSuggestion,
+} from "../../../lib/calendarEdit/guests";
 import { repeatStartOf, startDateOf } from "../../../lib/calendarEdit/recurrenceDraft";
 import { isLetterKey } from "../../../lib/letterKey";
 import { deviceTimeZoneOrNull } from "../../../theme";
@@ -159,6 +164,8 @@ import {
 } from "./EventFields";
 import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
+import { ExpectedChips } from "./ExpectedChips";
+import { useExpectedGuests, type AskExpected } from "./useExpectedGuests";
 import { useRepeatView } from "./useRepeat";
 import { NewEventPeople } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
@@ -178,6 +185,8 @@ interface Props {
   suggestions: readonly GuestSuggestion[];
   /** People matching what the guest field holds (#1224), from CalendarView. */
   guestsFromPeople?: (query: string) => Promise<GuestSuggestion[]>;
+  /** Who to offer as guests before anything is typed, from CalendarView. */
+  expectedGuests?: AskExpected;
   colorOf: (calendarId: string) => string;
   shapeOf: (calendarId: string) => number | undefined;
   /** Filled in with a way to bring this editor's title into focus: New event again focuses
@@ -260,11 +269,6 @@ interface Prompt {
 
 const PRIVATE_OFF = "This calendar's sharing doesn't let you make private events on it.";
 
-/** Said under the guest box when the calendar picked was on the list as a guest: it organises the
- *  event now, as Google lists it (C13 review round 1). */
-const organiserLeftText = (address: string) =>
-  `${address} organises this event now, so it came off the guest list.`;
-
 /** Said under the calendar when the new event goes to Outlook or iCloud without some of what it had. */
 const leftText = (icloud: boolean, left: readonly string[]) =>
   icloud
@@ -287,6 +291,7 @@ export function NewEventEditor({
   hidden,
   suggestions,
   guestsFromPeople,
+  expectedGuests,
   colorOf,
   shapeOf,
   focusRef,
@@ -421,6 +426,7 @@ export function NewEventEditor({
   // A guest another calendar's address took off the list when that calendar was picked, since it
   // organises the event now: said under the guest box until the list next changes.
   const [guestNote, setGuestNote] = useState<string | null>(null);
+  const [askGuests, setAskGuests] = useState(false);
   const saveButton = useRef<HTMLButtonElement>(null);
   const titleBox = useRef<HTMLDivElement>(null);
   // The latest overview and hidden set, for the words an answer gets after the props moved on.
@@ -885,6 +891,13 @@ export function NewEventEditor({
     ]),
   ];
   const account = target?.account.email ?? null;
+  // Who to offer: asked for once the guest box is opened or the event has a Google Meet.
+  const expected = useExpectedGuests(
+    expectedGuests,
+    !icloud && !locked && (askGuests || draft.meet),
+    { title: draft.summary, guests: draft.guests, people: kept.people },
+    { me: account, organizer: target?.calendar.remote_id ?? null },
+  );
   const notes = [
     ...(timeOff ? [NO_ZONE_CREATE] : []),
     ...createNotes(overview, hidden, calendarId),
@@ -1046,6 +1059,8 @@ export function NewEventEditor({
               perms={draft.guest_perms}
               suggestions={suggestions}
               fromPeople={guestsFromPeople}
+              expected={expected}
+              onAsk={() => setAskGuests(true)}
               me={account}
               organizer={target?.calendar.remote_id ?? null}
               disabled={locked}
@@ -1079,6 +1094,16 @@ export function NewEventEditor({
               setDraft({ ...draftRef.current, meet });
             }}
           />
+          {draft.meet && !icloud && (
+            <ExpectedChips
+              offered={expected}
+              disabled={locked}
+              onAdd={(s) => {
+                setGuestNote(null);
+                changeGuests([...draftRef.current.guests, newGuest(s)]);
+              }}
+            />
+          )}
 
           <TextRow
             label="Location"

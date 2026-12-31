@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.366.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Choose Google Meet or open the guest field, and PM suggests who the meeting is with.",
+    ],
+  },
+  {
     version: "3.365.0-alpha",
     date: "2026-12-30",
     highlights: [

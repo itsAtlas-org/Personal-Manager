@@ -10,7 +10,16 @@
 // fields (busy or free) emails nobody. The backend has the last word: when the two disagree, the
 // save asks with the backend's numbers, so neither emails anyone unasked.
 
-import type { Calendar, CalendarEvent, GuestNotice, Notify, SeriesScope } from "../types";
+import type {
+  Calendar,
+  CalendarEvent,
+  ExpectedGuest,
+  ExpectedWhy,
+  GuestForEdit,
+  GuestNotice,
+  Notify,
+  SeriesScope,
+} from "../types";
 
 // --- addresses ---
 
@@ -330,6 +339,53 @@ export function matchSuggestions(
         (s.email.toLowerCase().includes(q) || (s.name ?? "").toLowerCase().includes(q)),
     )
     .slice(0, limit);
+}
+
+/** `s` as a guest who hasn't been invited yet. */
+export const newGuest = (s: { email: string; name: string | null }): GuestForEdit => ({
+  email: s.email,
+  name: s.name,
+  response: null,
+  optional: false,
+  organizer: false,
+  self: false,
+  room: isRoomAddress(s.email),
+});
+
+/** Said by the guests when the calendar picked was on the list as a guest: it organises the event now, as
+ *  Google lists it (C13 review round 1). */
+export const organiserLeftText = (address: string) =>
+  `${address} organises this event now, so it came off the guest list.`;
+
+/** Why somebody is offered before anything is typed, for the line under their name. */
+export function whyWords(why: ExpectedWhy): string {
+  switch (why.kind) {
+    case "named":
+      return "Named in the title";
+    case "coming":
+      return "On this event";
+    case "before":
+      return `At “${why.title}” before`;
+    case "project":
+      return `On ${why.name}`;
+    case "with":
+      return `Often with ${why.name}`;
+    case "met":
+      return "You meet often";
+  }
+}
+
+/** Who PM offers (`expectedGuests`) as rows of the guest box, less those on the list by now and
+ *  `never` (the account saving the event, the organiser). */
+export function offeredGuests(
+  expected: readonly ExpectedGuest[],
+  present: readonly string[],
+  never: readonly (string | null)[] = [],
+): GuestSuggestion[] {
+  const out = new Set([...present, ...never.filter((a) => a !== null)].map(addressKey));
+  return expected
+    .filter((e) => isEmail(e.email) && !isRoomAddress(e.email) && !out.has(addressKey(e.email)))
+    .map((e) => ({ email: trimmed(e.email), name: e.name, count: 0, detail: whyWords(e.why) }));
 }
 
 // --- who a change would email ---
