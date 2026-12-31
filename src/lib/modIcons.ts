@@ -10,6 +10,7 @@ const DRAWN: ReadonlySet<string> = new Set([
   "atlas.map",
   "atlas.meetings",
   "atlas.news",
+  "atlas.people-map",
   "atlas.pinboard",
   "atlas.quotes",
   "atlas.travel",

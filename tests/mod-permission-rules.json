@@ -8,10 +8,12 @@
     "map.share",
     "map.layers",
     "bookings.pick",
-    "documents.pick"
+    "documents.pick",
+    "people.relations"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
-  "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
+  "besidePeopleRelations": ["storage", "ui.tab"],
+  "contributionsBesidePeople": ["nav.tab", "help"],
   "aLaterPermission": "photos.read",
   "accepted": [
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles"] },
@@ -23,6 +25,11 @@
     {
       "tier": "first",
       "permissions": ["storage", "ui.tab", "map.tiles", "people.places"],
+      "contributions": ["nav.tab", "help"]
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "ui.tab", "people.relations"],
       "contributions": ["nav.tab", "help"]
     },
     { "tier": "first", "permissions": ["map.tiles", "internet", "links", "documents.text"] },
@@ -47,6 +54,37 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "people.relations"],
+      "says": "only an Atlas mod may ask for \"people.relations\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["people.relations"],
+      "says": "only an Atlas mod may ask for \"people.relations\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "people.relations", "internet"],
+      "says": "a mod that asks for \"people.relations\" may not ask for \"internet\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["map.tiles", "people.relations"],
+      "says": "a mod that asks for \"people.relations\" may not ask for \"map.tiles\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.relations", "people.places"],
+      "says": "a mod that asks for \"people.places\" may not ask for \"people.relations\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.relations"],
+      "contributions": ["focus.panel"],
+      "says": "a mod that asks for \"people.relations\" may not have a focus.panel"
+    },
     {
       "tier": "second",
       "permissions": ["storage", "map.share"],

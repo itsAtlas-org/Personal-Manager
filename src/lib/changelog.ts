@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.405.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "People Map, a new mod: who knows whom in your contacts, with people as dots, relations as lines and labels as colours.",
+    ],
+  },
+  {
     version: "3.404.0-alpha",
     date: "2026-12-31",
     highlights: ["Skylight's sky no longer shows bands in dark mode."],

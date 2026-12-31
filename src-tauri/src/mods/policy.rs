@@ -16,7 +16,7 @@ use super::package::{self, ApiRange, Manifest, Publisher};
 use super::store;
 
 /// The mod API this PM serves, `(major, minor)` (spec §1.5, "API versioning"). Separate from PM's
-/// own version; its public name is 1.13. An additive change bumps the minor, a breaking one the major.
+/// own version; its public name is 1.14. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
 /// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
@@ -29,8 +29,9 @@ use super::store;
 /// tidied-up text in `voice.heard`), 1.12 what one mod of Atlas's puts on the map of another
 /// (`map.layer.set`, `map.layers` and `map.layersDone`), 1.13 the person's own pick of their flights, trains and
 /// stays (`ui.pickBookings` and `bookings.picked`) and of documents (`ui.pickDocuments`, `documents.picked` and
-/// `ui.openPickedDocument`).
-pub const MOD_API_VERSION: (u16, u16) = (1, 13);
+/// `ui.openPickedDocument`), 1.14 who knows whom in the address book (`people.relations`, `ui.openContact` and
+/// `people.relationsChanged`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 14);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
 pub const SHOW_PLACE_API: (u16, u16) = (1, 4);
@@ -166,9 +167,9 @@ pub enum Refusal {
     /// The installed row can't be read back (a hand-edited store).
     UnreadableRecord,
     /// An update that could pass on what the installed mod wrote down of where people live
-    /// ([`may_pass_on_places`]). No approval makes it right: the person uninstalls the mod, and what it
+    /// ([`may_pass_on_people`]). No approval makes it right: the person uninstalls the mod, and what it
     /// kept with it, and starts again.
-    MayPassOnPlaces,
+    MayPassOnPeople,
     /// A background update that asks for more; it waits for the user.
     NeedsApproval(Vec<Widening>),
     /// The row changed between the checks and the commit (another install, or a vault switch).
@@ -227,8 +228,8 @@ impl fmt::Display for Refusal {
             Self::UnreadableRecord => {
                 f.write_str("PM's record of the installed mod can't be read: uninstall it first")
             }
-            Self::MayPassOnPlaces => f.write_str(
-                "the installed mod may have kept where the people in your address book live, and this \
+            Self::MayPassOnPeople => f.write_str(
+                "the installed mod may have kept what your address book says about people, and this \
                  version could pass that on: uninstall the installed one first, which deletes what \
                  it kept",
             ),
@@ -498,27 +499,30 @@ pub fn widening(old: &str, new: &Manifest, granted: &BTreeSet<String>) -> Vec<Wi
     out.into_iter().collect()
 }
 
-/// Whether `new`, an update, could pass on what the installed mod wrote down of where people live. A
-/// mod's storage outlives its versions, so one that no longer asks for `people.places` can still read
-/// what an earlier one kept, and the manifest check, which sees one version at a time, has nothing
-/// against it asking for the internet. So a mod that has had the permission is held to its short list
-/// ([`package::not_beside_people_places`]) for as long as it stays installed.
+/// Whether `new`, an update, could pass on what the installed mod wrote down of the people in the address
+/// book: where they live, or who knows whom. A mod's storage outlives its versions, so one that no longer
+/// asks for `people.places` or `people.relations` can still read what an earlier one kept, and the manifest check, which sees one version at a time, has nothing
+/// against it asking for the internet. So a mod that has had such a permission is held to its short list
+/// ([`package::not_beside_people`]) for as long as it stays installed.
 ///
-/// `old` is the installed manifest as stored. `answered`: the person has answered about the permission
-/// for this install. That row stays when a version stops asking, so going by way of a version that asks
+/// `old` is the installed manifest as stored. `answered`: which of [`package::ABOUT_PEOPLE`] the person
+/// has answered about for this install. That row stays when a version stops asking, so going by way of a version that asks
 /// for nothing is no way round.
-pub fn may_pass_on_places(old: &str, answered: bool, new: &Manifest) -> bool {
-    let had = || {
-        let old: Value = serde_json::from_str(old).unwrap_or(Value::Null);
+pub fn may_pass_on_people(old: &str, answered: &BTreeSet<&str>, new: &Manifest) -> bool {
+    let old: Value = serde_json::from_str(old).unwrap_or(Value::Null);
+    let had = |about: &str| {
         old["permissions"]
             .as_array()
-            .is_some_and(|p| p.iter().any(|p| p["id"] == package::PEOPLE_PLACES))
+            .is_some_and(|p| p.iter().any(|p| p["id"] == about))
     };
-    let beside = package::not_beside_people_places(
-        new.permissions.iter().map(|p| p.id.as_str()),
-        new.contributions.names(),
-    );
-    beside.is_some() && (answered || had())
+    package::ABOUT_PEOPLE.iter().any(|(about, _)| {
+        let beside = package::not_beside_people(
+            about,
+            new.permissions.iter().map(|p| p.id.as_str()),
+            new.contributions.names(),
+        );
+        beside.is_some() && (answered.contains(about) || had(about))
+    })
 }
 
 /// The state and reason a row takes when an install commits, from what it was (`None`: a fresh
@@ -592,7 +596,7 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.13 serves 1.0 to 1.13, and refuses 1.14.
+        // Today's PM: 1.14 serves 1.0 to 1.14, and refuses 1.15.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
@@ -609,7 +613,8 @@ mod tests {
         assert_eq!(today((1, 11), (1, 11)), ApiFit::Fits);
         assert_eq!(today((1, 12), (1, 12)), ApiFit::Fits);
         assert_eq!(today((1, 13), (1, 13)), ApiFit::Fits);
-        assert_eq!(today((1, 14), (1, 14)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 14), (1, 14)), ApiFit::Fits);
+        assert_eq!(today((1, 15), (1, 15)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 

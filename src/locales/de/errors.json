@@ -1849,7 +1849,7 @@
   "the file is too big for its file system": "die Datei ist zu groß für das Dateisystem",
   "the file isn't what PM installed": "die Datei ist nicht die, die PM installiert hat",
   "the folder doesn't contain a PM vault any more": "in dem Ordner ist kein Tresor von PM mehr",
-  "the installed mod may have kept where the people in your address book live, and this version could pass that on: uninstall the installed one first, which deletes what it kept": "der installierte Mod hat vielleicht gespeichert, wo die Leute aus deinem Adressbuch wohnen, und diese Version könnte das weitergeben: deinstalliere zuerst die installierte, dabei wird das Gespeicherte gelöscht",
+  "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept": "der installierte Mod hat vielleicht gespeichert, was in deinem Adressbuch über Personen steht, und diese Version könnte das weitergeben: deinstalliere zuerst die installierte, dabei wird das Gespeicherte gelöscht",
   "the installed mods changed while it was installing": "die installierten Mods haben sich währenddessen geändert",
   "the key of the restored vault is missing": "der Schlüssel des wiederhergestellten Tresors fehlt",
   "the local endpoint answered, but not in a shape PM recognises": "der lokale Server hat geantwortet, aber nicht so, dass PM es versteht",

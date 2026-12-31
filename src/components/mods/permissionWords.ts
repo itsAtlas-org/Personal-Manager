@@ -87,10 +87,13 @@ const WORDS: Record<string, string> = {
   "map.layers": say("Read the places and flights your other mods give it"),
   "bookings.pick": say("Ask you to pick flights, trains and stays that PM finds"),
   "documents.pick": say("Ask you to pick documents, and open those in PM"),
+  "people.relations": say(
+    "Read the names and labels in your address book, and who is related to whom",
+  ),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
- *  itself holds to: `people.places` is refused beside `internet` and `links` (`BESIDE_PEOPLE_PLACES` in
+ *  itself holds to: `people.places` and `people.relations` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
  *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
  *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
  *  person's own word for a place they looked at. */
@@ -118,6 +121,9 @@ const NOTES: Record<string, string> = {
   ),
   "documents.pick": say(
     "PM shows you the list. The mod gets only the titles of the documents you tick. It can't read what is in them, and it can't see your other documents.",
+  ),
+  "people.relations": say(
+    "It can't read phone numbers, emails, addresses or notes, and it has no internet access: PM refuses that to any mod that asks for this.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

@@ -15,8 +15,9 @@ use serde_json::Value;
 use super::{
     ai, booking_calls, calendar_calls, doc_storage, document_calls, documents, embeddings,
     focus_calls, layer_calls, limits, link_calls, map_calls, milestone_calls, net_fetch,
-    note_calls, overlay_calls, pick_calls, place_calls, project_calls, search_calls, storage,
-    surface, sync_calls, task_calls, voice_calls, Authorised, Host, ModError, PageAction, Reply,
+    note_calls, overlay_calls, pick_calls, place_calls, project_calls, relation_calls,
+    search_calls, storage, surface, sync_calls, task_calls, voice_calls, Authorised, Host,
+    ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,9 @@ pub enum Method {
     UiPickBookings,
     UiPickDocuments,
     UiOpenPickedDocument,
+    // Who is related to whom, API 1.14.
+    PeopleRelations,
+    UiOpenContact,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -92,7 +96,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 55] = [
+    pub const ALL: [Method; 57] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -148,6 +152,8 @@ impl Method {
         Self::UiPickBookings,
         Self::UiPickDocuments,
         Self::UiOpenPickedDocument,
+        Self::PeopleRelations,
+        Self::UiOpenContact,
     ];
 
     pub fn name(self) -> &'static str {
@@ -207,6 +213,8 @@ impl Method {
             Self::UiPickBookings => "ui.pickBookings",
             Self::UiPickDocuments => "ui.pickDocuments",
             Self::UiOpenPickedDocument => "ui.openPickedDocument",
+            Self::PeopleRelations => "people.relations",
+            Self::UiOpenContact => "ui.openContact",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -291,6 +299,8 @@ pub(super) async fn run<H: Host>(
         Method::UiPickBookings => booking_calls::pick(args),
         Method::UiPickDocuments => document_calls::pick(args),
         Method::UiOpenPickedDocument => document_calls::open(host, auth, args).await,
+        Method::PeopleRelations => relation_calls::relations(host, auth, args).await,
+        Method::UiOpenContact => place_calls::open_person(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }
