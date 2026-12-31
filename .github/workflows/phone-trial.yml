@@ -45,7 +45,10 @@ jobs:
       - name: Build
         working-directory: phone
         run: |
-          npx tauri android build --apk --target x86_64 --features try --ci > ../build.log 2>&1 || { grep -E "error|FAILED|wrong|> " ../build.log | head -20 | sed 's/^/::error::/'; exit 1; }
+          npx tauri android build --apk --target x86_64 --features try --ci > ../build.log 2>&1 && exit
+          sed 's/\x1b\[[0-9;]*m//g' ../build.log | grep -vE "Compiling|Download|^warning" > ../short.log
+          echo "::error::$( (grep -A14 -E "^error|panicked|went wrong" ../short.log | head -c 1800; echo ----; tail -n 25 ../short.log | cut -c1-200) | head -c 3900 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit 1
       - name: Start a phone
         timeout-minutes: 10
         run: bash phone/try/start.sh
