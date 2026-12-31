@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The small file beside PM's own record, for what has to be known before a store is open or after a crash:
-//! whether recording is on, the run that is going on, and where it panicked. A run that closes takes itself out,
+//! whether recording is on and what of, the run that is going on, and where it panicked. A run that closes takes itself out,
 //! so one that is still there at the next start stopped some other way. It isn't encrypted, so it holds times,
 //! PM's version, the system's kind and places in PM's code, and never what an error said.
 
@@ -21,6 +21,8 @@ pub(crate) struct File {
     /// A random name for this installation ([`super::install`]).
     pub install: String,
     pub off: bool,
+    /// Whether PM may record what the person does in it. `None` until they were asked.
+    pub actions: Option<bool>,
     pub run: Option<Run>,
 }
 

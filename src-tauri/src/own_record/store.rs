@@ -178,6 +178,9 @@ pub(crate) struct Sums {
     pub failures: i64,
     pub slow: i64,
     pub froze: i64,
+    /// What the person did, and for how long, if they had that recorded.
+    pub did: i64,
+    pub minutes: i64,
 }
 
 pub(crate) fn sums(conn: &Connection, install: &str) -> Result<Sums> {
@@ -186,13 +189,15 @@ pub(crate) fn sums(conn: &Connection, install: &str) -> Result<Sums> {
         [install],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let (failures, slow, froze) = conn.query_row(
+    let (failures, slow, froze, did, minutes) = conn.query_row(
         "SELECT COALESCE(SUM(CASE WHEN kind IN ('failed', 'page', 'panic') THEN times END), 0), \
                 COALESCE(SUM(CASE WHEN kind = 'slow' THEN times END), 0), \
-                COALESCE(SUM(CASE WHEN kind = 'froze' THEN times END), 0) \
+                COALESCE(SUM(CASE WHEN kind = 'froze' THEN times END), 0), \
+                COALESCE(SUM(CASE WHEN kind = 'did' THEN times END), 0), \
+                COALESCE(SUM(CASE WHEN kind = 'time' THEN total_ms END), 0) / 60000 \
            FROM record_events e JOIN record_runs r ON r.id = e.run WHERE r.install = ?1",
         [install],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     Ok(Sums {
         since,
@@ -201,6 +206,8 @@ pub(crate) fn sums(conn: &Connection, install: &str) -> Result<Sums> {
         failures,
         slow,
         froze,
+        did,
+        minutes,
     })
 }
 
@@ -244,7 +251,7 @@ pub(super) struct Group {
     pub times: i64,
     pub first_at: i64,
     pub last_at: i64,
-    pub average_ms: i64,
+    pub total_ms: i64,
     pub worst_ms: i64,
     /// As it was said the last time.
     pub words: String,
@@ -260,7 +267,7 @@ pub(super) fn groups(
     // With one MAX in a query, SQLite takes the bare `words` from the row that has it.
     let mut stmt = conn.prepare(
         "SELECT e.what, e.place, e.screen, SUM(e.times), MIN(e.first_at), MAX(e.last_at), e.words, \
-                SUM(e.total_ms) / SUM(e.times), \
+                SUM(e.total_ms), \
                 (SELECT MAX(w.worst_ms) FROM record_events w JOIN record_runs q ON q.id = w.run \
                   WHERE q.install = ?1 AND w.kind = ?2 AND w.last_at >= ?3 AND w.what = e.what \
                     AND w.place = e.place AND w.screen = e.screen) \
@@ -277,20 +284,26 @@ pub(super) fn groups(
             first_at: r.get(4)?,
             last_at: r.get(5)?,
             words: r.get(6)?,
-            average_ms: r.get(7)?,
+            total_ms: r.get(7)?,
             worst_ms: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The last things that happened in a run, in their order.
-pub(super) fn last_of(conn: &Connection, run: i64, most: i64) -> Result<Vec<(String, Group)>> {
+/// The last things that happened in a run, in their order. What the person did is among them only with
+/// `actions`.
+pub(super) fn last_of(
+    conn: &Connection,
+    run: i64,
+    most: i64,
+    actions: bool,
+) -> Result<Vec<(String, Group)>> {
     let mut stmt = conn.prepare(
-        "SELECT kind, what, place, screen, times, first_at, last_at, total_ms / times, worst_ms, words \
-           FROM record_events WHERE run = ?1 ORDER BY last_at DESC, id DESC LIMIT ?2",
+        "SELECT kind, what, place, screen, times, first_at, last_at, total_ms, worst_ms, words \
+           FROM record_events WHERE run = ?1 AND kind <> 'time' AND (?3 OR kind <> 'did') ORDER BY last_at DESC, id DESC LIMIT ?2",
     )?;
-    let rows = stmt.query_map(params![run, most], |r| {
+    let rows = stmt.query_map(params![run, most, actions], |r| {
         Ok((
             r.get(0)?,
             Group {
@@ -300,7 +313,7 @@ pub(super) fn last_of(conn: &Connection, run: i64, most: i64) -> Result<Vec<(Str
                 times: r.get(4)?,
                 first_at: r.get(5)?,
                 last_at: r.get(6)?,
-                average_ms: r.get(7)?,
+                total_ms: r.get(7)?,
                 worst_ms: r.get(8)?,
                 words: r.get(9)?,
             },

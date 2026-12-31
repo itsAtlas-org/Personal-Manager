@@ -9,6 +9,14 @@ const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbcc
 const HERE: &str = "this-computer";
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_800_000_000;
+const PLAIN: report::With = report::With {
+    full: false,
+    actions: false,
+};
+const FULL: report::With = report::With {
+    full: true,
+    ..PLAIN
+};
 
 fn open() -> (tempfile::TempDir, Connection) {
     let dir = tempfile::tempdir().unwrap();
@@ -115,8 +123,8 @@ fn the_same_thing_again_soon_is_counted_and_not_written_twice() {
     let groups = store::groups(&conn, HERE, Kind::Slow, 0).unwrap();
     assert_eq!(groups.len(), 1);
     assert_eq!(
-        (groups[0].times, groups[0].average_ms, groups[0].worst_ms),
-        (3, 2_500, 4_500)
+        (groups[0].times, groups[0].total_ms, groups[0].worst_ms),
+        (3, 7_500, 4_500)
     );
     assert_eq!(count(&conn, "record_runs"), 1);
 }
@@ -191,7 +199,7 @@ fn another_computers_record_is_neither_shown_nor_deleted() {
         "open",
         "another computer's start doesn't cut this one's run off"
     );
-    let text = report::text(&conn, HERE, 7, true, NOW).unwrap();
+    let text = report::text(&conn, HERE, 7, FULL, NOW).unwrap();
     assert!(text.contains("list_mail") && !text.contains("list_tasks"));
     store::delete(&conn, HERE).unwrap();
     assert_eq!(store::sums(&conn, HERE).unwrap(), store::Sums::default());
@@ -217,7 +225,7 @@ fn a_report_leaves_out_what_errors_said_unless_it_is_asked_for() {
         .collect();
     put(&conn, &cut, &entries);
     put(&conn, &run(NOW), &[]);
-    let text = report::text(&conn, HERE, 7, false, NOW).unwrap();
+    let text = report::text(&conn, HERE, 7, PLAIN, NOW).unwrap();
     assert!(!text.contains("Ada") && !text.contains("/home"), "{text}");
     for kind in kinds {
         // In its own part, and among the last things before the stop.
@@ -225,10 +233,10 @@ fn a_report_leaves_out_what_errors_said_unless_it_is_asked_for() {
         assert_eq!(text.matches(&name).count(), 2, "{name} in {text}");
     }
     assert!(text.contains("1 of them stopped without closing"));
-    let full = report::text(&conn, HERE, 7, true, NOW).unwrap();
+    let full = report::text(&conn, HERE, 7, FULL, NOW).unwrap();
     assert!(full.contains("said: no such file: /home/me/Letter to Ada.txt"));
     // Out of the days asked for.
-    let later = report::text(&conn, HERE, 1, false, NOW + 3 * DAY).unwrap();
+    let later = report::text(&conn, HERE, 1, PLAIN, NOW + 3 * DAY).unwrap();
     assert!(!later.contains("the_failed"), "{later}");
 }
 
@@ -242,4 +250,50 @@ fn the_small_file_is_read_back_and_a_broken_one_counts_as_none() {
     assert_eq!(last_run::read(dir.path()), Some(file));
     std::fs::write(dir.path().join(last_run::FILENAME), "{").unwrap();
     assert_eq!(last_run::read(dir.path()), None);
+}
+
+/// What the person did is in a report only when they had it recorded and want it in there.
+#[test]
+fn a_report_has_what_the_person_did_only_when_it_is_ticked() {
+    let (_dir, conn) = open();
+    let cut = run(NOW - 9_000);
+    let mut did = entry(Kind::Did, "move_mail", NOW - 5_000);
+    did.ms = 400;
+    let mut time = entry(Kind::Time, "calendar", NOW - 4_000);
+    time.ms = 65 * 60_000;
+    put(&conn, &cut, &[did, time]);
+    put(&conn, &run(NOW), &[]);
+    let plain = report::text(&conn, HERE, 7, FULL, NOW).unwrap();
+    assert!(
+        !plain.contains("move_mail") && !plain.contains("calendar"),
+        "{plain}"
+    );
+    let with = report::With {
+        actions: true,
+        ..PLAIN
+    };
+    let text = report::text(&conn, HERE, 7, with, NOW).unwrap();
+    assert!(text.contains("TIME IN EACH TAB: 1 h 5 min"), "{text}");
+    assert!(text.contains("1x  move_mail  on mail  average 0.4 s, worst 0.4 s"));
+    assert_eq!(
+        text.matches("move_mail").count(),
+        2,
+        "also among the last things before the stop"
+    );
+    let sums = store::sums(&conn, HERE).unwrap();
+    assert_eq!((sums.did, sums.minutes, sums.failures), (1, 65, 0));
+}
+
+/// Nothing of what a person does is taken before they said yes, and an unanswered question isn't one.
+#[test]
+fn what_a_person_does_needs_their_yes() {
+    let there = |what: &str| queue().0.iter().any(|e| e.what == what);
+    note(Kind::Did, "test_before_the_yes", "", "", "", 0);
+    note(Kind::Time, "test_before_the_yes", "", "", "", 0);
+    assert!(!there("test_before_the_yes"));
+    assert_eq!(last_run::File::first().actions, None);
+    ACTIONS.store(true, Ordering::Relaxed);
+    note(Kind::Did, "test_after_the_yes", "", "", "", 0);
+    ACTIONS.store(false, Ordering::Relaxed);
+    assert!(there("test_after_the_yes"));
 }

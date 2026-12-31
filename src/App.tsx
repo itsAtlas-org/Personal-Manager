@@ -63,6 +63,7 @@ import { CONNECTOR_ANCHORS, type SettingsTab } from "./components/settings/regis
 import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
 import { readConnectorGrouping } from "./lib/connectorGrouping";
 import { SettingsPendingProvider } from "./lib/settingsPending";
+import { RecordAsk } from "./components/RecordAsk";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { VaultCurtain } from "./components/VaultCurtain";
 import { VaultOpenError } from "./components/VaultOpenError";
@@ -1402,6 +1403,8 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
+            {/* Whether PM may record what the person does in it, asked once. Settings has it as a switch. */}
+            <RecordAsk hidden={showSettings || runningSetup} />
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows
                 where each one stands itself. */}
             {!showSettings && <BackupMissedStrip onOpenBackup={() => openSettings("backup")} />}

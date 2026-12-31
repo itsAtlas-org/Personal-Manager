@@ -1262,7 +1262,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-record": {
     title: "What PM records",
-    body: "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy, for example to report a fault. What errors said can name your files, projects and accounts, so it is left out unless you tick it. It is kept for 90 days, then only as daily counts, and isn't in backups.",
+    body: "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy, for example to report a fault. What errors said can name your files, projects and accounts, so it is left out unless you tick it. It is kept for 90 days, then only as daily counts, and isn't in backups.",
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
   // — the one place where "what does this actually do?" most deserves an answer.

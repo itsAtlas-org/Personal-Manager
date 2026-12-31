@@ -64,8 +64,8 @@ own cloud (one to a folder or a USB drive goes over the network only if you choo
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
-telemetry, analytics, or crash reporting: what it records about its own failures stays on this computer
-(Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself.
+telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself.
 It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime

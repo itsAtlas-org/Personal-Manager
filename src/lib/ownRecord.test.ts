@@ -4,11 +4,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  callBegins,
+  callDid,
   callFailed,
   callTook,
   framesOf,
   handOver,
   pageBroke,
+  recordActions,
   screenIs,
   sendNotesWith,
   watchThisWindow,
@@ -111,5 +114,95 @@ describe("what a window notices for PM's own record", () => {
     tick(1000);
     handOver();
     expect(sent.flat()).toEqual([{ kind: "froze", what: "window", ms: 3000, screen: "mail" }]);
+  });
+});
+
+describe("what the person does, once they said yes", () => {
+  const press = (type: string, init: object = {}, on: EventTarget = window) =>
+    on.dispatchEvent(new KeyboardEvent(type, { bubbles: true, ...init }));
+  beforeEach(() => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    watchThisWindow("mail");
+    recordActions(true);
+  });
+  afterEach(() => {
+    recordActions(false);
+    vi.restoreAllMocks();
+  });
+
+  it("is nothing before that", () => {
+    recordActions(false);
+    press("pointerup");
+    expect(callBegins("move_mail")).toBe(false);
+    press("pointermove");
+    vi.advanceTimersByTime(20_000);
+    screenIs("calendar");
+    handOver();
+    expect(sent.flat().filter((n) => n.kind === "did" || n.kind === "time")).toEqual([]);
+  });
+
+  it("is what a press changes, and the first thing it opens", () => {
+    vi.advanceTimersByTime(1000);
+    expect(callBegins("move_mail")).toBe(false);
+    press("pointerup");
+    expect(callBegins("list_mail")).toBe(false);
+    expect(callBegins("get_vault_status")).toBe(false);
+    expect(callBegins("sync_mail_if_due")).toBe(false);
+    expect(callBegins("get_document")).toBe(true);
+    expect(callBegins("get_person")).toBe(false);
+    expect(callBegins("move_mail")).toBe(true);
+    vi.advanceTimersByTime(600);
+    expect(callBegins("move_mail")).toBe(false);
+  });
+
+  it("is never PM's own look at the record", () => {
+    press("pointerup");
+    expect(callBegins("own_record_state")).toBe(false);
+    expect(callBegins("record_from_page")).toBe(false);
+  });
+
+  it("isn't typing", () => {
+    vi.advanceTimersByTime(1000);
+    const box = document.body.appendChild(document.createElement("input"));
+    for (const key of ["a", " ", "Delete"]) press("keydown", { key }, box);
+    expect(callBegins("save_note")).toBe(false);
+    press("keydown", { key: "Enter" }, box);
+    expect(callBegins("search_documents")).toBe(true);
+    box.remove();
+  });
+
+  it("keeps the command and its time, and the time in a tab while somebody is there", () => {
+    callDid("move_mail", 400.4);
+    press("pointermove");
+    vi.advanceTimersByTime(10_000);
+    screenIs("calendar");
+    handOver();
+    const notes = sent.flat();
+    expect(notes).toContainEqual({ kind: "did", what: "move_mail", ms: 400, screen: "mail" });
+    expect(notes).toContainEqual({ kind: "did", what: "open_tab", ms: 0, screen: "calendar" });
+    const time = notes.find((n) => n.kind === "time");
+    expect(time).toMatchObject({ what: "mail", screen: "mail" });
+    expect(time?.ms).toBeGreaterThanOrEqual(9_000);
+    // Nobody touches PM for an hour: two minutes of it count.
+    sent = [];
+    press("pointermove");
+    vi.advanceTimersByTime(3_600_000);
+    screenIs("mail");
+    handOver();
+    const away = sent.flat().filter((n) => n.kind === "time");
+    const total = (notes: PageNote[]) => notes.reduce((sum, n) => sum + (n.ms ?? 0), 0);
+    expect(total(away)).toBeLessThanOrEqual(121_000);
+    // In a mod's tab it's ten: what is pressed inside its frame doesn't show here.
+    screenIs("mod:atlas.travel");
+    handOver();
+    sent = [];
+    press("pointermove");
+    vi.advanceTimersByTime(3_600_000);
+    screenIs("mail");
+    handOver();
+    const inMod = sent.flat().filter((n) => n.kind === "time");
+    expect(inMod[0].what).toBe("atlas.travel");
+    expect(total(inMod)).toBeGreaterThan(500_000);
+    expect(total(inMod)).toBeLessThanOrEqual(601_000);
   });
 });

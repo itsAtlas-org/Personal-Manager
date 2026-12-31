@@ -628,9 +628,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-data-record",
             label: "What PM records",
-            hint: "Failures and slow moments, and a report",
+            hint: "Failures, slow moments and what you do",
             keywords:
-              "record log logs errors failures crash slow freeze report bug diagnostics telemetry",
+              "record log logs errors failures crash slow freeze report bug diagnostics telemetry actions usage activity history",
           },
           {
             id: "sec-data-remove",

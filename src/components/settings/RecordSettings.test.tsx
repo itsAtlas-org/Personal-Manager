@@ -8,15 +8,17 @@ import type { OwnRecord } from "../../lib/types";
 
 const state = vi.fn<() => Promise<OwnRecord>>();
 const turn = vi.fn<(on: boolean) => Promise<void>>();
-const report = vi.fn<(days: number, full: boolean) => Promise<string>>();
+const report = vi.fn<(days: number, full: boolean, actions: boolean) => Promise<string>>();
 const save = vi.fn<() => Promise<boolean>>();
+const actionsOn = vi.fn<(on: boolean) => Promise<void>>();
 const forget = vi.fn<() => Promise<void>>();
 
 vi.mock("../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ownRecordState: () => state(),
   setOwnRecord: (on: boolean) => turn(on),
-  ownRecordReport: (days: number, full: boolean) => report(days, full),
+  setOwnRecordActions: (on: boolean) => actionsOn(on),
+  ownRecordReport: (days: number, full: boolean, actions: boolean) => report(days, full, actions),
   saveOwnRecordReport: () => save(),
   deleteOwnRecord: () => forget(),
 }));
@@ -29,12 +31,15 @@ import { RecordSettings } from "./RecordSettings";
 
 const SOME: OwnRecord = {
   on: true,
+  actions: null,
   since: 1_700_000_000,
   runs: 9,
   cut: 1,
   failures: 44,
   slow: 1,
   froze: 0,
+  did: 0,
+  minutes: 0,
 };
 const NONE: OwnRecord = { ...SOME, since: null, runs: 0, cut: 0, failures: 0, slow: 0 };
 
@@ -51,6 +56,7 @@ beforeEach(() => {
   state.mockResolvedValue(SOME);
   turn.mockResolvedValue(undefined);
   report.mockImplementation((days, full) => Promise.resolve(`${days} days, full ${full}`));
+  actionsOn.mockResolvedValue(undefined);
   save.mockResolvedValue(true);
   forget.mockResolvedValue(undefined);
 });
@@ -84,6 +90,28 @@ describe("What PM records", () => {
     expect(screen.getByText(/can name your files, projects and accounts/)).toBeTruthy();
     await press("Save…");
     expect(screen.getByRole("status").textContent).toBe("Saved.");
+  });
+
+  it("records what the person does only when that is switched on", async () => {
+    await open();
+    const actions = () => screen.getByRole("switch", { name: "Record what I do in PM" });
+    expect(actions().getAttribute("aria-checked")).toBe("false");
+    state.mockResolvedValue({ ...SOME, actions: true });
+    fireEvent.click(actions());
+    await act(async () => {});
+    expect(actionsOn).toHaveBeenCalledWith(true);
+    expect(actions().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("lets what the person did be left out of a report", async () => {
+    state.mockResolvedValue({ ...SOME, actions: true, did: 3, minutes: 1 });
+    await open();
+    expect(screen.getByText(/3 things you did, 1 minute of use/)).toBeTruthy();
+    await press("Make a report…");
+    expect(report).toHaveBeenLastCalledWith(7, false, true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "With what you did" }));
+    await act(async () => {});
+    expect(report).toHaveBeenLastCalledWith(7, false, false);
   });
 
   it("asks before it deletes", async () => {

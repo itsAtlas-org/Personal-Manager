@@ -6912,6 +6912,8 @@ export interface PmGuide {
 /** What PM has recorded about itself on this computer; mirrors `commands::own_record::OwnRecord`. */
 export interface OwnRecord {
   on: boolean;
+  /** Whether what the person does is recorded too. `null` until they were asked. */
+  actions: boolean | null;
   /** When the oldest run in it began, in unix seconds. */
   since: number | null;
   runs: number;
@@ -6920,4 +6922,7 @@ export interface OwnRecord {
   failures: number;
   slow: number;
   froze: number;
+  /** What the person did, and the minutes PM was in use, if they had that recorded. */
+  did: number;
+  minutes: number;
 }

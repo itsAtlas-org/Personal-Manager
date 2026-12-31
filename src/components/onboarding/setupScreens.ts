@@ -223,7 +223,7 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "record",
         from: "everything",
-        title: "May PM note what goes wrong?",
+        title: "What may PM record?",
         say: "It stays on this computer.",
         parts: [{ tab: "data", sections: ["sec-data-record"] }],
       },
