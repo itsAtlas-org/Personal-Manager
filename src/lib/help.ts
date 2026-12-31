@@ -508,7 +508,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-sidebar-placement": {
     title: "Sidebar tabs",
-    body: "Right-click a tab (or Shift+F10, or the Menu key) to pin or hide it, or to move it up or down. You can also hold a tab for a second and drag it; Escape cancels. Hidden tabs can still be found with Ctrl K (⌘K on a Mac), and the right-click menu lists every tab with a tick: tick one to bring it back. Review and Teach move together; hiding them also hides filing controls in Documents and project files. They start hidden at Glance. Focus always stays. 'Reset sidebar placement' restores the original order. Remembered on this device.",
+    body: "Right-click a tab (or Shift+F10, or the Menu key) to pin or hide it, or to move it up or down. You can also hold a tab for a second and drag it; Escape cancels. Hidden tabs can still be found with Ctrl K (⌘K on a Mac), and the right-click menu lists every tab with a tick: tick one to bring it back. Hiding Teach also hides the filing controls in Documents and project files, and the number on Documents. It starts hidden at Glance. Focus always stays. 'Reset sidebar placement' restores the original order. Remembered on this device.",
   },
   "focus-panels": {
     title: "Panels",
