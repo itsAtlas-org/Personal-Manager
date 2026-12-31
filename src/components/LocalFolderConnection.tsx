@@ -26,6 +26,7 @@ import { FolderPicker } from "./FolderPicker";
 import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
 import { ConnectorItemRow } from "./ConnectorItemRow";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** Whether a folder's row offers Choose subfolders: only while PM can read the folder, since the picker
  *  walks it. A folder in state "error" can be read (one file in it couldn't), so it has the picker. */
@@ -41,16 +42,21 @@ function afterRemoving(f: LocalFolder, all: LocalFolder[]): string {
   const outer = all.find((o) => o.key === f.inside);
   if (outer) {
     const name = nameIn(all, outer);
-    if (f.twice) return `“${name}” goes on watching the same files.`;
+    if (f.twice) return say("“{name}” goes on watching the same files.", { name });
     const howBack = offersSubfolders(outer)
-      ? ` To watch its files again, tick it under Choose subfolders on “${name}”.`
+      ? ` ${say("To watch its files again, tick it under Choose subfolders on “{name}”.", { name })}`
       : "";
-    return `It is inside “${name}”, and PM won’t add it again while it watches that one.${howBack}`;
+    return say(
+      "It is inside “{name}”, and PM won’t add it again while it watches that one.{howBack}",
+      { name, howBack },
+    );
   }
   const inner = all.find((o) => o.key === f.contains);
   return inner
-    ? `PM goes on watching “${nameIn(all, inner)}” inside it, and won’t add this folder again while it does.`
-    : "Add the folder again to resume.";
+    ? say("PM goes on watching “{all}” inside it, and won’t add this folder again while it does.", {
+        all: nameIn(all, inner),
+      })
+    : say("Add the folder again to resume.");
 }
 
 /** The note on a folder whose files another watched folder, `outer`, takes in as well. PM can't tell
@@ -58,19 +64,20 @@ function afterRemoving(f: LocalFolder, all: LocalFolder[]): string {
 function InTwiceNote({ outer, all }: { outer: LocalFolder; all: LocalFolder[] }) {
   const name = nameIn(all, outer);
   const keepThese = offersSubfolders(outer)
-    ? `untick it under Choose subfolders on “${name}”, then sync “${name}”`
-    : `untick it in “${name}” once PM can reach that folder again`;
+    ? say("untick it under Choose subfolders on “{name}”, then sync “{name}”", { name })
+    : say("untick it in “{name}” once PM can reach that folder again", { name });
   return (
     <Callout tone="warning" body="ink" className="mt-2 text-ink3">
-      This folder is inside “{name}”, so PM has its files twice. To keep this folder’s copies,{" "}
-      {keepThese}. To keep the copies from “{name}”, remove this folder from the list. The other
-      copies stay in Documents until you delete them.
+      {say(
+        "This folder is inside “{name}”, so PM has its files twice. To keep this folder’s copies, {keepThese}. To keep the copies from “{name}”, remove this folder from the list. The other copies stay in Documents until you delete them.",
+        { name, keepThese },
+      )}
     </Callout>
   );
 }
 
 const filesIn = ({ files }: LocalFolder["cloud_only"]) =>
-  `${formatNumber(files)} file${files === 1 ? "" : "s"}`;
+  sayCount(files, "{files} file", "{files} files", { files: formatNumber(files) });
 
 /** The files of a folder that are only in the cloud, and whether PM downloads them to read them. Nothing
  *  to say of a folder that has none and was never asked about. */
@@ -86,16 +93,22 @@ function OnlyInCloudNote({
   onStop: () => void;
 }) {
   const { files, bytes } = f.cloud_only;
-  const where = f.icloud ? "iCloud" : "the cloud";
+  const where = f.icloud ? "iCloud" : say("the cloud");
   const link = "underline hover:text-ink disabled:cursor-not-allowed disabled:opacity-60";
   if (f.download === false) {
     if (files === 0) return null;
     return (
       <p className="mt-1 text-xs text-ink3">
-        {filesIn(f.cloud_only)} {files === 1 ? "is" : "are"} only in {where}, so PM hasn’t read{" "}
-        {files === 1 ? "it" : "them"}.{" "}
+        {sayCount(
+          files,
+          "{cloudOnly} is only in {where}, so PM hasn’t read it.",
+          "{cloudOnly} are only in {where}, so PM hasn’t read them.",
+          { cloudOnly: filesIn(f.cloud_only), where },
+        )}{" "}
         <button type="button" className={link} disabled={disabled} onClick={onDownload}>
-          Download {files === 1 ? "it" : "them"} ({formatBytes(bytes)})
+          {sayCount(files, "Download it ({bytes})", "Download them ({bytes})", {
+            bytes: formatBytes(bytes),
+          })}
         </button>
       </p>
     );
@@ -104,10 +117,10 @@ function OnlyInCloudNote({
   return (
     <p className="mt-1 text-xs text-ink3">
       {files > 0
-        ? `${filesIn(f.cloud_only)} couldn’t be downloaded from ${where}. PM tries again at the next sync. `
-        : `PM downloads files that are only in ${where}, to read them. `}
+        ? `${say("{cloudOnly} couldn’t be downloaded from {where}. PM tries again at the next sync.", { cloudOnly: filesIn(f.cloud_only), where })} `
+        : `${say("PM downloads files that are only in {where}, to read them.", { where })} `}
       <button type="button" className={link} disabled={disabled} onClick={onStop}>
-        Stop downloading
+        {say("Stop downloading")}
       </button>
     </p>
   );
@@ -139,7 +152,7 @@ export function LocalFolderConnection() {
   const [pickerKey, setPickerKey] = useState<string | null>(null);
 
   const refreshRef = useRef<() => void>(() => {});
-  const nameOf = (key: string) => folders.find((f) => f.key === key)?.label ?? "Folder";
+  const nameOf = (key: string) => folders.find((f) => f.key === key)?.label ?? say("Folder");
   const ds = useQueuedSync<Awaited<ReturnType<typeof localFolderSyncStatus>>>(
     "folder",
     nameOf,
@@ -191,7 +204,7 @@ export function LocalFolderConnection() {
       const key = await addLocalFolder(selected as string);
       await refresh();
       ds.dismissReport();
-      const name = (selected as string).split(/[\\/]/).filter(Boolean).pop() ?? "Folder";
+      const name = (selected as string).split(/[\\/]/).filter(Boolean).pop() ?? say("Folder");
       enqueueSync([syncItem("folder", key, name)]);
     });
 
@@ -211,16 +224,18 @@ export function LocalFolderConnection() {
   const anyBusy = busy != null || syncing;
 
   const needs = [
-    folders.some((f) => f.state !== "ok" || !f.present) ? "A folder can’t be reached" : null,
-    folders.some((f) => f.twice) ? "A folder’s files are in PM twice" : null,
-    error ? "Folders have an error" : null,
+    folders.some((f) => f.state !== "ok" || !f.present) ? say("A folder can’t be reached") : null,
+    folders.some((f) => f.twice) ? say("A folder’s files are in PM twice") : null,
+    error ? say("Folders have an error") : null,
   ].filter(Boolean);
   useConnectorSummary(
     "folders",
     listed == null && !error
       ? null
       : {
-          names: folders.map((f) => `${f.label}, ${f.indexed} file${f.indexed === 1 ? "" : "s"}`),
+          names: folders.map((f) =>
+            sayCount(f.indexed, "{label}, {n} file", "{label}, {n} files", { label: f.label }),
+          ),
           attention: needs.join(". ") || null,
           lastSync: newest(folders.map((f) => f.last_synced_at)),
           syncing,
@@ -233,17 +248,19 @@ export function LocalFolderConnection() {
   return (
     <div data-help="settings-local-folders">
       <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Local folders</h4>
-        <Explain title="What does adding a folder do?">
+        <h4 className="text-sm font-semibold text-ink">{say("Local folders")}</h4>
+        <Explain title={say("What does adding a folder do?")}>
           <p>
-            PM keeps a searchable pointer and a short summary of each document. The file stays on
-            your disk. When you ask about one, PM reads it there and gives the matching parts to the
-            AI you chat with.
+            {say(
+              "PM keeps a searchable pointer and a short summary of each document. The file stays on your disk. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with.",
+            )}
           </p>
-          <p>PM watches the folder and keeps up as files change, so you needn’t sync again.</p>
+          <p>
+            {say("PM watches the folder and keeps up as files change, so you needn’t sync again.")}
+          </p>
         </Explain>
       </div>
-      <p className="text-xs text-ink3">Your files stay on your disk.</p>
+      <p className="text-xs text-ink3">{say("Your files stay on your disk.")}</p>
 
       {folders.length > 0 && (
         <ul className="conn-list">
@@ -254,7 +271,7 @@ export function LocalFolderConnection() {
                 // "unreachable" is the registry state (a failed sync / removed root); `present:false` is
                 // a live check that the path isn't a readable directory right now — surface either.
                 reachable={f.state === "ok" && f.present}
-                badgeLabel={f.present ? "unreachable" : "not found"}
+                badgeLabel={f.present ? say("unreachable") : say("not found")}
                 detail={
                   <p className="mt-0.5 truncate text-xs text-ink4" title={f.path}>
                     {f.path}
@@ -262,10 +279,12 @@ export function LocalFolderConnection() {
                 }
                 meta={
                   <>
-                    {f.indexed} indexed
                     {f.last_synced_at
-                      ? ` · synced ${formatWhen(f.last_synced_at)}`
-                      : " · not synced yet"}
+                      ? say("{indexed} indexed · synced {lastSyncedAt}", {
+                          indexed: f.indexed,
+                          lastSyncedAt: formatWhen(f.last_synced_at),
+                        })
+                      : say("{indexed} indexed · not synced yet", { indexed: f.indexed })}
                   </>
                 }
                 syncingThis={syncKey === f.key}
@@ -274,7 +293,7 @@ export function LocalFolderConnection() {
                 // mid-index; only the syncing row and in-flight add/remove block it.
                 syncDisabled={syncKey === f.key || queued.has(f.key) || busy != null}
                 onSync={() => ds.sync(f.key)}
-                actionLabel="Remove"
+                actionLabel={say("Remove")}
                 actionDisabled={anyBusy}
                 onAction={() => setConfirmRemove(f)}
               >
@@ -297,8 +316,10 @@ export function LocalFolderConnection() {
                     className="text-xs text-ink3 underline hover:text-ink"
                     onClick={() => setPickerKey((k) => (k === f.key ? null : f.key))}
                   >
-                    {pickerKey === f.key ? "Hide subfolders" : "Choose subfolders"}
-                    {f.exclude.length > 0 ? ` (${f.exclude.length} excluded)` : ""}
+                    {pickerKey === f.key ? say("Hide subfolders") : say("Choose subfolders")}
+                    {f.exclude.length > 0
+                      ? ` ${say("({n} excluded)", { n: f.exclude.length })}`
+                      : ""}
                   </button>
                   {pickerKey === f.key && (
                     <LocalFolderExcludes folder={f} onSaved={() => void refresh()} />
@@ -312,7 +333,9 @@ export function LocalFolderConnection() {
 
       {listed?.length === 0 && !syncing && (
         <p className="mt-3 text-xs text-ink4">
-          No folders tracked yet. A folder you add becomes searchable and appears in Documents.
+          {say(
+            "No folders tracked yet. A folder you add becomes searchable and appears in Documents.",
+          )}
         </p>
       )}
 
@@ -322,7 +345,7 @@ export function LocalFolderConnection() {
           user never asked for as though they had. */}
       {syncing && ds.queuedAll && (
         <p className="mt-3 text-xs text-ink4">
-          Every folder is queued for another pass once this one finishes.
+          {say("Every folder is queued for another pass once this one finishes.")}
         </p>
       )}
 
@@ -331,8 +354,8 @@ export function LocalFolderConnection() {
           startedAt={ds.startedAt}
           processed={progress.processed}
           total={progress.total}
-          label={syncKey ? "Indexing folder" : "Indexing your folders"}
-          sizeQuestion="Changed your mind?"
+          label={syncKey ? say("Indexing folder") : say("Indexing your folders")}
+          sizeQuestion={say("Changed your mind?")}
           stopping={ds.stopping}
           confirmStop={ds.confirmStop}
           setConfirmStop={ds.setConfirmStop}
@@ -348,10 +371,10 @@ export function LocalFolderConnection() {
           disabled={busy != null}
         >
           {busy === "add"
-            ? "Adding…"
+            ? say("Adding…")
             : folders.length === 0
-              ? "Add a folder"
-              : "Add another folder"}
+              ? say("Add a folder")
+              : say("Add another folder")}
         </Button>
       </div>
 
@@ -368,8 +391,12 @@ export function LocalFolderConnection() {
 
       <ConfirmDialog
         open={confirmDownload != null}
-        title={`Download files from ${confirmDownload?.icloud ? "iCloud" : "the cloud"}?`}
-        confirmLabel="Download"
+        title={
+          confirmDownload?.icloud
+            ? say("Download files from iCloud?")
+            : say("Download files from the cloud?")
+        }
+        confirmLabel={say("Download")}
         onConfirm={() => {
           const key = confirmDownload?.key;
           setConfirmDownload(null);
@@ -378,17 +405,20 @@ export function LocalFolderConnection() {
         onClose={() => setConfirmDownload(null)}
       >
         {confirmDownload &&
-          `${filesIn(confirmDownload.cloud_only)}, ${formatBytes(confirmDownload.cloud_only.bytes)} in all, `}
-        will take up space on this computer. From then on PM also downloads new and changed files in
-        this folder. You can stop that at any time, and once PM has read a file you can free its
-        space again: it stays findable.
+          say(
+            "{cloudOnly}, {bytes} in all, will take up space on this computer. From then on PM also downloads new and changed files in this folder. You can stop that at any time, and once PM has read a file you can free its space again: it stays findable.",
+            {
+              cloudOnly: filesIn(confirmDownload.cloud_only),
+              bytes: formatBytes(confirmDownload.cloud_only.bytes),
+            },
+          )}
       </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmRemove != null}
-        title="Stop tracking this folder?"
+        title={say("Stop tracking this folder?")}
         danger
-        confirmLabel="Stop tracking"
+        confirmLabel={say("Stop tracking")}
         onConfirm={() => {
           const key = confirmRemove?.key;
           setConfirmRemove(null);
@@ -396,10 +426,14 @@ export function LocalFolderConnection() {
         }}
         onClose={() => setConfirmRemove(null)}
       >
-        PM stops watching <span className="text-ink2">{confirmRemove?.label}</span> and won’t index
-        its changes anymore. Its already-indexed items are kept and stay findable, but marked
-        “source unreachable” — they are never deleted.{" "}
-        {confirmRemove && afterRemoving(confirmRemove, folders)}
+        {sayWith(
+          "PM stops watching <span>{label}</span> and won’t index its changes anymore. Its already-indexed items are kept and stay findable, but marked “source unreachable” — they are never deleted. {x}",
+          {
+            span: (c) => <span className="text-ink2">{c}</span>,
+            label: confirmRemove?.label,
+            x: confirmRemove && afterRemoving(confirmRemove, folders),
+          },
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -459,9 +493,14 @@ function LocalFolderExcludes({ folder, onSaved }: { folder: LocalFolder; onSaved
       />
       {error && <p className="mt-1 text-xs text-st-due">{error}</p>}
       <p className="mt-1 text-[0.6875rem] text-ink4">
-        {excluded.length === 0 ? "Indexing the whole folder." : `${excluded.length} excluded`}
-        {saving ? " · saving…" : ""} — applied on this folder’s next{" "}
-        <span className="text-ink3">Sync</span>.
+        {excluded.length === 0
+          ? saving
+            ? `${say("Indexing the whole folder. · saving… — applied on this folder’s next")} `
+            : `${say("Indexing the whole folder. — applied on this folder’s next")} `
+          : saving
+            ? `${say("{n} excluded · saving… — applied on this folder’s next", { n: excluded.length })} `
+            : `${say("{n} excluded — applied on this folder’s next", { n: excluded.length })} `}
+        <span className="text-ink3">{say("Sync")}</span>.
       </p>
     </div>
   );

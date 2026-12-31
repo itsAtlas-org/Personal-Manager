@@ -37,6 +37,7 @@ import { cleanModChars, quoteName } from "./modTextClean";
 import type { ModInfo } from "./modsTypes";
 import { PERSON_UID, readTarget, type Target } from "./targets";
 import { isTearingDown } from "./teardown";
+import { say } from "../kit/lib/words";
 
 /** PM's own views. "project" is a view with no sidebar entry: it's reached from Focus (and the
  *  palette), and Focus stays lit while it's open. */
@@ -125,7 +126,7 @@ const notMinimal = (depth: Depth) => depth !== "min";
 export const CORE_NAV: readonly NavEntryDef[] = [
   {
     id: "focus",
-    label: "Focus",
+    label: say("Focus"),
     source: "core",
     helpId: "nav-focus",
     hideable: false,
@@ -134,7 +135,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   },
   {
     id: "chat",
-    label: "Chats",
+    label: say("Chats"),
     source: "core",
     helpId: "nav-chat",
     hideable: true,
@@ -142,7 +143,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   },
   {
     id: "calendar",
-    label: "Calendar",
+    label: say("Calendar"),
     source: "core",
     helpId: "nav-calendar",
     hideable: true,
@@ -151,7 +152,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   // Mail (#1450), at every Depth and whether an account is linked or not: the tab says how to link one.
   {
     id: "mail",
-    label: "Mail",
+    label: say("Mail"),
     source: "core",
     helpId: "nav-mail",
     hideable: true,
@@ -160,7 +161,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   // The address book (Contacts, PR A): a core tab at every Depth, pin- and hide-able like the rest.
   {
     id: "people",
-    label: "People",
+    label: say("People"),
     source: "core",
     helpId: "nav-people",
     hideable: true,
@@ -168,7 +169,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   },
   {
     id: "documents",
-    label: "Documents",
+    label: say("Documents"),
     source: "core",
     helpId: "nav-documents",
     hideable: true,
@@ -177,7 +178,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   // PM's own tab, switched on by a mod (#1271): the recorder is PM's, and the mod only says that it is wanted.
   {
     id: "meetings",
-    label: "Meetings",
+    label: say("Meetings"),
     source: "core",
     helpId: "nav-meetings",
     hideable: true,
@@ -186,7 +187,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   },
   {
     id: "teach",
-    label: "Teach",
+    label: say("Teach"),
     source: "core",
     helpId: "nav-teach",
     hideable: true,
@@ -196,7 +197,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   // are not listed here; `useNav` appends them (`source: "mod"`, `id: "mod:<id>"`).
   {
     id: "mods",
-    label: "Mods",
+    label: say("Mods"),
     source: "core",
     helpId: "nav-mods",
     hideable: false,
@@ -204,7 +205,7 @@ export const CORE_NAV: readonly NavEntryDef[] = [
   },
   {
     id: "dev",
-    label: "Dev",
+    label: say("Dev"),
     source: "core",
     helpId: "nav-dev",
     hideable: false,
@@ -237,7 +238,7 @@ export function modTabLabel(navTab: string | null, name: string): string {
       ? `${chars.slice(0, MOD_TAB_LABEL_MAX - 1).join("")}…`
       : clean;
   }
-  return "Mod";
+  return say("Mod");
 }
 
 /** The tabs installed mods contribute, in a steady order (by label, then id), after PM's own. A mod
@@ -594,7 +595,7 @@ function orderChangesAnything(order: readonly string[], entries: readonly NavEnt
 /** A tab's name in a sentence. A mod chose its own, so it is quoted and marked (the sidebar and Ctrl K
  *  mark it too): "“Documents” (mod)" can't be taken for PM's own tab. */
 const nameOf = (entry: NavEntryDef): string =>
-  entry.source === "mod" ? `${quoteName(entry.label)} (mod)` : entry.label;
+  entry.source === "mod" ? say("{label} (mod)", { label: quoteName(entry.label) }) : entry.label;
 
 /** Why a tab can't be moved yet, or null when it can: the installed mods have to be read first, so
  *  an order is never written that keeps no slot for a tab that merely hasn't loaded. Said in the
@@ -602,8 +603,8 @@ const nameOf = (entry: NavEntryDef): string =>
 export function navMovesBlocked(modsKnown: boolean, readFailed: boolean): string | null {
   if (modsKnown) return null;
   return readFailed
-    ? "Tabs can't be moved: PM couldn't read the installed mods."
-    : "Tabs can be moved once the installed mods are read.";
+    ? say("Tabs can't be moved: PM couldn't read the installed mods.")
+    : say("Tabs can be moved once the installed mods are read.");
 }
 
 /** The right-click menu over the sidebar's tabs: Pin / Unpin, Move up, Move down and Hide for the
@@ -632,13 +633,13 @@ export function navMenuItems(
     const gone = !isShown(target);
     if (placement.pinned.includes(target.id)) {
       items.push({
-        label: "Unpin",
+        label: say("Unpin"),
         disabled: gone,
         onSelect: () => apply(unpinEntry(placement, target.id, entries)),
       });
     } else {
       items.push({
-        label: "Pin to the top",
+        label: say("Pin to the top"),
         disabled: gone,
         onSelect: () => apply(pinEntry(placement, target.id, entries)),
       });
@@ -648,7 +649,7 @@ export function navMenuItems(
     const frame = navMoveFrame(entries, placement, ctx, target.id);
     if (!frame) {
       const row = (way: string) => ({
-        label: `Move ${way}`,
+        label: say("Move {way}", { way }),
         disabled: true,
         onSelect: () => {},
       });
@@ -662,8 +663,8 @@ export function navMenuItems(
           target.id,
         );
       items.push(
-        { label: "Move up", disabled: !canMove || index === 0, onSelect: step(-1) },
-        { label: "Move down", disabled: !canMove || index >= size, onSelect: step(1) },
+        { label: say("Move up"), disabled: !canMove || index === 0, onSelect: step(-1) },
+        { label: say("Move down"), disabled: !canMove || index >= size, onSelect: step(1) },
       );
     }
     // A greyed Move with no word on why reads as broken: say what it waits for.
@@ -671,7 +672,7 @@ export function navMenuItems(
       items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     if (target.hideable) {
       items.push({
-        label: "Hide",
+        label: say("Hide"),
         disabled: gone,
         onSelect: () => apply(hideEntry(placement, target.id, entries)),
       });
@@ -832,10 +833,10 @@ const PILOT_CORE_TAB: ReadonlyMap<
   string,
   { tab: string; shown: (depth: Depth) => boolean; feature: string }
 > = new Map([
-  ["atlas.map", { tab: "graph", shown: notMinimal, feature: "Map" }],
+  ["atlas.map", { tab: "graph", shown: notMinimal, feature: say("Map") }],
   // The core Pinboard tab is gone, so the installed-hidden rule applies (`pilotHiddenRuleApplies`);
   // the tab was always shown, so the rule hides nothing, and its placeholder shows from the start.
-  ["atlas.pinboard", { tab: "pinboard", shown: always, feature: "Pinboard" }],
+  ["atlas.pinboard", { tab: "pinboard", shown: always, feature: say("Pinboard") }],
 ]);
 
 /** What the person used that made PM install `modId` for them ("Map"), or null when it isn't one of

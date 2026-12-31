@@ -12,6 +12,7 @@ import { StopSending } from "./mail/StopSending";
 import { PartBar } from "./connectors/ServiceParts";
 import { MailSync } from "./connectors/SyncButton";
 import { Button } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function AppleMailPart({
   untitled = false,
@@ -47,16 +48,20 @@ export function AppleMailPart({
     <div
       ref={partRef}
       role="group"
-      aria-label="Mail"
+      aria-label={say("Mail")}
       tabIndex={-1}
       className="conn-part"
       data-help="settings-apple-mail"
     >
-      {!untitled && <h4 className="text-sm font-semibold text-ink">Mail</h4>}
+      {!untitled && <h4 className="text-sm font-semibold text-ink">{say("Mail")}</h4>}
       {!on ? (
-        <PartBar status="PM can show this account’s iCloud Mail, and file it when you press a folder.">
+        <PartBar
+          status={say(
+            "PM can show this account’s iCloud Mail, and file it when you press a folder.",
+          )}
+        >
           <Button size="sm" variant="secondary" disabled={busy} onClick={onTurnOn}>
-            Turn on Mail
+            {say("Turn on Mail")}
           </Button>
         </PartBar>
       ) : (
@@ -65,8 +70,9 @@ export function AppleMailPart({
             status={
               signedOut ? (
                 <span className="text-st-due">
-                  PM can&rsquo;t sign in to iCloud Mail. Reconnect with a new app-specific password.
-                  The mail already here is kept.
+                  {say(
+                    "PM can’t sign in to iCloud Mail. Reconnect with a new app-specific password. The mail already here is kept.",
+                  )}
                 </span>
               ) : (
                 state
@@ -76,7 +82,7 @@ export function AppleMailPart({
             {signedOut
               ? offersReconnect && (
                   <Button size="sm" variant="secondary" disabled={busy} onClick={onReconnect}>
-                    Reconnect
+                    {say("Reconnect")}
                   </Button>
                 )
               : mailbox && <MailSync account={mailbox} disabled={busy} />}
@@ -89,12 +95,14 @@ export function AppleMailPart({
               onClick={onRemove}
               className="hover:text-st-due"
             >
-              Remove mail
+              {say("Remove mail")}
             </Button>
           </PartBar>
           <p className="mt-2 text-xs text-ink3">
-            {mailbox && `${mailbox.address}. `}PM moves mail only when you file it, sends only what
-            you press Send on, and never deletes any.
+            {say(
+              "{x}PM moves mail only when you file it, sends only what you press Send on, and never deletes any.",
+              { x: mailbox && `${mailbox.address}. ` },
+            )}
           </p>
         </>
       )}

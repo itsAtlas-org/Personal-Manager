@@ -6,6 +6,7 @@
 
 import { addDays, daysBetween, earlier, later } from "./days";
 import type { Day, Journey, JourneyDraft, Place, Stay, Trip } from "./types";
+import { say, sayList } from "../../../../src/kit/lib/words";
 
 const order = (a: Journey, b: Journey): number =>
   a.day < b.day ? -1 : a.day > b.day ? 1 : a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
@@ -82,9 +83,9 @@ export function towns(trip: Trip): Place[] {
 export function tripName(trip: Trip): string {
   if (trip.name !== "") return trip.name;
   const names = towns(trip).map((p) => p.town);
-  if (names.length === 0) return "A trip";
-  if (names.length <= 2) return names.join(" and ");
-  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+  if (names.length === 0) return say("A trip");
+  if (names.length <= 2) return sayList(names);
+  return say("{x}, {x2} and {x3} more", { x: names[0], x2: names[1], x3: names.length - 2 });
 }
 
 export const nights = ({ from, to }: { from: string; to: string }): number => daysBetween(from, to);

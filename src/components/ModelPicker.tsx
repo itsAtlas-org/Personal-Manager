@@ -7,6 +7,7 @@ import { namesAnthropicMythos } from "../lib/directProviders";
 import { isKeyForDialogOver } from "../lib/useDialogLayer";
 import type { ModelInfo } from "../lib/types";
 import { Button, Input, Skeleton, tintedBadge } from "./ui";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 interface Props {
   /** The currently selected model id (e.g. "anthropic/claude-sonnet-4.6"). */
@@ -36,7 +37,7 @@ type Sort = "default" | "asc" | "desc";
 export function ModelPicker({
   value,
   onChange,
-  triggerLabel = "Choose a model…",
+  triggerLabel = say("Choose a model…"),
   ariaLabel,
   describedBy,
   disabledIds,
@@ -171,7 +172,7 @@ export function ModelPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search models…"
+              placeholder={say("Search models…")}
               className="py-1.5"
             />
           </div>
@@ -180,7 +181,7 @@ export function ModelPicker({
           {models && !error && (
             <div className="flex items-center gap-2 px-3 py-1 text-xs text-ink3">
               <span className="font-num">
-                {filtered.length} model{filtered.length === 1 ? "" : "s"}
+                {sayCount(filtered.length, "{n} model", "{n} models")}
               </span>
               <Button
                 variant="tertiary"
@@ -188,12 +189,16 @@ export function ModelPicker({
                 onClick={() =>
                   setSort((s) => (s === "default" ? "asc" : s === "asc" ? "desc" : "default"))
                 }
-                title="Sort by input price"
+                title={say("Sort by input price")}
                 className="hover:bg-surface"
               >
-                Sort: {sort === "asc" ? "price ↑" : sort === "desc" ? "price ↓" : "default"}
+                {sort === "asc"
+                  ? say("Sort: price ↑")
+                  : sort === "desc"
+                    ? say("Sort: price ↓")
+                    : say("Sort: default")}
               </Button>
-              <span className="ml-auto">price / 1M tokens · in → out</span>
+              <span className="ml-auto">{say("price / 1M tokens · in → out")}</span>
             </div>
           )}
 
@@ -207,7 +212,9 @@ export function ModelPicker({
             )}
             {error && (
               <div className="px-3 py-4 text-sm text-st-due">
-                Couldn't load models ({error}). You can still type a model id below.
+                {say("Couldn't load models ({error}). You can still type a model id below.", {
+                  error,
+                })}
               </div>
             )}
 
@@ -249,7 +256,7 @@ export function ModelPicker({
                         ))}
                         {taken && (
                           <span className="rounded-[var(--radius-sm)] border border-ink4 px-1.5 py-0.5 text-[0.625rem] text-ink3">
-                            Already in your list
+                            {say("Already in your list")}
                           </span>
                         )}
                       </div>
@@ -265,13 +272,15 @@ export function ModelPicker({
 
             {!loading && !error && filtered.length > MAX_SHOWN && (
               <div className="px-3 py-2 text-center text-xs text-ink3">
-                {filtered.length - MAX_SHOWN} more — keep typing to narrow it down.
+                {say("{x} more — keep typing to narrow it down.", {
+                  x: filtered.length - MAX_SHOWN,
+                })}
               </div>
             )}
 
             {!loading && !error && filtered.length === 0 && !customAvailable && (
               <div className="px-3 py-6 text-center text-sm text-ink3">
-                {query ? `No models match “${query}”.` : "No models to show."}
+                {query ? say("No models match “{query}”.", { query }) : say("No models to show.")}
               </div>
             )}
 
@@ -279,7 +288,7 @@ export function ModelPicker({
               // The custom row is withheld for Anthropic's Mythos; say why, so a screen-reader
               // user (or anyone) isn't left with an empty list and no reason.
               <div role="status" className="border-t border-rule px-3 py-2 text-sm text-ink3">
-                Anthropic’s Mythos isn’t offered.
+                {say("Anthropic’s Mythos isn’t offered.")}
               </div>
             )}
 
@@ -289,8 +298,10 @@ export function ModelPicker({
                 onClick={() => pick(trimmed)}
                 className="flex w-full items-center gap-2 border-t border-rule px-3 py-2 text-left text-sm text-ink3 transition hover:bg-surface"
               >
-                Use custom model id:
-                <span className="font-mono text-ink">{trimmed}</span>
+                {sayWith("Use custom model id:<span>{trimmed}</span>", {
+                  span: (c) => <span className="font-mono text-ink">{c}</span>,
+                  trimmed,
+                })}
               </button>
             )}
           </div>
@@ -315,15 +326,17 @@ function modelTags(m: ModelInfo): Tag[] {
   const free = (m.prompt_price ?? 0) === 0 && (m.completion_price ?? 0) === 0;
   const tags: Tag[] = [];
 
-  if (free) tags.push({ label: "Free", token: "--st-quick" });
+  if (free) tags.push({ label: say("Free"), token: "--st-quick" });
   if (/(?:^|[/-])(?:o[134]|r1|qwq)|reason|think/.test(hay))
-    tags.push({ label: "Reasoning", token: "--st-blocked" });
-  if (/cod(?:e|er|ing)/.test(hay)) tags.push({ label: "Coding", token: "--st-part" });
-  if (m.input_modalities?.includes("image")) tags.push({ label: "Vision", token: "--st-look" });
-  if ((m.context_length ?? 0) >= 200_000) tags.push({ label: "Long context", token: "--st-track" });
+    tags.push({ label: say("Reasoning"), token: "--st-blocked" });
+  if (/cod(?:e|er|ing)/.test(hay)) tags.push({ label: say("Coding"), token: "--st-part" });
+  if (m.input_modalities?.includes("image"))
+    tags.push({ label: say("Vision"), token: "--st-look" });
+  if ((m.context_length ?? 0) >= 200_000)
+    tags.push({ label: say("Long context"), token: "--st-track" });
   if (!free && promptPerM > 0 && promptPerM <= 1)
-    tags.push({ label: "Budget", token: "--st-quick" });
-  else if (!free && promptPerM >= 10) tags.push({ label: "Premium", token: "--st-due" });
+    tags.push({ label: say("Budget"), token: "--st-quick" });
+  else if (!free && promptPerM >= 10) tags.push({ label: say("Premium"), token: "--st-due" });
 
   return tags.slice(0, 3);
 }
@@ -331,7 +344,7 @@ function modelTags(m: ModelInfo): Tag[] {
 /** Format a per-token price as a friendly per-million-tokens dollar figure. */
 function fmtPerM(perToken: number | null): string {
   if (perToken == null) return "—";
-  if (perToken === 0) return "Free";
+  if (perToken === 0) return say("Free");
   const perM = perToken * 1_000_000;
   if (perM < 1) return `$${perM.toFixed(2)}`;
   if (perM < 10) return `$${perM.toFixed(2)}`;

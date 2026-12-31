@@ -10,23 +10,25 @@
 // Anything else stays the text the person typed. `people/social.rs` writes and reads the same forms
 // for vCard files, and `socialCases.json` holds the two to them.
 
+import { say } from "../kit/lib/words";
+
 export type Network = "instagram" | "linkedin" | "facebook" | "whatsapp";
 
 export const NETWORK_NAMES: Record<Network, string> = {
-  instagram: "Instagram",
+  instagram: say("Instagram"),
   linkedin: "LinkedIn",
-  facebook: "Facebook",
+  facebook: say("Facebook"),
   whatsapp: "WhatsApp",
 };
 
 /** What "Add a social" offers, in this order. */
 export const SOCIAL_SUGGESTIONS = [
-  "Instagram",
+  say("Instagram"),
   "LinkedIn",
-  "Facebook",
+  say("Facebook"),
   "WhatsApp",
-  "Spotify",
-  "Discord",
+  say("Spotify"),
+  say("Discord"),
 ] as const;
 
 /** Labels that put a link row under Social: the ones offered, and the other networks people add by
@@ -39,15 +41,15 @@ const SOCIAL_LABELS = new Set(
     "GitHub",
     "TikTok",
     "YouTube",
-    "Threads",
-    "Signal",
-    "Telegram",
-    "Snapchat",
-    "Mastodon",
-    "Bluesky",
-    "Reddit",
-    "Twitch",
-    "Pinterest",
+    say("Threads"),
+    say("Signal"),
+    say("Telegram"),
+    say("Snapchat"),
+    say("Mastodon"),
+    say("Bluesky"),
+    say("Reddit"),
+    say("Twitch"),
+    say("Pinterest"),
   ].map((s) => s.toLowerCase()),
 );
 

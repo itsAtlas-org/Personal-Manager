@@ -21,6 +21,7 @@ import { useBriefing } from "../lib/briefing";
 import { onTargetClick } from "../lib/targets";
 import { DayPlan, planIsCut } from "./DayPlan";
 import { PlanChanges, usePlanChanges } from "./assistant/PlanChanges";
+import { say, sayCount } from "../kit/lib/words";
 
 /** How much chrome the briefing wears. `card` is the Focus tab's full-width card; `panel` is the
  *  compact form used by the sidebar footer and the floating panel, where vertical room is scarce. */
@@ -37,10 +38,10 @@ function RefreshButton({
 }) {
   // The sign alone (Atlas, 30-12-2026), as in the Calendar and Mail. Its name is what the tooltip starts
   // with, so who reads it there can say it.
-  const name = planned ? "Plan again" : "Refresh";
+  const name = planned ? say("Plan again") : say("Refresh");
   const does = planned
-    ? "have the assistant look over everything and plan today"
-    : "write today's briefing from your current tasks, projects and calendar";
+    ? say("have the assistant look over everything and plan today")
+    : say("write today's briefing from your current tasks, projects and calendar");
   return (
     <Button
       variant="tertiary"
@@ -49,7 +50,7 @@ function RefreshButton({
       disabled={busy}
       aria-label={name}
       aria-busy={busy || undefined}
-      title={`${name}: ${does}`}
+      title={say("{name}: {text}", { name, text: does })}
     >
       <RefreshIcon spinning={busy} />
     </Button>
@@ -127,24 +128,29 @@ export function Briefing({
       <Markdown>{writeDates(text)}</Markdown>
     </div>
   ) : busy ? (
-    <p className="text-sm text-ink3">Putting together your briefing…</p>
+    <p className="text-sm text-ink3">{say("Putting together your briefing…")}</p>
   ) : (
-    <p className="text-sm text-ink3">No briefing yet. Refresh to write one.</p>
+    <p className="text-sm text-ink3">{say("No briefing yet. Refresh to write one.")}</p>
   );
   // The time as well as the day: a Refresh that works on unchanged facts reads much like the old
   // briefing, and a date-only stamp could not tell the user it had run at all.
   const updated = plan ? (
     <p className="mt-2 text-xs text-ink3">
-      Planned {formatDateTime(plan.made_at)}
-      {plan.checked_at &&
-        `. Looked again ${formatDateTime(plan.checked_at)}: nothing has changed since.`}
+      {plan.checked_at
+        ? say("Planned {madeAt}. Looked again {checkedAt}: nothing has changed since.", {
+            madeAt: formatDateTime(plan.made_at),
+            checkedAt: formatDateTime(plan.checked_at),
+          })
+        : say("Planned {madeAt}", { madeAt: formatDateTime(plan.made_at) })}
     </p>
   ) : (
     text &&
     briefing?.updated_at && (
       <p className="mt-2 text-xs text-ink3">
-        Updated {formatDateTime(briefing.updated_at)}
-        {briefing.note && `. ${briefing.note}`}
+        {say("Updated {updatedAt}{x}", {
+          updatedAt: formatDateTime(briefing.updated_at),
+          x: briefing.note && `. ${briefing.note}`,
+        })}
       </p>
     )
   );
@@ -158,20 +164,24 @@ export function Briefing({
       role="status"
       className={`mt-2 shrink-0 [overflow-wrap:anywhere] ${variant === "panel" && !fill ? "max-h-24 overflow-y-auto" : ""}`}
     >
-      Couldn't refresh: {error}
+      {say("Couldn't refresh: {error}", { error })}
     </Callout>
   );
 
   const more = plan ? planIsCut(plan) || suggested > 0 : text && (cut || all);
   const readAll =
     suggested > 0
-      ? `Read it all, with ${suggested} suggested ${suggested === 1 ? "change" : "changes"}`
-      : "Read it all";
+      ? sayCount(
+          suggested,
+          "Read it all, with {n} suggested change",
+          "Read it all, with {n} suggested changes",
+        )
+      : say("Read it all");
   if (isCard) {
     return (
       <section className={`pm-sec pm-briefing mb-6 ${className}`} data-help="focus-briefing">
         <div className="mb-1 flex items-center justify-between gap-2">
-          <h2 className="pm-h2">Today</h2>
+          <h2 className="pm-h2">{say("Today")}</h2>
           <RefreshButton busy={busy} planned={plan !== null} onRefresh={onRefresh} />
         </div>
         {/* A long one is cut to a few lines under the headline, with the rest a press away. */}
@@ -186,7 +196,7 @@ export function Briefing({
             onClick={() => setAll((v) => !v)}
             aria-expanded={all}
           >
-            {all ? "Show less" : readAll}
+            {all ? say("Show less") : readAll}
           </Button>
         )}
         {updated}
@@ -205,7 +215,7 @@ export function Briefing({
       data-help="focus-briefing"
     >
       <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold text-ink3">Today</h2>
+        <h2 className="text-xs font-semibold text-ink3">{say("Today")}</h2>
         <RefreshButton busy={busy} planned={plan !== null} onRefresh={onRefresh} />
       </div>
       <div className={fill ? "min-h-0 flex-1 overflow-y-auto" : "max-h-48 overflow-y-auto"}>

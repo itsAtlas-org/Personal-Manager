@@ -44,6 +44,7 @@ import { Button, SectionInfo, VisuallyHidden } from "../ui";
 import { ResetLink } from "./ResetControls";
 import { AddModelPicker } from "./AddModelPicker";
 import { RouteRow } from "./RouteRow";
+import { say } from "../../kit/lib/words";
 
 /** Where focus goes once an edit has drawn the new list. */
 type Focus =
@@ -189,7 +190,8 @@ export function RoleRoute({
     const row = entries[index];
     void edit(
       () => routeSetEffort(role, index, row.key, value),
-      () => `Effort for ${rowName(row)} is now ${value ?? "the default"}`,
+      () =>
+        say("Effort for {row} is now {x}", { row: rowName(row), x: value ?? say("the default") }),
       { kind: "none" },
     );
   }
@@ -198,7 +200,7 @@ export function RoleRoute({
     onError(null);
     try {
       await routeTryAgain(provider as CloudProviderId, model);
-      setAnnounce("PM will try it again");
+      setAnnounce(say("PM will try it again"));
     } catch (e) {
       onError(String(e));
     }
@@ -215,7 +217,7 @@ export function RoleRoute({
       focus.current = { kind: "add" };
       onRoute(role, edited.route);
       const added = edited.route.entries[edited.route.entries.length - 1];
-      setAnnounce(addedAnnouncement(added ? rowName(added) : "the model"));
+      setAnnounce(addedAnnouncement(added ? rowName(added) : say("the model")));
       setFirstEdit(edited.materialised ? firstEditLine(edited.unused_saved) : null);
       onError(null);
     } finally {
@@ -226,7 +228,7 @@ export function RoleRoute({
   async function reset() {
     await edit(
       () => routeReset(role),
-      () => `${who} is back to PM's default model`,
+      () => say("{who} is back to PM's default model", { who }),
       { kind: "add" },
     );
   }
@@ -256,9 +258,9 @@ export function RoleRoute({
 
       {!route && failed && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-          <span>PM couldn&apos;t read this list.</span>
+          <span>{say("PM couldn't read this list.")}</span>
           <Button size="xs" variant="secondary" onClick={onChanged}>
-            Try again
+            {say("Try again")}
           </Button>
         </div>
       )}
@@ -309,7 +311,7 @@ export function RoleRoute({
           variant="secondary"
           size="sm"
           aria-haspopup="dialog"
-          aria-label={`${ADD_LABEL} to ${who}`}
+          aria-label={say("{addlabel} to {who}", { addlabel: ADD_LABEL, who })}
           onClick={() => {
             onError(null);
             setPicking(true);

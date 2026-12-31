@@ -12,14 +12,15 @@ import type { AgendaEvent, ProjectOverview, ProjectStatus } from "../../lib/type
 import { FocusLead } from "../FocusLead";
 import { ProjectCard, ProjectTableHead } from "../FocusView";
 import { NavItem } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const nothing = () => {};
 const TABS: [id: string, name: string][] = [
-  ["focus", "Focus"],
-  ["chat", "Chats"],
-  ["calendar", "Calendar"],
-  ["people", "People"],
-  ["documents", "Documents"],
+  ["focus", say("Focus")],
+  ["chat", say("Chats")],
+  ["calendar", say("Calendar")],
+  ["people", say("People")],
+  ["documents", say("Documents")],
 ];
 
 function project(
@@ -58,7 +59,7 @@ function example(now: Date): { projects: ProjectOverview[]; events: AgendaEvent[
     String(day.getMonth() + 1).padStart(2, "0"),
     String(day.getDate()).padStart(2, "0"),
   ].join("-");
-  const deposit = { label: "Hall deposit", due_date: tomorrow };
+  const deposit = { label: say("Hall deposit"), due_date: tomorrow };
   const event = (id: string, summary: string, hour: number) =>
     ({
       id,
@@ -72,18 +73,18 @@ function example(now: Date): { projects: ProjectOverview[]; events: AgendaEvent[
     }) as AgendaEvent;
   return {
     projects: [
-      project("Summer fair", "due_soon", 12, {
+      project(say("Summer fair"), "due_soon", 12, {
         governing_milestone: deposit as ProjectOverview["governing_milestone"],
         milestones: [deposit as ProjectOverview["milestones"][number]],
       }),
-      project("Paint the kitchen", "blocked", 4, { blocked_by: "the plumber" }),
-      project("Evening course", "quick_win", 7),
-      project("Family tree", "on_track", 23),
+      project(say("Paint the kitchen"), "blocked", 4, { blocked_by: say("the plumber") }),
+      project(say("Evening course"), "quick_win", 7),
+      project(say("Family tree"), "on_track", 23),
     ],
     events: [
-      event("a", "Team call", 10),
-      event("b", "Lunch with Sam", 13),
-      event("c", "Dentist", 16),
+      event("a", say("Team call"), 10),
+      event("b", say("Lunch with Sam"), 13),
+      event("c", say("Dentist"), 16),
     ],
   };
 }
@@ -103,7 +104,7 @@ export function ExampleFocus({ label }: { label: string }) {
           ))}
         </div>
         <div className="pm-page pm-focus min-w-0 flex-1 overflow-hidden px-5 pt-4">
-          <p className="pm-h1 mb-3">Focus</p>
+          <p className="pm-h1 mb-3">{say("Focus")}</p>
           <FocusLead projects={projects} events={events} calendars={[]} onOpenProject={nothing} />
           <div className="pm-projects @container">
             {showPower && <ProjectTableHead />}

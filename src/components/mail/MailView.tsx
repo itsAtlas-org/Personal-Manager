@@ -110,6 +110,7 @@ import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 import { useTidying } from "./useTidying";
+import { say, sayCommas } from "../../kit/lib/words";
 
 const INBOXES: MailScope = { kind: "inboxes" };
 /** Whether a list is one account's, so that its rows needn't say whose they are. */
@@ -125,10 +126,10 @@ const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
 /** Which accounts have to be signed in to again, and why, by provider. */
 const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
-  { provider: "icloud", why: "Apple needs a new app-specific password for" },
-  { provider: "gmail", why: "PM is signed out of Gmail for" },
-  { provider: "outlook", why: "PM is signed out of Outlook for" },
-  { provider: "server", why: "The mail server didn’t take the password of" },
+  { provider: "icloud", why: say("Apple needs a new app-specific password for") },
+  { provider: "gmail", why: say("PM is signed out of Gmail for") },
+  { provider: "outlook", why: say("PM is signed out of Outlook for") },
+  { provider: "server", why: say("The mail server didn’t take the password of") },
 ];
 
 export function MailView({
@@ -392,7 +393,7 @@ export function MailView({
   }
 
   const folderCalled = (id: number) =>
-    accounts?.flatMap((a) => a.folders).find((f) => f.id === id)?.name ?? "its folder";
+    accounts?.flatMap((a) => a.folders).find((f) => f.id === id)?.name ?? say("its folder");
   const accountOf = (sourceId: string) => accounts?.find((a) => a.source_id === sourceId);
   const placeOf = (row: MailRow): MailFolder | undefined =>
     accountOf(row.source_id)?.folders.find((f) => f.name === row.folder);
@@ -449,7 +450,9 @@ export function MailView({
     try {
       await putMailWaiting(row.id, false);
       goOnFrom(allOf(row));
-      filing.could("Off the list until a newer mail comes.", () => putMailWaiting(row.id, true));
+      filing.could(say("Off the list until a newer mail comes."), () =>
+        putMailWaiting(row.id, true),
+      );
       void data.reload();
     } catch (e) {
       setOpenError(String(e));
@@ -533,8 +536,11 @@ export function MailView({
       // Left open it would look read.
       if (!read && openId !== null && ids.includes(openId)) close();
       data.patch(ids, { unread: !read });
-      filing.could(`Marked ${ids.length} ${read ? "read" : "unread"}.`, () =>
-        markMailOpened(ids, !read),
+      filing.could(
+        read
+          ? say("Marked {n} read.", { n: ids.length })
+          : say("Marked {n} unread.", { n: ids.length }),
+        () => markMailOpened(ids, !read),
       );
       void data.reload();
     } catch (e) {
@@ -578,7 +584,10 @@ export function MailView({
   const ready = filing.ready.filter((m) => !leaving.has(m.id));
   const tidiable = accounts?.filter((a) => a.can_file && !a.needs_reconnect) ?? [];
   const tidyWords = (move: MailMove) =>
-    `${move.name}: ${moveWords(move, folderEnd(folderCalled(move.folder)))}`;
+    say("{name}: {text}", {
+      name: move.name,
+      text: moveWords(move, folderEnd(folderCalled(move.folder))),
+    });
   const openFolder =
     scope.kind === "folder"
       ? accounts?.flatMap((a) => a.folders).find((f) => f.id === scope.id)
@@ -603,11 +612,20 @@ export function MailView({
       <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-help="mail-file">
         {inInbox && away && (
           <IconButton
-            label={many ? `Archive all ${many.trim()}` : "Archive"}
+            label={many ? say("Archive all {many}", { many: many.trim() }) : say("Archive")}
             title={
               away.role === "all"
-                ? `Archive${many && ` all ${many.trim()}`}: out of the inbox. It stays in All mail.`
-                : `Archive${many && ` all ${many.trim()}`}: out of the inbox, into ${away.name}.`
+                ? many
+                  ? say("Archive all {many}: out of the inbox. It stays in All mail.", {
+                      many: many.trim(),
+                    })
+                  : say("Archive: out of the inbox. It stays in All mail.")
+                : many
+                  ? say("Archive all {many}: out of the inbox, into {name}.", {
+                      many: many.trim(),
+                      name: away.name,
+                    })
+                  : say("Archive: out of the inbox, into {name}.", { name: away.name })
             }
             onClick={() => archive(all)}
           >
@@ -619,22 +637,22 @@ export function MailView({
             size="xs"
             variant="primary"
             title={folder.title}
-            aria-label={`Move ${many}to ${folder.name}`}
+            aria-label={say("Move {many}to {name}", { many, name: folder.name })}
             className="max-w-[14rem] truncate"
             onClick={() => fileIn(all, folder)}
           >
-            Move {many}to {folderEnd(folder.name)}
+            {say("Move {many}to {name}", { many, name: folderEnd(folder.name) })}
           </Button>
         )}
         {!inInbox && inbox && (
           <Button size="xs" onClick={() => fileIn(all, inbox)}>
-            Move {many}to inbox
+            {say("Move {many}to inbox", { many })}
           </Button>
         )}
         <FolderPick
           key={row.id}
           size="xs"
-          label={folder ? "Other folder" : `Move ${many}to a folder`}
+          label={folder ? say("Other folder") : say("Move {many}to a folder", { many })}
           folders={[...(inInbox || !inbox ? [] : [inbox]), ...filingFolders(account)].filter(
             (f) => f.name !== row.folder,
           )}
@@ -650,18 +668,17 @@ export function MailView({
     <header className="pm-people-head flex items-start gap-3 border-b border-border px-6 py-3">
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" data-help="nav-mail">
-          <h1 className="pm-h1 pm-people-title">Mail</h1>
-          <Explain title="What does PM do with mail?">
+          <h1 className="pm-h1 pm-people-title">{say("Mail")}</h1>
+          <Explain title={say("What does PM do with mail?")}>
             <p>
-              PM copies your mail to this computer, encrypted, and never deletes any. A mail you
-              open here stays unread there. A press on a folder moves the mail there, in your
-              mailbox too, and marks it read if you read it here. So does a rule you made, or a
-              group you say yes to in Tidy up. For Gmail you turn that on first; Outlook mail
-              can&rsquo;t be moved from here yet.
+              {say(
+                "PM copies your mail to this computer, encrypted, and never deletes any. A mail you open here stays unread there. A press on a folder moves the mail there, in your mailbox too, and marks it read if you read it here. So does a rule you made, or a group you say yes to in Tidy up. For Gmail you turn that on first; Outlook mail can’t be moved from here yet.",
+              )}
             </p>
             <p>
-              PM sends only what you write, once you have seen all of it and everybody who gets it,
-              and pressed Send. You turn that on for each account.
+              {say(
+                "PM sends only what you write, once you have seen all of it and everybody who gets it, and pressed Send. You turn that on for each account.",
+              )}
             </p>
           </Explain>
         </div>
@@ -680,7 +697,7 @@ export function MailView({
                   setSorting(true);
                 }}
               >
-                Sort {ready.length} read
+                {say("Sort {n} read", { n: ready.length })}
               </Button>
             )}
             <NotSent drafts={writing.drafts} onOpen={goOn} />
@@ -691,7 +708,7 @@ export function MailView({
                 data-help="mail-tidy"
                 onClick={() => setTidying(true)}
               >
-                Tidy up
+                {say("Tidy up")}
               </Button>
             )}
             <Button
@@ -700,7 +717,7 @@ export function MailView({
               data-help="mail-rules"
               onClick={() => setRuling(true)}
             >
-              Rules
+              {say("Rules")}
             </Button>
             <Button
               size="sm"
@@ -712,13 +729,13 @@ export function MailView({
                 write("new");
               }}
             >
-              New mail
+              {say("New mail")}
             </Button>
             <div className="w-60" data-help="mail-list">
               <Input
                 type="search"
-                aria-label="Search all mail"
-                placeholder="Search all mail"
+                aria-label={say("Search all mail")}
+                placeholder={say("Search all mail")}
                 value={typed}
                 onChange={(e) => {
                   setTyped(e.target.value);
@@ -739,7 +756,7 @@ export function MailView({
             <Button
               variant="tertiary"
               size="bar"
-              aria-label="Refresh"
+              aria-label={say("Refresh")}
               aria-describedby={checkedId}
               aria-busy={checking || undefined}
               aria-disabled={checking || undefined}
@@ -765,28 +782,32 @@ export function MailView({
         {head}
         <div className="flex max-w-xl flex-col items-start gap-4 px-6 py-8">
           {data.accountsError !== null ? (
-            <Callout>PM couldn&rsquo;t open your mail: {data.accountsError}</Callout>
+            <Callout>
+              {say("PM couldn’t open your mail: {accountsError}", {
+                accountsError: data.accountsError,
+              })}
+            </Callout>
           ) : accounts === null ? (
             <Skeleton className="h-7 w-full" />
           ) : (
             <>
-              <h2 className="pm-h2">Read your mail here</h2>
+              <h2 className="pm-h2">{say("Read your mail here")}</h2>
               <p className="text-sm text-ink2">
-                Every inbox in one list, copied to this computer and encrypted. PM learns which
-                folder your mail goes to and moves it there when you say so. Write and answer mail
-                here too.
+                {say(
+                  "Every inbox in one list, copied to this computer and encrypted. PM learns which folder your mail goes to and moves it there when you say so. Write and answer mail here too.",
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => onLinkAccount("gmail")}>
-                  Link Gmail
+                  {say("Link Gmail")}
                 </Button>
                 <Button variant="primary" onClick={() => onLinkAccount("icloud")}>
-                  Link iCloud Mail
+                  {say("Link iCloud Mail")}
                 </Button>
                 <Button variant="primary" onClick={() => onLinkAccount("outlook")}>
-                  Link Outlook
+                  {say("Link Outlook")}
                 </Button>
-                <Button onClick={() => onLinkAccount("server")}>Another provider</Button>
+                <Button onClick={() => onLinkAccount("server")}>{say("Another provider")}</Button>
               </div>
             </>
           )}
@@ -806,10 +827,13 @@ export function MailView({
                 <Callout key={provider}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      {why} {these.map((a) => a.address).join(", ")}. The mail already here is kept.
+                      {say("{why} {join}. The mail already here is kept.", {
+                        why,
+                        join: sayCommas(these.map((a) => a.address)),
+                      })}
                     </span>
                     <Button size="sm" onClick={() => onLinkAccount(provider)}>
-                      Reconnect
+                      {say("Reconnect")}
                     </Button>
                   </div>
                 </Callout>
@@ -828,7 +852,7 @@ export function MailView({
                     rel="noreferrer"
                     className="text-accent-text underline hover:brightness-110"
                   >
-                    Open the Gmail API
+                    {say("Open the Gmail API")}
                   </a>
                 </>
               )}
@@ -844,7 +868,7 @@ export function MailView({
                 variant="tertiary"
                 onClick={() => prefs.setShown(leftOutEntry(a), false)}
               >
-                Got it
+                {say("Got it")}
               </Button>
             </p>
           ))}
@@ -862,7 +886,7 @@ export function MailView({
         <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
           <Progress
             value={copying.part}
-            label="Copying your mail"
+            label={say("Copying your mail")}
             valueText={copying.words}
             className="max-w-xs"
           />
@@ -873,7 +897,7 @@ export function MailView({
         <div className="flex items-center gap-3 border-b border-border px-6 py-1.5">
           <Progress
             value={movePart(tidy.now)}
-            label="Tidying up"
+            label={say("Tidying up")}
             valueText={tidyWords(tidy.now)}
             className="max-w-xs"
           />
@@ -905,7 +929,7 @@ export function MailView({
           />
         </aside>
         <section
-          aria-label={searching ? "Found mail" : "Mail"}
+          aria-label={searching ? say("Found mail") : say("Mail")}
           className="pm-people-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
           {/* One line, always there, so that nothing moves when it has something to say. */}
@@ -954,20 +978,24 @@ export function MailView({
                         <Button
                           size="xs"
                           variant="tertiary"
-                          title={`Undo (${UNDO_KEY})`}
+                          title={say("Undo ({undokey})", { undokey: UNDO_KEY })}
                           aria-keyshortcuts="Control+Z Meta+Z"
                           className="shrink-0 underline"
                           onClick={() => void filing.undo()}
                         >
-                          Undo
+                          {say("Undo")}
                         </Button>
                       )}
                     </>
                   )}
                 </div>
                 <IconButton
-                  label="Stack conversations"
-                  title={prefs.stacked ? "One row for each mail" : "One row for each conversation"}
+                  label={say("Stack conversations")}
+                  title={
+                    prefs.stacked
+                      ? say("One row for each mail")
+                      : say("One row for each conversation")
+                  }
                   data-help="mail-stack"
                   aria-pressed={prefs.stacked}
                   variant={prefs.stacked ? "pressed" : "ghost"}
@@ -989,13 +1017,15 @@ export function MailView({
                     close();
                   }}
                 >
-                  Unread only
+                  {say("Unread only")}
                 </Button>
               </>
             )}
           </div>
           {data.listError !== null ? (
-            <Callout className="m-4">PM couldn&rsquo;t list your mail: {data.listError}</Callout>
+            <Callout className="m-4">
+              {say("PM couldn’t list your mail: {listError}", { listError: data.listError })}
+            </Callout>
           ) : drawn === null ? (
             <div className="flex flex-col gap-3 p-4">
               <Skeleton className="h-10 w-full" />
@@ -1005,19 +1035,19 @@ export function MailView({
           ) : drawn.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-ink3">
               {searching
-                ? "No mail has all of those words."
+                ? say("No mail has all of those words.")
                 : unreadOnly
-                  ? "Nothing unread."
+                  ? say("Nothing unread.")
                   : !stillComing(scope, accounts) &&
                       !(scope.kind === "waiting" && data.lists?.coming)
                     ? scope.kind !== "waiting"
-                      ? "Nothing here."
+                      ? say("Nothing here.")
                       : scope.list === "you"
-                        ? "Nobody waits for you."
-                        : "You wait for nobody."
+                        ? say("Nobody waits for you.")
+                        : say("You wait for nobody.")
                     : scope.kind === "inboxes"
-                      ? "PM is copying your mail. The newest comes first."
-                      : "Nothing here yet. PM is still copying your mail."}
+                      ? say("PM is copying your mail. The newest comes first.")
+                      : say("Nothing here yet. PM is still copying your mail.")}
             </p>
           ) : (
             <MailList
@@ -1050,7 +1080,7 @@ export function MailView({
         </section>
         <section
           ref={reader}
-          aria-label="Message"
+          aria-label={say("Message")}
           aria-busy={openId !== null && opened === null && openError === null}
           className="pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto"
         >
@@ -1058,13 +1088,17 @@ export function MailView({
           {writing.error !== null && <Callout className="m-6">{writing.error}</Callout>}
           {writing.starting !== null && (
             <p role="status" className="px-6 pt-4 text-sm text-ink3">
-              Getting it ready&hellip;
+              {say("Getting it ready…")}
             </p>
           )}
           {whom && (
-            <div role="group" aria-label="Who do you mean?" className="flex flex-col gap-2 p-6">
+            <div
+              role="group"
+              aria-label={say("Who do you mean?")}
+              className="flex flex-col gap-2 p-6"
+            >
               <p role="status" className="text-sm text-ink2">
-                Who do you mean?
+                {say("Who do you mean?")}
               </p>
               <div className="flex flex-wrap gap-2">
                 {whom.people.map((p) => (
@@ -1082,7 +1116,7 @@ export function MailView({
                   variant="tertiary"
                   onClick={() => write("new", undefined, { words: whom.words })}
                 >
-                  Somebody else
+                  {say("Somebody else")}
                 </Button>
               </div>
             </div>
@@ -1151,10 +1185,10 @@ export function MailView({
                     <Button
                       size="xs"
                       data-help="mail-lists"
-                      title="Take it off this list until a newer mail comes"
+                      title={say("Take it off this list until a newer mail comes")}
                       onClick={() => void settle(opened.mail.row)}
                     >
-                      Not waiting
+                      {say("Not waiting")}
                     </Button>
                   )}
                   {filingButtons(opened.mail.row)}
@@ -1175,7 +1209,7 @@ export function MailView({
             !writing.open &&
             !whom &&
             writing.starting === null && (
-              <p className="p-6 text-sm text-ink3">Pick a mail to read it.</p>
+              <p className="p-6 text-sm text-ink3">{say("Pick a mail to read it.")}</p>
             )
           )}
         </section>
@@ -1212,8 +1246,8 @@ export function MailView({
       )}
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete the tag ${deleting?.name ?? ""}?`}
-        confirmLabel="Delete the tag"
+        title={say("Delete the tag {x}?", { x: deleting?.name ?? "" })}
+        confirmLabel={say("Delete the tag")}
         danger
         initialFocus="cancel"
         onClose={() => setDeleting(null)}
@@ -1222,7 +1256,7 @@ export function MailView({
           setDeleting(null);
         }}
       >
-        <p>It comes off every mail that has it. The mail stays.</p>
+        <p>{say("It comes off every mail that has it. The mail stays.")}</p>
       </ConfirmDialog>
     </div>
   );

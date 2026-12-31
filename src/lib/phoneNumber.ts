@@ -13,6 +13,7 @@
 
 import type { CountryCode } from "libphonenumber-js/min";
 import { ZONE_COUNTRY } from "./zoneCountry";
+import { appLanguage, say } from "../kit/lib/words";
 
 export type PhoneLib = typeof import("libphonenumber-js/min");
 
@@ -156,7 +157,7 @@ export function savedPhone(lib: PhoneLib, text: string, country: string | null):
   // A leading zero left in a number the library can't vouch for would be the trunk zero, wrongly kept.
   if (!parsed.isValid() && parsed.nationalNumber.startsWith("0")) return text;
   const international = parsed.formatInternational();
-  return ext ? `${international} ext. ${ext}` : international;
+  return ext ? say("{international} ext. {ext}", { international, ext }) : international;
 }
 
 export interface CountryOption {
@@ -170,12 +171,14 @@ export interface CountryOption {
 
 let options: CountryOption[] | null = null;
 /** Every country the library knows, by name. Listed by country, never by code, because +1 and +7 are
- *  shared. Names follow Intl.DisplayNames in English, as the time zone list does. */
+ *  shared. Names follow Intl.DisplayNames, as the time zone list does, and the English ones find a country too. */
 export function countryOptions(lib: PhoneLib): CountryOption[] {
   if (options) return options;
   let names: Intl.DisplayNames | null = null;
+  let english: Intl.DisplayNames | null = null;
   try {
-    names = new Intl.DisplayNames(["en"], { type: "region" });
+    names = new Intl.DisplayNames([appLanguage()], { type: "region" });
+    if (appLanguage() !== "en") english = new Intl.DisplayNames(["en"], { type: "region" });
   } catch {
     names = null;
   }
@@ -186,9 +189,10 @@ export function countryOptions(lib: PhoneLib): CountryOption[] {
       if (!code) return [];
       const named = names?.of(iso);
       const name = named && named !== iso ? named : iso;
-      return [{ iso, name, code, search: `${name} ${iso} +${code}`.toLowerCase() }];
+      const search = [name, ...(english ? [english.of(iso)] : []), iso, `+${code}`].join(" ");
+      return [{ iso, name, code, search: search.toLowerCase() }];
     })
-    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+    .sort((a, b) => a.name.localeCompare(b.name, appLanguage()));
   return options;
 }
 

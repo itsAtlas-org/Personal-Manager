@@ -11,6 +11,7 @@ import { stopWatching, watchDocument, watchFolder } from "../lib/ipc";
 import type { WatchSorting } from "../lib/types";
 import type { WatchAsk } from "../lib/watching";
 import { Callout, ConfirmDialog, RadioChoice } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function WatchDialog({
   ask,
@@ -47,12 +48,12 @@ export function WatchDialog({
       open
       title={
         stopping
-          ? "Stop watching?"
+          ? say("Stop watching?")
           : folder
-            ? "Watch this folder?"
-            : "Watch this document for additions?"
+            ? say("Watch this folder?")
+            : say("Watch this document for additions?")
       }
-      confirmLabel={stopping ? "Stop and delete entries" : "Watch"}
+      confirmLabel={stopping ? say("Stop and delete entries") : say("Watch")}
       danger={stopping}
       busy={busy}
       initialFocus={stopping ? "cancel" : undefined}
@@ -64,23 +65,32 @@ export function WatchDialog({
       </p>
       {stopping ? (
         <p className="mt-2">
-          PM deletes the entries it kept, which of them were new, and where they were filed. The{" "}
-          {folder ? "folder" : "document"} stays where it is.
+          {folder
+            ? say(
+                "PM deletes the entries it kept, which of them were new, and where they were filed. The folder stays where it is.",
+              )
+            : say(
+                "PM deletes the entries it kept, which of them were new, and where they were filed. The document stays where it is.",
+              )}
         </p>
       ) : (
         <>
           <p className="mt-2">
             {folder
-              ? "PM reads the documents in this folder, not in the folders inside it, and tells you about new documents and new entries."
-              : "While the assistant is on, PM reads it again after a sync finds it changed, and tells you what was added."}
+              ? say(
+                  "PM reads the documents in this folder, not in the folders inside it, and tells you about new documents and new entries.",
+                )
+              : say(
+                  "While the assistant is on, PM reads it again after a sync finds it changed, and tells you what was added.",
+                )}
           </p>
           <p className="mt-2">
-            To compare, PM keeps the entries on this computer, encrypted. Stop at any time and they
-            are deleted. A few entries go to the assistant&apos;s model with the daily plan, to pick
-            the line on top of Focus, and with a question in Focus that they fit.
+            {say(
+              "To compare, PM keeps the entries on this computer, encrypted. Stop at any time and they are deleted. A few entries go to the assistant's model with the daily plan, to pick the line on top of Focus, and with a question in Focus that they fit.",
+            )}
           </p>
           <fieldset className="mt-3">
-            <legend className="font-medium text-ink">New entries and your projects</legend>
+            <legend className="font-medium text-ink">{say("New entries and your projects")}</legend>
             <div className="mt-1">
               {SORTINGS.map(({ value, label, detail }) => (
                 <RadioChoice
@@ -97,14 +107,15 @@ export function WatchDialog({
             </div>
             {sorting !== "off" && (
               <p className="mt-1 text-xs text-ink3">
-                Your background AI model reads each new entry with the names of your projects. A
-                cloud model may charge for it. With nothing new, no model is asked.
+                {say(
+                  "Your background AI model reads each new entry with the names of your projects. A cloud model may charge for it. With nothing new, no model is asked.",
+                )}
               </p>
             )}
           </fieldset>
           {!on && (
             <Callout tone="info" className="mt-3">
-              The assistant is off on this computer. PM starts reading once you turn it on.
+              {say("The assistant is off on this computer. PM starts reading once you turn it on.")}
             </Callout>
           )}
         </>

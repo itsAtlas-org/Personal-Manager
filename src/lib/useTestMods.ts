@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listTestMods, onModsChanged } from "./ipc";
 import { failureText, type TestModStatus } from "./modsTypes";
 import { subscribeUntilCleanup } from "./subscribe";
+import { say } from "../kit/lib/words";
 
 interface Read {
   tests: readonly TestModStatus[] | null;
@@ -36,7 +37,7 @@ export function useTestMods(): TestMods {
       if (alive.current && mine === asked.current) setRead({ tests, problem: null });
     } catch (e) {
       if (alive.current && mine === asked.current) {
-        const problem = failureText(e, "PM couldn't read the list of test mods.");
+        const problem = failureText(e, say("PM couldn't read the list of test mods."));
         setRead((prev) => ({ ...prev, problem }));
       }
     }

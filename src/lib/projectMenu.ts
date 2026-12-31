@@ -13,6 +13,7 @@
 // there either. Delete… is last.
 
 import type { MenuItem } from "../kit/lib/contextMenu";
+import { say } from "../kit/lib/words";
 
 export interface ProjectMenuHandlers {
   open: () => void;
@@ -35,15 +36,15 @@ export function projectMenuItems(
 ): MenuItem[] {
   const { archive, unarchive, merge, askDelete, triage } = h;
   const keeping: MenuItem[] = [];
-  if (!opts.archived && archive) keeping.push({ label: "Archive", onSelect: archive });
-  if (opts.archived && unarchive) keeping.push({ label: "Unarchive", onSelect: unarchive });
-  if (!opts.archived && merge) keeping.push({ label: "Merge into…", onSelect: merge });
+  if (!opts.archived && archive) keeping.push({ label: say("Archive"), onSelect: archive });
+  if (opts.archived && unarchive) keeping.push({ label: say("Unarchive"), onSelect: unarchive });
+  if (!opts.archived && merge) keeping.push({ label: say("Merge into…"), onSelect: merge });
   return [
-    { label: "Open", onSelect: h.open },
+    { label: say("Open"), onSelect: h.open },
     ...(triage
       ? [
           {
-            label: opts.triageOpen ? "Close triage" : "Triage",
+            label: opts.triageOpen ? say("Close triage") : say("Triage"),
             onSelect: triage,
           } satisfies MenuItem,
         ]
@@ -52,7 +53,7 @@ export function projectMenuItems(
     ...keeping,
     { kind: "separator" },
     ...(!opts.archived && askDelete
-      ? [{ label: "Delete…", danger: true, onSelect: askDelete } satisfies MenuItem]
+      ? [{ label: say("Delete…"), danger: true, onSelect: askDelete } satisfies MenuItem]
       : []),
   ];
 }

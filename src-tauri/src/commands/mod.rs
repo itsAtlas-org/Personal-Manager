@@ -10,6 +10,7 @@
 //! `__cmd__*` macros `#[tauri::command]` generates alongside each fn. Submodules stay
 //! private so there is exactly one public path to every item.
 
+mod app_language;
 mod archivist;
 mod assistant;
 mod assistant_about_pm;
@@ -79,6 +80,7 @@ mod web_search;
 mod windows;
 mod work_log;
 
+pub use app_language::*;
 pub use archivist::*;
 pub use assistant::*;
 pub use assistant_about_pm::*;

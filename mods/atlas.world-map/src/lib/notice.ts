@@ -7,6 +7,7 @@
 import { isInside } from "../map/view";
 import { CODE, DEEPEST_ZOOM, type Area, type PmError } from "./pm";
 import { hasSource, isUndecided, type MapState } from "./store";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface Notice {
   text: string;
@@ -18,8 +19,8 @@ export interface Notice {
   isInList?: true;
 }
 
-const RETRY = { does: "retry", label: "Try again" } as const;
-const WINDOW = { does: "window", label: "Map data" } as const;
+const RETRY = { does: "retry", label: say("Try again") } as const;
+const WINDOW = { does: "window", label: say("Map data") } as const;
 
 /** The areas in this state that the middle of the map is in. */
 function areasHere({ status, view: { lng, lat } }: MapState, state: Area["state"]): Area[] {
@@ -44,23 +45,27 @@ function isLostHere(state: MapState): boolean {
 }
 
 const ABOUT = {
-  map: { show: "show map data", use: "use map data" },
-  people: { show: "show people on the map", use: "see where people live" },
+  map: { show: say("show map data"), use: say("use map data") },
+  people: { show: say("show people on the map"), use: say("see where people live") },
 };
 
 /** What stops the map, or the people on it, whichever call met it. */
 function blocked(problem: PmError, about: keyof typeof ABOUT): Notice | null {
   if (problem.gone) {
-    return { text: "World Map lost its connection to PM. Close this tab and open it again." };
+    return { text: say("World Map lost its connection to PM. Close this tab and open it again.") };
   }
   if (problem.code === CODE.unknownCall) {
     return {
-      text: `This version of PM can't ${ABOUT[about].show}. Update PM, then open this tab again.`,
+      text: say("This version of PM can't {show}. Update PM, then open this tab again.", {
+        show: ABOUT[about].show,
+      }),
     };
   }
   if (problem.code === CODE.permissionOff) {
     return {
-      text: `World Map isn't allowed to ${ABOUT[about].use}. You can allow it in PM's Mods tab.`,
+      text: say("World Map isn't allowed to {use}. You can allow it in PM's Mods tab.", {
+        use: ABOUT[about].use,
+      }),
       action: RETRY,
     };
   }
@@ -70,12 +75,12 @@ function blocked(problem: PmError, about: keyof typeof ABOUT): Notice | null {
 /** Why nobody is on the map while people are shown; null when somebody is, or PM couldn't say. */
 export function whyNobody({ showPeople, spots, hidden, peopleProblem }: MapState): string | null {
   if (!showPeople || peopleProblem) return null;
-  if (!spots) return "Looking up where people are…";
-  if (spots.length === 0) return "Nobody in PM's People tab has an address yet.";
+  if (!spots) return say("Looking up where people are…");
+  if (spots.length === 0) return say("Nobody in PM's People tab has an address yet.");
   const shown = spots.filter(({ group }) => !hidden.includes(group));
-  if (shown.length === 0) return "Nobody has a place of the kinds you chose.";
+  if (shown.length === 0) return say("Nobody has a place of the kinds you chose.");
   if (shown.every(({ position }) => position === null)) {
-    return "PM couldn't put any of the addresses on the map yet.";
+    return say("PM couldn't put any of the addresses on the map yet.");
   }
   return null;
 }
@@ -93,8 +98,10 @@ export function noticeFor(state: MapState, isListOpen: boolean): Notice | null {
 function aboutArea({ status, wantsArea }: MapState): Notice | null {
   return wantsArea === "too" && status?.streaming
     ? {
-        text: "The map is streamed now. To keep a place on your computer too, go close to it, then choose Download this area.",
-        action: { does: "leave", label: "Not now" },
+        text: say(
+          "The map is streamed now. To keep a place on your computer too, go close to it, then choose Download this area.",
+        ),
+        action: { does: "leave", label: say("Not now") },
       }
     : null;
 }
@@ -104,7 +111,7 @@ function aboutMap(state: MapState): Notice | null {
   if (statusProblem) {
     return (
       blocked(statusProblem, "map") ?? {
-        text: "PM couldn't say what map data you have.",
+        text: say("PM couldn't say what map data you have."),
         action: RETRY,
       }
     );
@@ -113,20 +120,22 @@ function aboutMap(state: MapState): Notice | null {
     const { window, error } = windowProblem;
     if (window === "person") {
       return (
-        blocked(error, "people") ?? { text: "PM couldn't open its People tab. Try once more." }
+        blocked(error, "people") ?? { text: say("PM couldn't open its People tab. Try once more.") }
       );
     }
     // PM says "too fast" while something else of its own is open, and to a mod that calls too much.
     const text =
       error.code === CODE.tooFast
-        ? "PM couldn't open its Map data window just now. If something else is open in PM, close it, then try again."
-        : "PM couldn't open its Map data window. Try once more.";
+        ? say(
+            "PM couldn't open its Map data window just now. If something else is open in PM, close it, then try again.",
+          )
+        : say("PM couldn't open its Map data window. Try once more.");
     return blocked(error, "map") ?? { text };
   }
   if (peopleProblem) {
     return (
       blocked(peopleProblem, "people") ?? {
-        text: "PM couldn't say where people are.",
+        text: say("PM couldn't say where people are."),
         action: RETRY,
       }
     );
@@ -135,7 +144,7 @@ function aboutMap(state: MapState): Notice | null {
   if (missing.failed) {
     return (
       (drawProblem && blocked(drawProblem, "map")) ?? {
-        text: "Part of the map didn't load.",
+        text: say("Part of the map didn't load."),
         action: RETRY,
       }
     );
@@ -143,11 +152,15 @@ function aboutMap(state: MapState): Notice | null {
   if (missing.held) {
     return state.showPeople
       ? {
-          text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
+          text: say(
+            "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
+          ),
           action: WINDOW,
         }
       : {
-          text: "PM still holds streets back, because people were shown. If trying again is no use, open this tab again.",
+          text: say(
+            "PM still holds streets back, because people were shown. If trying again is no use, open this tab again.",
+          ),
           action: RETRY,
         };
   }
@@ -155,12 +168,12 @@ function aboutMap(state: MapState): Notice | null {
     if (isUndecided(status) && !state.hasPieces) {
       // Until they say that they want an area, the first choice says it all.
       return state.wantsArea === "only"
-        ? { text: "Go to the place you want on this outline, then choose Download this area." }
+        ? { text: say("Go to the place you want on this outline, then choose Download this area.") }
         : null;
     }
     if (areasHere(state, "downloading").length > 0) {
       return {
-        text: "This part is still being downloaded.",
+        text: say("This part is still being downloaded."),
         action: WINDOW,
         isAbsentPart: true,
       };
@@ -168,18 +181,20 @@ function aboutMap(state: MapState): Notice | null {
     const hasOnlyLost = !isUndecided(status) && !hasSource(status);
     if (hasOnlyLost || isLostHere(state)) {
       return {
-        text: "PM can't find the map data you downloaded. If you keep it on a drive, connect the drive.",
+        text: say(
+          "PM can't find the map data you downloaded. If you keep it on a drive, connect the drive.",
+        ),
         action: WINDOW,
         isAbsentPart: true,
       };
     }
-    let text = "Some of this part isn't on your computer.";
+    let text = say("Some of this part isn't on your computer.");
     if (missing.unavailable === "all") {
       text = isOnlyCoarser(state)
-        ? "Closer detail of this part isn't on your computer."
-        : "This part isn't on your computer.";
+        ? say("Closer detail of this part isn't on your computer.")
+        : say("This part isn't on your computer.");
     }
-    return { text, action: { does: "area", label: "Get this part" }, isAbsentPart: true };
+    return { text, action: { does: "area", label: say("Get this part") }, isAbsentPart: true };
   }
   return null;
 }

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { say } from "../../kit/lib/words";
+
 /**
  * The Local AI tab's sections, in the order the tab renders them: the anchor id, the name the
  * settings rail shows (which is also the section's heading, word for word), and the help entry the
@@ -17,18 +19,18 @@
  * naming a heading that no longer exists.
  */
 export const LOCALAI_SECTIONS = [
-  { id: "sec-localai-start", label: "Your local model", help: "settings-localai-start" },
-  { id: "sec-localai-endpoint", label: "Model server", help: "settings-localai-endpoint" },
-  { id: "sec-localai-roles", label: "Assign roles", help: "settings-localai-roles" },
-  { id: "sec-localai-power", label: "On battery", help: "settings-localai-power" },
-  { id: "sec-localai-lifecycle", label: "Model memory", help: "settings-localai-lifecycle" },
-  { id: "sec-localai-models", label: "All models", help: "settings-localai-models" },
+  { id: "sec-localai-start", label: say("Your local model"), help: "settings-localai-start" },
+  { id: "sec-localai-endpoint", label: say("Model server"), help: "settings-localai-endpoint" },
+  { id: "sec-localai-roles", label: say("Assign roles"), help: "settings-localai-roles" },
+  { id: "sec-localai-power", label: say("On battery"), help: "settings-localai-power" },
+  { id: "sec-localai-lifecycle", label: say("Model memory"), help: "settings-localai-lifecycle" },
+  { id: "sec-localai-models", label: say("All models"), help: "settings-localai-models" },
   {
     id: "sec-localai-downloaded",
-    label: "Already on this device",
+    label: say("Already on this device"),
     help: "settings-localai-downloaded",
   },
-  { id: "sec-localai-machine", label: "Your machine", help: "settings-localai-machine" },
+  { id: "sec-localai-machine", label: say("Your machine"), help: "settings-localai-machine" },
 ] as const;
 
 export type SectionId = (typeof LOCALAI_SECTIONS)[number]["id"];

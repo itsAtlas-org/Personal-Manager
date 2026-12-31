@@ -26,13 +26,16 @@ import type {
   LocalRecommendation,
   LocalSpeedMeasurement,
 } from "../../lib/types";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** The line under a list of models, never folded: what every speed figure in it is. */
-export const SPEED_LIST_NOTE =
-  "Speeds are PM's estimates, not measurements on this computer: from published or typical memory speeds, and on a graphics card scaled by how fast models really ran on one laptop graphics card PM tested. “What do these numbers mean?” explains each one.";
+export const SPEED_LIST_NOTE = say(
+  "Speeds are PM's estimates, not measurements on this computer: from published or typical memory speeds, and on a graphics card scaled by how fast models really ran on one laptop graphics card PM tested. “What do these numbers mean?” explains each one.",
+);
 /** The same once a figure in the list is a corrected one. */
-export const SPEED_LIST_NOTE_MEASURED =
-  "Some speeds are corrected by your measurements on this computer. The others are PM's estimates: from published or typical memory speeds, and on a graphics card scaled by how fast models really ran on one laptop graphics card PM tested. “What do these numbers mean?” explains each one.";
+export const SPEED_LIST_NOTE_MEASURED = say(
+  "Some speeds are corrected by your measurements on this computer. The others are PM's estimates: from published or typical memory speeds, and on a graphics card scaled by how fast models really ran on one laptop graphics card PM tested. “What do these numbers mean?” explains each one.",
+);
 
 /** The note for these models, by the figures their cards show. A measurement by itself is no reason:
  *  on a small graphics card most of the list runs from system memory, which it doesn't correct. */
@@ -54,10 +57,10 @@ export function speedShort(fit: SpeedFit): string | null {
     case "gpu_published":
     case "gpu_typical":
     case "system":
-      return n == null ? null : `about ${n.toFixed(0)} tok/s`;
+      return n == null ? null : say("about {n} tok/s", { n: n.toFixed(0) });
     case "shared":
-      if (n == null || !fit.speed_correction) return "speed not estimated";
-      return `about ${n.toFixed(0)} tok/s`;
+      if (n == null || !fit.speed_correction) return say("speed not estimated");
+      return say("about {n} tok/s", { n: n.toFixed(0) });
     default:
       return null;
   }
@@ -66,8 +69,7 @@ export function speedShort(fit: SpeedFit): string | null {
 /** Said after either graphics-card sentence for a mixture-of-experts model: the card's figure for
  *  one is halved (fit.rs `MOE_GPU_FACTOR`), going by one published report rather than PM's own
  *  timing. */
-const MOE_SUFFIX =
-  " This model is a mixture of experts, which PM hasn't timed: going by one published report, PM halves its figure again, so take it with a pinch of salt.";
+const MOE_SUFFIX = ` ${say("This model is a mixture of experts, which PM hasn't timed: going by one published report, PM halves its figure again, so take it with a pinch of salt.")}`;
 
 /** The kept measurements, and the model a figure is for. */
 export interface MeasuredFor {
@@ -83,11 +85,13 @@ function ownMeasurement(measured: MeasuredFor | undefined): string {
   );
   // Newest first, as the backend sends them.
   const newest = behind[0];
-  if (!newest) return "Corrected by your measurement of this model on this computer.";
+  if (!newest) return say("Corrected by your measurement of this model on this computer.");
   const date = formatDate(newest.measured_at);
   return behind.length === 1
-    ? `Corrected by your measurement of ${newest.name} on ${date}.`
-    : `Corrected by your measurements of this model on this computer, the last on ${date}.`;
+    ? say("Corrected by your measurement of {name} on {date}.", { name: newest.name, date })
+    : say("Corrected by your measurements of this model on this computer, the last on {date}.", {
+        date,
+      });
 }
 
 /**
@@ -110,23 +114,39 @@ export function speedLong(
   if (fit.speed_correction && fit.speed_basis !== null) {
     if (fit.speed_correction.own) return ownMeasurement(measured);
     const onCard = fit.speed_basis === "gpu_published" || fit.speed_basis === "gpu_typical";
-    return `PM's estimate for this model, corrected by your measurements on this computer.${onCard ? suffix : ""}`;
+    return say(
+      "PM's estimate for this model, corrected by your measurements on this computer.{x}",
+      { x: onCard ? suffix : "" },
+    );
   }
   switch (fit.speed_basis) {
     case "gpu_published": {
       const bw = hw?.gpu_bandwidth_gbps;
-      return `PM's estimate, not a measurement on this computer: your graphics card's published memory speed${
-        bw != null ? ` (${Math.round(bw)} GB/s)` : ""
-      }, scaled by how fast ten builds of eight models really ran on one laptop graphics card PM tested — there, it came within about a quarter of each, and within about 12% of all but one. That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast.${suffix}`;
+      return bw != null
+        ? say(
+            "PM's estimate, not a measurement on this computer: your graphics card's published memory speed ({bw} GB/s), scaled by how fast ten builds of eight models really ran on one laptop graphics card PM tested — there, it came within about a quarter of each, and within about 12% of all but one. That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast.{suffix}",
+            { bw: Math.round(bw), suffix },
+          )
+        : say(
+            "PM's estimate, not a measurement on this computer: your graphics card's published memory speed, scaled by how fast ten builds of eight models really ran on one laptop graphics card PM tested — there, it came within about a quarter of each, and within about 12% of all but one. That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast.{suffix}",
+            { suffix },
+          );
     }
     case "gpu_typical":
       // Said on its own (a machine has one basis), so it names the scaling rather than pointing at
       // the published-speed sentence for it.
-      return `PM doesn't recognise your graphics card, so this assumes a typical memory speed (400 GB/s), scaled by how fast ten builds of eight models really ran on one laptop graphics card PM tested. Your card's memory speed could be half that, or double.${suffix}`;
+      return say(
+        "PM doesn't recognise your graphics card, so this assumes a typical memory speed (400 GB/s), scaled by how fast ten builds of eight models really ran on one laptop graphics card PM tested. Your card's memory speed could be half that, or double.{suffix}",
+        { suffix },
+      );
     case "system":
-      return "From a typical memory speed (40 GB/s), not measured on this computer — a rough guide in either direction.";
+      return say(
+        "From a typical memory speed (40 GB/s), not measured on this computer — a rough guide in either direction.",
+      );
     case "shared":
-      return "PM doesn't estimate speed on chips that share memory with the processor yet — how fast that memory is varies too much from chip to chip.";
+      return say(
+        "PM doesn't estimate speed on chips that share memory with the processor yet — how fast that memory is varies too much from chip to chip.",
+      );
     default:
       return null;
   }
@@ -136,5 +156,5 @@ export function speedLong(
  *  or "N seconds", never under one. */
 export function replySecs(tps: number, speed: LocalChatSpeed): string {
   const n = Math.max(1, Math.round(speed.reply_tokens / tps));
-  return n === 1 ? "1 second" : `${n} seconds`;
+  return sayCount(n, "{n} second", "{n} seconds");
 }

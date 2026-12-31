@@ -20,6 +20,7 @@
 // ellipsis because the entry dialog follows.
 
 import type { MenuItem } from "../kit/lib/contextMenu";
+import { say } from "../kit/lib/words";
 
 export interface PersonMenuHandlers {
   open: () => void;
@@ -67,55 +68,55 @@ export interface PersonMenuState {
 
 /** The menu's accessible name: "Person Ada Lovelace", or "People: 3 selected". */
 export function personMenuLabel(name: string, count: number): string {
-  return count > 1 ? `People: ${count} selected` : `Person ${name}`;
+  return count > 1 ? say("People: {count} selected", { count }) : say("Person {name}", { name });
 }
 
 /** "This is me" and its way back: the row menu's item, and the record's ⋯. */
 export function meMenuItem(isMe: boolean, setMe: (on: boolean) => void): MenuItem {
-  return { label: isMe ? "This isn't me" : "This is me", onSelect: () => setMe(!isMe) };
+  return { label: isMe ? say("This isn't me") : say("This is me"), onSelect: () => setMe(!isMe) };
 }
 
 export function personMenuItems(s: PersonMenuState, h: PersonMenuHandlers): MenuItem[] {
-  const open: MenuItem[] = s.count === 1 ? [{ label: "Open", onSelect: h.open }] : [];
+  const open: MenuItem[] = s.count === 1 ? [{ label: say("Open"), onSelect: h.open }] : [];
   if (s.trashed) {
     return [
       ...open,
-      { label: "Restore", onSelect: h.restore },
+      { label: say("Restore"), onSelect: h.restore },
       { kind: "separator" },
-      { label: "Delete now…", danger: true, onSelect: h.askDeleteNow },
+      { label: say("Delete now…"), danger: true, onSelect: h.askDeleteNow },
     ];
   }
   // Edit… ends in an ellipsis because a dialog follows. It sits with Open: both are about the one
   // record, so a selection of several has neither.
-  const edit: MenuItem[] = s.count === 1 ? [{ label: "Edit…", onSelect: h.edit }] : [];
+  const edit: MenuItem[] = s.count === 1 ? [{ label: say("Edit…"), onSelect: h.edit }] : [];
   const merge: MenuItem[] =
     s.count === 1
-      ? [{ label: "Merge with…", onSelect: h.merge }]
+      ? [{ label: say("Merge with…"), onSelect: h.merge }]
       : s.count === 2
-        ? [{ label: "Merge these two…", onSelect: h.merge }]
+        ? [{ label: say("Merge these two…"), onSelect: h.merge }]
         : [];
   return [
     ...open,
     ...edit,
     {
-      label: s.allStarred ? "Unstar" : "Star",
+      label: s.allStarred ? say("Unstar") : say("Star"),
       onSelect: () => h.star(!s.allStarred),
     },
     ...merge,
     // Not with yourself.
     ...(s.count === 1 && !s.isMe
-      ? [{ label: "Log a meeting…", onSelect: h.logMeeting } as MenuItem]
+      ? [{ label: say("Log a meeting…"), onSelect: h.logMeeting } as MenuItem]
       : []),
     ...(s.count === 1 ? [meMenuItem(s.isMe === true, h.setMe)] : []),
-    ...(s.canExport ? [{ label: "Export…", onSelect: h.exportThem } as MenuItem] : []),
+    ...(s.canExport ? [{ label: say("Export…"), onSelect: h.exportThem } as MenuItem] : []),
     { kind: "separator" },
     ...s.labels.map((l): MenuItem => ({
-      label: `Label: ${l.name}`,
+      label: say("Label: {name}", { name: l.name }),
       checked: s.carriedByAll.has(l.id),
       onSelect: () => h.toggleLabel(l.id, !s.carriedByAll.has(l.id)),
     })),
-    { label: "New label…", onSelect: h.newLabel },
+    { label: say("New label…"), onSelect: h.newLabel },
     { kind: "separator" },
-    { label: "Move to Trash", danger: true, onSelect: h.trash },
+    { label: say("Move to Trash"), danger: true, onSelect: h.trash },
   ];
 }

@@ -22,6 +22,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ONCE, sameRule, type RepeatValue } from "../../../lib/calendarEdit/recurrenceDraft";
 import { Button, Popover, cn } from "../../ui";
 import { usePresets } from "./useRepeat";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   value: RepeatValue;
@@ -116,10 +117,10 @@ export function RecurrenceSelect({
         words:
           value.kind === "kept"
             ? value.words
-            : (ruleWords ?? (held && same(held.value, value) ? held.words : "Repeats")),
+            : (ruleWords ?? (held && same(held.value, value) ? held.words : say("Repeats"))),
       };
   const rows: Row[] = [
-    { key: "once", words: "Does not repeat", value: ONCE },
+    { key: "once", words: say("Does not repeat"), value: ONCE },
     ...(presets ?? []).map((p, i): Row => ({
       key: `preset:${i}`,
       words: p.label,
@@ -130,7 +131,7 @@ export function RecurrenceSelect({
   ];
   // The button names the rule held, worked out from the value alone, so it can never show another.
   const picked = rows.find((r) => same(r.value, value));
-  const label = picked?.words ?? "Repeats";
+  const label = picked?.words ?? say("Repeats");
 
   // Disabled while open (Ctrl+S with the list up): closed for good, not back by itself after.
   useEffect(() => {
@@ -168,14 +169,14 @@ export function RecurrenceSelect({
       onOpenChange={openList}
       escapeClipping
       withinDialog
-      ariaLabel="Repeat"
+      ariaLabel={say("Repeat")}
       panelClassName="max-w-sm"
       trigger={({ open: expanded, toggle }) => (
         <Button
           ref={triggerRef}
           variant="secondary"
           size={compact ? "xs" : "sm"}
-          aria-label={`Repeat: ${label}`}
+          aria-label={say("Repeat: {label}", { label })}
           aria-expanded={expanded}
           disabled={disabled}
           // Never wider than its row: a long rule's words wrap.
@@ -254,7 +255,7 @@ export function RecurrenceSelect({
             }}
             className="w-full rounded-[var(--radius-sm)] px-2 py-1 text-left text-sm text-ink hover:bg-surface"
           >
-            Custom…
+            {say("Custom…")}
           </button>
         </div>
       </div>

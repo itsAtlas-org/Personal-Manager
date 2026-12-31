@@ -11,6 +11,7 @@
 // does not), so it can read a quarter of an hour old while changes are still arriving.
 
 import { formatClock, formatDateTime } from "./format";
+import { say } from "../kit/lib/words";
 
 /** "14:32" if the sync was today, else "10-11 14:32" (date and clock, in the app's date format).
  *  Null for an unparseable stamp. */
@@ -30,10 +31,10 @@ export function refreshTip(
   syncing: boolean,
   now: Date = new Date(),
 ): string {
-  if (syncing) return "Refreshing…";
-  if (lastSync === null) return "Refresh · never synced";
+  if (syncing) return say("Refreshing…");
+  if (lastSync === null) return say("Refresh · never synced");
   const at = syncedAt(lastSync, now);
-  return at === null ? "Refresh" : `Refresh · last synced ${at}`;
+  return at === null ? say("Refresh") : say("Refresh · last synced {at}", { at });
 }
 
 /** The hidden description, the same fact without the name: "Last synced 14:32". Empty when the
@@ -43,8 +44,8 @@ export function refreshDescription(
   syncing: boolean,
   now: Date = new Date(),
 ): string {
-  if (syncing) return "Refreshing…";
-  if (lastSync === null) return "Never synced";
+  if (syncing) return say("Refreshing…");
+  if (lastSync === null) return say("Never synced");
   const at = syncedAt(lastSync, now);
-  return at === null ? "" : `Last synced ${at}`;
+  return at === null ? "" : say("Last synced {at}", { at });
 }

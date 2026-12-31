@@ -16,6 +16,7 @@ import { errorWords } from "../../lib/people";
 import type { CalendarEvent, OwedMeeting } from "../../lib/types";
 import { Button, Callout, Dialog, Skeleton } from "../ui";
 import { MeetingDialog } from "./MeetingDialog";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   event: CalendarEvent;
@@ -51,7 +52,7 @@ export function EventMeetingDialog({ event, onClose, onOpenPerson }: Props) {
   if (card)
     return (
       <MeetingDialog
-        title="Log who you met"
+        title={say("Log who you met")}
         meetings={[card]}
         onClose={onClose}
         onOpenPerson={onOpenPerson}
@@ -61,11 +62,11 @@ export function EventMeetingDialog({ event, onClose, onOpenPerson }: Props) {
     <Dialog
       open
       onClose={onClose}
-      title="Log who you met"
+      title={say("Log who you met")}
       helpId="people-meet"
       footer={
         <Button variant="secondary" onClick={onClose}>
-          Close
+          {say("Close")}
         </Button>
       }
     >
@@ -73,11 +74,15 @@ export function EventMeetingDialog({ event, onClose, onOpenPerson }: Props) {
         <Callout tone="danger" size="sm" className="mt-3">
           <span>{problem}</span>{" "}
           <Button variant="tertiary" size="xs" onClick={() => setAttempt((n) => n + 1)}>
-            Try again
+            {say("Try again")}
           </Button>
         </Callout>
       ) : (
-        <div role="status" aria-label="Reading the guests" className="mt-4 flex flex-col gap-3">
+        <div
+          role="status"
+          aria-label={say("Reading the guests")}
+          className="mt-4 flex flex-col gap-3"
+        >
           <Skeleton className="h-5" />
           <Skeleton className="h-5" />
         </div>

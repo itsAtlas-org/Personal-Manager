@@ -314,6 +314,8 @@ describe("the real mods/atlas.map", () => {
     // shifted, and Skylight's sky a layer of its own (mods/look.css), so neither is drawn at every move.
     // Then the kit moved both: a click's mark heeds PM's switch for it (lib/pointerFeedback), and Skylight's
     // glass has its lit edge without a blur (looks.css). style.css also has the looks' opening animations.
+    // 1.3.1 moved both: the Map speaks PM's language (German, Hindi and Chinese in app.js, with the kit's say()),
+    // and style.css sets Chinese buttons without a break inside a word.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -324,11 +326,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "73005ae3094125ebaf9882e8b8f1174a0889d78494e2fd17e8293fbb291a4479",
-      "assets/style.css": "168ae269f4a901055004bfc7b43c7b0099c7b55b9e1050e11584abc62c2cb9bd",
+      "assets/app.js": "3b09ae69ce85f1989cdda3403e1a0d5ac7510f709bf8ef5c0fc6e88e8c0f3040",
+      "assets/style.css": "c3cb6ce8d787010b72e4d4ed3a6f927743f87871d90b52f930f1351afc9d6801",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "61296317dca5b3f8ea19dc9b430d9b90239e1b5198fa65cb782bc0c4de2c6531",
+      "b22b95af769bd098702d3ff79c590ddfc49aae45af440ce16829685e209bae70",
     );
   }, 60_000);
 

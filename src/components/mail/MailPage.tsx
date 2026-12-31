@@ -24,6 +24,7 @@ import { openLink } from "../../lib/linkFailure";
 import { knownTag, linkOf, misleads, propsOf } from "../../lib/mailPage";
 import type { MailNode } from "../../lib/types";
 import { cn } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** The pictures there are so far, by number. Read by each picture itself, so that one more doesn't draw
  *  a long mail again. */
@@ -142,7 +143,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
       <div
         ref={host}
         role="document"
-        aria-label="The mail"
+        aria-label={say("The mail")}
         data-testid="mail-page"
         className="relative isolate overflow-x-auto overflow-y-hidden rounded-lg border border-ink4 bg-white"
         // What a mail asks for on a phone goes by the width of this box ("@container", mail/page.rs).
@@ -176,7 +177,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
       >
         {link && (
           <>
-            {link.odd && <strong className="text-ink">Not where it says: </strong>}
+            {link.odd && <strong className="text-ink">{say("Not where it says:")} </strong>}
             {link.to}
           </>
         )}

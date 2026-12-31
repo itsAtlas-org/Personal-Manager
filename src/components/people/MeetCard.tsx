@@ -23,6 +23,7 @@ import { Button, Callout, Textarea } from "../ui";
 import { PersonPicker } from "./PersonPicker";
 import { GuestTime } from "./TimeThere";
 import { useZoneClock } from "./useZoneClock";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   meeting: OwedMeeting;
@@ -101,7 +102,7 @@ export function MeetCard({
     () => new Set<number>([...meeting.known.map((g) => g.id), ...extra.map((p) => p.id)]),
     [meeting.known, extra],
   );
-  const title = meeting.title.trim() || "(no title)";
+  const title = meeting.title.trim() || say("(no title)");
   const answerable = meeting.uid !== "";
   const off = busy || !!locked;
 
@@ -152,7 +153,7 @@ export function MeetCard({
       <button
         type="button"
         className="min-w-0 break-words text-left text-accent-text underline underline-offset-2"
-        aria-label={`Open ${display}`}
+        aria-label={say("Open {display}", { display })}
         // Not while an answer is being saved: opening a record closes the dialog under it.
         disabled={off}
         onClick={() => void open(id)}
@@ -165,7 +166,7 @@ export function MeetCard({
 
   return (
     <section
-      aria-label={`Meeting ${title}`}
+      aria-label={say("Meeting {title}", { title })}
       className={`flex flex-col gap-3 ${bare ? "" : "rounded-[var(--radius-sm)] border border-border p-3"}`}
     >
       {!hideHeader && (
@@ -176,7 +177,7 @@ export function MeetCard({
       )}
 
       {meeting.known.length > 0 && (
-        <ul aria-label="Guests in People" className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul aria-label={say("Guests in People")} className="m-0 flex list-none flex-col gap-1 p-0">
           {meeting.known.map((g) => {
             const id = `${base}-k${g.id}`;
             return (
@@ -188,7 +189,7 @@ export function MeetCard({
                   checked={ticks.has(personKey(g.id))}
                   disabled={off}
                   onChange={() => toggle(personKey(g.id))}
-                  aria-label={`${g.display_name} was there`}
+                  aria-label={say("{displayName} was there", { displayName: g.display_name })}
                   aria-describedby={
                     [
                       replyWord(g.reply) && `${id}-reply`,
@@ -209,7 +210,7 @@ export function MeetCard({
       )}
 
       {extra.length > 0 && (
-        <ul aria-label="Other people" className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul aria-label={say("Other people")} className="m-0 flex list-none flex-col gap-1 p-0">
           {extra.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-2 text-sm text-ink2">
               <span className="min-w-0 break-words">{p.display_name}</span>
@@ -218,10 +219,10 @@ export function MeetCard({
                 variant="tertiary"
                 size="xs"
                 disabled={off}
-                aria-label={`Remove ${p.display_name}`}
+                aria-label={say("Remove {displayName}", { displayName: p.display_name })}
                 onClick={() => setExtra((prev) => prev.filter((x) => x.id !== p.id))}
               >
-                Remove
+                {say("Remove")}
               </Button>
             </li>
           ))}
@@ -230,8 +231,11 @@ export function MeetCard({
 
       {meeting.unknown.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p className="text-xs font-medium text-ink3">Not in People yet</p>
-          <ul aria-label="Not in People yet" className="m-0 flex list-none flex-col gap-1 p-0">
+          <p className="text-xs font-medium text-ink3">{say("Not in People yet")}</p>
+          <ul
+            aria-label={say("Not in People yet")}
+            className="m-0 flex list-none flex-col gap-1 p-0"
+          >
             {shown.map((g) => {
               const id = `${base}-u${g.email}`;
               return (
@@ -243,7 +247,7 @@ export function MeetCard({
                     checked={ticks.has(guestKey(g))}
                     disabled={off}
                     onChange={() => toggle(guestKey(g))}
-                    aria-label={`${guestLine(g)} was there`}
+                    aria-label={say("{g} was there", { g: guestLine(g) })}
                     aria-describedby={
                       [
                         g.trashed_id !== null ? `${id}-trash` : null,
@@ -256,7 +260,7 @@ export function MeetCard({
                   <span className="min-w-0 break-words">{guestLine(g)}</span>
                   {g.trashed_id !== null && (
                     <span id={`${id}-trash`} className="text-xs text-ink3">
-                      In Trash
+                      {say("In Trash")}
                     </span>
                   )}
                   <ReplyWord id={`${id}-reply`} reply={g.reply} show={showMeta} />
@@ -267,7 +271,7 @@ export function MeetCard({
           {hidden > 0 && (
             <div>
               <Button variant="tertiary" size="xs" disabled={off} onClick={() => setExpanded(true)}>
-                {`Show ${hidden} more guests`}
+                {say("Show {hidden} more guests", { hidden })}
               </Button>
             </div>
           )}
@@ -279,7 +283,7 @@ export function MeetCard({
           <PersonPicker
             exclude={onCard}
             leaveOutYou
-            label={`Someone else who was at ${title}`}
+            label={say("Someone else who was at {title}", { title })}
             onPick={(p) => {
               setExtra((prev) => [...prev, p]);
               refocus.current = true;
@@ -295,7 +299,7 @@ export function MeetCard({
               disabled={off}
               onClick={() => setPicking(true)}
             >
-              Someone else…
+              {say("Someone else…")}
             </Button>
           </div>
         )}
@@ -303,14 +307,14 @@ export function MeetCard({
 
       <div className="flex flex-col gap-1">
         <label htmlFor={`${base}-note`} className="text-xs text-ink3">
-          Note (optional)
+          {say("Note (optional)")}
         </label>
         <Textarea
           id={`${base}-note`}
           rows={2}
           value={note}
           disabled={off}
-          placeholder="What you talked about, or anything to remember"
+          placeholder={say("What you talked about, or anything to remember")}
           onChange={(e) => setNote(e.target.value)}
         />
       </div>
@@ -328,7 +332,7 @@ export function MeetCard({
           disabled={off || refs.length === 0}
           onClick={() => void answer("logged")}
         >
-          Save
+          {say("Save")}
         </Button>
         {answerable && (
           <Button
@@ -337,7 +341,7 @@ export function MeetCard({
             disabled={off}
             onClick={() => void answer("skipped")}
           >
-            Skip
+            {say("Skip")}
           </Button>
         )}
         {answerable && meeting.recurs && (
@@ -347,11 +351,11 @@ export function MeetCard({
             disabled={off}
             onClick={() => void answer("series_skipped")}
           >
-            Don't ask about this series
+            {say("Don't ask about this series")}
           </Button>
         )}
         {refs.length === 0 && (
-          <span className="text-xs text-ink3">Tick at least one person to save.</span>
+          <span className="text-xs text-ink3">{say("Tick at least one person to save.")}</span>
         )}
       </div>
     </section>

@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import { allZoneOptions } from "../../lib/zoneLabel";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   /** Zones not to offer (ones already chosen). */
@@ -30,8 +31,8 @@ export function ZoneSearchList({ exclude = [], onPick, autoFocus }: Props) {
       <input
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        placeholder="Search continent, country, city or code…"
-        aria-label="Filter timezones"
+        placeholder={say("Search continent, country, city or code…")}
+        aria-label={say("Filter timezones")}
         autoFocus={autoFocus}
         className="w-full rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 text-xs text-ink2 focus:border-accent-text focus:outline-none"
       />
@@ -53,7 +54,7 @@ export function ZoneSearchList({ exclude = [], onPick, autoFocus }: Props) {
           </li>
         ))}
         {matches.length === 0 && q && (
-          <li className="px-2 py-1 text-[0.6875rem] text-ink3">No match.</li>
+          <li className="px-2 py-1 text-[0.6875rem] text-ink3">{say("No match.")}</li>
         )}
       </ul>
     </div>

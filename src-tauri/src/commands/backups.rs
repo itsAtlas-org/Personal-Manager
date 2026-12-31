@@ -707,7 +707,7 @@ pub async fn set_proton_cli_path(app: AppHandle) -> Result<()> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app2.dialog()
             .file()
-            .set_title("Locate the proton-drive program")
+            .set_title(crate::app_language::say("Locate the proton-drive program"))
             .blocking_pick_file()
     })
     .await

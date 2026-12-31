@@ -16,6 +16,7 @@ import { runMutation } from "../../lib/runMutation";
 import { STACK_KIND_LABEL, STACK_KINDS, stackKindOption } from "../../lib/tasks";
 import type { TaskStack, TaskStackKind } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, Dialog, Input, Select, Textarea } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** The longest stack name and note the backend takes. */
 const TITLE_MAX = 500;
@@ -55,7 +56,7 @@ function StackEditorBody({
   async function save() {
     const name = title.trim();
     if (!name) {
-      setError("A stack needs a name.");
+      setError(say("A stack needs a name."));
       return;
     }
     const cleanNote = note.trim() ? note.trim() : null;
@@ -87,7 +88,7 @@ function StackEditorBody({
       <Dialog
         open
         onClose={busy ? () => {} : onClose}
-        title="Edit stack"
+        title={say("Edit stack")}
         widthClassName="max-w-md"
         footer={
           <>
@@ -97,13 +98,13 @@ function StackEditorBody({
               disabled={busy}
               className="mr-auto"
             >
-              Delete stack
+              {say("Delete stack")}
             </Button>
             <Button variant="tertiary" onClick={onClose} disabled={busy}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button variant="primary" onClick={() => void save()} disabled={busy || !title.trim()}>
-              {busy ? "Saving…" : "Save"}
+              {busy ? say("Saving…") : say("Save")}
             </Button>
           </>
         }
@@ -111,7 +112,7 @@ function StackEditorBody({
         <div className="mt-4 flex flex-col gap-3">
           <div>
             <label htmlFor={ids.title} className={fieldLabel}>
-              Stack name
+              {say("Stack name")}
             </label>
             <Input
               id={ids.title}
@@ -131,7 +132,7 @@ function StackEditorBody({
           </div>
           <div>
             <label htmlFor={ids.kind} className={fieldLabel}>
-              How its tasks relate
+              {say("How its tasks relate")}
             </label>
             <Select
               id={ids.kind}
@@ -149,14 +150,14 @@ function StackEditorBody({
           </div>
           <div>
             <label htmlFor={ids.note} className={fieldLabel}>
-              Note (optional)
+              {say("Note (optional)")}
             </label>
             <Textarea
               id={ids.note}
               value={note}
               rows={2}
               maxLength={NOTE_MAX}
-              placeholder="e.g. waiting on the embassy's reply"
+              placeholder={say("e.g. waiting on the embassy's reply")}
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
@@ -164,14 +165,16 @@ function StackEditorBody({
         </div>
         <ConfirmDialog
           open={confirmDelete}
-          title="Delete this stack?"
-          confirmLabel="Delete"
+          title={say("Delete this stack?")}
+          confirmLabel={say("Delete")}
           danger
           busy={busy}
           onConfirm={() => void remove()}
           onClose={() => setConfirmDelete(false)}
         >
-          “{shownName}” goes. Its tasks stay where they are, just not in a stack.
+          {say("“{shownName}” goes. Its tasks stay where they are, just not in a stack.", {
+            shownName,
+          })}
         </ConfirmDialog>
       </Dialog>
     </>

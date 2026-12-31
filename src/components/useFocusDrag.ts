@@ -18,6 +18,7 @@ import {
 import type { FocusColumn, FocusPanel } from "../lib/focusPrefs";
 import { DRAG_THRESHOLD_PX, edgeScrollStep } from "./calendar/views/useRunwayDrag";
 import { scrollerOf, swallowNextClick } from "./useNavDrag";
+import { say } from "../kit/lib/words";
 
 export interface FocusDrop {
   column: FocusColumn;
@@ -166,7 +167,9 @@ export function useFocusDrag(
           window.getSelection?.()?.removeAllRanges();
           setDragging(id);
           optsRef.current.say(
-            `${optsRef.current.name(id)} picked up. Release to drop, Escape to cancel.`,
+            say("{name} picked up. Release to drop, Escape to cancel.", {
+              name: optsRef.current.name(id),
+            }),
           );
         }
         locate();
@@ -182,7 +185,8 @@ export function useFocusDrag(
         swallowNextClick();
         if (was === "dragging" && at) optsRef.current.onDrop(id, at);
       };
-      const putBack = () => optsRef.current.say(`${optsRef.current.name(id)} put back.`);
+      const putBack = () =>
+        optsRef.current.say(say("{name} put back.", { name: optsRef.current.name(id) }));
       const onCancel = () => {
         const was = phase;
         end();

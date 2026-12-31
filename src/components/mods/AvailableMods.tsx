@@ -23,6 +23,7 @@ import { ModIconView } from "./ModIconView";
 import { madeByLine, modText } from "./modText";
 import { classWords, permissionWords } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
+import { say, sayCount } from "../../kit/lib/words";
 
 export function AvailableMods({
   catalogue,
@@ -40,15 +41,15 @@ export function AvailableMods({
   if (!catalogue) {
     return problem ? (
       <Callout size="md">
-        <p>PM couldn&apos;t read the catalogue: {problem}</p>
+        <p>{say("PM couldn't read the catalogue: {problem}", { problem })}</p>
         <div className="pt-1">
           <Button variant="secondary" size="sm" onClick={retry}>
-            Try again
+            {say("Try again")}
           </Button>
         </div>
       </Callout>
     ) : (
-      <p className="text-sm text-ink3">Loading…</p>
+      <p className="text-sm text-ink3">{say("Loading…")}</p>
     );
   }
   return (
@@ -59,7 +60,9 @@ export function AvailableMods({
         </Callout>
       )}
       {catalogue.entries.length === 0 ? (
-        catalogue.setAside === 0 && <p className="text-sm text-ink3">Nothing is on offer yet.</p>
+        catalogue.setAside === 0 && (
+          <p className="text-sm text-ink3">{say("Nothing is on offer yet.")}</p>
+        )
       ) : (
         <ul className="space-y-3">
           {catalogue.entries.map((entry) => (
@@ -74,9 +77,11 @@ export function AvailableMods({
       )}
       {catalogue.setAside > 0 && (
         <p className="text-sm text-ink3">
-          {catalogue.setAside === 1
-            ? "1 mod in the catalogue needs a newer PM. Update PM to see it."
-            : `${catalogue.setAside} mods in the catalogue need a newer PM. Update PM to see them.`}
+          {sayCount(
+            catalogue.setAside,
+            "1 mod in the catalogue needs a newer PM. Update PM to see it.",
+            "{n} mods in the catalogue need a newer PM. Update PM to see them.",
+          )}
         </p>
       )}
     </div>
@@ -110,23 +115,35 @@ function Entry({
               <h3 className="overflow-hidden break-words font-head text-sm font-semibold text-ink">
                 {name}
               </h3>
-              <span className="text-xs text-ink3">version {modText(entry.version)}</span>
+              <span className="text-xs text-ink3">
+                {say("version {version}", { version: modText(entry.version) })}
+              </span>
             </div>
             <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink3">
               <TierBadge tier={entry.tier} />
               <span className="break-words">
-                {madeByLine(undefined, entry.author)}
-                {entry.tier === "second" && entry.commit
-                  ? ` · reviewed by Atlas at commit ${modText(entry.commit).slice(0, 12)}`
-                  : ""}
+                {entry.tier === "second" && entry.commit ? (
+                  say("{undefined} · reviewed by Atlas at commit {slice}", {
+                    undefined: madeByLine(undefined, entry.author),
+                    slice: modText(entry.commit).slice(0, 12),
+                  })
+                ) : (
+                  <>
+                    {madeByLine(undefined, entry.author)}
+                    {""}
+                  </>
+                )}
               </span>
             </p>
           </div>
           <div className="flex-none">
             {entry.installed ? (
               <span className="text-xs text-ink3">
-                Installed
-                {entry.installedVersion ? `, version ${modText(entry.installedVersion)}` : ""}
+                {entry.installedVersion
+                  ? say("Installed, version {installedVersion}", {
+                      installedVersion: modText(entry.installedVersion),
+                    })
+                  : say("Installed")}
               </span>
             ) : (
               <Button
@@ -134,9 +151,16 @@ function Entry({
                 size="sm"
                 disabled={!canInstall || working !== null}
                 onClick={() => void startCatalogueInstall(entry.id)}
-                aria-label={working ? undefined : `Install ${name}`}
+                aria-label={working ? undefined : say("Install {name}", { name })}
               >
-                {working ? `${working}…` : "Install"}
+                {working ? (
+                  <>
+                    {working}
+                    {"…"}
+                  </>
+                ) : (
+                  say("Install")
+                )}
               </Button>
             )}
           </div>
@@ -148,10 +172,10 @@ function Entry({
 
         <div className="text-xs text-ink3">
           {entry.permissions.length === 0 ? (
-            <p>It doesn&apos;t ask for anything.</p>
+            <p>{say("It doesn't ask for anything.")}</p>
           ) : (
             <>
-              <p className="font-medium text-ink2">It asks to:</p>
+              <p className="font-medium text-ink2">{say("It asks to:")}</p>
               <ul className="list-disc pl-5">
                 {entry.permissions.map((p) => {
                   const cls = classWords(p.class);
@@ -168,11 +192,13 @@ function Entry({
         </div>
 
         {entry.installed && entry.updateAvailable && (
-          <p className="text-xs text-ink3">Version {modText(entry.version)} is available.</p>
+          <p className="text-xs text-ink3">
+            {say("Version {version} is available.", { version: modText(entry.version) })}
+          </p>
         )}
         {!entry.installed && !canInstall && (why || !usable) && (
           <p className="break-words text-xs text-ink3">
-            {why ?? "PM can't install from the catalogue until its safety list is refreshed."}
+            {why ?? say("PM can't install from the catalogue until its safety list is refreshed.")}
           </p>
         )}
         {error && <Callout size="md">{error}</Callout>}

@@ -18,12 +18,17 @@
 
 import { test } from "vitest";
 import { measure } from "./tsneBench";
+import { say } from "../../../src/kit/lib/plainWords";
 
 // A whole layout is seconds, not microseconds, so each size is one timed run, not a sampled loop.
 for (const count of [1000, 5000]) {
-  test(`the enhanced layout of ${count} documents of 1,024 dimensions`, async ({ bench }) => {
-    await bench(`${count} documents`, () => {
-      measure(count, 1024, () => performance.now());
-    }).run({ iterations: 1, warmupIterations: 0, time: 0, warmupTime: 0 });
-  }, 600_000);
+  test(
+    say("the enhanced layout of {count} documents of 1,024 dimensions", { count }),
+    async ({ bench }) => {
+      await bench(say("{count} documents", { count }), () => {
+        measure(count, 1024, () => performance.now());
+      }).run({ iterations: 1, warmupIterations: 0, time: 0, warmupTime: 0 });
+    },
+    600_000,
+  );
 }

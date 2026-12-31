@@ -153,7 +153,7 @@ pub async fn choose_backup_folder(app: AppHandle) -> Result<Option<BackupFolderS
         let Some(picked) = app
             .dialog()
             .file()
-            .set_title("Choose a folder for your backups")
+            .set_title(crate::app_language::say("Choose a folder for your backups"))
             .blocking_pick_folder()
         else {
             return Ok(None);

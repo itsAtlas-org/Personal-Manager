@@ -20,6 +20,7 @@ import { useDepth } from "../theme/depth";
 import { Markdown } from "../lib/markdown";
 import { Button, Dialog } from "./ui";
 import { Popover } from "./ui";
+import { say } from "../kit/lib/words";
 
 interface Props {
   conversationId: number | null;
@@ -113,7 +114,9 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
   // as OpenRouter.
   const provider = status.provider ?? "openrouter";
   const modelLabel =
-    provider === "openrouter" ? status.model : `${status.model} on ${providerName(provider)}`;
+    provider === "openrouter"
+      ? status.model
+      : say("{model} on {provider}", { model: status.model, provider: providerName(provider) });
 
   // Glance stays out of the way entirely until usage is in alert territory.
   if (minimal && !alerting) return null;
@@ -160,7 +163,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
         align="left"
         open={panelOpen}
         onOpenChange={setPanelOpen}
-        ariaLabel="Context usage"
+        ariaLabel={say("Context usage")}
         panelClassName="w-[min(90vw,26rem)] max-h-[60vh] overflow-y-auto"
         trigger={({ toggle }) => (
           <button
@@ -168,8 +171,13 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
             onClick={toggle}
             title={
               known
-                ? `${pct}% of ${modelLabel}'s context used${assumed ? " — assumed window, see details" : ""}`
-                : `Context usage is unknown for ${modelLabel}`
+                ? assumed
+                  ? say("{pct}% of {modelLabel}'s context used — assumed window, see details", {
+                      pct,
+                      modelLabel,
+                    })
+                  : say("{pct}% of {modelLabel}'s context used", { pct, modelLabel })
+                : say("Context usage is unknown for {modelLabel}", { modelLabel })
             }
             data-help="context-meter"
             // The edge is `--ink4`, not `--border2`: that measures 1.42–1.84:1 against `--panel` at
@@ -192,10 +200,10 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
               />
             )}
             {minimal ? (
-              <span>Context full</span>
+              <span>{say("Context full")}</span>
             ) : (
               <>
-                <span>Context</span>
+                <span>{say("Context")}</span>
                 {known ? (
                   <FillRing pct={pct} alerting={alerting} />
                 ) : (
@@ -219,22 +227,28 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
         <div className="p-2">
           <p className="text-sm text-ink2">
             {alerting
-              ? `This conversation is filling ${modelLabel}'s context (${known ? `${pct}%` : "—"}).`
-              : `${modelLabel}'s context is ${known ? `${pct}%` : "—"} full.`}
+              ? say("This conversation is filling {modelLabel}'s context ({x}).", {
+                  modelLabel,
+                  x: known ? `${pct}%` : "—",
+                })
+              : say("{modelLabel}'s context is {x} full.", {
+                  modelLabel,
+                  x: known ? `${pct}%` : "—",
+                })}
           </p>
           {assumed && (
             // Unfolded on purpose: the settings doctrine folds prose but never a caveat that
             // changes how a number should be read, and this one says the number may be wrong.
             <p className="mt-1 text-xs text-ink3">
-              This is an assumed window — your server hasn't told PM how much context it actually
-              loaded, so the percentage could be well off. Ollama, for one, often loads far less
-              than a model can handle and says nothing about it.
+              {say(
+                "This is an assumed window — your server hasn't told PM how much context it actually loaded, so the percentage could be well off. Ollama, for one, often loads far less than a model can handle and says nothing about it.",
+              )}
             </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {status.compress.available ? (
               <Button variant="primary" onClick={handleCompress} disabled={compressing}>
-                {compressing ? "Compressing…" : "Compress"}
+                {compressing ? say("Compressing…") : say("Compress")}
               </Button>
             ) : (
               status.compress.reason && (
@@ -254,16 +268,22 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
                       await onUpgrade(m.id);
                       refresh();
                     }}
-                    title={`${m.name || m.id} · ${formatTokens(m.context_length)} context`}
+                    title={say("{x} · {contextLength} context", {
+                      x: m.name || m.id,
+                      contextLength: formatTokens(m.context_length),
+                    })}
                   >
-                    Switch to {m.name || m.id} ({formatTokens(m.context_length)})
+                    {say("Switch to {x} ({contextLength})", {
+                      x: m.name || m.id,
+                      contextLength: formatTokens(m.context_length),
+                    })}
                   </Button>
                 ))}
               </div>
             )}
             {alerting && (
               <Button variant="tertiary" onClick={handleContinue}>
-                Continue anyway
+                {say("Continue anyway")}
               </Button>
             )}
           </div>
@@ -278,23 +298,26 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
           open={preview != null}
           onClose={() => setPreview(null)}
           widthClassName="max-w-md"
-          title="Compressed — here’s what was condensed"
+          title={say("Compressed — here’s what was condensed")}
           subtitle={
             <>
-              The older turns were folded into the running summary
               {preview && preview.reclaimed_est > 0
-                ? `, reclaiming about ${formatTokens(preview.reclaimed_est)} tokens`
-                : ""}
-              . Your full conversation is still kept word-for-word in your vault.
+                ? say(
+                    "The older turns were folded into the running summary, reclaiming about {reclaimedEst} tokens. Your full conversation is still kept word-for-word in your vault.",
+                    { reclaimedEst: formatTokens(preview.reclaimed_est) },
+                  )
+                : say(
+                    "The older turns were folded into the running summary. Your full conversation is still kept word-for-word in your vault.",
+                  )}
             </>
           }
           footer={
             <>
               <Button variant="tertiary" onClick={handleUndo} disabled={reverting}>
-                {reverting ? "Undoing…" : "Undo"}
+                {reverting ? say("Undoing…") : say("Undo")}
               </Button>
               <Button variant="primary" onClick={() => setPreview(null)} disabled={reverting}>
-                Keep
+                {say("Keep")}
               </Button>
             </>
           }

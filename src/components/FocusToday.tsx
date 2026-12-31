@@ -13,6 +13,7 @@
 
 import { useMemo, useState } from "react";
 import { changeTaskStatus } from "../lib/ipc";
+import { milestoneName } from "../lib/milestoneName";
 import { useAgendaHideDone, writeAgendaHideDone } from "../lib/calendarPrefs";
 import { milestoneDone, todayCards, type TodayCard } from "../lib/runway";
 import { runMutation } from "../lib/runMutation";
@@ -29,6 +30,7 @@ import {
 import { newTaskDefaults, rolledWords } from "./calendar/views/runwayLogic";
 import { TaskEditor } from "./tasks/TaskEditor";
 import { Button, Callout, cn } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** The task the editor is open on, or a new one's starting values (from + New task). */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> } | null;
@@ -99,15 +101,15 @@ export function FocusToday({
   return (
     <section className="pm-sec pm-today mb-6" data-help="focus-today">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="pm-h2">Today's tasks</h2>
+        <h2 className="pm-h2">{say("Today's tasks")}</h2>
         {!onOpenTask && (
           <Button
             variant="tertiary"
             size="sm"
             onClick={() => setEditing({ defaults: newTaskDefaults(today) })}
-            title="Add a task planned for today"
+            title={say("Add a task planned for today")}
           >
-            + New task
+            {say("+ New task")}
           </Button>
         )}
       </div>
@@ -118,17 +120,19 @@ export function FocusToday({
       )}
       {failed && (
         <div className="flex items-center gap-2">
-          <p className="text-sm text-ink2">Couldn't read your tasks.</p>
+          <p className="text-sm text-ink2">{say("Couldn't read your tasks.")}</p>
           <Button variant="tertiary" size="sm" onClick={reload}>
-            Try again
+            {say("Try again")}
           </Button>
         </div>
       )}
-      {empty && cards.hidden > 0 && <p className="text-sm text-ink2">All done for today.</p>}
+      {empty && cards.hidden > 0 && (
+        <p className="text-sm text-ink2">{say("All done for today.")}</p>
+      )}
       {empty && cards.hidden === 0 && (
         <>
-          <p className="text-sm text-ink2">Nothing planned for today.</p>
-          {!onOpenTask && <p className="text-sm text-ink3">Use + New task to add one.</p>}
+          <p className="text-sm text-ink2">{say("Nothing planned for today.")}</p>
+          {!onOpenTask && <p className="text-sm text-ink3">{say("Use + New task to add one.")}</p>}
         </>
       )}
       {cards && cards.foreground.length > 0 && (
@@ -136,10 +140,10 @@ export function FocusToday({
       )}
       {cards && cards.background.length > 0 && (
         <>
-          <p className="mb-1 mt-3 text-xs font-semibold text-ink3">In the background</p>
+          <p className="mb-1 mt-3 text-xs font-semibold text-ink3">{say("In the background")}</p>
           <ul
             className="pm-rows pm-ruled flex flex-col gap-1"
-            aria-label="Today's tasks in the background"
+            aria-label={say("Today's tasks in the background")}
           >
             {cards.background.map(row)}
           </ul>
@@ -151,9 +155,11 @@ export function FocusToday({
           size="sm"
           className="-ml-2 mt-1"
           onClick={() => writeAgendaHideDone(!hideDone)}
-          title="Also changes Show done in the Calendar's Agenda"
+          title={say("Also changes Show done in the Calendar's Agenda")}
         >
-          {hideDone ? `Show ${cards.hidden} completed` : "Hide completed"}
+          {hideDone
+            ? say("Show {hidden} completed", { hidden: cards.hidden })
+            : say("Hide completed")}
         </Button>
       )}
       {/* The editor every task surface opens. It saves through the task IPC, and the
@@ -203,7 +209,7 @@ function TaskRow({
         <button
           type="button"
           onClick={onEdit}
-          title="Edit task"
+          title={say("Edit task")}
           className={cn(
             "min-w-0 break-words text-left text-sm text-ink hover:text-accent-text",
             done && "line-through opacity-60",
@@ -218,7 +224,7 @@ function TaskRow({
               <span className="shrink-0 font-num text-[0.6875rem] text-st-look">{rolled}</span>
             )}
             {t.status === "doing" && (
-              <span className="shrink-0 text-[0.6875rem] text-accent-text">doing</span>
+              <span className="shrink-0 text-[0.6875rem] text-accent-text">{say("doing")}</span>
             )}
             {t.project_name && <ProjectChip project={t.project_name} onOpen={onOpenProject} />}
             {stack && <StackChip stack={stack} />}
@@ -247,14 +253,14 @@ function MilestoneRow({
       <button
         type="button"
         onClick={() => onOpenProject?.(m.project_name)}
-        title={`Open ${m.project_name}`}
+        title={say("Open {projectName}", { projectName: m.project_name })}
         className={cn(
           "min-w-0 flex-1 break-words text-left text-sm text-ink2 hover:text-ink",
           met && "line-through opacity-60",
         )}
       >
         <span aria-hidden="true">◆ </span>
-        {m.label} · {m.project_name}
+        {milestoneName(m.label)} · {m.project_name}
       </button>
       <MadeByChip made={m.madeBy} />
       {info && (

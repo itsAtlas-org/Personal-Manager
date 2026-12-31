@@ -53,6 +53,7 @@ import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout, Field, Input } from "./ui";
 import { DetachConfirm, LeaveConfirm, RepairAccessButton } from "./VaultRecovery";
+import { say, sayWith } from "../kit/lib/words";
 
 /** Look through a half-changed vault with its passphrase, after saying what that does. */
 function CheckVault({
@@ -91,7 +92,7 @@ function CheckVault({
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        {ours ? "Do you have its passphrase?" : "Can't open PM there any more?"}
+        {ours ? say("Do you have its passphrase?") : say("Can't open PM there any more?")}
       </button>
     );
   return (
@@ -104,14 +105,14 @@ function CheckVault({
     >
       <p className="text-xs text-ink3">
         {ours
-          ? "PM can look through the whole vault with it. If everything in it opens, you can use the " +
-            "vault again. If its database doesn't open, PM puts back the copy from before the " +
-            "change. Otherwise PM changes nothing and tells you why."
-          : "PM can look through the whole vault here. If everything in it opens, the change is over " +
-            "and you can use the vault again. If not, PM changes nothing and tells you what it " +
-            "needs. Only do this if PM isn't running in that account."}
+          ? say(
+              "PM can look through the whole vault with it. If everything in it opens, you can use the vault again. If its database doesn't open, PM puts back the copy from before the change. Otherwise PM changes nothing and tells you why.",
+            )
+          : say(
+              "PM can look through the whole vault here. If everything in it opens, the change is over and you can use the vault again. If not, PM changes nothing and tells you what it needs. Only do this if PM isn't running in that account.",
+            )}
       </p>
-      <Field label="The vault's passphrase">
+      <Field label={say("The vault's passphrase")}>
         {(control) => (
           <Input
             {...control}
@@ -124,7 +125,7 @@ function CheckVault({
         )}
       </Field>
       <Button variant="secondary" type="submit" disabled={disabled || checking || !pass.trim()}>
-        {checking ? "Looking through the vault…" : "Look through the vault"}
+        {checking ? say("Looking through the vault…") : say("Look through the vault")}
       </Button>
     </form>
   );
@@ -280,43 +281,49 @@ export function VaultOpenError({
       <div>
         <h1 className="pm-h1">
           {denied
-            ? "PM can't reach your vault right now"
+            ? say("PM can't reach your vault right now")
             : storeMissing
-              ? "PM's store is missing"
+              ? say("PM's store is missing")
               : newer
-                ? "This vault needs a newer PM"
+                ? say("This vault needs a newer PM")
                 : puttingRight
-                  ? "Putting your vault back…"
+                  ? say("Putting your vault back…")
                   : half
-                    ? "This vault is part-way through a change"
+                    ? say("This vault is part-way through a change")
                     : silent
-                      ? "Your vault's folder isn't answering"
-                      : "Couldn't open your vault"}
+                      ? say("Your vault's folder isn't answering")
+                      : say("Couldn't open your vault")}
         </h1>
         <p className="mt-1 max-w-xs text-sm text-ink3">
           {denied
-            ? "This computer is refusing this account access to the vault folder. Your documents " +
-              "are still there and still encrypted — nothing has been deleted."
+            ? say(
+                "This computer is refusing this account access to the vault folder. Your documents are still there and still encrypted — nothing has been deleted.",
+              )
             : newer
-              ? "A newer version of PM wrote this vault, so this version can't open it. Your " +
-                "data is safe and PM hasn't changed anything. Update PM, then open it again."
+              ? say(
+                  "A newer version of PM wrote this vault, so this version can't open it. Your data is safe and PM hasn't changed anything. Update PM, then open it again.",
+                )
               : storeMissing
-                ? "The file PM keeps your library in has gone from the vault folder, but the " +
-                  "vault itself is still here. PM hasn't deleted or re-created anything — it " +
-                  "stopped so you can put the file back first, if you can."
+                ? say(
+                    "The file PM keeps your library in has gone from the vault folder, but the vault itself is still here. PM hasn't deleted or re-created anything — it stopped so you can put the file back first, if you can.",
+                  )
                 : gone
-                  ? "The folder PM points at doesn't hold a vault any more — it may have been " +
-                    "moved or deleted, or be on a drive that isn't connected."
+                  ? say(
+                      "The folder PM points at doesn't hold a vault any more — it may have been moved or deleted, or be on a drive that isn't connected.",
+                    )
                   : puttingRight
-                    ? "A change to your vault didn't finish, so PM is putting that right now. With a " +
-                      "big vault it can take a few minutes. Leave PM open until it is done."
+                    ? say(
+                        "A change to your vault didn't finish, so PM is putting that right now. With a big vault it can take a few minutes. Leave PM open until it is done.",
+                      )
                     : half
-                      ? "Your documents are safe, and nothing needs deleting."
+                      ? say("Your documents are safe, and nothing needs deleting.")
                       : silent
-                        ? "PM can't open your vault without it. Make sure its drive is on and " +
-                          "connected, then try again."
-                        : "Your documents are safe — the vault file was momentarily unavailable, often " +
-                          "because antivirus or Windows Search was scanning it. Try again in a moment."}
+                        ? say(
+                            "PM can't open your vault without it. Make sure its drive is on and connected, then try again.",
+                          )
+                        : say(
+                            "Your documents are safe — the vault file was momentarily unavailable, often because antivirus or Windows Search was scanning it. Try again in a moment.",
+                          )}
         </p>
       </div>
 
@@ -337,7 +344,7 @@ export function VaultOpenError({
           disabled={busy || resetting}
           onClick={() => void retry()}
         >
-          {busy ? "Trying again…" : storeMissing ? "Check again" : "Try again"}
+          {busy ? say("Trying again…") : storeMissing ? say("Check again") : say("Try again")}
         </Button>
       )}
 
@@ -362,13 +369,12 @@ export function VaultOpenError({
             disabled={busy || resetting}
             onClick={() => void createStore()}
           >
-            Start a new empty store
+            {say("Start a new empty store")}
           </Button>
           <p className="mt-1 text-xs text-ink3">
-            Nothing is deleted. Your notes, your vault settings and your saved keys stay exactly
-            where they are — so if the missing file turns up, or you restore a backup, it still
-            opens. If your notes are still in the vault folder, Rebuild in Settings puts your
-            library back from them.
+            {say(
+              "Nothing is deleted. Your notes, your vault settings and your saved keys stay exactly where they are — so if the missing file turns up, or you restore a backup, it still opens. If your notes are still in the vault folder, Rebuild in Settings puts your library back from them.",
+            )}
           </p>
         </div>
       )}
@@ -382,14 +388,16 @@ export function VaultOpenError({
             disabled={busy || resetting}
             onClick={() => setConfirmLeave(true)}
           >
-            Leave this vault and keep the copy
+            {say("Leave this vault and keep the copy")}
           </Button>
           <p className="mt-1 text-xs text-ink3">
             {silent
-              ? "Only for when its drive won't come back: PM then stops trying to put this vault " +
-                "right. Nothing is deleted."
-              : "For when this can't be put right: its drive won't come back, or PM can't tell what " +
-                "state it is in. Nothing is deleted."}
+              ? say(
+                  "Only for when its drive won't come back: PM then stops trying to put this vault right. Nothing is deleted.",
+                )
+              : say(
+                  "For when this can't be put right: its drive won't come back, or PM can't tell what state it is in. Nothing is deleted.",
+                )}
           </p>
         </div>
       )}
@@ -401,11 +409,12 @@ export function VaultOpenError({
             disabled={busy || resetting}
             onClick={() => setConfirmDetach(true)}
           >
-            Use a vault on this account instead
+            {say("Use a vault on this account instead")}
           </Button>
           <p className="mt-1 text-xs text-ink3">
-            PM points at a shared folder right now. This steps back to a vault of your own — the
-            shared folder isn't touched, and you can rejoin it any time from Settings.
+            {say(
+              "PM points at a shared folder right now. This steps back to a vault of your own — the shared folder isn't touched, and you can rejoin it any time from Settings.",
+            )}
           </p>
         </div>
       )}
@@ -427,32 +436,36 @@ export function VaultOpenError({
             setShowReset(true);
           }}
         >
-          Still won't open?
+          {say("Still won't open?")}
         </button>
       ) : (
         <div className="w-full max-w-xs rounded-[var(--radius)] border border-border bg-surface p-3 text-left">
           <p className="text-xs text-ink3">
-            Try “Try again” a few times first: a vault that&apos;s only momentarily locked (often by
-            antivirus or Windows Search) opens once the file is free. If it never opens, its key is
-            gone or its database is damaged, and you can start fresh with a new, empty vault.
+            {say(
+              "Try “Try again” a few times first: a vault that's only momentarily locked (often by antivirus or Windows Search) opens once the file is free. If it never opens, its key is gone or its database is damaged, and you can start fresh with a new, empty vault.",
+            )}
           </p>
           <p className="mt-2 text-xs text-ink3">
-            <span className="font-medium text-ink2">Nothing is deleted.</span> PM moves this vault,
-            with every note in it, to a new folder called{" "}
-            <span className="font-mono">vault-put-aside-…</span> in{" "}
-            <span className="break-all">{status.location}</span>. You can delete it later in
-            Settings → Storage. Your saved keys and sign-ins are kept.
+            {sayWith(
+              "<span>Nothing is deleted.</span> PM moves this vault, with every note in it, to a new folder called <span2>vault-put-aside-…</span2> in <span3>{location}</span3>. You can delete it later in Settings → Storage. Your saved keys and sign-ins are kept.",
+              {
+                span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                span2: (c) => <span className="font-mono">{c}</span>,
+                span3: (c) => <span className="break-all">{c}</span>,
+                location: status.location,
+              },
+            )}
           </p>
           <div className="mt-3 flex justify-end gap-2">
             <Button variant="tertiary" disabled={resetting} onClick={() => setShowReset(false)}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button
               variant="primary"
               disabled={busy || resetting}
               onClick={() => beforeLosingText("restart", () => void startFresh())}
             >
-              {resetting ? "Starting fresh…" : "Start fresh"}
+              {resetting ? say("Starting fresh…") : say("Start fresh")}
             </Button>
           </div>
         </div>

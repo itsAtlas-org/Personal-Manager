@@ -12,6 +12,7 @@ import { formatDateOnly } from "../format";
 import { emptyTaskInput } from "../tasks";
 import type { TaskInput, TimeDraft } from "../types";
 import type { EditorFields } from "./eventDraft";
+import { say } from "../../kit/lib/words";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -66,10 +67,18 @@ function passedWords(
   todayKey: string,
 ): string | null {
   if (days.doStart >= todayKey) return null;
-  const shows = `the task shows on today, ${formatDateOnly(todayKey)}, until it's done.`;
-  if (days.doEnd === null) return `That day has passed, so ${shows}`;
-  if (days.doEnd >= todayKey) return `The first day has passed, so ${shows}`;
-  return `Those days have passed, so ${shows}`;
+  const today = formatDateOnly(todayKey);
+  if (days.doEnd === null)
+    return say("That day has passed, so the task shows on today, {today}, until it's done.", {
+      today,
+    });
+  if (days.doEnd >= todayKey)
+    return say("The first day has passed, so the task shows on today, {today}, until it's done.", {
+      today,
+    });
+  return say("Those days have passed, so the task shows on today, {today}, until it's done.", {
+    today,
+  });
 }
 
 /** What the box says before Save that would otherwise make the new task look lost (the event side's
@@ -83,7 +92,9 @@ export function quickTaskNotes(
 ): string[] {
   if (hidden.has(TASK_CALENDAR_ID)) {
     return [
-      "Tasks are hidden in your calendar list, so the new task won't show until you show Tasks again.",
+      say(
+        "Tasks are hidden in your calendar list, so the new task won't show until you show Tasks again.",
+      ),
     ];
   }
   const passed = days ? passedWords(days, todayKey) : null;
@@ -100,10 +111,16 @@ export function taskAddedAnnouncement(
   hiddenTasks: boolean,
   todayKey: string,
 ): string {
-  const head = `Task added: ${title}${days ? `, ${formatDateOnly(days.doStart)}` : ""}.`;
-  if (hiddenTasks) return `${head} Tasks are hidden in your calendar list.`;
+  const head = say("Task added: {title}{x}.", {
+    title,
+    x: days ? `, ${formatDateOnly(days.doStart)}` : "",
+  });
+  if (hiddenTasks) return say("{head} Tasks are hidden in your calendar list.", { head });
   return days && days.doStart < todayKey
-    ? `${head} It shows on today, ${formatDateOnly(todayKey)}, until it's done.`
+    ? say("{head} It shows on today, {todayKey}, until it's done.", {
+        head,
+        todayKey: formatDateOnly(todayKey),
+      })
     : head;
 }
 

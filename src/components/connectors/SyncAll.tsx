@@ -15,6 +15,7 @@ import {
 } from "../../lib/syncQueue";
 import { Button } from "../ui";
 import { SyncGlyph } from "./SyncButton";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 export function SyncAllButton({ items }: { items: SyncItem[] }) {
   const { running, waiting, total, done } = useSyncQueue();
@@ -28,23 +29,23 @@ export function SyncAllButton({ items }: { items: SyncItem[] }) {
       variant="primary"
       className="shrink-0 gap-2"
       disabled={all || items.length === 0}
-      title={items.length === 0 ? "Nothing is connected yet that PM can sync." : undefined}
+      title={items.length === 0 ? say("Nothing is connected yet that PM can sync.") : undefined}
       onClick={() => enqueueSync(items)}
     >
       <SyncGlyph turning={going} />
-      {all ? `Syncing… ${done} of ${total}` : "Sync everything"}
+      {all ? say("Syncing… {done} of {total}", { done, total }) : say("Sync everything")}
     </Button>
   );
 }
 
 const LANE_NAMES: [SyncLane, string][] = [
-  ["calendar", "Calendars"],
-  ["contacts", "Contacts"],
-  ["mail", "Email"],
-  ["files", "Files"],
+  ["calendar", say("Calendars")],
+  ["contacts", say("Contacts")],
+  ["mail", say("Email")],
+  ["files", say("Files")],
 ];
 
-const names = (items: SyncItem[]) => items.map((i) => i.name).join(", ");
+const names = (items: SyncItem[]) => sayCommas(items.map((i) => i.name));
 
 /** One of the kinds that sync beside each other: what it is at, and how many come after that. */
 function Lane({
@@ -61,9 +62,11 @@ function Lane({
     <div className="min-w-0 text-xs text-ink3">
       <p className="font-medium text-ink2">{name}</p>
       <p className="break-words" title={running.length > 1 ? names(running) : undefined}>
-        {running.length > 1 ? `${running.length} at once` : names(running)}
+        {sayCount(running.length, "{running}", "{n} at once", { running: names(running) })}
       </p>
-      {waiting.length > 0 && <p title={names(waiting)}>then {waiting.length} more</p>}
+      {waiting.length > 0 && (
+        <p title={names(waiting)}>{say("then {n} more", { n: waiting.length })}</p>
+      )}
     </div>
   );
 }
@@ -86,13 +89,13 @@ export function SyncProgressLine() {
             <div className="min-w-0 flex-1 basis-64 text-xs text-ink3">
               {going ? (
                 <p className="text-sm text-ink">
-                  Synced {done} of {total}
+                  {say("Synced {done} of {total}", { done, total })}
                 </p>
               ) : (
                 <p className="text-sm text-ink">
                   {failed.length === 0
-                    ? `Everything is synced (${total}).`
-                    : `${total - failed.length} of ${total} synced.`}
+                    ? say("Everything is synced ({total}).", { total })
+                    : say("{x} of {total} synced.", { x: total - failed.length, total })}
                 </p>
               )}
               {[...new Set(failed.map((f) => f.why))].map((why) => (
@@ -105,17 +108,17 @@ export function SyncProgressLine() {
             <div className="flex shrink-0 gap-1">
               {waiting.length > 0 && (
                 <Button size="sm" variant="tertiary" onClick={skipWaitingSyncs}>
-                  Skip the rest
+                  {say("Skip the rest")}
                 </Button>
               )}
               {!going && failed.length > 0 && (
                 <Button size="sm" onClick={() => enqueueSync(failed)}>
-                  Try again
+                  {say("Try again")}
                 </Button>
               )}
               {!going && (
                 <Button size="sm" variant="tertiary" onClick={dismissSyncResult}>
-                  Dismiss
+                  {say("Dismiss")}
                 </Button>
               )}
             </div>

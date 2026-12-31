@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { perRegion } from "./region";
+import { namesLocale, perRegion } from "./region";
+import { say } from "./plainWords";
 
 /** Zero-pad a number to at least two digits. */
 export function pad2(n: number): string {
@@ -97,14 +98,22 @@ export function formatDateLocal(d: Date): string {
  * `d.toLocaleString(region, options)` for a local `Date`, with the formatter made once and kept: the
  * `toLocale…` calls make a new one each time, and a month of events asks for hundreds. The kept one is given
  * the date's own local fields as if they were UTC, so it holds no time zone, and stays right when the
- * computer's changes while PM is open. It is made again when the region changes.
+ * computer's changes while PM is open. It is made again when the region changes. A month's or a weekday's
+ * name is in PM's language (`namesLocale`), with the region's clock beside it.
  */
 export function localFormat(options: Intl.DateTimeFormatOptions): (d: Date) => string {
-  const made = perRegion(
-    (region) => new Intl.DateTimeFormat(region, { ...options, timeZone: "UTC" }),
-  );
+  const named =
+    options.weekday !== undefined || ["long", "short", "narrow"].includes(options.month ?? "");
+  const made = perRegion((region) => {
+    const clock = named && options.hour !== undefined ? { hour12: twelveHourClock() } : {};
+    return new Intl.DateTimeFormat(named ? namesLocale() : region, {
+      ...options,
+      ...clock,
+      timeZone: "UTC",
+    });
+  });
   return (d) => {
-    if (Number.isNaN(d.getTime())) return "Invalid Date";
+    if (Number.isNaN(d.getTime())) return say("Invalid Date");
     return made().format(
       Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()),
     );

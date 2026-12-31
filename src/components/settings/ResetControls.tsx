@@ -5,14 +5,15 @@ import { useState, type ReactNode } from "react";
 
 import { Button, ConfirmDialog } from "../ui";
 import { RESET_SECTION } from "./registry";
+import { say } from "../../kit/lib/words";
 
 /** A small inline "Reset" affordance shown next to a control that differs from its default (#445).
  *  The caller decides when to render it (i.e. when `value !== default`); this is just the button,
  *  styled to sit quietly beside a label or control. */
 export function ResetLink({
   onReset,
-  label = "Reset",
-  title = "Reset to default",
+  label = say("Reset"),
+  title = say("Reset to default"),
 }: {
   onReset: () => void;
   label?: string;
@@ -66,11 +67,11 @@ export function TabResetSection({
     <div id={RESET_SECTION.id} data-settings-section className="mt-6 border-t border-border pt-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-ink2">Reset {tabName}</p>
+          <p className="text-sm font-medium text-ink2">{say("Reset {tabName}", { tabName })}</p>
           <p className="text-xs text-ink4">
             {isDefault
-              ? "Everything on this tab is at its default."
-              : "Restore this tab's settings to their defaults."}
+              ? say("Everything on this tab is at its default.")
+              : say("Restore this tab's settings to their defaults.")}
           </p>
         </div>
         <Button
@@ -79,14 +80,14 @@ export function TabResetSection({
           disabled={isDefault || busy}
           className="shrink-0"
         >
-          Reset to defaults
+          {say("Reset to defaults")}
         </Button>
       </div>
       {error && <p className="mt-2 text-xs text-st-due">{error}</p>}
       <ConfirmDialog
         open={open}
-        title={`Reset ${tabName} to defaults?`}
-        confirmLabel="Reset"
+        title={say("Reset {tabName} to defaults?", { tabName })}
+        confirmLabel={say("Reset")}
         onConfirm={() => void run()}
         onClose={() => setOpen(false)}
       >

@@ -41,9 +41,9 @@ import { prefersReducedMotion, scrollBehavior } from "../theme";
 import { Button, Callout, Collapsible, ConfirmDialog, SectionInfo, SectionLabel } from "./ui";
 import { IngestProgress } from "./IngestProgress";
 import { MapDataWindow } from "./mapData/MapDataWindow";
-import { plural } from "./mods/uninstallNote";
 import { OldVaults } from "./OldVaults";
 import { StorageMods } from "./StorageMods";
+import { say, sayCount } from "../kit/lib/words";
 
 /** One thing that takes up room: what it is, how much, and the one thing to do about it. The three
  *  columns line up down the list, so the sizes can be compared at a glance. */
@@ -65,26 +65,36 @@ const OCR_LIBS = new Set(["opencv-python", "shapely", "pyclipper"]);
 function confirmCopy(c: StorageComponent): { title: string; body: string; danger: boolean } {
   if (OCR_LIBS.has(c.id)) {
     return {
-      title: `Remove ${c.label}?`,
+      title: say("Remove {label}?", { label: c.label }),
       danger: true,
-      body: "This library is only used by photo text recognition. We recommend keeping it unless you're short on space — removing it means another download if you reinstall photo text recognition.",
+      body: say(
+        "This library is only used by photo text recognition. We recommend keeping it unless you're short on space — removing it means another download if you reinstall photo text recognition.",
+      ),
     };
   }
   if (c.id === "ocr") {
     return {
-      title: "Remove photo text recognition?",
+      title: say("Remove photo text recognition?"),
       danger: true,
-      body: "New photos and screenshots will be indexed by their date and location only, with no text. You can reinstall it any time — from here, or the next time you drop a photo.",
+      body: say(
+        "New photos and screenshots will be indexed by their date and location only, with no text. You can reinstall it any time — from here, or the next time you drop a photo.",
+      ),
     };
   }
   if (c.id === "voice") {
     return {
-      title: "Remove the speech engine and models?",
+      title: say("Remove the speech engine and models?"),
       danger: true,
-      body: "PM can't turn speech into words on this computer until you download them again, in Settings → Voice. The model that tells voices apart goes too: that one you download in Meetings.",
+      body: say(
+        "PM can't turn speech into words on this computer until you download them again, in Settings → Voice. The model that tells voices apart goes too: that one you download in Meetings.",
+      ),
     };
   }
-  return { title: `Remove ${c.label}?`, danger: true, body: "This component will be removed." };
+  return {
+    title: say("Remove {label}?", { label: c.label }),
+    danger: true,
+    body: say("This component will be removed."),
+  };
 }
 
 export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => void }) {
@@ -195,7 +205,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
         id="sec-storage-builtin"
         open={builtInOpen}
         onOpenChange={setBuiltInOpen}
-        title={<SectionLabel as="span">Built in</SectionLabel>}
+        title={<SectionLabel as="span">{say("Built in")}</SectionLabel>}
         meta={report ? formatSize(report.total_bytes, false) : undefined}
       >
         <div data-help="settings-storage-builtin">
@@ -216,13 +226,41 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             {map && (
               <div id="storage-map" data-help="settings-storage-map" className={ROW}>
                 <div className="min-w-0">
-                  <span className="text-sm font-medium text-ink">Map</span>
+                  <span className="text-sm font-medium text-ink">{say("Map")}</span>
                   <p className="mt-0.5 text-xs text-ink3">
-                    The parts of the map PM fetched and still keeps
-                    {map.areas > 0 &&
-                      `, ${map.list_bytes > 0 ? "" : "and "}${plural(map.areas, "area", "areas")} you downloaded`}
-                    {map.list_bytes > 0 && ", and the lists that place people on it"}. Streaming is{" "}
-                    {map.streaming ? "on" : "off"}.
+                    {map.areas > 0
+                      ? map.list_bytes > 0
+                        ? map.streaming
+                          ? say(
+                              "The parts of the map PM fetched and still keeps, {areas} you downloaded, and the lists that place people on it. Streaming is on.",
+                              { areas: sayCount(map.areas, "{n} area", "{n} areas") },
+                            )
+                          : say(
+                              "The parts of the map PM fetched and still keeps, {areas} you downloaded, and the lists that place people on it. Streaming is off.",
+                              { areas: sayCount(map.areas, "{n} area", "{n} areas") },
+                            )
+                        : map.streaming
+                          ? say(
+                              "The parts of the map PM fetched and still keeps, and {areas} you downloaded. Streaming is on.",
+                              { areas: sayCount(map.areas, "{n} area", "{n} areas") },
+                            )
+                          : say(
+                              "The parts of the map PM fetched and still keeps, and {areas} you downloaded. Streaming is off.",
+                              { areas: sayCount(map.areas, "{n} area", "{n} areas") },
+                            )
+                      : map.list_bytes > 0
+                        ? map.streaming
+                          ? say(
+                              "The parts of the map PM fetched and still keeps, and the lists that place people on it. Streaming is on.",
+                            )
+                          : say(
+                              "The parts of the map PM fetched and still keeps, and the lists that place people on it. Streaming is off.",
+                            )
+                        : map.streaming
+                          ? say("The parts of the map PM fetched and still keeps. Streaming is on.")
+                          : say(
+                              "The parts of the map PM fetched and still keeps. Streaming is off.",
+                            )}
                   </p>
                 </div>
                 <span className={SIZE}>{formatSize(map.size_bytes, false)}</span>
@@ -234,11 +272,13 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                     setMapDataOpen(true);
                   }}
                 >
-                  Map data…
+                  {say("Map data…")}
                 </Button>
               </div>
             )}
-            {!report && <div className="py-6 text-center text-sm text-ink3">Scanning…</div>}
+            {!report && (
+              <div className="py-6 text-center text-sm text-ink3">{say("Scanning…")}</div>
+            )}
           </div>
 
           {/* A pointer, not a mirror of the switch: Local AI's switch and its models live in the
@@ -247,23 +287,26 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink3">
               <span>
                 {localAiShown(localAi)
-                  ? "Models you run on this computer with Local AI take their own space and aren't counted here."
-                  : "Local AI is off, so PM isn't using a model on this computer."}
+                  ? say(
+                      "Models you run on this computer with Local AI take their own space and aren't counted here.",
+                    )
+                  : say("Local AI is off, so PM isn't using a model on this computer.")}
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate(localAiShown(localAi) ? "localai" : "ai")}
                 className={pill}
               >
-                {localAiShown(localAi) ? "Local AI →" : "AI & Models →"}
+                {localAiShown(localAi) ? say("Local AI →") : say("AI & Models →")}
               </button>
             </div>
           )}
 
-          <SectionInfo title="What is safe to remove?">
+          <SectionInfo title={say("What is safe to remove?")}>
             <p>
-              What PM has downloaded to this device, and what you can safely remove. The built-in
-              components download again when you need them. Mods are different: see Mods below.
+              {say(
+                "What PM has downloaded to this device, and what you can safely remove. The built-in components download again when you need them. Mods are different: see Mods below.",
+              )}
             </p>
           </SectionInfo>
         </div>
@@ -274,7 +317,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
         className="mt-6"
         open={modsOpen}
         onOpenChange={setModsOpen}
-        title={<SectionLabel as="span">Mods</SectionLabel>}
+        title={<SectionLabel as="span">{say("Mods")}</SectionLabel>}
         meta={report ? modsTotal(report.mods) : undefined}
       >
         <div className="mt-3">
@@ -286,7 +329,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             />
           ) : (
             <div className="border-y border-border py-6 text-center text-sm text-ink3">
-              Scanning…
+              {say("Scanning…")}
             </div>
           )}
         </div>
@@ -298,7 +341,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
         className="mt-6"
         open={oldOpen}
         onOpenChange={setOldOpen}
-        title={<SectionLabel as="span">Old vaults and copies</SectionLabel>}
+        title={<SectionLabel as="span">{say("Old vaults and copies")}</SectionLabel>}
         meta={
           oldVaults
             ? formatBytes(oldVaults.reduce((sum, vault) => sum + vault.size_bytes, 0))
@@ -308,10 +351,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
           oldVaults && oldVaults.length > 0 ? undefined : (
             <p className="text-xs text-ink3">
               {oldVaults === null
-                ? "Looking for old vaults and copies…"
+                ? say("Looking for old vaults and copies…")
                 : oldVaults === false
-                  ? "PM couldn't look for old vaults and copies."
-                  : "PM keeps no old vaults or copies."}
+                  ? say("PM couldn't look for old vaults and copies.")
+                  : say("PM keeps no old vaults or copies.")}
             </p>
           )
         }
@@ -334,7 +377,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       <ConfirmDialog
         open={pending != null}
         title={copy?.title ?? ""}
-        confirmLabel="Remove"
+        confirmLabel={say("Remove")}
         danger={copy?.danger}
         busy={removingId != null}
         onConfirm={confirmRemove}
@@ -413,7 +456,11 @@ function StatusChip({ status }: { status: StorageComponent["status"] }) {
   // `blocked` means installed and held by a dependent, not missing — say "Installed" first, or a
   // shared library reads as something still to be downloaded. The blocker pill names the holder.
   const label =
-    status === "required" ? "Required" : status === "in_use" ? "In use" : "Installed — in use";
+    status === "required"
+      ? say("Required")
+      : status === "in_use"
+        ? say("In use")
+        : say("Installed — in use");
   return <span className="text-xs text-ink3">{label}</span>;
 }
 
@@ -474,22 +521,22 @@ function ComponentRow({
         <div className="flex flex-wrap justify-end gap-2">
           {c.status === "stale" && (
             <Button variant="secondary" onClick={onInstall} disabled={installing || busy}>
-              {installing ? "Installing…" : "Install again"}
+              {installing ? say("Installing…") : say("Install again")}
             </Button>
           )}
           {(c.status === "removable" || c.status === "stale") && (
             <Button variant="secondary" onClick={onRemove} disabled={busy || installing}>
-              {busy ? "Removing…" : "Remove"}
+              {busy ? say("Removing…") : say("Remove")}
             </Button>
           )}
           {c.status === "blocked" && (
             <Button variant="secondary" disabled>
-              Remove
+              {say("Remove")}
             </Button>
           )}
           {c.status === "installable" && (
             <Button variant="secondary" onClick={onInstall} disabled={installing}>
-              {installing ? "Installing…" : "Install"}
+              {installing ? say("Installing…") : say("Install")}
             </Button>
           )}
         </div>
@@ -499,7 +546,7 @@ function ComponentRow({
           mode="percent"
           processed={Math.round(frac * 100)}
           total={100}
-          label="Downloading photo text recognition"
+          label={say("Downloading photo text recognition")}
           className="pb-3"
         />
       )}

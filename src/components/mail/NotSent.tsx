@@ -7,6 +7,7 @@ import { formatWhen } from "../../lib/format";
 import { draftWords } from "../../lib/mailDraft";
 import type { MailDraft } from "../../lib/types";
 import { Button, Popover } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function NotSent({
   drafts,
@@ -20,10 +21,12 @@ export function NotSent({
   return (
     <Popover
       align="right"
-      ariaLabel="Mails that aren't sent"
+      ariaLabel={say("Mails that aren't sent")}
       trigger={({ open, toggle }) => (
         <Button size="sm" aria-expanded={open} data-help="mail-not-sent" onClick={toggle}>
-          Not sent ({drafts.length}){check > 0 && `, check ${check}`}
+          {check > 0
+            ? say("Not sent ({n}), check {check}", { n: drafts.length, check })
+            : say("Not sent ({n})", { n: drafts.length })}
         </Button>
       )}
     >
@@ -47,7 +50,7 @@ export function NotSent({
                   </span>
                   {d.state !== "draft" && (
                     <span className="text-xs text-st-due">
-                      {d.state === "sending" ? "On its way" : "It may have been sent"}
+                      {d.state === "sending" ? say("On its way") : say("It may have been sent")}
                     </span>
                   )}
                 </button>

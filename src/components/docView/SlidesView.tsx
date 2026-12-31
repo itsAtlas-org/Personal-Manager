@@ -19,6 +19,7 @@ import {
 } from "../../lib/docView";
 import { cn } from "../ui/cn";
 import { Runs } from "./Runs";
+import { say } from "../../kit/lib/words";
 
 const cqw = (v: number) => `${Math.round(v * 1000) / 1000}cqw`;
 
@@ -37,7 +38,7 @@ export const SlidesView = memo(function SlidesView({
           <div key={n} style={{ width: `${zoom * 100}%` }} className="mb-3">
             <div
               role="group"
-              aria-label={`Slide ${n + 1} of ${doc.slides.length}`}
+              aria-label={say("Slide {x} of {n}", { x: n + 1, n: doc.slides.length })}
               className="pm-view-paper pm-view-slide"
               style={{
                 aspectRatio: String(within(doc.ratio, 0.2, 5) ?? 1.78),
@@ -51,7 +52,7 @@ export const SlidesView = memo(function SlidesView({
             </div>
             {slide.notes && (
               <p className="mt-1 whitespace-pre-wrap text-xs text-ink3">
-                <span className="text-ink2">Notes:</span> {slide.notes}
+                <span className="text-ink2">{say("Notes:")}</span> {slide.notes}
               </p>
             )}
           </div>
@@ -59,7 +60,7 @@ export const SlidesView = memo(function SlidesView({
       })}
       {doc.truncated && (
         <p className="text-xs text-ink3">
-          This deck is very long. Only its first part is shown here.
+          {say("This deck is very long. Only its first part is shown here.")}
         </p>
       )}
     </div>
@@ -252,10 +253,12 @@ function Chart({
       // Its rows can be more than its box: scrolled with the keyboard too.
       tabIndex={0}
       role="group"
-      aria-label={chart.title ? `Chart: ${chart.title}` : "Chart, as its numbers"}
+      aria-label={
+        chart.title ? say("Chart: {title}", { title: chart.title }) : say("Chart, as its numbers")
+      }
     >
       <table className="pm-view-table">
-        <caption>{chart.title || "Chart, as its numbers"}</caption>
+        <caption>{chart.title || say("Chart, as its numbers")}</caption>
         <thead>
           <tr>
             <th />

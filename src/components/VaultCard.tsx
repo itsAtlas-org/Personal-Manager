@@ -34,11 +34,29 @@ import { ShareVaultWizard } from "./ShareVaultWizard";
 import { DetachConfirm, RepairAccessButton } from "./VaultRecovery";
 import { joinErrorMessage } from "./VaultJoin";
 import { markJustJoinedVault } from "../lib/joinedVault";
+import { say, sayWith } from "../kit/lib/words";
 
 /** Which inline form/confirmation is currently open (only one at a time). */
 type Pending = "files" | "change" | "private" | "adopt" | "delete" | null;
 
 /** One line of the state of things: what it is on the left, how it stands on the right. */
+/** When the vault changed hands, and to whom where PM can tell. */
+function transferWords(ownership: VaultStatus["ownership"], date: string): ReactNode {
+  const parts = { b: (c: ReactNode) => <span className="text-ink3">{c}</span>, date };
+  if (ownership === "owned") {
+    return sayWith(
+      "Ownership of this vault was transferred on <b>{date}</b> — to this account.",
+      parts,
+    );
+  }
+  return ownership === "joined"
+    ? sayWith(
+        "Ownership of this vault was transferred on <b>{date}</b> — to another account on this PC.",
+        parts,
+      )
+    : sayWith("Ownership of this vault was transferred on <b>{date}</b>.", parts);
+}
+
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
     <>
@@ -201,37 +219,41 @@ export function VaultCard({
           passphrase exists. Status, so none of it folds. No heading of its own since #712: it sits inside
           the one "Your data" section. */}
       <dl
-        aria-label="How your data is kept"
+        aria-label={say("How your data is kept")}
         className="grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5 border-y border-border py-3 text-sm"
       >
         {location}
         {status && (
           <>
-            <Fact name="Vault">
-              {shareable ? "Shareable (passphrase-protected)" : "Private to this device"}
+            <Fact name={say("Vault")}>
+              {shareable ? say("Shareable (passphrase-protected)") : say("Private to this device")}
             </Fact>
-            <Fact name="PM’s database">Encrypted</Fact>
-            <Fact name="Documents and chats">
+            <Fact name={say("PM’s database")}>{say("Encrypted")}</Fact>
+            <Fact name={say("Documents and chats")}>
               {status.markdown_encrypted
-                ? "Encrypted Markdown files"
-                : "Not encrypted: any tool can read these Markdown files"}
+                ? say("Encrypted Markdown files")
+                : say("Not encrypted: any tool can read these Markdown files")}
             </Fact>
-            <Fact name="Passphrase">
+            <Fact name={say("Passphrase")}>
               {shareable
-                ? "Set. PM has no recovery key, so a lost passphrase can’t be recovered."
+                ? say("Set. PM has no recovery key, so a lost passphrase can’t be recovered.")
                 : status.markdown_encrypted
-                  ? "None. The key is in this computer’s keychain. If it is lost, only a PM backup brings your files back."
-                  : "None. The key is in this computer’s keychain."}
+                  ? say(
+                      "None. The key is in this computer’s keychain. If it is lost, only a PM backup brings your files back.",
+                    )
+                  : say("None. The key is in this computer’s keychain.")}
             </Fact>
           </>
         )}
-        {appLock && <Fact name="App lock">{appLock}</Fact>}
+        {appLock && <Fact name={say("App lock")}>{appLock}</Fact>}
       </dl>
 
       {status && !shareable && !status.needs_unlock && !status.fault && (
         <SettingRow
-          label="Encrypt your files too"
-          description="Documents, chats and saved photos. Other tools can no longer open them."
+          label={say("Encrypt your files too")}
+          description={say(
+            "Documents, chats and saved photos. Other tools can no longer open them.",
+          )}
           helpId="settings-vault-files"
         >
           {(a11y) => (
@@ -248,22 +270,24 @@ export function VaultCard({
         <div className="mt-3 space-y-2 rounded-[var(--radius-sm)] border border-border2 p-3">
           {status.markdown_encrypted ? (
             <p className="text-xs text-ink4">
-              Turn the files back into plain Markdown? Any tool can open them again, and so can
-              anyone who gets hold of this disk, unless the disk itself is encrypted.
+              {say(
+                "Turn the files back into plain Markdown? Any tool can open them again, and so can anyone who gets hold of this disk, unless the disk itself is encrypted.",
+              )}
             </p>
           ) : (
             <>
               <p className="text-xs text-ink4">
-                PM goes through every file once, which can take a few minutes in a big vault. After
-                that you won&rsquo;t notice it: there is no password to type. You can turn it off
-                again, or export plain Markdown, at any time.
+                {say(
+                  "PM goes through every file once, which can take a few minutes in a big vault. After that you won’t notice it: there is no password to type. You can turn it off again, or export plain Markdown, at any time.",
+                )}
               </p>
               <p className="text-xs text-ink3">
-                The key is kept in this computer&rsquo;s keychain. If that is ever lost, only a PM
-                backup brings your files back, so make one first.
+                {say(
+                  "The key is kept in this computer’s keychain. If that is ever lost, only a PM backup brings your files back, so make one first.",
+                )}
               </p>
               <p className="text-xs text-ink4">
-                Copies made earlier, by a sync tool or a system snapshot, stay readable.
+                {say("Copies made earlier, by a sync tool or a system snapshot, stay readable.")}
               </p>
             </>
           )}
@@ -275,14 +299,20 @@ export function VaultCard({
                 const on = !status.markdown_encrypted;
                 void run(
                   () => setFilesEncrypted(on),
-                  on ? "Your files are now encrypted." : "Your files are plain Markdown again.",
+                  on
+                    ? say("Your files are now encrypted.")
+                    : say("Your files are plain Markdown again."),
                 );
               }}
             >
-              {busy ? "Working…" : status.markdown_encrypted ? "Stop encrypting" : "Encrypt files"}
+              {busy
+                ? say("Working…")
+                : status.markdown_encrypted
+                  ? say("Stop encrypting")
+                  : say("Encrypt files")}
             </Button>
             <Button variant="tertiary" onClick={reset} disabled={busy}>
-              Cancel
+              {say("Cancel")}
             </Button>
           </div>
         </div>
@@ -293,13 +323,7 @@ export function VaultCard({
           was altered — but a record nobody displays is a record nobody can act on. */}
       {status?.ownership_transfer && (
         <p className="mt-1 text-xs text-ink4">
-          Ownership of this vault was transferred on{" "}
-          <span className="text-ink3">{formatDate(status.ownership_transfer.at)}</span>
-          {status.ownership === "owned"
-            ? " — to this account."
-            : status.ownership === "joined"
-              ? " — to another account on this PC."
-              : "."}
+          {transferWords(status.ownership, formatDate(status.ownership_transfer.at))}
         </p>
       )}
 
@@ -333,7 +357,7 @@ export function VaultCard({
               setPending("adopt");
             }}
           >
-            Rejoin the shared vault at {status.retired_root}…
+            {say("Rejoin the shared vault at {retiredRoot}…", { retiredRoot: status.retired_root })}
           </Button>
         </div>
       )}
@@ -351,20 +375,27 @@ export function VaultCard({
       <Collapsible
         className="mt-3"
         defaultOpen={false}
-        title={<span className="text-xs text-ink3">Share this vault with other accounts</span>}
+        title={
+          <span className="text-xs text-ink3">{say("Share this vault with other accounts")}</span>
+        }
       >
         <div className="pt-1">
           {PLATFORM !== "windows" && (
             <>
               <p className="text-xs text-ink3">
-                On {PLATFORM === "mac" ? "macOS" : "Linux"} PM can open a shared vault that already
-                exists, but it can&rsquo;t set one up: that is Windows-only today.
+                {PLATFORM === "mac"
+                  ? say(
+                      "On macOS PM can open a shared vault that already exists, but it can’t set one up: that is Windows-only today.",
+                    )
+                  : say(
+                      "On Linux PM can open a shared vault that already exists, but it can’t set one up: that is Windows-only today.",
+                    )}
               </p>
-              <SectionInfo title="Why only Windows?">
+              <SectionInfo title={say("Why only Windows?")}>
                 <p>
-                  Finding the other accounts on this computer, choosing a folder they can all reach,
-                  and checking who owns the vault only work on Windows so far. The permissions
-                  themselves work here. It is the setting-up that doesn&rsquo;t.
+                  {say(
+                    "Finding the other accounts on this computer, choosing a folder they can all reach, and checking who owns the vault only work on Windows so far. The permissions themselves work here. It is the setting-up that doesn’t.",
+                  )}
                 </p>
               </SectionInfo>
             </>
@@ -378,7 +409,7 @@ export function VaultCard({
                 disabled={busy}
                 data-help="settings-vault-share"
               >
-                Share with other accounts…
+                {say("Share with other accounts…")}
               </Button>
             </div>
           )}
@@ -394,14 +425,14 @@ export function VaultCard({
                     disabled={busy}
                     data-help="settings-vault-share"
                   >
-                    Manage sharing…
+                    {say("Manage sharing…")}
                   </Button>
                 )}
                 <Button variant="secondary" onClick={() => setPending("change")} disabled={busy}>
-                  Change passphrase…
+                  {say("Change passphrase…")}
                 </Button>
                 <Button variant="secondary" onClick={() => setPending("private")} disabled={busy}>
-                  Make private…
+                  {say("Make private…")}
                 </Button>
                 <Button
                   variant="tertiary"
@@ -409,11 +440,13 @@ export function VaultCard({
                   onClick={() =>
                     run(
                       () => forgetVaultPassphrase(),
-                      "Passphrase forgotten on this device — you'll be asked for it next launch.",
+                      say(
+                        "Passphrase forgotten on this device — you'll be asked for it next launch.",
+                      ),
                     )
                   }
                 >
-                  Forget passphrase here
+                  {say("Forget passphrase here")}
                 </Button>
                 {/* Deleting a shared vault only makes sense once it's actually in a shared
                 folder (pointed) — it removes the vault for every account that uses it. */}
@@ -425,7 +458,7 @@ export function VaultCard({
                 delete the files themselves. The backend refuses the joined case too. */}
                 {status?.pointed_root && status.ownership !== "joined" && (
                   <Button variant="tertiary" onClick={() => setPending("delete")} disabled={busy}>
-                    Delete shared vault…
+                    {say("Delete shared vault…")}
                   </Button>
                 )}
               </div>
@@ -433,10 +466,13 @@ export function VaultCard({
               {pending === "change" && (
                 <div className="mt-3 space-y-2 rounded-[var(--radius-sm)] border border-border2 p-3">
                   <p className="text-xs text-ink4">
-                    Set a new passphrase. The vault is re-keyed and its Markdown re-encrypted.
                     {status?.pointed_root
-                      ? " Every other account using this shared vault is locked out until you give them the new passphrase."
-                      : ""}
+                      ? say(
+                          "Set a new passphrase. The vault is re-keyed and its Markdown re-encrypted. Every other account using this shared vault is locked out until you give them the new passphrase.",
+                        )
+                      : say(
+                          "Set a new passphrase. The vault is re-keyed and its Markdown re-encrypted.",
+                        )}
                   </p>
                   {/* A joiner re-keying a vault someone else created also becomes its recorded owner —
                   the backend refuses without this box, which is a speed bump against doing it by
@@ -445,10 +481,9 @@ export function VaultCard({
                   {joined && (
                     <Callout body="ink" live={false} className="space-y-2">
                       <p className="text-xs text-st-due" role="alert">
-                        This shared vault was created by another account on this PC. Changing its
-                        passphrase locks everyone else out until you tell them the new one, and
-                        makes this account the vault&rsquo;s owner. Ask its owner to change it
-                        instead if you can.
+                        {say(
+                          "This shared vault was created by another account on this PC. Changing its passphrase locks everyone else out until you tell them the new one, and makes this account the vault’s owner. Ask its owner to change it instead if you can.",
+                        )}
                       </p>
                       <label className="flex items-start gap-2 text-xs text-ink3">
                         <input
@@ -459,22 +494,23 @@ export function VaultCard({
                           disabled={busy}
                         />
                         <span>
-                          I&rsquo;m taking over ownership of this vault — everyone else needs the
-                          new passphrase from me.
+                          {say(
+                            "I’m taking over ownership of this vault — everyone else needs the new passphrase from me.",
+                          )}
                         </span>
                       </label>
                     </Callout>
                   )}
                   <Input
                     type="password"
-                    placeholder="New passphrase"
+                    placeholder={say("New passphrase")}
                     value={pass}
                     onChange={(e) => setPass(e.target.value)}
                     autoFocus
                   />
                   <Input
                     type="password"
-                    placeholder="Confirm new passphrase"
+                    placeholder={say("Confirm new passphrase")}
                     value={confirm}
                     onChange={(e) => setConfirm(e.target.value)}
                   />
@@ -486,14 +522,14 @@ export function VaultCard({
                       onClick={() =>
                         run(
                           () => changeVaultPassphrase(pass, joined && takeover),
-                          "Passphrase changed.",
+                          say("Passphrase changed."),
                         )
                       }
                     >
-                      {busy ? "Working…" : "Change passphrase"}
+                      {busy ? say("Working…") : say("Change passphrase")}
                     </Button>
                     <Button variant="tertiary" onClick={reset} disabled={busy}>
-                      Cancel
+                      {say("Cancel")}
                     </Button>
                   </div>
                 </div>
@@ -510,10 +546,9 @@ export function VaultCard({
                   {joined ? (
                     <>
                       <p className="text-xs text-st-due" role="alert">
-                        This shared vault was created by another account on this PC, so it
-                        isn&rsquo;t yours to make private &mdash; that would re-key it to this
-                        account alone and move it out of the shared folder, with no way back in for
-                        anyone else.
+                        {say(
+                          "This shared vault was created by another account on this PC, so it isn’t yours to make private — that would re-key it to this account alone and move it out of the shared folder, with no way back in for anyone else.",
+                        )}
                       </p>
                       {/* Leaving is what `detachFromSharedVault` does, and it retires this profile's
                       POINTER — so it is only on offer when there is a pointer to retire. Without
@@ -523,8 +558,9 @@ export function VaultCard({
                       has since changed, which reads as `joined` on the user's own vault.) */}
                       {status?.pointed_root && (
                         <p className="text-xs text-ink4">
-                          You can leave it instead. The shared vault stays exactly where it is for
-                          everyone still using it, and you can rejoin any time with the passphrase.
+                          {say(
+                            "You can leave it instead. The shared vault stays exactly where it is for everyone still using it, and you can rejoin any time with the passphrase.",
+                          )}
                         </p>
                       )}
                       <div className="flex gap-2">
@@ -534,20 +570,20 @@ export function VaultCard({
                             disabled={busy}
                             onClick={() => setConfirmDetach(true)}
                           >
-                            Use a vault on this account instead
+                            {say("Use a vault on this account instead")}
                           </Button>
                         )}
                         <Button variant="tertiary" onClick={reset} disabled={busy}>
-                          Cancel
+                          {say("Cancel")}
                         </Button>
                       </div>
                     </>
                   ) : (
                     <>
                       <p className="text-xs text-ink4">
-                        Make this vault private to this device again? It's re-keyed to a device-only
-                        key and its Markdown is decrypted back to plaintext. Other profiles will no
-                        longer be able to open it. You can encrypt the files again afterwards.
+                        {say(
+                          "Make this vault private to this device again? It's re-keyed to a device-only key and its Markdown is decrypted back to plaintext. Other profiles will no longer be able to open it. You can encrypt the files again afterwards.",
+                        )}
                       </p>
                       <div className="flex gap-2">
                         <Button
@@ -556,14 +592,14 @@ export function VaultCard({
                           onClick={() =>
                             run(
                               () => makeVaultPrivate(),
-                              "This vault is private to this device again.",
+                              say("This vault is private to this device again."),
                             )
                           }
                         >
-                          {busy ? "Working…" : "Make private"}
+                          {busy ? say("Working…") : say("Make private")}
                         </Button>
                         <Button variant="tertiary" onClick={reset} disabled={busy}>
-                          Cancel
+                          {say("Cancel")}
                         </Button>
                       </div>
                     </>
@@ -574,28 +610,34 @@ export function VaultCard({
               {pending === "delete" && (
                 <div className="mt-3 space-y-2 rounded-[var(--radius-sm)] border border-st-due p-3">
                   <p className="text-xs text-ink3">
-                    Delete this shared vault for{" "}
-                    <span className="font-medium text-st-due">every</span> account that uses it? Its
-                    documents, chats, and projects are{" "}
-                    <span className="font-medium text-st-due">permanently removed</span> from the
-                    shared folder. Connected accounts lose access at their next launch and are moved
-                    back to a vault of their own.
+                    {sayWith(
+                      "Delete this shared vault for <span>every</span> account that uses it? Its documents, chats, and projects are <span2>permanently removed</span2> from the shared folder. Connected accounts lose access at their next launch and are moved back to a vault of their own.",
+                      {
+                        span: (c) => <span className="font-medium text-st-due">{c}</span>,
+                        span2: (c) => <span className="font-medium text-st-due">{c}</span>,
+                      },
+                    )}
                   </p>
                   <p className="text-xs text-ink4">
                     {status?.has_set_aside_vault
-                      ? "This account switches back to the vault that was set aside when you joined."
-                      : "This account switches to a new, empty vault (your data was moved into the shared copy when you shared it)."}
+                      ? say(
+                          "This account switches back to the vault that was set aside when you joined.",
+                        )
+                      : say(
+                          "This account switches to a new, empty vault (your data was moved into the shared copy when you shared it).",
+                        )}
                   </p>
                   {status?.ownership === "unknown" && (
                     <p className="text-xs text-st-due" role="alert">
-                      PM can&rsquo;t confirm this account created this vault &mdash; it was made
-                      before PM recorded that, or this account has changed since. If someone else
-                      set it up, ask them to delete it from their own PM instead.
+                      {say(
+                        "PM can’t confirm this account created this vault — it was made before PM recorded that, or this account has changed since. If someone else set it up, ask them to delete it from their own PM instead.",
+                      )}
                     </p>
                   )}
                   <p className="text-xs text-ink4">
-                    Back up anything you still want first. This cannot be undone, and PM keeps no
-                    copy.
+                    {say(
+                      "Back up anything you still want first. This cannot be undone, and PM keeps no copy.",
+                    )}
                   </p>
                   <div className="flex gap-2">
                     <Button
@@ -603,10 +645,10 @@ export function VaultCard({
                       disabled={busy}
                       onClick={() => beforeLosingText("restart", () => void deleteShared())}
                     >
-                      {busy ? "Deleting…" : "Delete for everyone"}
+                      {busy ? say("Deleting…") : say("Delete for everyone")}
                     </Button>
                     <Button variant="tertiary" onClick={reset} disabled={busy}>
-                      Cancel
+                      {say("Cancel")}
                     </Button>
                   </div>
                 </div>
@@ -618,14 +660,14 @@ export function VaultCard({
           <div className="mt-3" data-help="settings-vault-join">
             {pending !== "adopt" ? (
               <Button variant="tertiary" onClick={() => setPending("adopt")} disabled={busy}>
-                Open an existing shared vault…
+                {say("Open an existing shared vault…")}
               </Button>
             ) : (
               <div className="space-y-2 rounded-[var(--radius-sm)] border border-border2 p-3">
                 <p className="text-xs text-ink4">
-                  Point PM at a shared vault folder someone set up on this PC (or a copied vault)
-                  and open it with its passphrase. PM switches to that vault; the one you're using
-                  now is kept on disk, set aside — nothing is deleted.
+                  {say(
+                    "Point PM at a shared vault folder someone set up on this PC (or a copied vault) and open it with its passphrase. PM switches to that vault; the one you're using now is kept on disk, set aside — nothing is deleted.",
+                  )}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -633,7 +675,7 @@ export function VaultCard({
                     onClick={() => void pickAdoptFolder()}
                     disabled={busy}
                   >
-                    Choose the vault folder…
+                    {say("Choose the vault folder…")}
                   </Button>
                   {adoptFolder && (
                     <span className="break-all font-mono text-xs text-ink3">{adoptFolder}</span>
@@ -641,7 +683,7 @@ export function VaultCard({
                 </div>
                 <Input
                   type="password"
-                  placeholder="Vault passphrase"
+                  placeholder={say("Vault passphrase")}
                   value={pass}
                   onChange={(e) => setPass(e.target.value)}
                 />
@@ -651,33 +693,34 @@ export function VaultCard({
                     disabled={busy || !adoptFolder || pass.length === 0}
                     onClick={() => beforeLosingText("restart", () => void adopt())}
                   >
-                    {busy ? "Joining…" : "Open shared vault"}
+                    {busy ? say("Joining…") : say("Open shared vault")}
                   </Button>
                   <Button variant="tertiary" onClick={reset} disabled={busy}>
-                    Cancel
+                    {say("Cancel")}
                   </Button>
                 </div>
               </div>
             )}
           </div>
 
-          <SectionInfo title="How a shared vault works">
+          <SectionInfo title={say("How a shared vault works")}>
             {shareable && (
               <p>
-                Markdown encryption is on because this vault is shared. Without it, other accounts
-                on this device could read your notes directly.
+                {say(
+                  "Markdown encryption is on because this vault is shared. Without it, other accounts on this device could read your notes directly.",
+                )}
               </p>
             )}
             <p>
-              A shared vault lives in a folder every participating account can reach, and opens with
-              a passphrase rather than a key held by one account&rsquo;s keychain. Everyone sees the
-              same documents, projects and chats; sign-ins and API keys stay personal to each
-              account.
+              {say(
+                "A shared vault lives in a folder every participating account can reach, and opens with a passphrase rather than a key held by one account’s keychain. Everyone sees the same documents, projects and chats; sign-ins and API keys stay personal to each account.",
+              )}
             </p>
             <p>
-              Your files stay yours either way. Export to plaintext Markdown any time from{" "}
-              <span className="font-medium">Export</span> below. Encryption protects them on disk;
-              it doesn&rsquo;t lock you in.
+              {sayWith(
+                "Your files stay yours either way. Export to plaintext Markdown any time from <span>Export</span> below. Encryption protects them on disk; it doesn’t lock you in.",
+                { span: (c) => <span className="font-medium">{c}</span> },
+              )}
             </p>
           </SectionInfo>
         </div>

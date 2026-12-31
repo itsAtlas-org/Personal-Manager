@@ -7,6 +7,7 @@
 
 import type { Read } from "../money/stored";
 import { getStored, PmError, setStored, STALE_REVISION } from "./pm";
+import { say } from "../../../../src/kit/lib/words";
 
 export type Change<T> = (value: T) => T;
 
@@ -38,7 +39,7 @@ const STALE_TRIES = 3;
 
 /** What to say about a failure: PM's own sentence when it is one. */
 export const reasonOf = (error: unknown): string =>
-  error instanceof PmError ? error.message : "Something went wrong. Try again.";
+  error instanceof PmError ? error.message : say("Something went wrong. Try again.");
 
 export function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Shelf<T> {
   let stored = empty;
@@ -71,7 +72,7 @@ export function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<
         problem = reasonOf(error);
         if (!(error instanceof PmError) || error.code !== STALE_REVISION) break;
       }
-      problem = "It was changed somewhere else at the same time. Try again.";
+      problem = say("It was changed somewhere else at the same time. Try again.");
       try {
         await load();
       } catch (error) {

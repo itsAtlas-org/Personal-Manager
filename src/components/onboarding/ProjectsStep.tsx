@@ -6,18 +6,22 @@
 
 import { useState } from "react";
 import { formatDateOnly } from "../../lib/format";
+import { milestoneName } from "../../lib/milestoneName";
 import type { ProjectOverview } from "../../lib/types";
 import { Button } from "../ui";
 import { foundProjects, isInbox } from "./foundProjects";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** How many are listed before "Show all". */
 const FIRST = 8;
-const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+const files = (n: number) => sayCount(n, "{n} file", "{n} files");
 
 function dateLine(p: ProjectOverview): string | null {
   const m = p.governing_milestone;
   if (!m) return null;
-  return m.due_date ? `${m.label}, ${formatDateOnly(m.due_date)}` : m.label;
+  return m.due_date
+    ? say("{name}, {text}", { name: milestoneName(m.label), text: formatDateOnly(m.due_date) })
+    : milestoneName(m.label);
 }
 
 export function ProjectsStep({ projects }: { projects: ProjectOverview[] }) {
@@ -31,19 +35,23 @@ export function ProjectsStep({ projects }: { projects: ProjectOverview[] }) {
     <div className="space-y-4">
       {found.length === 0 ? (
         <p className="text-sm text-ink2">
-          No projects yet. PM suggests one for each file it reads, and you confirm it in Documents.
+          {say(
+            "No projects yet. PM suggests one for each file it reads, and you confirm it in Documents.",
+          )}
         </p>
       ) : (
         <>
           <p className="text-sm text-ink3">
-            This is how your things are grouped now. Setup leaves them as they are.
+            {say("This is how your things are grouped now. Setup leaves them as they are.")}
           </p>
           <ul className="divide-y divide-rule border-y border-rule">
             {shown.map((p) => (
               <li key={p.name} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                 <span className="min-w-0">
                   <span className="block break-words text-ink">{p.name}</span>
-                  {dateLine(p) && <span className="block text-ink3">Next: {dateLine(p)}</span>}
+                  {dateLine(p) && (
+                    <span className="block text-ink3">{say("Next: {p}", { p: dateLine(p) })}</span>
+                  )}
                 </span>
                 <span className="shrink-0 font-num text-ink3">{files(p.doc_count)}</span>
               </li>
@@ -51,25 +59,33 @@ export function ProjectsStep({ projects }: { projects: ProjectOverview[] }) {
           </ul>
           {found.length > shown.length && (
             <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>
-              Show all {found.length}
+              {say("Show all {n}", { n: found.length })}
             </Button>
           )}
         </>
       )}
       {unsorted > 0 && (
         <p className="text-sm text-ink3">
-          {files(unsorted)} {unsorted === 1 ? "is" : "are"} not in a project yet. Sort them in
-          Documents, under To review.
+          {sayCount(
+            unsorted,
+            "{unsorted} is not in a project yet. Sort them in Documents, under To review.",
+            "{unsorted} are not in a project yet. Sort them in Documents, under To review.",
+            { unsorted: files(unsorted) },
+          )}
         </p>
       )}
       {archived > 0 && (
         <p className="text-sm text-ink3">
-          {archived} more {archived === 1 ? "is" : "are"} in Focus&rsquo;s Archive folder.
+          {sayCount(
+            archived,
+            "{n} more is in Focus’s Archive folder.",
+            "{n} more are in Focus’s Archive folder.",
+          )}
         </p>
       )}
       {found.length > 0 && (
         <p className="text-sm text-ink3">
-          Rename or merge projects in Teach. Archive one from its own page.
+          {say("Rename or merge projects in Teach. Archive one from its own page.")}
         </p>
       )}
     </div>

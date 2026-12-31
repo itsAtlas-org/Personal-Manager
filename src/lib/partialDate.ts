@@ -12,6 +12,7 @@
 // `isoFromFields` turns them into a stored value or says in plain words why it can't.
 
 import type { LeapDay } from "./types";
+import { say } from "../kit/lib/words";
 
 /** One parsed date. At least a year, or a month and a day, is always present. */
 export interface PartialDate {
@@ -21,18 +22,18 @@ export interface PartialDate {
 }
 
 const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  say("January"),
+  say("February"),
+  say("March"),
+  say("April"),
+  say("May"),
+  say("June"),
+  say("July"),
+  say("August"),
+  say("September"),
+  say("October"),
+  say("November"),
+  say("December"),
 ];
 
 const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -99,7 +100,7 @@ export function toDisplay(d: PartialDate): string {
   if (d.year !== null && d.month !== null && d.day !== null)
     return `${p2(d.day)}-${p2(d.month)}-${p4(d.year)}`;
   if (d.year === null && d.month !== null && d.day !== null)
-    return `${d.day} ${MONTHS[d.month - 1]}`;
+    return say("{day} {month}", { day: d.day, month: MONTHS[d.month - 1] });
   if (d.year !== null && d.month !== null) return `${p2(d.month)}-${p4(d.year)}`;
   if (d.year !== null) return p4(d.year);
   return "";
@@ -165,7 +166,10 @@ export function describeBirthday(
 }
 
 /** The words for each answer, as the buttons and the lines say them. */
-export const LEAP_DAY_WORDS: Record<LeapDay, string> = { feb28: "28 February", mar1: "1 March" };
+export const LEAP_DAY_WORDS: Record<LeapDay, string> = {
+  feb28: say("28 February"),
+  mar1: say("1 March"),
+};
 
 /** A birthday as `describeBirthday` words it, and for a 29 February one the answer beside it
  *  ("29 February, marked on 1 March in other years"): what a merge shows so the choice between two
@@ -177,7 +181,7 @@ export function describeBirthdayChoice(
 ): string | null {
   const text = describeBirthday(iso, today, leap);
   if (text === null || !leap || !isLeapDayBirthday(iso)) return text;
-  return `${text}, marked on ${LEAP_DAY_WORDS[leap]} in other years`;
+  return say("{text}, marked on {leap} in other years", { text, leap: LEAP_DAY_WORDS[leap] });
 }
 
 // --- the three fields ------------------------------------------------------------------------------
@@ -208,9 +212,9 @@ export function fieldsFromIso(iso: string | null | undefined): DateFields {
 }
 
 const NEEDS: Record<DateMode, string> = {
-  born: "A birthday needs a day and a month. The year is optional.",
-  dated: "Give a year first, then a month and a day if you know them.",
-  any: "Give a year, or a day and a month.",
+  born: say("A birthday needs a day and a month. The year is optional."),
+  dated: say("Give a year first, then a month and a day if you know them."),
+  any: say("Give a year, or a day and a month."),
 };
 
 /** The stored value for what was typed, or the plain-words reason it can't be. All three empty is
@@ -224,9 +228,10 @@ export function isoFromFields(
   const year = fields.year.trim();
   if (day === "" && month === "" && year === "") return { iso: null, error: null };
   if ([day, month, year].some((f) => f !== "" && !/^[0-9]+$/.test(f)))
-    return { iso: null, error: "Use numbers only." };
-  if (year !== "" && year.length !== 4) return { iso: null, error: "Use a four-digit year." };
-  if (day.length > 2 || month.length > 2) return { iso: null, error: "That isn't a real date." };
+    return { iso: null, error: say("Use numbers only.") };
+  if (year !== "" && year.length !== 4) return { iso: null, error: say("Use a four-digit year.") };
+  if (day.length > 2 || month.length > 2)
+    return { iso: null, error: say("That isn't a real date.") };
   const shape = (day ? "d" : "") + (month ? "m" : "") + (year ? "y" : "");
   // Which of the four stored shapes this is: day+month, year, year+month or all three.
   const allowed =
@@ -245,6 +250,6 @@ export function isoFromFields(
           ? `${year}-${p2(Number(month))}`
           : `${year}-${p2(Number(month))}-${p2(Number(day))}`;
   const parsed = parsePartial(text);
-  if (!parsed) return { iso: null, error: "That isn't a real date." };
+  if (!parsed) return { iso: null, error: say("That isn't a real date.") };
   return { iso: toIso(parsed), error: null };
 }

@@ -4,16 +4,18 @@
 // The words for "open this event where it came from", shared by the details popover's button and
 // the event's right-click menu so the two always say the same thing.
 
+import { say } from "../../../kit/lib/words";
+
 /** "Open in Google" / "Open in Outlook" / a generic label from the provider. The right-click menu
  *  says the same words, so it reads this one. */
 export function sourceLabel(provider: string | undefined): string {
   switch (provider) {
     case "google":
-      return "Open in Google Calendar";
+      return say("Open in Google Calendar");
     case "outlook":
     case "microsoft":
-      return "Open in Outlook";
+      return say("Open in Outlook");
     default:
-      return "Open in calendar";
+      return say("Open in calendar");
   }
 }

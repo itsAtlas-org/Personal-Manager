@@ -13,6 +13,7 @@ import { skipOwedMeetings } from "../../lib/skipMeetings";
 import type { OwedMeeting } from "../../lib/types";
 import { Button, Callout, Dialog } from "../ui";
 import { MeetCard } from "./MeetCard";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   /** The meetings to show, newest first. Taken once when the dialog opens. */
@@ -30,7 +31,7 @@ export function MeetingDialog({
   onClose,
   onAnswered,
   onOpenPerson,
-  title = "Who did you meet?",
+  title = say("Who did you meet?"),
 }: Props) {
   const [left, setLeft] = useState<OwedMeeting[]>(meetings);
   const [skipping, setSkipping] = useState(false);
@@ -84,8 +85,8 @@ export function MeetingDialog({
       title={title}
       subtitle={
         many
-          ? `${left.length} meetings are waiting for an answer.`
-          : "Tick who was there, or skip it."
+          ? say("{n} meetings are waiting for an answer.", { n: left.length })
+          : say("Tick who was there, or skip it.")
       }
       helpId="people-meet"
       className="max-w-xl"
@@ -93,11 +94,11 @@ export function MeetingDialog({
         <>
           {many && (
             <Button variant="tertiary" disabled={busy} onClick={() => void skipAll()}>
-              Skip all
+              {say("Skip all")}
             </Button>
           )}
           <Button variant="secondary" disabled={busy} onClick={onClose}>
-            Close
+            {say("Close")}
           </Button>
         </>
       }
@@ -111,7 +112,7 @@ export function MeetingDialog({
         ref={cards}
         tabIndex={-1}
         role="group"
-        aria-label="Meetings to answer"
+        aria-label={say("Meetings to answer")}
         className="mt-4 flex max-h-[60vh] flex-col gap-3 overflow-y-auto pr-1 outline-none"
       >
         {left.map((m) => (

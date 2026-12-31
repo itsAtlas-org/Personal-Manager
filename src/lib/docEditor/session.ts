@@ -38,6 +38,8 @@ import { byteLength, hasHeavyBlock, MAX_TEXT_BYTES, openRich, tooLongFor } from 
 import type { Source } from "./parse";
 import { docSchema as S } from "./schema";
 import { serializeMarkdown } from "./serialize";
+import { say, sayQuoted } from "../../kit/lib/words";
+import { storedProjectName } from "../projectName";
 
 /** What the footer says after a write. */
 export type EditorNotice =
@@ -51,7 +53,7 @@ export type EditorNotice =
 export const noEngine = (n: EditorNotice): boolean =>
   n.kind === "refused" && n.because === "engine_not_ready";
 
-export const ENGINE_READY = "The document engine is ready. You can save now.";
+export const ENGINE_READY = say("The document engine is ready. You can save now.");
 
 /** Whether PM can save at all: a save needs the document engine, to index the text for search. */
 export type EngineState =
@@ -109,7 +111,7 @@ export interface TextStore {
   read: () => Promise<DocumentEdit>;
 }
 
-const FAILED = "Something went wrong, and PM can't say what. Your text is still here.";
+const FAILED = say("Something went wrong, and PM can't say what. Your text is still here.");
 
 /** What PM knows of a file's dates is from the last sync, and the next one says who and when. Until then:
  *  just now. */
@@ -123,40 +125,52 @@ const errorWords = (e: unknown): string =>
   typeof e === "string" ? e : e instanceof Error ? e.message : FAILED;
 
 /** What a document without a title is called. */
-export const NEW_TITLE = "New document";
+export const NEW_TITLE = say("New document");
 
 /** `ingest::edit::MAX_TITLE_CHARS` and `MAX_PROJECT_CHARS`. */
 export const MAX_NAME = 200;
-export const TITLE_TOO_LONG = `That title is too long (the most is ${MAX_NAME} characters).`;
-export const PROJECT_TOO_LONG = `That project name is too long (the most is ${MAX_NAME} characters).`;
+export const TITLE_TOO_LONG = say("That title is too long (the most is {maxname} characters).", {
+  maxname: MAX_NAME,
+});
+export const PROJECT_TOO_LONG = say(
+  "That project name is too long (the most is {maxname} characters).",
+  { maxname: MAX_NAME },
+);
 export const nameTooLong = (name: string): boolean => [...name.trim()].length > MAX_NAME;
 
 /** A project's name as its box shows it: empty for Unsorted, which is no project. */
 export const projectShown = (project: string): string => (project === "Unsorted" ? "" : project);
 
 /** Whether that is what is in the box. */
-export const isUnsorted = (typed: string): boolean => /^(?:unsorted)?$/i.test(typed.trim());
+export const isUnsorted = (typed: string): boolean =>
+  /^(?:unsorted)?$/i.test(storedProjectName(typed));
 
 const NEW_POLICY: DocumentEditPolicy = { mode: "in_place", reason: "" };
 
 const PLAIN_ONLY = {
-  text: "This is a long document, so it's shown as Markdown.",
-  tables:
+  text: say("This is a long document, so it's shown as Markdown."),
+  tables: say(
     "This document has more table rows than PM can lay out without freezing, so it's shown as Markdown.",
-  paragraph:
+  ),
+  paragraph: say(
     "One paragraph in this document has more formatting than PM can lay out without freezing, so it's shown as Markdown.",
-  onlyText: "This is a plain text file, so it has no formatting.",
-  misread:
+  ),
+  onlyText: say("This is a plain text file, so it has no formatting."),
+  misread: say(
     "PM can't show this one with its formatting and keep it exactly as it is, so it's shown as Markdown.",
+  ),
 };
 
 /** Which part of the page it is about, by its first words, and what is wrong. */
 function cannotSay(block: PMNode): string {
   const words = block.textContent.replace(/\s+/g, " ").trim();
   const part = words
-    ? `“${words.length > 40 ? `${words.slice(0, 40).trimEnd()}…` : words}”`
-    : "part of it";
-  return `PM hasn't saved this: Markdown can't say ${part} the way it looks here, so it would look different the next time you open it.`;
+    ? sayQuoted(words.length > 40 ? `${words.slice(0, 40).trimEnd()}…` : words)
+    : say("part of it");
+  return say(
+    "PM hasn't saved this: Markdown can't say {part} the way it looks here, so it would look different the next time you open it.",
+    { part },
+  );
 }
 
 let sessions = 0;
@@ -560,7 +574,7 @@ export class DocumentSession {
     }
     const page = this.page();
     const { renamed, refiled } = this;
-    let said = "Saved";
+    let said = say("Saved");
     this.begin("save", text);
     this.notice = null;
     this.changed();
@@ -599,7 +613,7 @@ export class DocumentSession {
 
   private async saveElsewhere(file: ElsewhereFile, anyway: boolean): Promise<void> {
     const { project, refiled } = this;
-    let said = "Saved";
+    let said = say("Saved");
     const page = this.rich!.state.doc;
     this.begin("save", "");
     this.notice = null;
@@ -653,7 +667,7 @@ export class DocumentSession {
   /** File the document in `project`, keeping its tags, its importance and its other projects. */
   private async fileIn(project: string): Promise<EditorNotice | null> {
     const row = this.row!;
-    const name = isUnsorted(project) ? "Unsorted" : project.trim();
+    const name = isUnsorted(project) ? say("Unsorted") : project.trim();
     try {
       const others = row.linked_projects.filter((p) => p !== name);
       const filed = await setDocumentMetadata(row.id, name, others, row.tags, row.importance);
@@ -663,7 +677,10 @@ export class DocumentSession {
       announceWritten(filed);
       return null;
     } catch (e) {
-      const text = `The text is saved, but PM couldn’t move the document to “${name}” (${errorWords(e)}).`;
+      const text = say("The text is saved, but PM couldn’t move the document to “{name}” ({e}).", {
+        name,
+        e: errorWords(e),
+      });
       return { kind: "failed", text };
     }
   }
@@ -678,7 +695,10 @@ export class DocumentSession {
     const text = this.toSave(page != null && page.doc === this.warned);
     if (typeof text !== "string") {
       this.warned = page!.doc;
-      return { ...text, text: `${text.text} Press Save again to save it anyway.` };
+      return {
+        ...text,
+        text: say("{text} Press Save again to save it anyway.", { text: text.text }),
+      };
     }
     return this.make(title, project, text);
   }
@@ -716,12 +736,18 @@ export class DocumentSession {
           from && !done.original_gone
             ? {
                 kind: "saved",
-                text: `Saved as “${done.document.title}”. The original is unchanged.`,
+                text: say("Saved as “{title}”. The original is unchanged.", {
+                  title: done.document.title,
+                }),
                 original: from,
               }
             : {
                 kind: "saved",
-                text: `Saved as “${done.document.title}”${from ? ". The original has been deleted." : ""}`,
+                text: from
+                  ? say("Saved as “{title}”. The original has been deleted.", {
+                      title: done.document.title,
+                    })
+                  : say("Saved as “{title}”", { title: done.document.title }),
               };
       } else refused = this.refusal(done);
     } catch (e) {

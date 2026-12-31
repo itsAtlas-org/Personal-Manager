@@ -48,6 +48,7 @@ import type {
 } from "../../lib/types";
 import { Button, Callout } from "../ui";
 import { useContactsWrites } from "./useContactsWrites";
+import { say } from "../../kit/lib/words";
 
 /** How long after an answer a change in the list still counts as its result: the owner's re-read
  *  (a short debounce and three local reads) lands well inside it. */
@@ -113,7 +114,7 @@ export function ChangesToCheck({
   if (changes.length === 0) {
     return answeredAll ? (
       <p ref={emptyRef} tabIndex={-1} role="status" className="sr-only outline-none">
-        Nothing left to check
+        {say("Nothing left to check")}
       </p>
     ) : null;
   }
@@ -246,7 +247,10 @@ export function ChangesToCheck({
                   {listUnwritableWords(c.label_name, c.provider)}{" "}
                   <span className="text-xs text-ink3">({c.account})</span>
                 </p>
-                <div role="group" aria-label={`The list ${c.label_name}`}>
+                <div
+                  role="group"
+                  aria-label={say("The list {labelName}", { labelName: c.label_name })}
+                >
                   <Button
                     variant="secondary"
                     size="xs"
@@ -257,7 +261,7 @@ export function ChangesToCheck({
                       )
                     }
                   >
-                    OK
+                    {say("OK")}
                   </Button>
                 </div>
               </>
@@ -270,7 +274,7 @@ export function ChangesToCheck({
                 </p>
                 <div
                   role="group"
-                  aria-label={`The label ${c.label_name}`}
+                  aria-label={say("The label {labelName}", { labelName: c.label_name })}
                   className="flex flex-wrap gap-2"
                 >
                   <Button
@@ -288,7 +292,7 @@ export function ChangesToCheck({
                       )
                     }
                   >
-                    Delete the label in PM
+                    {say("Delete the label in PM")}
                   </Button>
                   <Button
                     variant="secondary"
@@ -305,7 +309,7 @@ export function ChangesToCheck({
                       )
                     }
                   >
-                    Keep it in PM only
+                    {say("Keep it in PM only")}
                   </Button>
                 </div>
               </>
@@ -332,7 +336,10 @@ export function ChangesToCheck({
                 )}
                 <div
                   role="group"
-                  aria-label={`The label ${c.label_name} and ${c.google_name}`}
+                  aria-label={say("The label {labelName} and {googleName}", {
+                    labelName: c.label_name,
+                    googleName: c.google_name,
+                  })}
                   className="flex flex-wrap gap-2"
                 >
                   <Button
@@ -350,7 +357,7 @@ export function ChangesToCheck({
                       )
                     }
                   >
-                    Keep PM's name
+                    {say("Keep PM's name")}
                   </Button>
                   {c.can_merge && (
                     <Button
@@ -369,7 +376,7 @@ export function ChangesToCheck({
                         )
                       }
                     >
-                      Merge them
+                      {say("Merge them")}
                     </Button>
                   )}
                 </div>
@@ -422,7 +429,7 @@ function ConflictRow({
       <p className="break-words">{conflictLine(conflict, provider)}</p>
       <div role="group" aria-label={fieldWords(conflict)} className="flex flex-wrap gap-2">
         <Button variant="secondary" size="xs" disabled={busy} onClick={() => onAnswer("keep_pm")}>
-          {readOnce ? "OK" : keepPmWords(gate, conflict.unwritable)}
+          {readOnce ? say("OK") : keepPmWords(gate, conflict.unwritable)}
         </Button>
         {!readOnce && (
           <Button
@@ -431,7 +438,7 @@ function ConflictRow({
             disabled={busy}
             onClick={() => onAnswer("use_google")}
           >
-            {`Use ${providerName(provider)}'s`}
+            {say("Use {provider}'s", { provider: providerName(provider) })}
           </Button>
         )}
         {offersKeepBoth(conflict) && (
@@ -441,7 +448,7 @@ function ConflictRow({
             disabled={busy}
             onClick={() => onAnswer("keep_both")}
           >
-            Keep both
+            {say("Keep both")}
           </Button>
         )}
       </div>
@@ -473,7 +480,7 @@ function DeleteAnywayButtons({
   return (
     <div
       role="group"
-      aria-label={`Changed in ${place}: ${whose}`}
+      aria-label={say("Changed in {place}: {whose}", { place, whose })}
       className="flex flex-wrap items-center gap-2"
     >
       <Button
@@ -483,7 +490,7 @@ function DeleteAnywayButtons({
         aria-describedby={keepNote}
         onClick={() => onAnswer("keep_there")}
       >
-        {`Keep it in ${place}`}
+        {say("Keep it in {place}", { place })}
       </Button>
       {canDelete && (
         <Button
@@ -492,11 +499,13 @@ function DeleteAnywayButtons({
           disabled={busy || gate !== "open"}
           onClick={() => onAnswer("delete_anyway")}
         >
-          {`Delete it from ${place} anyway`}
+          {say("Delete it from {place} anyway", { place })}
         </Button>
       )}
       {canDelete && gate !== "open" && (
-        <span className="text-xs text-ink3">{`${turnOnWords(gate)} to delete it`}</span>
+        <span className="text-xs text-ink3">
+          {say("{gate} to delete it", { gate: turnOnWords(gate) })}
+        </span>
       )}
     </div>
   );
@@ -525,13 +534,17 @@ export function DeletedRow({
     <>
       {name !== null && <p className="font-medium text-ink">{name}</p>}
       <p>
-        This contact was deleted in {contactsBookName(provider)}
-        {at ? ` on ${formatDateFull(at)}` : ""}. PM keeps them until you decide.{" "}
+        {at
+          ? `${say("This contact was deleted in {provider} on {at}. PM keeps them until you decide.", { provider: contactsBookName(provider), at: formatDateFull(at) })} `
+          : `${say("This contact was deleted in {provider}. PM keeps them until you decide.", { provider: contactsBookName(provider) })} `}
         <span className="text-xs text-ink3">({account})</span>
       </p>
       <div
         role="group"
-        aria-label={`Deleted in ${providerName(provider)}: ${name ?? account}`}
+        aria-label={say("Deleted in {provider}: {x}", {
+          provider: providerName(provider),
+          x: name ?? account,
+        })}
         className="flex flex-wrap items-center gap-2"
       >
         <Button
@@ -540,7 +553,7 @@ export function DeletedRow({
           disabled={busy}
           onClick={() => onAnswer("keep_in_pm_only")}
         >
-          Keep in PM only
+          {say("Keep in PM only")}
         </Button>
         <Button
           variant="secondary"
@@ -548,7 +561,7 @@ export function DeletedRow({
           disabled={busy}
           onClick={() => onAnswer("move_to_trash")}
         >
-          Move to Trash
+          {say("Move to Trash")}
         </Button>
         {/* PM can't add anybody to an account it only reads. */}
         {canSendTo(provider) && (
@@ -558,11 +571,13 @@ export function DeletedRow({
             disabled={busy || gate !== "open"}
             onClick={() => onAnswer("add_back")}
           >
-            {`Add back to ${providerName(provider)}`}
+            {say("Add back to {provider}", { provider: providerName(provider) })}
           </Button>
         )}
         {canSendTo(provider) && gate !== "open" && (
-          <span className="text-xs text-ink3">{`${turnOnWords(gate)} to add back`}</span>
+          <span className="text-xs text-ink3">
+            {say("{gate} to add back", { gate: turnOnWords(gate) })}
+          </span>
         )}
       </div>
     </>

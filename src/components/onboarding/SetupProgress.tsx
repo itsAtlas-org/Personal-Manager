@@ -5,6 +5,7 @@
 // come. A chapter already reached can be gone back to.
 
 import type { CSSProperties } from "react";
+import { say } from "../../kit/lib/words";
 
 export function SetupProgress({
   chapters,
@@ -20,7 +21,7 @@ export function SetupProgress({
 }) {
   const here = chapters.findIndex((c) => step !== null && c.steps.includes(step));
   return (
-    <ol aria-label="Setup steps" className="setup-bar">
+    <ol aria-label={say("Setup steps")} className="setup-bar">
       {chapters.map(({ name, steps }, i) => {
         const inside = i === here && step !== null ? steps.indexOf(step) + 1 : 0;
         const done = i < here ? steps.length : inside;

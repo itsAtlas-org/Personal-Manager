@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 
 import { getBackupModData, saveBackupModData } from "../../lib/ipc";
 import { Callout, SectionLabel, SettingRow, Toggle } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export interface BackupModDataSectionProps {
   /** The panel-wide "any op in flight" gate. A run reads the switch when its snapshot is taken, so
@@ -33,7 +34,7 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
         if (!cancelled) setKeep(on);
       })
       .catch((e) => {
-        if (!cancelled) setError(`Couldn't read this setting: ${String(e)}`);
+        if (!cancelled) setError(say("Couldn't read this setting: {e}", { e: String(e) }));
       });
     return () => {
       cancelled = true;
@@ -51,7 +52,7 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
       window.dispatchEvent(new Event("pm:settings-changed"));
     } catch (e) {
       // The switch stays where it was: it only moves once the store says so.
-      setError(`Couldn't save this setting: ${String(e)}`);
+      setError(say("Couldn't save this setting: {e}", { e: String(e) }));
     } finally {
       setSaving(false);
     }
@@ -64,18 +65,22 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
       className="mt-6"
       data-help="settings-backup-mod-data"
     >
-      <SectionLabel>Mods in your backups</SectionLabel>
+      <SectionLabel>{say("Mods in your backups")}</SectionLabel>
       {keep === null ? (
-        !error && <p className="mt-2 text-xs text-ink4">Loading&hellip;</p>
+        !error && <p className="mt-2 text-xs text-ink4">{say("Loading…")}</p>
       ) : (
         <div className="max-w-md">
           <SettingRow
             spacing="row"
-            label="Also save mod data in my backups"
+            label={say("Also save mod data in my backups")}
             description={
               keep
-                ? "What mods have saved in PM (a board or notes they keep, say) goes into every backup. Their passwords and API keys never do."
-                : "Backups leave out what mods have saved in PM. Their passwords and API keys are never saved, either way."
+                ? say(
+                    "What mods have saved in PM (a board or notes they keep, say) goes into every backup. Their passwords and API keys never do.",
+                  )
+                : say(
+                    "Backups leave out what mods have saved in PM. Their passwords and API keys are never saved, either way.",
+                  )
             }
           >
             {(a11y) => (
@@ -89,9 +94,9 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
           </SettingRow>
           {!keep && (
             <Callout tone="warning" live={false} className="mt-2">
-              A restore then brings those mods back empty: whatever they saved is not in your
-              backups. The one exception is the Pinboard: if your board moved into it from PM, a
-              backup taken with this off still holds the board as it was when it moved.
+              {say(
+                "A restore then brings those mods back empty: whatever they saved is not in your backups. The one exception is the Pinboard: if your board moved into it from PM, a backup taken with this off still holds the board as it was when it moved.",
+              )}
             </Callout>
           )}
         </div>

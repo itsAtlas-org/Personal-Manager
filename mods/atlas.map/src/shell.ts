@@ -22,6 +22,7 @@ import {
 import { formatDate } from "./format";
 import { NODE_CAP_MAX, NODE_CAP_MIN } from "./settings";
 import type { MapDoc } from "./types";
+import { say } from "../../../src/kit/lib/plainWords";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -99,7 +100,7 @@ export function buildShell(doc: Document): Shell {
   const title = make(doc.createElement("h1"), "title", [TITLE]);
   const subtitle = p("subtitle");
   const legend = make(doc.createElement("ul"), "legend", []);
-  legend.setAttribute("aria-label", "Projects");
+  legend.setAttribute("aria-label", say("Projects"));
   // The list scrolls when there are many projects; a scroller is only reachable by keyboard when it
   // can take focus (WebKit does not focus one on its own).
   legend.tabIndex = 0;
@@ -112,21 +113,24 @@ export function buildShell(doc: Document): Shell {
     option.textContent = choice.label;
     cohesion.append(option);
   }
-  const cohesionLabel = make(doc.createElement("label"), "field", [span("", "Cohesion"), cohesion]);
+  const cohesionLabel = make(doc.createElement("label"), "field", [
+    span("", say("Cohesion")),
+    cohesion,
+  ]);
   cohesionLabel.htmlFor = cohesion.id;
   cohesionLabel.hidden = true;
 
-  const names = button("chip", "Names");
-  names.title = "Show file names";
+  const names = button("chip", say("Names"));
+  names.title = say("Show file names");
   names.setAttribute("aria-pressed", "false");
 
-  const byProject = button("seg-button", "By project");
-  const semantic = button("seg-button", "Semantic");
+  const byProject = button("seg-button", say("By project"));
+  const semantic = button("seg-button", say("Semantic"));
   const segmented = div("seg pm-seg", byProject, semantic);
   segmented.setAttribute("role", "group");
-  segmented.setAttribute("aria-label", "How the map is arranged");
+  segmented.setAttribute("aria-label", say("How the map is arranged"));
 
-  const settingsButton = button("chip", "Settings");
+  const settingsButton = button("chip", say("Settings"));
   settingsButton.setAttribute("aria-haspopup", "dialog");
   settingsButton.setAttribute("aria-expanded", "false");
   settingsButton.setAttribute("aria-controls", "map-settings");
@@ -138,7 +142,7 @@ export function buildShell(doc: Document): Shell {
   nodeCap.max = String(NODE_CAP_MAX);
   nodeCap.step = "100";
   const nodeCapLabel = make(doc.createElement("label"), "field-stack", [
-    span("field-title", "Most documents placed by meaning"),
+    span("field-title", say("Most documents placed by meaning")),
     nodeCap,
   ]);
   nodeCapLabel.htmlFor = nodeCap.id;
@@ -148,7 +152,7 @@ export function buildShell(doc: Document): Shell {
   enhanced.className = "check";
   const enhancedLabel = make(doc.createElement("label"), "check-row", [
     enhanced,
-    span("field-title", "Enhanced layout (t-SNE)"),
+    span("field-title", say("Enhanced layout (t-SNE)")),
   ]);
   enhancedLabel.htmlFor = enhanced.id;
   // What a setting does, folded under it: a `details` is opened by keyboard and read by a screen reader.
@@ -161,18 +165,23 @@ export function buildShell(doc: Document): Shell {
     "popover pm-menu",
     nodeCapLabel,
     about(
-      "What does this number change?",
-      `From ${NODE_CAP_MIN} to ${NODE_CAP_MAX}. Documents past this are gathered at their project's spot. Raise it for a fuller picture, lower it on a slower computer.`,
+      say("What does this number change?"),
+      say(
+        "From {nodecapmin} to {nodecapmax}. Documents past this are gathered at their project's spot. Raise it for a fuller picture, lower it on a slower computer.",
+        { nodecapmin: NODE_CAP_MIN, nodecapmax: NODE_CAP_MAX },
+      ),
     ),
     enhancedLabel,
     about(
-      "What is the enhanced layout?",
-      "Tighter clusters in the Semantic arrangement. After your documents change it takes a little longer, and a bar shows. Turn it off to keep the quick layout.",
+      say("What is the enhanced layout?"),
+      say(
+        "Tighter clusters in the Semantic arrangement. After your documents change it takes a little longer, and a bar shows. Turn it off to keep the quick layout.",
+      ),
     ),
   );
   settingsPanel.id = "map-settings";
   settingsPanel.setAttribute("role", "dialog");
-  settingsPanel.setAttribute("aria-label", "Map settings");
+  settingsPanel.setAttribute("aria-label", say("Map settings"));
   settingsPanel.hidden = true;
 
   const header = make(doc.createElement("header"), "bar", [
@@ -225,13 +234,13 @@ export function buildShell(doc: Document): Shell {
   held.hidden = true;
 
   const noticeText = span("strip-text");
-  const refresh = button("link", "Refresh");
-  const dismiss = button("link quiet", "Dismiss");
+  const refresh = button("link", say("Refresh"));
+  const dismiss = button("link quiet", say("Dismiss"));
   const notice = div("strip", noticeText, refresh, dismiss);
   notice.hidden = true;
 
   const errorText = span("strip-text");
-  const retry = button("link", "Try again");
+  const retry = button("link", say("Try again"));
   const error = div("strip strip-error", errorText, retry);
   error.hidden = true;
 
@@ -264,12 +273,12 @@ export function buildShell(doc: Document): Shell {
   canvas.setAttribute("role", "img");
   canvas.hidden = true;
 
-  const zoomIn = button("nav-button", "+", "Zoom in");
-  zoomIn.title = "Zoom in";
-  const zoomOut = button("nav-button", "−", "Zoom out");
-  zoomOut.title = "Zoom out";
-  const fit = button("nav-button", "⤢", "Fit to view");
-  fit.title = "Fit to view";
+  const zoomIn = button("nav-button", "+", say("Zoom in"));
+  zoomIn.title = say("Zoom in");
+  const zoomOut = button("nav-button", "−", say("Zoom out"));
+  zoomOut.title = say("Zoom out");
+  const fit = button("nav-button", "⤢", say("Fit to view"));
+  fit.title = say("Fit to view");
   const nav = div("nav", zoomIn, zoomOut, fit);
   nav.hidden = true;
 
@@ -397,12 +406,12 @@ export function fillCard(shell: Shell, doc: Document, mapDoc: MapDoc | null, pow
     return r;
   };
   list.append(
-    row("Project", mapDoc.project || "Unsorted"),
-    row("Importance", mapDoc.importance ?? "—", true),
-    row("Chunks", String(mapDoc.chunkCount)),
-    row("Reviewed", mapDoc.reviewed ? "yes" : "awaiting review"),
+    row(say("Project"), mapDoc.project || say("Unsorted")),
+    row(say("Importance"), mapDoc.importance ?? "—", true),
+    row(say("Chunks"), String(mapDoc.chunkCount)),
+    row(say("Reviewed"), mapDoc.reviewed ? "yes" : "awaiting review"),
   );
-  if (power) list.append(row("Ingested", formatDate(mapDoc.ingestedAt)));
+  if (power) list.append(row(say("Ingested"), formatDate(mapDoc.ingestedAt)));
 
   const kids: Node[] = [title, list];
   if (mapDoc.tags.length > 0) {

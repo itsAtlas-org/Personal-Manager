@@ -8,14 +8,15 @@ import { changesWords, needsReconnect } from "../../lib/contactsWords";
 import type { ContactsAccount, ContactsSyncStatus, MailAccount } from "../../lib/types";
 import { syncItem, type SyncItem } from "../../lib/syncQueue";
 import type { ServiceTile } from "./AccountCard";
+import { say } from "../../kit/lib/words";
 
 export type TileState = Pick<ServiceTile, "status" | "tone">;
 
 const MAIL_NAMES = {
   gmail: "Gmail",
-  outlook: "Outlook Mail",
+  outlook: say("Outlook Mail"),
   icloud: "iCloud Mail",
-  server: "Email",
+  server: say("Email"),
 } as const;
 
 /** A mailbox's "Sync now": none while PM can't sign in. */
@@ -26,7 +27,7 @@ export const mailSync = (a: MailAccount): SyncItem | undefined =>
 
 const CONTACTS = {
   google: ["google-contacts", "Google Contacts"],
-  microsoft: ["outlook-contacts", "Outlook Contacts"],
+  microsoft: ["outlook-contacts", say("Outlook Contacts")],
   icloud: ["icloud-contacts", "iCloud Contacts"],
 } as const;
 
@@ -41,26 +42,26 @@ export function contactsSync(
 }
 
 export function mailTile(a: MailAccount): TileState {
-  if (a.needs_reconnect) return { status: "Signed out", tone: "attention" };
-  if (a.live.reading && a.live.more) return { status: "Copying…", tone: "busy" };
-  if (a.live.error) return { status: "Needs a look", tone: "attention" };
-  if (a.live.offline) return { status: "Offline", tone: "quiet" };
+  if (a.needs_reconnect) return { status: say("Signed out"), tone: "attention" };
+  if (a.live.reading && a.live.more) return { status: say("Copying…"), tone: "busy" };
+  if (a.live.error) return { status: say("Needs a look"), tone: "attention" };
+  if (a.live.offline) return { status: say("Offline"), tone: "quiet" };
   return a.last_synced_at
-    ? { status: "Up to date", tone: "ok" }
-    : { status: "Not read yet", tone: "quiet" };
+    ? { status: say("Up to date"), tone: "ok" }
+    : { status: say("Not read yet"), tone: "quiet" };
 }
 
 export function contactsTile(a: ContactsAccount, s: ContactsSyncStatus | undefined): TileState {
   const changes = s?.changes_to_check ?? 0;
-  if (needsReconnect(a, s)) return { status: "Signed out", tone: "attention" };
-  if (a.mode === null) return { status: "Not syncing", tone: "quiet" };
-  if (s?.error) return { status: "Needs a look", tone: "attention" };
+  if (needsReconnect(a, s)) return { status: say("Signed out"), tone: "attention" };
+  if (a.mode === null) return { status: say("Not syncing"), tone: "quiet" };
+  if (s?.error) return { status: say("Needs a look"), tone: "attention" };
   if (a.sending === "needs_consent" && a.paused_since === null)
-    return { status: "Needs permission", tone: "attention" };
+    return { status: say("Needs permission"), tone: "attention" };
   if (changes > 0) return { status: changesWords(changes), tone: "attention" };
-  if (s?.syncing) return { status: "Syncing…", tone: "busy" };
-  if (a.mode === "once") return { status: "Copied once", tone: "ok" };
+  if (s?.syncing) return { status: say("Syncing…"), tone: "busy" };
+  if (a.mode === "once") return { status: say("Copied once"), tone: "ok" };
   return a.paused_since !== null
-    ? { status: "Paused", tone: "quiet" }
-    : { status: a.sending === "on" ? "In sync both ways" : "In sync", tone: "ok" };
+    ? { status: say("Paused"), tone: "quiet" }
+    : { status: a.sending === "on" ? say("In sync both ways") : say("In sync"), tone: "ok" };
 }

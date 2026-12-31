@@ -13,6 +13,7 @@ import { drawnTitle } from "../../../lib/ownEvents";
 import { DRAFT_EVENT_CLASS } from "../../../lib/calendar-layout";
 import { eventColour, eventFill, inkOn } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
+import { say } from "../../../kit/lib/words";
 
 /** The ghost the gesture shows, from its plan. */
 export interface GhostView {
@@ -63,7 +64,7 @@ export function DragGhost({
     ...(continuesBefore ? { borderTopLeftRadius: 0, borderTopRightRadius: 0 } : {}),
     ...(continuesAfter ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
   };
-  const title = drawnTitle(ghost.event).trim() || "(no title)";
+  const title = drawnTitle(ghost.event).trim() || say("(no title)");
   return (
     <div
       aria-hidden="true"

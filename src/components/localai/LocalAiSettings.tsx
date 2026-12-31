@@ -55,6 +55,7 @@ import { useServerDetect } from "./useServerDetect";
 import { TabResetSection } from "../settings/ResetControls";
 import { ConfirmDialog } from "../ui";
 import { LocalAiSwitchBar } from "./LocalAiSwitchBar";
+import { say } from "../../kit/lib/words";
 
 /** The Local AI tab (#296): read this machine's hardware, size a curated model catalog against it,
  *  and turn on the local-endpoint provider (#297) — connect a local server, assign it to the chat /
@@ -163,15 +164,14 @@ export function LocalAiSettings({
         onSettingsWritten={refreshDefaults}
       />
       <TabResetSection
-        tabName="Local AI"
+        tabName={say("Local AI")}
         isDefault={atDefaults ?? true}
         onReset={reset}
         confirmBody={
           <>
-            Disconnects your model server, forgets its access key and your speed measurements, and
-            puts roles, On battery, Model memory, the extra folder, the update check and the
-            licences you agreed to back to their defaults. Your models stay where they are — on your
-            server and on this computer — and so do your cloud key, your chats and the tray icon.
+            {say(
+              "Disconnects your model server, forgets its access key and your speed measurements, and puts roles, On battery, Model memory, the extra folder, the update check and the licences you agreed to back to their defaults. Your models stay where they are — on your server and on this computer — and so do your cloud key, your chats and the tray icon.",
+            )}
           </>
         }
       />
@@ -809,10 +809,13 @@ function LocalAiTab({
         open={pull.termsFor !== null}
         title={
           pull.termsFor
-            ? `${pull.termsFor.rec.display_name} is under the ${pull.termsFor.rec.licence.name}`
+            ? say("{displayName} is under the {name}", {
+                displayName: pull.termsFor.rec.display_name,
+                name: pull.termsFor.rec.licence.name,
+              })
             : ""
         }
-        confirmLabel="Accept and download"
+        confirmLabel={say("Accept and download")}
         onConfirm={() => void pull.acceptTermsAndPull()}
         onClose={pull.closeTerms}
       >
@@ -826,14 +829,14 @@ function LocalAiTab({
                 rel="noreferrer noopener"
                 className="underline decoration-dotted underline-offset-2"
               >
-                Read the full terms
+                {say("Read the full terms")}
               </a>
               .
             </p>
             <p className="mt-2 text-ink4">
-              PM doesn't download the weights — your own Ollama fetches them from the publisher, and
-              PM can't enforce these terms either way. Accepting here records that you've read them.
-              PM won't ask again for another model under the same licence.
+              {say(
+                "PM doesn't download the weights — your own Ollama fetches them from the publisher, and PM can't enforce these terms either way. Accepting here records that you've read them. PM won't ask again for another model under the same licence.",
+              )}
             </p>
           </>
         )}

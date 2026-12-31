@@ -33,6 +33,8 @@ import {
   importChecklistTasks,
   ingestNote,
   milestoneLabel,
+  shownMilestone,
+  shownProject,
   tidyProjectName,
   listMilestones,
   noteStatuses,
@@ -148,6 +150,7 @@ import {
   TaskList,
   Tooltip,
 } from "../../../../src/kit";
+import { say, sayCount, sayWith } from "../../../../src/kit/lib/words";
 
 /** The live filing state of a note's ingested document, keyed by `note:<widgetId>`. */
 type DocStatus = { reviewed: boolean; project: string };
@@ -198,18 +201,26 @@ function noteWidgetIds(widgets: Widget[]): string[] {
  *  take back with it. */
 function deleteCost(w: Widget, status?: DocStatus): string | null {
   if (w.kind === "note" && w.ingestedAt) {
-    const where = status?.reviewed ? `filed under ${status.project}` : "waiting to be reviewed";
-    return `You ingested this note, and that document (${where}) is its own copy in your vault. It stays there, and deleting this note won't remove it.`;
+    const where = status?.reviewed
+      ? say("filed under {project}", { project: shownProject(status.project) })
+      : say("waiting to be reviewed");
+    return say(
+      "You ingested this note, and that document ({where}) is its own copy in your vault. It stays there, and deleting this note won't remove it.",
+      { where },
+    );
   }
   if (w.kind === "timeline" && !w.project && (w.items?.length ?? 0) > 0) {
     const n = w.items?.length ?? 0;
     const dated = w.items?.filter((it) => it.date).length ?? 0;
     return dated > 0
-      ? `Its ${n} ${n === 1 ? "entry goes" : "entries go"} with it, and ${dated === 1 ? "the dated one disappears" : `the ${dated} dated ones disappear`} from your calendar.`
-      : `Its ${n} ${n === 1 ? "entry goes" : "entries go"} with it.`;
+      ? `${sayCount(n, "Its {n} entry goes with it.", "Its {n} entries go with it.")} ${sayCount(dated, "The dated one disappears from your calendar.", "The {n} dated ones disappear from your calendar.")}`
+      : sayCount(n, "Its {n} entry goes with it.", "Its {n} entries go with it.");
   }
   if (w.kind === "timeline" && w.project) {
-    return `This timeline is linked to ${w.project}. Only the card goes. The project's milestones stay exactly as they are.`;
+    return say(
+      "This timeline is linked to {project}. Only the card goes. The project's milestones stay exactly as they are.",
+      { project: shownProject(w.project) },
+    );
   }
   if (w.kind === "tasklist") return taskListDeleteCost(w.project);
   return null;
@@ -296,12 +307,12 @@ const BoardSurface = forwardRef<
 function cardLabel(w: Widget): string {
   const kind =
     w.kind === "note"
-      ? "Note"
+      ? say("Note")
       : w.kind === "timeline"
-        ? "Timeline"
+        ? say("Timeline")
         : w.kind === "tasklist"
-          ? "Task list"
-          : "Folder";
+          ? say("Task list")
+          : say("Folder");
   return w.title?.trim() || kind;
 }
 
@@ -346,7 +357,11 @@ function WidgetTile({
               ? "pinboard-tasklist"
               : "pinboard-folder"
       }
-      aria-label={dimmed ? `${cardLabel(widget)}, already drawn this round` : cardLabel(widget)}
+      aria-label={
+        dimmed
+          ? say("{widget}, already drawn this round", { widget: cardLabel(widget) })
+          : cardLabel(widget)
+      }
       data-kind={widget.kind}
       data-tint={widget.color}
       className={`pm-paper pm-pin-card absolute flex flex-col overflow-hidden rounded-[var(--radius-sm)] border shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none ${
@@ -367,7 +382,7 @@ function WidgetTile({
       {/* Resize handle (bottom-right) — every widget kind is resizable (folders floor at 3×3). */}
       <div
         onPointerDown={(e) => onStartDrag(e, widget, "resize")}
-        title="Resize"
+        title={say("Resize")}
         aria-hidden="true"
         className="absolute bottom-0 right-0 h-3.5 w-3.5 cursor-nwse-resize touch-none"
         style={{
@@ -645,14 +660,19 @@ export function PinboardView() {
   const addRows = [
     {
       id: "timeline",
-      label: "New timeline",
+      label: say("New timeline"),
       onSelect: handleAddTimeline,
       help: "pinboard-add-timeline",
     },
-    { id: "folder", label: "New folder", onSelect: handleAddFolder, help: "pinboard-add-folder" },
+    {
+      id: "folder",
+      label: say("New folder"),
+      onSelect: handleAddFolder,
+      help: "pinboard-add-folder",
+    },
     {
       id: "tasklist",
-      label: "New task list",
+      label: say("New task list"),
       onSelect: handleAddTaskList,
       help: "pinboard-add-tasklist",
     },
@@ -662,8 +682,8 @@ export function PinboardView() {
     load === "ready"
       ? null
       : load === "loading"
-        ? "Your board is still opening."
-        : "Your board couldn't be opened.";
+        ? say("Your board is still opening.")
+        : say("Your board couldn't be opened.");
 
   // What the board just did that has no card of its own to show it — today, the result of turning a
   // note into a task list. Shown in the header (a live region, so it is read out too) and cleared after
@@ -710,8 +730,10 @@ export function PinboardView() {
       }
       setConverting(null);
       const added =
-        created === 0 ? "No new tasks" : `${created} task${created === 1 ? "" : "s"} added`;
-      announce(skipped > 0 ? `${added}, ${skipped} already there` : added);
+        created === 0
+          ? say("No new tasks")
+          : sayCount(created, "{n} task added", "{n} tasks added");
+      announce(skipped > 0 ? say("{added}, {skipped} already there", { added, skipped }) : added);
     },
     [addTaskList, announce],
   );
@@ -860,17 +882,22 @@ export function PinboardView() {
       x: Math.max(0, Math.floor((e.clientX - box.left) / CELL)),
       y: Math.max(0, Math.floor((e.clientY - box.top) / CELL)),
     };
-    openContextMenu(e, "Pinboard", [
-      { label: "New note here", onSelect: () => showNew(addNote(at)) },
-      { label: "New timeline here", onSelect: () => showNew(addTimeline(at)) },
+    openContextMenu(e, say("Pinboard"), [
+      { label: say("New note here"), onSelect: () => showNew(addNote(at)) },
+      { label: say("New timeline here"), onSelect: () => showNew(addTimeline(at)) },
       {
-        label: "New task list here",
+        label: say("New task list here"),
         onSelect: () => showNew(addTaskList(undefined, undefined, false, at)),
       },
-      { label: "New folder here", onSelect: () => showNew(addFolder(at)) },
+      { label: say("New folder here"), onSelect: () => showNew(addFolder(at)) },
       { kind: "separator" },
-      { label: "Undo", hint: `${MOD}Z`, disabled: !canUndo, onSelect: undo },
-      { label: "Redo", hint: IS_MAC ? "⌘⇧Z" : "Ctrl+Y", disabled: !canRedo, onSelect: redo },
+      { label: say("Undo"), hint: `${MOD}Z`, disabled: !canUndo, onSelect: undo },
+      {
+        label: say("Redo"),
+        hint: IS_MAC ? "⌘⇧Z" : say("Ctrl+Y"),
+        disabled: !canRedo,
+        onSelect: redo,
+      },
     ]);
   };
 
@@ -885,7 +912,7 @@ export function PinboardView() {
       ? [
           {
             kind: "swatches",
-            label: "Colour",
+            label: say("Colour"),
             options: NOTE_COLORS.map((c) => ({
               name: TINT_NAME[c] ?? c.replace("st-", ""),
               color: c,
@@ -914,7 +941,7 @@ export function PinboardView() {
     dropWidget(w.id, next, null, options);
     announce(
       after === board.widgets
-        ? `${cardLabel(w)} can\u2019t go there: another folder is in the way.`
+        ? say("{w} can’t go there: another folder is in the way.", { w: cardLabel(w) })
         : stepSentence(cardLabel(w), kind, after.find((x) => x.id === w.id)?.rect ?? next),
     );
   };
@@ -944,11 +971,11 @@ export function PinboardView() {
     );
     const names = folderNames(folders);
     const rows: MenuItem[] = folders.map((folder, i) => ({
-      label: `Move into ${names[i]}`,
+      label: say("Move into {i}", { i: names[i] }),
       onSelect: () => {
         fileWidget(w.id, folder.id);
         focusNext(folder.id);
-        announce(`${cardLabel(w)} moved into ${names[i]}.`);
+        announce(say("{w} moved into {i}.", { w: cardLabel(w), i: names[i] }));
       },
     }));
     return rows.length > 0 ? [{ kind: "separator" }, ...rows] : [];
@@ -962,18 +989,18 @@ export function PinboardView() {
       : [];
     if (w.kind === "folder")
       return [
-        { label: "Open", onSelect: () => openFolder(w) },
-        { label: "Rename", onSelect: rename },
+        { label: say("Open"), onSelect: () => openFolder(w) },
+        { label: say("Rename"), onSelect: rename },
         { kind: "separator" },
         ...steps,
         { kind: "separator" },
         // A folder's ✕ does the same: its cards go back onto the board, and nothing is lost.
-        { label: "Ungroup", onSelect: () => removeWidget(w.id) },
+        { label: say("Ungroup"), onSelect: () => removeWidget(w.id) },
       ];
     return [
-      { label: "Rename", onSelect: rename },
+      { label: say("Rename"), onSelect: rename },
       {
-        label: "Duplicate",
+        label: say("Duplicate"),
         onSelect: () => {
           const copy = duplicateWidget(w.id);
           if (copy) setPendingScrollId(copy);
@@ -984,7 +1011,7 @@ export function PinboardView() {
       ...steps,
       ...fileItems(w),
       { kind: "separator" },
-      { label: "Delete", danger: true, onSelect: () => requestDelete(w.id) },
+      { label: say("Delete"), danger: true, onSelect: () => requestDelete(w.id) },
     ];
   };
 
@@ -1014,20 +1041,20 @@ export function PinboardView() {
         )
       : [];
     openContextMenu(e, name, [
-      { label: "Rename", onSelect: () => renameIn(card) },
+      { label: say("Rename"), onSelect: () => renameIn(card) },
       ...colourItems(child),
       { kind: "separator" },
       ...steps,
       { kind: "separator" },
       {
-        label: "Move out to the board",
+        label: say("Move out to the board"),
         onSelect: () => {
           popOutChild(folderId, child.id);
-          announce(`${name} moved out to the board.`);
+          announce(say("{name} moved out to the board.", { name }));
         },
       },
       { kind: "separator" },
-      { label: "Delete", danger: true, onSelect: () => requestDelete(child.id) },
+      { label: say("Delete"), danger: true, onSelect: () => requestDelete(child.id) },
     ]);
   };
 
@@ -1047,7 +1074,8 @@ export function PinboardView() {
 
   // The header's sentence about the board. One line that truncates in a narrow window, so the whole
   // of it is also its tooltip.
-  const subtitle = `A space to think.${load === "ready" ? " Saved on this device." : ""}`;
+  const subtitle =
+    load === "ready" ? say("A space to think. Saved on this device.") : say("A space to think.");
 
   // A save problem takes the sentence's place (blocked and too-big are alerts; a failed write is not).
   const warning = tooBig || blocked || saveFailed;
@@ -1063,7 +1091,7 @@ export function PinboardView() {
           warning that needs room takes it (a floor of its own, 18rem) and the meter or the tools drop
           to the next line rather than squeeze it. */}
       <header className="pm-pin-bar flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-6 py-1">
-        <h1 className="sr-only">Pinboard</h1>
+        <h1 className="sr-only">{say("Pinboard")}</h1>
         {/* The save warning is NOT gated on `showMeta`: the prose is chrome and folds away at min
             Depth, but "your work isn't being saved" is a loss warning, and those show at every
             Depth, in full (never cut short). It also replaces the prose rather than sitting beside
@@ -1073,19 +1101,21 @@ export function PinboardView() {
           <div className="min-w-[min(100%,18rem)] flex-1">
             {tooBig ? (
               <p role="alert" className="text-xs text-st-due">
-                This board is too big to save. Your latest changes are still here, but they
-                aren&rsquo;t being kept. Delete or shorten something to make room.
+                {say(
+                  "This board is too big to save. Your latest changes are still here, but they aren’t being kept. Delete or shorten something to make room.",
+                )}
               </p>
             ) : blocked ? (
               <p role="alert" className="text-xs text-st-due">
-                This board was changed somewhere else into something this version of the Pinboard
-                can&rsquo;t read, so what you change here isn&rsquo;t being saved. It will save
-                again once the board can be read.
+                {say(
+                  "This board was changed somewhere else into something this version of the Pinboard can’t read, so what you change here isn’t being saved. It will save again once the board can be read.",
+                )}
               </p>
             ) : (
               <p className="text-xs text-st-due">
-                Couldn&rsquo;t save your board to this device. Recent changes may be lost. Your next
-                change will try again.
+                {say(
+                  "Couldn’t save your board to this device. Recent changes may be lost. Your next change will try again.",
+                )}
               </p>
             )}
           </div>
@@ -1095,15 +1125,30 @@ export function PinboardView() {
               <p className="truncate text-xs text-ink3" title={subtitle}>
                 {subtitle}
               </p>
-              <Explain title="How does the Pinboard work?">
-                <p>Drag a card to move it. Pull its bottom-right corner to resize it.</p>
+              <Explain title={say("How does the Pinboard work?")}>
+                <p>{say("Drag a card to move it. Pull its bottom-right corner to resize it.")}</p>
                 <p>
-                  Or press Tab to reach a card: {IS_MAC ? "Option" : "Alt"} with an arrow moves it,
-                  Shift with an arrow resizes it.
+                  {IS_MAC
+                    ? say(
+                        "Or press Tab to reach a card: Option with an arrow moves it, Shift with an arrow resizes it.",
+                      )
+                    : say(
+                        "Or press Tab to reach a card: Alt with an arrow moves it, Shift with an arrow resizes it.",
+                      )}
                 </p>
-                <p>Drop a card onto a folder, with your pointer over it, to put it away.</p>
-                <p>{MOD}Z undoes what you last did here, until you leave this visit.</p>
-                <p>The board is saved on this device and encrypted with the rest of your data.</p>
+                <p>
+                  {say("Drop a card onto a folder, with your pointer over it, to put it away.")}
+                </p>
+                <p>
+                  {say("{mod}Z undoes what you last did here, until you leave this visit.", {
+                    mod: MOD,
+                  })}
+                </p>
+                <p>
+                  {say(
+                    "The board is saved on this device and encrypted with the rest of your data.",
+                  )}
+                </p>
               </Explain>
             </div>
           )
@@ -1120,12 +1165,14 @@ export function PinboardView() {
           </span>
           {showPower && board.widgets.length > 0 && (
             <span className="mr-1 font-num text-xs text-ink3">
-              {board.widgets.length} item{board.widgets.length === 1 ? "" : "s"}
+              {sayCount(board.widgets.length, "{n} item", "{n} items")}
             </span>
           )}
           <TimelineFilterToggle
-            label="Standard colours"
-            title="On, the cards have the Pinboard's own colours, the same in every look. Off, they take the colours of the look you have PM in."
+            label={say("Standard colours")}
+            title={say(
+              "On, the cards have the Pinboard's own colours, the same in every look. Off, they take the colours of the look you have PM in.",
+            )}
             checked={standardColours}
             onChange={(v) => {
               writeStandardColours(v);
@@ -1133,8 +1180,10 @@ export function PinboardView() {
             }}
           />
           <TimelineFilterToggle
-            label="Ask before deleting"
-            title="Ask before a note or timeline is deleted from the Pinboard, so an important one can't go with a stray click. It doesn't apply to a folder's ✕, which only ungroups it. Ctrl+Z (⌘Z on a Mac) undoes a deletion either way."
+            label={say("Ask before deleting")}
+            title={say(
+              "Ask before a note or timeline is deleted from the Pinboard, so an important one can't go with a stray click. It doesn't apply to a folder's ✕, which only ungroups it. Ctrl+Z (⌘Z on a Mac) undoes a deletion either way.",
+            )}
             checked={askBeforeDelete}
             onChange={(v) => {
               writeConfirmDelete(v);
@@ -1144,13 +1193,13 @@ export function PinboardView() {
           {/* The same button as the Calendar's: a note at once, the board's other cards behind the ▾
               (Atlas, 30-12-2026). All of them at every density. */}
           <SplitButton
-            label="Add"
-            menuLabel="More to add"
+            label={say("Add")}
+            menuLabel={say("More to add")}
             help="pinboard-add-note"
             mainRef={addRef}
             main={{
-              label: "+ Note",
-              tip: cantAdd ?? "New note",
+              label: say("+ Note"),
+              tip: cantAdd ?? say("New note"),
               unavailable: cantAdd !== null,
               onClick: () => {
                 if (cantAdd === null) handleAddNote();
@@ -1171,7 +1220,7 @@ export function PinboardView() {
           bounds={boardBounds}
           dragging={!!draggingId}
           dataHelp="pinboard-board"
-          label="Cards"
+          label={say("Cards")}
         >
           {/* A failed load leaves the SAME empty board on screen as a fresh install, so it must say
               which one this is. "Add a note to start planning" would be two lies at once: that the
@@ -1181,27 +1230,31 @@ export function PinboardView() {
               <div className="max-w-sm px-6 text-center">
                 <p className="text-sm text-st-due">
                   {unreadable === "version"
-                    ? "This board was saved by a different version of the Pinboard."
-                    : "What PM holds here isn\u2019t a board this version can read."}
+                    ? say("This board was saved by a different version of the Pinboard.")
+                    : say("What PM holds here isn’t a board this version can read.")}
                 </p>
                 <p className="mt-1 text-xs text-ink4">
-                  It hasn&rsquo;t been changed, and nothing you do here will save over it.{" "}
                   {unreadable === "version"
-                    ? "Update the Pinboard to see it."
-                    : "It will be left exactly as it is."}
+                    ? say(
+                        "It hasn’t been changed, and nothing you do here will save over it. Update the Pinboard to see it.",
+                      )
+                    : say(
+                        "It hasn’t been changed, and nothing you do here will save over it. It will be left exactly as it is.",
+                      )}
                 </p>
               </div>
             </div>
           ) : load === "failed" ? (
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="max-w-sm px-6 text-center">
-                <p className="text-sm text-st-due">Couldn&rsquo;t open your pinboard.</p>
+                <p className="text-sm text-st-due">{say("Couldn’t open your pinboard.")}</p>
                 <p className="mt-1 text-xs text-ink4">
-                  Your board is still saved. PM just couldn&rsquo;t read it, so it won&rsquo;t
-                  change anything until it can.
+                  {say(
+                    "Your board is still saved. PM just couldn’t read it, so it won’t change anything until it can.",
+                  )}
                 </p>
                 <Button variant="secondary" size="sm" onClick={retryLoad} className="mt-3">
-                  Retry
+                  {say("Retry")}
                 </Button>
               </div>
             </div>
@@ -1209,7 +1262,7 @@ export function PinboardView() {
             board.widgets.length === 0 && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <p className="text-sm text-ink4">
-                  Add a note to start planning. It stays here between visits.
+                  {say("Add a note to start planning. It stays here between visits.")}
                 </p>
               </div>
             )
@@ -1302,7 +1355,7 @@ export function PinboardView() {
                 // The one dialog that names itself with `label` rather than `labelledBy`: its title
                 // is an editable <input>, not a heading, so there is no element whose text stays
                 // the name. Falls back to the placeholder the input shows when it is empty.
-                label={expandedFolder.title?.trim() || "Folder"}
+                label={expandedFolder.title?.trim() || say("Folder")}
                 // A share of the board, replacing Modal's own width/height/overflow defaults rather
                 // than competing with them. `overlaySize` (above) is 80% of the window-sized board,
                 // clamped to the scrim so it always fits.
@@ -1379,9 +1432,13 @@ export function PinboardView() {
         </BoardSurface>
         {/* Hidden outright: it is read as the board's description either way, and takes no room. */}
         <p id={CARD_KEYS_ID} hidden>
-          Arrow keys go from card to card. Enter opens a card, and Shift+F10 or the Menu key opens
-          its menu. {IS_MAC ? "Option" : "Alt"} with an arrow moves a card, and Shift with an arrow
-          resizes it.
+          {IS_MAC
+            ? say(
+                "Arrow keys go from card to card. Enter opens a card, and Shift+F10 or the Menu key opens its menu. Option with an arrow moves a card, and Shift with an arrow resizes it.",
+              )
+            : say(
+                "Arrow keys go from card to card. Enter opens a card, and Shift+F10 or the Menu key opens its menu. Alt with an arrow moves a card, and Shift with an arrow resizes it.",
+              )}
         </p>
       </div>
 
@@ -1391,13 +1448,13 @@ export function PinboardView() {
         open={!!pendingDelete}
         title={
           pendingDelete?.kind === "timeline"
-            ? "Delete this timeline?"
+            ? say("Delete this timeline?")
             : pendingDelete?.kind === "tasklist"
-              ? "Delete this task list?"
-              : "Delete this note?"
+              ? say("Delete this task list?")
+              : say("Delete this note?")
         }
         danger
-        confirmLabel="Delete"
+        confirmLabel={say("Delete")}
         onConfirm={confirmDelete}
         onClose={() => setPendingDelete(null)}
       >
@@ -1406,11 +1463,13 @@ export function PinboardView() {
             <p>
               {pendingDelete.title?.trim() ? (
                 <>
-                  “<span className="text-ink2">{pendingDelete.title.trim()}</span>” will be removed
-                  from the board.
+                  {sayWith("“<span>{title}</span>” will be removed from the board.", {
+                    span: (c) => <span className="text-ink2">{c}</span>,
+                    title: pendingDelete.title.trim(),
+                  })}
                 </>
               ) : (
-                <>This card will be removed from the board.</>
+                <>{say("This card will be removed from the board.")}</>
               )}{" "}
               {deleteCost(pendingDelete, docStatus.get(`note:${pendingDelete.id}`))}
             </p>
@@ -1421,7 +1480,7 @@ export function PinboardView() {
                 onChange={(e) => setDontAskAgain(e.target.checked)}
                 className="h-3.5 w-3.5 accent-[var(--accent)]"
               />
-              Don&apos;t ask again (you can turn this back on in the header)
+              {say("Don't ask again (you can turn this back on in the header)")}
             </label>
           </>
         )}
@@ -1476,10 +1535,10 @@ function MakeTaskListDialog({
   const done = items.filter((i) => i.checked).length;
   const ticked =
     done === 0
-      ? `${n === 1 ? "It becomes a task" : "Each item becomes a task"}. `
+      ? `${sayCount(n, "It becomes a task.", "Each item becomes a task.")} `
       : done === n
-        ? `${n === 1 ? "It's ticked, so it arrives" : "They're all ticked, so each arrives"} as a done task. `
-        : `Each item becomes a task, and the ${done === 1 ? "ticked one arrives" : `${done} ticked ones arrive`} done. `;
+        ? `${sayCount(n, "It's ticked, so it arrives as a done task.", "They're all ticked, so each arrives as a done task.")} `
+        : `${sayCount(done, "Each item becomes a task, and the ticked one arrives done.", "Each item becomes a task, and the {n} ticked ones arrive done.")} `;
 
   const convert = async () => {
     setBusy(true);
@@ -1501,26 +1560,37 @@ function MakeTaskListDialog({
     <Dialog
       open
       onClose={busy ? () => {} : onClose}
-      title={`Make a task list from ${n} checklist item${n === 1 ? "" : "s"}`}
+      title={sayCount(
+        n,
+        "Make a task list from {n} checklist item",
+        "Make a task list from {n} checklist items",
+      )}
       widthClassName="max-w-md"
       footer={
         <>
           <Button variant="tertiary" onClick={onClose} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => void convert()} disabled={busy}>
-            {busy ? "Converting…" : "Convert"}
+            {busy ? say("Converting…") : say("Convert")}
           </Button>
         </>
       }
     >
       <p className="mt-2 text-sm text-ink3">
-        {ticked}A task list card of {project ? `${project}'s tasks` : "all your tasks"} goes beside
-        the note (or the one already on the board is shown), and the note stays as it is.
+        {project
+          ? say(
+              "{ticked}A task list card of {project}'s tasks goes beside the note (or the one already on the board is shown), and the note stays as it is.",
+              { ticked, project },
+            )
+          : say(
+              "{ticked}A task list card of all your tasks goes beside the note (or the one already on the board is shown), and the note stays as it is.",
+              { ticked },
+            )}
       </p>
       <div className="mt-4 flex items-center gap-2">
         <label htmlFor={selectId} className="text-sm text-ink3">
-          Project
+          {say("Project")}
         </label>
         <Select
           id={selectId}
@@ -1529,10 +1599,10 @@ function MakeTaskListDialog({
           disabled={busy}
           className="min-w-0 flex-1"
         >
-          <option value="">No project</option>
+          <option value="">{say("No project")}</option>
           {projects.map((p) => (
             <option key={p} value={p}>
-              {p}
+              {shownProject(p)}
             </option>
           ))}
         </Select>
@@ -1562,42 +1632,42 @@ interface FormatAction {
 const FORMAT_ACTIONS: FormatAction[] = [
   {
     key: "bold",
-    label: "Bold",
+    label: say("Bold"),
     hint: `${MOD}B`,
     icon: <span className="text-[0.6875rem] font-bold leading-none">B</span>,
     apply: (v, s, e) => toggleWrap(v, s, e, "**"),
   },
   {
     key: "italic",
-    label: "Italic",
+    label: say("Italic"),
     hint: `${MOD}I`,
     icon: <span className="font-serif text-[0.6875rem] italic leading-none">I</span>,
     apply: (v, s, e) => toggleWrap(v, s, e, "*"),
   },
   {
     key: "heading",
-    label: "Heading",
+    label: say("Heading"),
     hint: `${MOD}${SHIFT}H`,
     icon: <span className="text-[0.6875rem] font-bold leading-none">H</span>,
     apply: (v, s, e) => applyLineMarker(v, s, e, "heading"),
   },
   {
     key: "bullet",
-    label: "Bullet list",
+    label: say("Bullet list"),
     hint: `${MOD}${SHIFT}8`,
     icon: <BulletIcon />,
     apply: (v, s, e) => applyLineMarker(v, s, e, "bullet"),
   },
   {
     key: "number",
-    label: "Numbered list",
+    label: say("Numbered list"),
     hint: `${MOD}${SHIFT}7`,
     icon: <NumberIcon />,
     apply: (v, s, e) => applyLineMarker(v, s, e, "number"),
   },
   {
     key: "checkbox",
-    label: "Checklist",
+    label: say("Checklist"),
     hint: `${MOD}${SHIFT}9`,
     icon: <CheckboxIcon />,
     apply: (v, s, e) => applyLineMarker(v, s, e, "checkbox"),
@@ -1668,7 +1738,7 @@ function WidgetHeader({
   onRename,
   onDelete,
   onStartDrag,
-  deleteLabel = "Delete",
+  deleteLabel = say("Delete"),
   actions,
 }: {
   widget: Widget;
@@ -1696,7 +1766,7 @@ function WidgetHeader({
         onChange={(e) => onRename(e.target.value)}
         onPointerDown={(e) => e.stopPropagation()}
         placeholder={placeholder}
-        aria-label={`${placeholder} title`}
+        aria-label={say("{placeholder} title", { placeholder })}
         className="pm-pin-title min-w-0 shrink grow basis-12 truncate border-0 bg-transparent px-0 text-xs font-medium text-ink3 placeholder:text-ink4 focus:text-ink2 focus:outline-none focus:ring-0"
       />
       {/* A drag grip so a long title still leaves somewhere to grab the header — only where the
@@ -1921,9 +1991,9 @@ const NoteBody = memo(function NoteBody({
       onClick={ingest}
       disabled={ingesting || !text.trim()}
       className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] font-medium text-accent-text hover:bg-surface disabled:opacity-40"
-      title="Save this note to your vault as a document (it goes through Review)"
+      title={say("Save this note to your vault as a document (it goes through Review)")}
     >
-      {ingesting ? "Saving…" : "Ingest"}
+      {ingesting ? say("Saving…") : say("Ingest")}
     </button>
   ) : (
     <>
@@ -1935,12 +2005,16 @@ const NoteBody = memo(function NoteBody({
         title={
           status
             ? status.reviewed
-              ? `Filed under ${status.project}`
-              : "Waiting to be reviewed"
-            : "Saved to your vault as a document"
+              ? say("Filed under {project}", { project: shownProject(status.project) })
+              : say("Waiting to be reviewed")
+            : say("Saved to your vault as a document")
         }
       >
-        {status ? (status.reviewed ? `Filed · ${status.project}` : "In review") : "Ingested"}
+        {status
+          ? status.reviewed
+            ? say("Filed · {project}", { project: shownProject(status.project) })
+            : say("In review")
+          : say("Ingested")}
       </span>
       {edited && (
         <button
@@ -1949,9 +2023,9 @@ const NoteBody = memo(function NoteBody({
           onClick={ingest}
           disabled={ingesting}
           className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] font-medium text-accent-text hover:bg-surface disabled:opacity-40"
-          title="Update the saved document with your latest edits"
+          title={say("Update the saved document with your latest edits")}
         >
-          {ingesting ? "…" : "Re-ingest"}
+          {ingesting ? "…" : say("Re-ingest")}
         </button>
       )}
     </>
@@ -1961,7 +2035,7 @@ const NoteBody = memo(function NoteBody({
     <div ref={rootRef} className="flex min-h-0 flex-1 flex-col" data-help="pinboard-note-ingest">
       <WidgetHeader
         widget={widget}
-        placeholder="Note"
+        placeholder={say("Note")}
         onRename={(t) => onChange(widget.id, { title: t })}
         onDelete={() => onDelete(widget.id)}
         onStartDrag={onStartDrag ? (e) => onStartDrag(e, widget, "move") : undefined}
@@ -1975,9 +2049,9 @@ const NoteBody = memo(function NoteBody({
                 onClick={() => onMakeTaskList(widget.id)}
                 data-help="pinboard-note-tasks"
                 className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] font-medium text-accent-text hover:bg-surface"
-                title="Make this note's checklist into tasks, with a task list beside it"
+                title={say("Make this note's checklist into tasks, with a task list beside it")}
               >
-                To tasks
+                {say("To tasks")}
               </button>
             )}
             {ingestControl}
@@ -1993,7 +2067,7 @@ const NoteBody = memo(function NoteBody({
           onChange={editRich}
           onFocus={() => setEditing(true)}
           onInTable={setInTable}
-          placeholder="Jot something down…"
+          placeholder={say("Jot something down…")}
         />
       ) : (
         <NoteEditor
@@ -2003,7 +2077,7 @@ const NoteBody = memo(function NoteBody({
           onChange={editText}
           onFocus={() => setEditing(true)}
           keyEdit={noteKeyEdit}
-          placeholder="Jot something down…"
+          placeholder={say("Jot something down…")}
         />
       )}
       {/* Footer: only render when it has something to show — the format toolbar + colour swatches
@@ -2048,7 +2122,7 @@ const NoteBody = memo(function NoteBody({
                         // buttons) so edit mode and the selection survive.
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onChange(widget.id, { color: c })}
-                        aria-label={`Colour: ${name}`}
+                        aria-label={say("Colour: {name}", { name })}
                         className={`h-3 w-3 rounded-full border ${
                           widget.color === c ? "ring-1 ring-ink3" : ""
                         }`}
@@ -2121,7 +2195,7 @@ const TimelineBody = memo(function TimelineBody(props: TimelineBodyProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       <WidgetHeader
         widget={widget}
-        placeholder="Timeline"
+        placeholder={say("Timeline")}
         onRename={(t) => onChange(widget.id, { title: t })}
         onDelete={() => onDelete(widget.id)}
         onStartDrag={onStartDrag ? (e) => onStartDrag(e, widget, "move") : undefined}
@@ -2210,7 +2284,7 @@ const TaskListBody = memo(function TaskListBody({
     <div className="flex min-h-0 flex-1 flex-col">
       <WidgetHeader
         widget={widget}
-        placeholder="Tasks"
+        placeholder={say("Tasks")}
         onRename={(t) => onChange(widget.id, { title: t })}
         onDelete={() => onDelete(widget.id)}
         onStartDrag={onStartDrag ? (e) => onStartDrag(e, widget, "move") : undefined}
@@ -2220,8 +2294,8 @@ const TaskListBody = memo(function TaskListBody({
               id={selectId}
               compact
               value={project === null ? DELETED_PROJECT : (project ?? "")}
-              aria-label="Which tasks this list shows"
-              title="Which tasks this list shows"
+              aria-label={say("Which tasks this list shows")}
+              title={say("Which tasks this list shows")}
               onPointerDown={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const v = e.target.value;
@@ -2229,15 +2303,15 @@ const TaskListBody = memo(function TaskListBody({
               }}
               className="min-w-0 max-w-[9rem] shrink text-[0.625rem]"
             >
-              <option value="">All tasks</option>
+              <option value="">{say("All tasks")}</option>
               {project === null && (
                 <option value={DELETED_PROJECT} disabled>
-                  Deleted project
+                  {say("Deleted project")}
                 </option>
               )}
               {options.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {shownProject(p)}
                 </option>
               ))}
             </Select>
@@ -2251,17 +2325,17 @@ const TaskListBody = memo(function TaskListBody({
       <div className="min-h-0 flex-1 overflow-auto px-2 py-1" data-native-undo="">
         {project === null ? (
           <div className="flex flex-col items-start gap-2 py-2">
-            <p className="text-xs text-ink3">This list&rsquo;s project was deleted.</p>
+            <p className="text-xs text-ink3">{say("This list’s project was deleted.")}</p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
                 size="xs"
                 onClick={() => onChange(widget.id, { project: undefined })}
               >
-                Show all tasks
+                {say("Show all tasks")}
               </Button>
               <Button variant="tertiary" size="xs" onClick={() => onDelete(widget.id)}>
-                Remove list
+                {say("Remove list")}
               </Button>
             </div>
           </div>
@@ -2309,8 +2383,8 @@ function TimelineViewToggle({
   );
   return (
     <div className="flex items-center gap-0.5" data-help="pinboard-timeline-view">
-      {opt("list", "List view", <ListViewIcon />)}
-      {opt("row", "Timeline view", <RowViewIcon />)}
+      {opt("list", say("List view"), <ListViewIcon />)}
+      {opt("row", say("Timeline view"), <RowViewIcon />)}
     </div>
   );
 }
@@ -2392,8 +2466,8 @@ function FolderTile({
     <div className="flex min-h-0 flex-1 flex-col">
       <WidgetHeader
         widget={widget}
-        placeholder={game ? GAME_INFO[game].label : "Folder"}
-        deleteLabel="Ungroup (spill notes back onto the board)"
+        placeholder={game ? GAME_INFO[game].label : say("Folder")}
+        deleteLabel={say("Ungroup (spill notes back onto the board)")}
         onRename={(t) => onChange(widget.id, { title: t })}
         onDelete={() => onUngroup(widget.id)}
         onStartDrag={(e) => onStartDrag(e, widget, "move")}
@@ -2402,19 +2476,23 @@ function FolderTile({
         type="button"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={onOpen}
-        title={game ? `Play ${GAME_INFO[game].label}` : "Open folder"}
+        title={game ? say("Play {label}", { label: GAME_INFO[game].label }) : say("Open folder")}
         // Named for what it DOES. Without this the accessible name computes from the content below
         // and announces "3 items, button", which says nothing about a tile that now plays a game.
         aria-label={
           game
-            ? `Play ${GAME_INFO[game].label}: ${left} of ${total} cards still in`
-            : `Open folder: ${n} item${n === 1 ? "" : "s"}`
+            ? say("Play {label}: {left} of {total} cards still in", {
+                label: GAME_INFO[game].label,
+                left,
+                total,
+              })
+            : sayCount(n, "Open folder: {n} item", "Open folder: {n} items")
         }
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-0.5 text-ink3 hover:bg-surface"
       >
         {game ? <GameGlyph game={game} /> : <FolderGlyph />}
         <span aria-hidden="true" className="font-num text-xs">
-          {game ? `${left} left` : `${n} item${n === 1 ? "" : "s"}`}
+          {game ? say("{left} left", { left }) : sayCount(n, "{n} item", "{n} items")}
         </span>
       </button>
     </div>
@@ -2468,36 +2546,36 @@ function FolderPanelHeader({
       <input
         value={folder.title ?? ""}
         onChange={(e) => onChange(folder.id, { title: e.target.value })}
-        placeholder={hasGame && folder.game ? GAME_INFO[folder.game].label : "Folder"}
-        aria-label="Folder title"
+        placeholder={hasGame && folder.game ? GAME_INFO[folder.game].label : say("Folder")}
+        aria-label={say("Folder title")}
         className="min-w-0 flex-1 truncate border-0 bg-transparent px-0 text-sm font-medium text-ink2 placeholder:text-ink4 focus:outline-none focus:ring-0"
       />
       <GameMenu folder={folder} onChange={(patch) => onChange(folder.id, patch)} />
       {hasGame && (
         <SegmentedControl
-          ariaLabel="What this folder is showing"
+          ariaLabel={say("What this folder is showing")}
           value={face}
           onChange={onFace}
           options={[
-            { value: "cards", label: "Cards", title: "The notes in this folder" },
-            { value: "play", label: "Play", title: "Play this folder's game" },
+            { value: "cards", label: say("Cards"), title: say("The notes in this folder") },
+            { value: "play", label: say("Play"), title: say("Play this folder's game") },
           ]}
         />
       )}
       <SegmentedControl
-        ariaLabel="How this folder opens"
+        ariaLabel={say("How this folder opens")}
         value={folder.expandMode ?? "inline"}
         onChange={(m) => onChange(folder.id, { expandMode: m })}
         options={[
-          { value: "inline", label: "In place" },
-          { value: "overlay", label: "Overlay" },
+          { value: "inline", label: say("In place") },
+          { value: "overlay", label: say("Overlay") },
         ]}
       />
       <button
         type="button"
         onClick={onClose}
-        title="Close folder"
-        aria-label="Close folder"
+        title={say("Close folder")}
+        aria-label={say("Close folder")}
         className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-sm text-ink4 hover:bg-surface hover:text-ink2"
       >
         ✕
@@ -2686,12 +2764,12 @@ function FolderBoard({
           bounds={bounds}
           dragging={!!draggingId}
           dataHelp="pinboard-folder-board"
-          label="Cards in this folder"
+          label={say("Cards in this folder")}
         >
           {children.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <p className="text-sm text-ink4">
-                This folder is empty. Drag a note or timeline onto it to file it here.
+                {say("This folder is empty. Drag a note or timeline onto it to file it here.")}
               </p>
             </div>
           )}
@@ -2884,7 +2962,7 @@ function FolderPanel({
       />
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {children.length === 0 ? (
-          <p className="text-xs text-ink4">This folder is empty.</p>
+          <p className="text-xs text-ink4">{say("This folder is empty.")}</p>
         ) : (
           /* Always two columns. `lg:grid-cols-3` was a VIEWPORT query on a panel that is a fixed
              576px wide: on any window past 1024px it squeezed three ~175px cards in, which is what
@@ -2900,7 +2978,9 @@ function FolderPanel({
                 // that you can still see what you've been given. It is said in the card's name too:
                 // dimming alone reaches nobody who can't see it.
                 aria-label={
-                  isSpent(folder, c.id) ? `${cardLabel(c)}, already drawn this round` : cardLabel(c)
+                  isSpent(folder, c.id)
+                    ? say("{c}, already drawn this round", { c: cardLabel(c) })
+                    : cardLabel(c)
                 }
                 data-kind={c.kind}
                 data-tint={c.color}
@@ -3022,15 +3102,18 @@ function BoundTimeline({
   return (
     <div className="flex h-full flex-col px-2 py-1">
       <div className="mb-1 flex items-center justify-between gap-1">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink2" title={project}>
-          {project}
+        <span
+          className="min-w-0 flex-1 truncate text-sm font-medium text-ink2"
+          title={shownProject(project)}
+        >
+          {shownProject(project)}
         </span>
         {/* Only offered when there is something to hide — on a card this size an always-present
             checkbox that does nothing is worse than no checkbox. */}
         {hasPast && (
           <TimelineFilterToggle
-            label="Past"
-            title="Show entries whose date has already passed"
+            label={say("Past")}
+            title={say("Show entries whose date has already passed")}
             checked={showPast}
             onChange={(v) => {
               setShowPast(v);
@@ -3040,8 +3123,8 @@ function BoundTimeline({
         )}
         {hasCompleted && (
           <TimelineFilterToggle
-            label="Done"
-            title="Show milestones already marked Done"
+            label={say("Done")}
+            title={say("Show milestones already marked Done")}
             checked={showCompleted}
             onChange={(v) => {
               setShowCompleted(v);
@@ -3051,21 +3134,21 @@ function BoundTimeline({
         )}
         <button
           onClick={onUnlink}
-          title="Unlink this project (its milestones stay in the project)"
+          title={say("Unlink this project (its milestones stay in the project)")}
           data-help="pinboard-timeline-unlink"
           className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] text-ink3 hover:text-ink2"
         >
-          Unlink
+          {say("Unlink")}
         </button>
       </div>
 
       {loading ? (
-        <p className="text-[0.6875rem] text-ink4">Loading…</p>
+        <p className="text-[0.6875rem] text-ink4">{say("Loading…")}</p>
       ) : ordered.length === 0 ? (
         <p className="text-[0.6875rem] text-ink4">
           {milestones.length === 0
-            ? "No milestones yet. Add one below."
-            : "Everything here has already passed. Tick “Past” to see it."}
+            ? say("No milestones yet. Add one below.")
+            : say("Everything here has already passed. Tick “Past” to see it.")}
         </p>
       ) : view === "row" ? (
         <TimelineTrack>
@@ -3099,7 +3182,7 @@ function BoundTimeline({
         onClick={add}
         className="mt-1 shrink-0 self-start rounded-[var(--radius-sm)] px-1 py-0.5 text-[0.6875rem] text-accent-text hover:bg-surface"
       >
-        + Milestone
+        {say("+ Milestone")}
       </button>
       {error && (
         <p role="alert" className="mt-1 shrink-0 px-1 text-[0.625rem] text-st-due">
@@ -3118,12 +3201,12 @@ function useMilestoneEditor(
   onChanged: () => void,
   onError: (message: string | null) => void,
 ) {
-  const [label, setLabel] = useState(m.label);
+  const [label, setLabel] = useState(shownMilestone(m.label));
   const [date, setDate] = useState(msDate(m));
   const met = m.state === "met";
 
   // Adopt fresh values when a refetch brings them in (e.g. a calendar-linked date syncing).
-  useEffect(() => setLabel(m.label), [m.label]);
+  useEffect(() => setLabel(shownMilestone(m.label)), [m.label]);
   useEffect(() => setDate(m.due_date?.slice(0, 10) ?? ""), [m.due_date]);
 
   // `dateOverride` is how DateField commits — it hands the new value straight in, because reading
@@ -3136,7 +3219,7 @@ function useMilestoneEditor(
     const nextDate = m.calendar_linked ? null : effectiveDate || null;
     const curDate = m.calendar_linked ? null : msDate(m) || null;
     // What differs from what the card showed is what the person changed.
-    const renamed = label !== m.label && nextLabel !== m.label;
+    const renamed = label !== shownMilestone(m.label) && nextLabel !== m.label;
     const redated = nextDate !== curDate;
     if (!renamed && !redated) return true;
     return await runMutation(async () => {
@@ -3251,7 +3334,9 @@ function MilestoneColumn({ m, onChanged, onError, onHold, showPower }: Milestone
         <span
           className="flex h-6 items-center font-num text-[0.5625rem] text-accent-text"
           title={
-            m.event_missing ? "Linked event not found in your calendars" : "Synced from calendar"
+            m.event_missing
+              ? say("Linked event not found in your calendars")
+              : say("Synced from calendar")
           }
         >
           📅 {m.due_date ? formatDateOnly(msDate(m)) : "—"}
@@ -3269,7 +3354,7 @@ function MilestoneColumn({ m, onChanged, onError, onHold, showPower }: Milestone
               if (!ok) setDate((shown) => (shown === iso ? prev : shown));
             });
           }}
-          ariaLabel="Milestone deadline"
+          ariaLabel={say("Milestone deadline")}
           wrapperClassName="w-full"
           className="h-6 px-0.5 font-num text-[0.5625rem] text-ink3"
         />
@@ -3279,20 +3364,20 @@ function MilestoneColumn({ m, onChanged, onError, onHold, showPower }: Milestone
         value={label}
         onChange={(e) => setLabel(e.target.value)}
         onBlur={() => void persist()}
-        placeholder="label"
+        placeholder={say("label")}
         className={`w-full rounded-[var(--radius-sm)] bg-transparent px-0.5 text-center text-[0.625rem] text-ink2 focus:outline-none ${
           met ? "text-ink4 line-through" : ""
         }`}
       />
       <button
         onClick={remove}
-        aria-label="Remove milestone"
+        aria-label={say("Remove milestone")}
         className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center text-[0.625rem] text-ink4 hover:text-st-due"
       >
         ✕
       </button>
       {showPower && m.event_missing && (
-        <span className="text-[0.5625rem] text-st-due">⚠ unsynced</span>
+        <span className="text-[0.5625rem] text-st-due">{say("⚠ unsynced")}</span>
       )}
     </div>
   );
@@ -3314,7 +3399,9 @@ function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneIte
         <span
           className="flex h-6 w-[6.25rem] shrink-0 items-center gap-0.5 font-num text-[0.5625rem] text-accent-text"
           title={
-            m.event_missing ? "Linked event not found in your calendars" : "Synced from calendar"
+            m.event_missing
+              ? say("Linked event not found in your calendars")
+              : say("Synced from calendar")
           }
         >
           📅 {m.due_date ? formatDateOnly(msDate(m)) : "—"}
@@ -3331,7 +3418,7 @@ function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneIte
               if (!ok) setDate((shown) => (shown === iso ? prev : shown));
             });
           }}
-          ariaLabel="Milestone deadline"
+          ariaLabel={say("Milestone deadline")}
           wrapperClassName="w-[7.5rem] shrink-0"
           className="px-1 py-0.5 font-num text-[0.625rem] text-ink3"
         />
@@ -3340,21 +3427,24 @@ function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneIte
         value={label}
         onChange={(e) => setLabel(e.target.value)}
         onBlur={() => void persist()}
-        placeholder="label"
+        placeholder={say("label")}
         className={`min-w-0 flex-1 rounded-[var(--radius-sm)] border border-transparent bg-transparent px-1 py-0.5 text-xs text-ink2 focus:border-accent-text focus:outline-none ${
           met ? "text-ink4 line-through" : ""
         }`}
       />
       {showPower && m.event_missing && (
-        <span className="shrink-0 text-[0.5625rem] text-st-due" title="Linked event not found">
+        <span
+          className="shrink-0 text-[0.5625rem] text-st-due"
+          title={say("Linked event not found")}
+        >
           ⚠
         </span>
       )}
       <Select
         compact
         value={status}
-        aria-label={`Progress for ${m.label || "milestone"}`}
-        title="How far along this milestone is"
+        aria-label={say("Progress for {x}", { x: shownMilestone(m.label) || say("milestone") })}
+        title={say("How far along this milestone is")}
         onChange={(e) => setStatus(e.target.value as MilestoneStatus)}
         className="shrink-0 text-[0.625rem]"
       >
@@ -3366,7 +3456,7 @@ function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneIte
       </Select>
       <button
         onClick={remove}
-        aria-label="Remove milestone"
+        aria-label={say("Remove milestone")}
         className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center text-[0.6875rem] text-ink4 hover:text-st-due"
       >
         ✕
@@ -3448,8 +3538,8 @@ function FreeformTimeline({
         <div className="mb-1 flex shrink-0 justify-end">
           {/* Freeform entries have no notion of "done", so this card gets the date filter only. */}
           <TimelineFilterToggle
-            label="Past"
-            title="Show entries whose date has already passed"
+            label={say("Past")}
+            title={say("Show entries whose date has already passed")}
             checked={showPast}
             onChange={(v) => {
               setShowPast(v);
@@ -3462,8 +3552,8 @@ function FreeformTimeline({
         <div className="min-h-0 flex-1">
           <p className="text-[0.6875rem] text-ink4">
             {sortedItems.length === 0
-              ? "No milestones yet."
-              : "Everything here has already passed. Tick “Past” to see it."}
+              ? say("No milestones yet.")
+              : say("Everything here has already passed. Tick “Past” to see it.")}
           </p>
         </div>
       ) : view === "row" ? (
@@ -3485,20 +3575,20 @@ function FreeformTimeline({
               <DateField
                 value={it.date ?? ""}
                 onCommit={(iso) => onUpdateItem(widget.id, it.id, { date: iso })}
-                ariaLabel="Timeline date"
-                title={it.date ? formatDateOnly(it.date) : "Set a date"}
+                ariaLabel={say("Timeline date")}
+                title={it.date ? formatDateOnly(it.date) : say("Set a date")}
                 wrapperClassName="w-[7.5rem] shrink-0"
                 className="px-1 py-0.5 font-num text-[0.625rem] text-ink3"
               />
               <input
                 value={it.label ?? ""}
                 onChange={(e) => onUpdateItem(widget.id, it.id, { label: e.target.value })}
-                placeholder="what happens"
+                placeholder={say("what happens")}
                 className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-transparent bg-transparent px-1 py-0.5 text-xs text-ink2 focus:border-accent-text focus:outline-none"
               />
               <button
                 onClick={() => onRemoveItem(widget.id, it.id)}
-                aria-label="Remove milestone"
+                aria-label={say("Remove milestone")}
                 className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center text-[0.6875rem] text-ink4 hover:text-st-due"
               >
                 ✕
@@ -3516,18 +3606,18 @@ function FreeformTimeline({
           onClick={() => onAddItem(widget.id)}
           className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-[0.6875rem] text-accent-text hover:bg-surface"
         >
-          + Milestone
+          {say("+ Milestone")}
         </button>
         <input
           list={listId}
           value={projDraft}
           onChange={(e) => setProjDraft(e.target.value)}
-          placeholder="Link a project…"
+          placeholder={say("Link a project…")}
           className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-1 py-0.5 text-[0.6875rem] text-ink3 focus:border-accent-text focus:outline-none"
         />
         <datalist id={listId}>
           {projects.map((p) => (
-            <option key={p} value={p} />
+            <option key={p} value={shownProject(p)} />
           ))}
         </datalist>
         <button
@@ -3535,7 +3625,7 @@ function FreeformTimeline({
           disabled={!linkable}
           className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-[0.6875rem] text-accent-text hover:bg-surface disabled:opacity-40"
         >
-          Link
+          {say("Link")}
         </button>
       </div>
       {/* Dated entries ride the calendar's pinboard overlay by default; this opts THIS timeline out.
@@ -3549,7 +3639,7 @@ function FreeformTimeline({
           onChange={(e) => onChange(widget.id, { showOnCalendar: e.target.checked })}
           className="accent-[var(--accent)]"
         />
-        Show on calendar
+        {say("Show on calendar")}
       </label>
       {linkErr && <p className="mt-1 shrink-0 text-[0.625rem] text-st-due">{linkErr}</p>}
     </div>
@@ -3574,8 +3664,8 @@ function FreeformColumn({
       <DateField
         value={item.date ?? ""}
         onCommit={(iso) => onUpdateItem(widgetId, item.id, { date: iso })}
-        ariaLabel="Timeline date"
-        title={item.date ? formatDateOnly(item.date) : "Set a date"}
+        ariaLabel={say("Timeline date")}
+        title={item.date ? formatDateOnly(item.date) : say("Set a date")}
         wrapperClassName="w-full"
         className="h-6 px-0.5 font-num text-[0.5625rem] text-ink3"
       />
@@ -3586,12 +3676,12 @@ function FreeformColumn({
       <input
         value={item.label ?? ""}
         onChange={(e) => onUpdateItem(widgetId, item.id, { label: e.target.value })}
-        placeholder="what happens"
+        placeholder={say("what happens")}
         className="w-full rounded-[var(--radius-sm)] bg-transparent px-0.5 text-center text-[0.625rem] text-ink2 focus:outline-none"
       />
       <button
         onClick={() => onRemoveItem(widgetId, item.id)}
-        aria-label="Remove milestone"
+        aria-label={say("Remove milestone")}
         className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center text-[0.625rem] text-ink4 hover:text-st-due"
       >
         ✕

@@ -15,14 +15,17 @@ import { useConnectorSummary } from "./connectorSummary";
 import { PartBar } from "./connectors/ServiceParts";
 import { SyncButton } from "./connectors/SyncButton";
 import { enqueueSync, syncItem } from "../lib/syncQueue";
+import { say, sayCount } from "../kit/lib/words";
 
 const syncOf = (key: string) => syncItem("folder", key, "iCloud Drive");
 
 /** What someone without iCloud Drive on this computer can do about it. */
 const WITHOUT: Record<ICloudDrive["system"], string> = {
-  macos: "It isn’t on here yet. Turn it on in System Settings, under your name and iCloud.",
-  windows: "It isn’t on here yet. Install iCloud for Windows and turn on iCloud Drive in it.",
-  linux: "Apple has no iCloud Drive for Linux, so PM can’t read it here. On a Mac or a PC it can.",
+  macos: say("It isn’t on here yet. Turn it on in System Settings, under your name and iCloud."),
+  windows: say("It isn’t on here yet. Install iCloud for Windows and turn on iCloud Drive in it."),
+  linux: say(
+    "Apple has no iCloud Drive for Linux, so PM can’t read it here. On a Mac or a PC it can.",
+  ),
 };
 
 /**
@@ -99,24 +102,27 @@ export function ICloudDriveConnection({
   return (
     <div data-help="settings-icloud-drive">
       <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">iCloud Drive</h4>
-        <Explain title="How does PM read iCloud Drive?">
+        <h4 className="text-sm font-semibold text-ink">{say("iCloud Drive")}</h4>
+        <Explain title={say("How does PM read iCloud Drive?")}>
           <p>
-            Apple offers other apps no sign-in for iCloud Drive. PM reads the folder that your Mac,
-            or iCloud for Windows, keeps on this computer. It never changes anything in it.
+            {say(
+              "Apple offers other apps no sign-in for iCloud Drive. PM reads the folder that your Mac, or iCloud for Windows, keeps on this computer. It never changes anything in it.",
+            )}
           </p>
           <p>
-            Files that are only in iCloud, and not on this computer, are left alone until you choose
-            to download them. PM shows how many there are.
+            {say(
+              "Files that are only in iCloud, and not on this computer, are left alone until you choose to download them. PM shows how many there are.",
+            )}
           </p>
           <p>
-            A Mac may ask whether PM can read files in iCloud Drive. If you said no, change it in
-            System Settings, under Privacy &amp; Security, then Files &amp; Folders.
+            {say(
+              "A Mac may ask whether PM can read files in iCloud Drive. If you said no, change it in System Settings, under Privacy & Security, then Files & Folders.",
+            )}
           </p>
           <p>
-            Your Desktop and Documents, and folders that some apps keep in iCloud, can be somewhere
-            else on your computer. If their files don’t turn up, or you moved the iCloud Drive
-            folder, add them under “Folders on this computer”.
+            {say(
+              "Your Desktop and Documents, and folders that some apps keep in iCloud, can be somewhere else on your computer. If their files don’t turn up, or you moved the iCloud Drive folder, add them under “Folders on this computer”.",
+            )}
           </p>
         </Explain>
       </div>
@@ -125,11 +131,15 @@ export function ICloudDriveConnection({
           status={
             <>
               {folder.state === "ok"
-                ? `✓ Added, ${folder.indexed} file${folder.indexed === 1 ? "" : "s"} indexed.`
-                : "PM couldn’t read all of it at the last sync."}{" "}
+                ? sayCount(
+                    folder.indexed,
+                    "✓ Added, {n} file indexed.",
+                    "✓ Added, {n} files indexed.",
+                  )
+                : say("PM couldn’t read all of it at the last sync.")}{" "}
               {listedAbove
-                ? "It is in the list of folders above."
-                : "It is in the list under “Folders on this computer”."}
+                ? say("It is in the list of folders above.")
+                : say("It is in the list under “Folders on this computer”.")}
             </>
           }
         >
@@ -138,11 +148,11 @@ export function ICloudDriveConnection({
       ) : path !== null ? (
         <>
           <p className="mt-1 text-xs text-ink3">
-            No sign-in: PM reads its folder on this computer.
+            {say("No sign-in: PM reads its folder on this computer.")}
           </p>
           <div className="mt-3">
             <Button onClick={() => void add(path)} disabled={adding}>
-              {adding ? "Adding…" : "Add iCloud Drive"}
+              {adding ? say("Adding…") : say("Add iCloud Drive")}
             </Button>
           </div>
         </>

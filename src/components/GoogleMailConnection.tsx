@@ -32,6 +32,7 @@ import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
 import { EverythingTick, WholeMailRow } from "./mail/WholeMail";
 import { allowWholeMail } from "./mail/allowMail";
+import { say } from "../kit/lib/words";
 
 /** What "Turn on everything" asks for beside reading. */
 const ALL = { filing: true, sending: true, rules: true };
@@ -43,7 +44,7 @@ const GmailApiLink = () => (
     rel="noreferrer"
     className="text-accent-text underline hover:brightness-110"
   >
-    Open the Gmail API
+    {say("Open the Gmail API")}
   </a>
 );
 
@@ -121,9 +122,9 @@ export function GoogleMailConnection({
       : {
           names: list.map((a) => a.address),
           attention: list.some((a) => a.needs_reconnect)
-            ? "Reconnect Gmail"
+            ? say("Reconnect Gmail")
             : list.some((a) => a.live.error)
-              ? "Gmail has an error"
+              ? say("Gmail has an error")
               : null,
           lastSync: newest(list.map((a) => a.last_synced_at)),
           syncing: list.some((a) => a.live.reading),
@@ -146,7 +147,7 @@ export function GoogleMailConnection({
                 status={
                   <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                     {a.needs_reconnect
-                      ? "PM is signed out. The mail already here is kept."
+                      ? say("PM is signed out. The mail already here is kept.")
                       : mailboxState(a)}
                     {!a.needs_reconnect && gmailApiOff(a.live.error) && (
                       <>
@@ -161,10 +162,10 @@ export function GoogleMailConnection({
                   <Button
                     size="sm"
                     disabled={busy !== null}
-                    aria-label={`Reconnect ${a.address}`}
+                    aria-label={say("Reconnect {address}", { address: a.address })}
                     onClick={() => void link(a.owner)}
                   >
-                    {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
+                    {busy === a.owner ? say("Waiting for Google…") : say("Reconnect")}
                   </Button>
                 )}
                 <MailSync account={a} disabled={busy !== null} />
@@ -174,10 +175,10 @@ export function GoogleMailConnection({
                   variant="tertiary"
                   size="sm"
                   disabled={busy !== null}
-                  aria-label={`Remove the mail of ${a.address}`}
+                  aria-label={say("Remove the mail of {address}", { address: a.address })}
                   onClick={() => setRemoving(a.owner)}
                 >
-                  Remove
+                  {say("Remove")}
                 </Button>
               </PartBar>
               <WholeMailRow account={a} busy={busy} onTurnOn={() => void turnOnAll(a)}>
@@ -185,10 +186,12 @@ export function GoogleMailConnection({
                   <Button
                     size="sm"
                     disabled={busy !== null}
-                    aria-label={`Turn on filing for ${a.address}`}
+                    aria-label={say("Turn on filing for {address}", { address: a.address })}
                     onClick={() => void turnOnFiling(a.owner)}
                   >
-                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
+                    {busy === `filing:${a.owner}`
+                      ? say("Waiting for Google…")
+                      : say("Turn on filing")}
                   </Button>
                 )}
               </WholeMailRow>
@@ -206,25 +209,23 @@ export function GoogleMailConnection({
         service="mail"
         title="Gmail"
         about={{
-          title: "How Gmail works",
+          title: say("How Gmail works"),
           body: (
             <>
               <p>
-                PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
-                it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It never deletes anything, and sends only what you write in the Mail tab and press
-                Send on, once you turned sending on there.
+                {say(
+                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It never deletes anything, and sends only what you write in the Mail tab and press Send on, once you turned sending on there.",
+                )}
               </p>
               <p>
-                Google asks you to let PM view your messages and see your labels. Leave both ticked.
-                With Turn on everything it asks for filing, sending and rules on the same page, so
-                you won&rsquo;t be asked again. PM still sends only what you press Send on.
+                {say(
+                  "Google asks you to let PM view your messages and see your labels. Leave both ticked. With Turn on everything it asks for filing, sending and rules on the same page, so you won’t be asked again. PM still sends only what you press Send on.",
+                )}
               </p>
               <p>
-                Turn on filing lets PM move a mail to a label when you press it in the Mail tab.
-                Google then also asks to let PM change your mail&rsquo;s labels and make new ones.
-                Until then PM only reads. A rule that runs in Gmail itself is a filter there: Google
-                asks once to let PM make and delete those.
+                {say(
+                  "Turn on filing lets PM move a mail to a label when you press it in the Mail tab. Google then also asks to let PM change your mail’s labels and make new ones. Until then PM only reads. A rule that runs in Gmail itself is a filter there: Google asks once to let PM make and delete those.",
+                )}
               </p>
             </>
           ),
@@ -237,7 +238,9 @@ export function GoogleMailConnection({
                 account={account}
                 company="Google"
                 label={
-                  list.length > 0 && account === null ? "Link another Gmail account" : "Link Gmail"
+                  list.length > 0 && account === null
+                    ? say("Link another Gmail account")
+                    : say("Link Gmail")
                 }
                 waiting={busy === (account ?? "link")}
                 disabled={busy !== null}
@@ -247,12 +250,14 @@ export function GoogleMailConnection({
                   checked={whole}
                   disabled={busy !== null}
                   onChange={setWhole}
-                  otherwise="PM only reads it. Leave both of Google’s boxes ticked."
-                  ticked="Filing, sending and rules too. Leave every box Google shows ticked."
+                  otherwise={say("PM only reads it. Leave both of Google’s boxes ticked.")}
+                  ticked={say(
+                    "Filing, sending and rules too. Leave every box Google shows ticked.",
+                  )}
                 />
               </AddByBrowser>
             ) : (
-              <SignInFirst company="Google" to="link Gmail" />
+              <SignInFirst company="Google" to={say("link Gmail")} />
             )}
             <GoogleOwnProjectConnect
               service="mail"
@@ -281,9 +286,9 @@ export function GoogleMailConnection({
 
       <ConfirmDialog
         open={removing !== null}
-        title="Remove this mail from PM?"
+        title={say("Remove this mail from PM?")}
         danger
-        confirmLabel="Remove"
+        confirmLabel={say("Remove")}
         onConfirm={() => {
           const email = removing;
           setRemoving(null);
@@ -291,8 +296,10 @@ export function GoogleMailConnection({
         }}
         onClose={() => setRemoving(null)}
       >
-        PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and
-        its Gmail sign-in. Your mailbox stays as it is, and you can link it again.
+        {say(
+          "PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and its Gmail sign-in. Your mailbox stays as it is, and you can link it again.",
+          { removing },
+        )}
       </ConfirmDialog>
     </div>
   );

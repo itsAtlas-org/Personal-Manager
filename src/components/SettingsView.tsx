@@ -36,6 +36,7 @@ import { sectionIconStyles } from "./settings/sectionIcons";
 import { SavedTick } from "./settings/SavedTick";
 import { SettingsSearch } from "./settings/SettingsSearch";
 import { Button, Callout, Modal, NavItem } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /** The page's own heading, where a search result for a whole page puts the keyboard. */
 const PAGE_TITLE_ID = "settings-page-title";
@@ -290,14 +291,17 @@ export function SettingsView({
         <div className="pm-side flex w-60 shrink-0 flex-col max-[44rem]:w-48">
           <div className="shrink-0 px-3 pb-3 pt-3">
             <Button variant="tertiary" size="sm" onClick={requestClose}>
-              <span aria-hidden>‹ </span>Back
+              {sayWith("<span>‹ </span>Back", { span: (c) => <span aria-hidden>{c}</span> })}
             </Button>
             <h1 id={titleId} className="pm-h2 mt-2 px-2 font-head text-lg font-semibold text-ink">
-              Settings
+              {say("Settings")}
             </h1>
           </div>
           <SettingsSearch features={features} onPick={pickHit}>
-            <nav aria-label="Settings pages" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+            <nav
+              aria-label={say("Settings pages")}
+              className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+            >
               {visibleGroups(SETTINGS_GROUPS, features).map((group) => {
                 const headerId = `settings-group-${group.header.toLowerCase().replace(/ /g, "-")}`;
                 return (
@@ -324,11 +328,19 @@ export function SettingsView({
                                 appSuggested && t.id === "assistant" ? (
                                   <AttentionDot label={APP_SUGGESTED} />
                                 ) : betterFit && t.id === "localai" ? (
-                                  <AttentionDot label="A better-fitting local model is available" />
+                                  <AttentionDot
+                                    label={say("A better-fitting local model is available")}
+                                  />
                                 ) : sheetsNudge && t.id === "connectors" ? (
-                                  <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+                                  <AttentionDot
+                                    label={say(
+                                      "A Google account needs reconnecting to index Sheets",
+                                    )}
+                                  />
                                 ) : contactsNudge && t.id === "connectors" ? (
-                                  <AttentionDot label="A contacts account needs reconnecting" />
+                                  <AttentionDot
+                                    label={say("A contacts account needs reconnecting")}
+                                  />
                                 ) : undefined
                               }
                             >
@@ -388,7 +400,10 @@ export function SettingsView({
                       onClick={() => pickSection(null)}
                       className="pm-set-back text-sm text-ink2"
                     >
-                      <span aria-hidden>‹ </span>All of {title}
+                      {sayWith("<span>‹ </span>All of {title}", {
+                        span: (c) => <span aria-hidden>{c}</span>,
+                        title,
+                      })}
                     </button>
                   )}
                   <SettingsPage

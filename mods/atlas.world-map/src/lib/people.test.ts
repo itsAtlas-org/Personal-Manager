@@ -14,7 +14,7 @@ import {
   findSpot,
   labelOf,
   lineOf,
-  placeWords,
+  countPlaces,
   readPlaces,
   sinceOf,
   unplaced,
@@ -190,7 +190,7 @@ describe("the words", () => {
     expect(whoseWords([...five.slice(1), ...some(["a", "now"])])).toBe("3 people, 5 places");
     expect(whoseWords(some(["a"], ["a", "now"]))).toBe("1 person, 2 places");
     expect(whoseWords(some(["a", "now"], ["b", "now"]))).toBe("2 people");
-    expect(placeWords(five)).toEqual(["address", "addresses"]);
+    expect(countPlaces(five)).toBe("5 addresses");
   });
 
   it("have an address on one line where there is room for one", () => {

@@ -22,6 +22,7 @@ import { readConnectorGrouping, type ConnectorGrouping } from "./connectorGroupi
 import { HELP } from "./help";
 import { CORE_NAV, readNavPlacement, resolveNav, type CoreView } from "./nav";
 import type { PmGuide, PmGuidePart } from "./types";
+import { say } from "../kit/lib/words";
 
 /** `tab/<view>`, `settings/<page>` or `settings/<page>/<section>`: what a link to a part of PM opens. */
 export type PlaceId = string;
@@ -51,10 +52,11 @@ export function readPlace(id: PlaceId): Place | null {
 export function wayTo(id: PlaceId): string | null {
   const place = readPlace(id);
   if (!place) return null;
-  if (place.kind === "tab") return `${CORE_NAV.find((e) => e.id === place.view)?.label} tab`;
+  if (place.kind === "tab")
+    return say("{label} tab", { label: CORE_NAV.find((e) => e.id === place.view)?.label });
   const page = SETTINGS_TABS.find((t) => t.id === place.tab);
   const section = page?.sections.find((s) => s.id === place.section);
-  return ["Settings", page?.label, section?.label].filter(Boolean).join(" → ");
+  return [say("Settings"), page?.label, section?.label].filter(Boolean).join(" → ");
 }
 
 const connector = (anchor: string) => `settings/connectors/${anchor}`;
@@ -148,6 +150,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-tray-icon", "settings/general/sec-general-focus"],
   ["settings-focus", "settings/general/sec-general-focus"],
   ["settings-open-anywhere", "settings/general/sec-general-open"],
+  ["settings-language", "settings/general/sec-general-language"],
   ["settings-timezone", "settings/general/sec-general-timezone"],
   ["settings-region", "settings/general/sec-general-region"],
   ["settings-help-mode", "settings/general/sec-general-help"],

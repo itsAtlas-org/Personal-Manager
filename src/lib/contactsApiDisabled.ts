@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { inEnglish } from "./said";
+
 /** Where to turn the Google People API on when the error carries no link of its own. */
 export const PEOPLE_API_ENABLE_URL =
   "https://console.cloud.google.com/apis/library/people.googleapis.com";
@@ -20,7 +22,11 @@ export function contactsApiDisabled(
   error: string | null | undefined,
 ): { enableUrl: string } | null {
   if (!error) return null;
-  if (!/People API isn.t turned on|has not been used in project|accessNotConfigured/i.test(error)) {
+  if (
+    !/People API isn.t turned on|has not been used in project|accessNotConfigured/i.test(
+      inEnglish(error),
+    )
+  ) {
     return null;
   }
   const url = error.match(/https?:\/\/[^\s"'<>]+/)?.[0]?.replace(/[.,;:]+$/, "");

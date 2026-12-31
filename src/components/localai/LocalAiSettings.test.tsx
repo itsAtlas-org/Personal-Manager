@@ -531,7 +531,7 @@ describe("a server that answers with nothing in it", () => {
 
     // Reachable and serving nothing is a true readout, but on its own it reads as "you are set"
     // at the exact moment there is still a download to do.
-    const heading = await screen.findByText(/Reachable . 0 model\(s\)/i);
+    const heading = await screen.findByText(/Reachable . 0 models/i);
     expect(heading.getAttribute("style")).toContain("--st-look");
     expect(screen.getByText(/no models in it yet/i)).toBeTruthy();
   });

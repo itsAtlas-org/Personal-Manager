@@ -84,6 +84,7 @@ use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 
+use crate::app_language::say;
 use crate::db;
 use crate::error::{Error, Result};
 use crate::mods;
@@ -296,6 +297,32 @@ pub fn init(app: &AppHandle) {
     }
 }
 
+/// The tray's menu, in PM's language.
+fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: String| {
+        MenuItem::with_id(app, id, text, true, None::<&str>).map_err(tauri_err)
+    };
+    let show = item("briefing", say("Today's briefing"))?;
+    let open = item("open", say("Open PM"))?;
+    let quit = item("quit", say("Quit PM"))?;
+    Menu::with_items(app, &[&show, &open, &quit]).map_err(tauri_err)
+}
+
+/// PM's language changed: what Rust itself has on screen is said again in it. The pages load again by
+/// themselves (`app_language::CHANGED`).
+pub fn say_again(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(crate::popout::CALENDAR_LABEL) {
+        let _ = window.set_title(&say("Calendar — PM (Alpha)"));
+    }
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let told = menu(app).and_then(|menu| tray.set_menu(Some(menu)).map_err(tauri_err));
+    if let Err(e) = told {
+        eprintln!("tray: the menu stays in the language it had ({e})");
+    }
+}
+
 fn wire_tray(app: &AppHandle) -> Result<()> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         // No tray in the config, or the platform refused to create one.
@@ -304,12 +331,7 @@ fn wire_tray(app: &AppHandle) -> Result<()> {
 
     // The menu is the ONLY affordance that works on every platform, so it carries the real entry
     // points rather than being a right-click extra.
-    let show = MenuItem::with_id(app, "briefing", "Today's briefing", true, None::<&str>)
-        .map_err(tauri_err)?;
-    let open = MenuItem::with_id(app, "open", "Open PM", true, None::<&str>).map_err(tauri_err)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit PM", true, None::<&str>).map_err(tauri_err)?;
-    let menu = Menu::with_items(app, &[&show, &open, &quit]).map_err(tauri_err)?;
-    tray.set_menu(Some(menu)).map_err(tauri_err)?;
+    tray.set_menu(Some(menu(app)?)).map_err(tauri_err)?;
 
     tray.on_menu_event(|app, event| match event.id.as_ref() {
         "briefing" => {
@@ -393,7 +415,7 @@ pub fn say_recording(app: &AppHandle, on: bool) {
     let name = name.map_or("PM", |w| w.title.as_str());
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_title(&match on {
-            true => format!("Recording - {name}"),
+            true => format!("{} - {name}", say("Recording")),
             false => name.to_owned(),
         });
     }

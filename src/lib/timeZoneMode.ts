@@ -23,6 +23,7 @@ import { parseLocal } from "./calendar-layout";
 import { travelNoticeText, type TravelFinding } from "./travelCheck";
 import type { TimeZoneMode, TimeZoneSetting } from "./types";
 import { sameZone, wallTimeOf, zonesAgree } from "./wallTime";
+import { say } from "../kit/lib/words";
 
 export interface ZoneState {
   /** The stored mode; `null` when none was ever stored (read as Auto). */
@@ -191,13 +192,22 @@ export function zoneNotice(
 export function zoneNoticeText(n: ZoneNotice, at: Date = new Date()): string {
   if (n.kind === "travel") return travelNoticeText(n.finding, n.device, at);
   if (n.kind === "restart") {
-    return `This computer is now on ${n.os}. Restart PM to follow your computer’s new time zone.`;
+    return say(
+      "This computer is now on {os}. Restart PM to follow your computer’s new time zone.",
+      { os: n.os },
+    );
   }
   if (n.kind === "refused") {
     // The backend reasons in UTC when no zone was ever stored.
-    return `This computer is on ${n.zone}, a time zone PM doesn’t know yet, so PM’s “today” and due dates still follow ${n.saved || "UTC"}. The calendar’s times follow this computer.`;
+    return say(
+      "This computer is on {zone}, a time zone PM doesn’t know yet, so PM’s “today” and due dates still follow {x}. The calendar’s times follow this computer.",
+      { zone: n.zone, x: n.saved || "UTC" },
+    );
   }
-  return `PM’s “today” and due dates follow ${n.saved}, chosen in Settings; the calendar’s times follow this computer, on ${n.device}.`;
+  return say(
+    "PM’s “today” and due dates follow {saved}, chosen in Settings; the calendar’s times follow this computer, on {device}.",
+    { saved: n.saved, device: n.device },
+  );
 }
 
 /** Everything a notice says, as one string. */
@@ -290,5 +300,5 @@ export function clearZoneWas(): void {
 /** The line Settings shows once after an upgrade switched the zone, beside a button that keeps the
  *  old zone (stored as Manual). */
 export function zoneWasText(was: string): string {
-  return `PM now follows this computer’s time zone. It was set to ${was}.`;
+  return say("PM now follows this computer’s time zone. It was set to {was}.", { was });
 }

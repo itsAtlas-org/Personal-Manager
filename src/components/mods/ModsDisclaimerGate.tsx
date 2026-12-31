@@ -28,10 +28,11 @@ import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { useDisclaimerShowing } from "../../lib/useDisclaimerShowing";
 import { Button, Callout, Card } from "../ui";
 import { ModsDisclaimer } from "./ModsDisclaimer";
+import { say } from "../../kit/lib/words";
 
 const KEY = "disclaimer";
 
-const LOADING = <p className="text-sm text-ink3">Loading…</p>;
+const LOADING = <p className="text-sm text-ink3">{say("Loading…")}</p>;
 const AS_IS = (screen: ReactNode) => screen;
 
 export function ModsDisclaimerGate({
@@ -68,7 +69,7 @@ export function ModsDisclaimerGate({
       }
     } catch (e) {
       if (alive.current && mine === asked.current) {
-        setReadError(failureText(e, "PM couldn't check whether you've read this."));
+        setReadError(failureText(e, say("PM couldn't check whether you've read this.")));
       }
     }
   }, []);
@@ -98,7 +99,7 @@ export function ModsDisclaimerGate({
       <div className="space-y-3">
         <Callout size="md">{readError}</Callout>
         <Button variant="secondary" onClick={() => void read()}>
-          Try again
+          {say("Try again")}
         </Button>
       </div>,
     );
@@ -110,12 +111,14 @@ export function ModsDisclaimerGate({
     <section aria-labelledby={titleId} data-help="mods-disclaimer">
       <Card className="space-y-4 p-5">
         <h2 id={titleId} className="pm-h2 font-head text-base font-semibold text-ink">
-          Before you use mods
+          {say("Before you use mods")}
         </h2>
         {state.problem && (
           <Callout tone="warning" size="md" live={false}>
-            PM couldn&apos;t tell whether you&apos;ve already read this, so it is asking again:{" "}
-            {state.problem}
+            {say(
+              "PM couldn't tell whether you've already read this, so it is asking again: {problem}",
+              { problem: state.problem },
+            )}
           </Callout>
         )}
         <ModsDisclaimer />
@@ -125,12 +128,15 @@ export function ModsDisclaimerGate({
           disabled={working}
           onClick={() => {
             clearModError(KEY);
-            void runModAction(KEY, "Saving", "PM couldn't save that.", acceptModsDisclaimer).then(
-              () => read(),
-            );
+            void runModAction(
+              KEY,
+              say("Saving"),
+              say("PM couldn't save that."),
+              acceptModsDisclaimer,
+            ).then(() => read());
           }}
         >
-          {working ? "Saving…" : "I understand"}
+          {working ? say("Saving…") : say("I understand")}
         </Button>
       </Card>
     </section>,

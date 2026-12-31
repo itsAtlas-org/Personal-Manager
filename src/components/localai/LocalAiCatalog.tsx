@@ -22,6 +22,7 @@ import { sectionHelp, sectionLabel } from "./sections";
 import { speedListNote, speedShort } from "./speedWords";
 import type { ModelPull } from "./usePull";
 import { Button, Callout, Collapsible, SectionInfo, SectionLabel, Select } from "../ui";
+import { say, sayCount, sayWith } from "../../kit/lib/words";
 
 /**
  * "All models" — every model in PM's list sized against this machine, in the backend's order, and the
@@ -105,15 +106,21 @@ export function LocalAiCatalog({
   // Never folded: why the list offers no Download is a gating hint, and the doctrine never folds
   // those.
   const gating = !configured
-    ? "PM can download these straight into Ollama once it's connected. Until then, each model's “How to get it” has the commands for your own server."
+    ? say(
+        "PM can download these straight into Ollama once it's connected. Until then, each model's “How to get it” has the commands for your own server.",
+      )
     : !isOllama
-      ? `PM can only download into an Ollama on its usual port (11434), and your server ${
-          runner === "LM Studio"
-            ? "is LM Studio"
-            : runner === "llama-server"
-              ? "is llama-server"
-              : "isn't one"
-        }, so each model's “How to get it” has the steps instead.`
+      ? runner === "LM Studio"
+        ? say(
+            "PM can only download into an Ollama on its usual port (11434), and your server is LM Studio, so each model's “How to get it” has the steps instead.",
+          )
+        : runner === "llama-server"
+          ? say(
+              "PM can only download into an Ollama on its usual port (11434), and your server is llama-server, so each model's “How to get it” has the steps instead.",
+            )
+          : say(
+              "PM can only download into an Ollama on its usual port (11434), and your server isn't one, so each model's “How to get it” has the steps instead.",
+            )
       : null;
 
   return (
@@ -130,7 +137,7 @@ export function LocalAiCatalog({
           !loading &&
           count > 0 && (
             <span className="shrink-0 text-[0.6875rem] text-ink4">
-              {count} sized for this machine
+              {say("{count} sized for this machine", { count })}
             </span>
           )
         }
@@ -142,7 +149,7 @@ export function LocalAiCatalog({
       {/* Never folded: it is what every speed on the cards is, and an estimate read as a measurement
           on this computer is the misreading it exists to stop. */}
       <p className="mt-1.5 text-xs text-ink4">{speedListNote(recs?.curated ?? [])}</p>
-      <Collapsible title="What do these numbers mean?" defaultOpen={false} className="mt-2">
+      <Collapsible title={say("What do these numbers mean?")} defaultOpen={false} className="mt-2">
         <NumbersGuide />
       </Collapsible>
       {/* Never folded: a status readout, and the only Cancel there is while the list is closed. */}
@@ -159,20 +166,21 @@ export function LocalAiCatalog({
                 size="sm"
                 onClick={() => locate?.(`rec:${pulledRec.repo}`)}
               >
-                Show it
+                {say("Show it")}
               </Button>
             )
           }
         />
       )}
       {loading ? (
-        <p className="mt-3 text-xs text-ink4">Sizing models against your machine…</p>
+        <p className="mt-3 text-xs text-ink4">{say("Sizing models against your machine…")}</p>
       ) : recs && count > 0 ? (
         <Collapsible
           title={
             // "Show all 1 models" would read like a typo; one model is just "Show the model".
-            (count === 1 ? "Show the model" : `Show all ${count} models`) +
-            (pick?.kind === "nothing" ? " anyway" : "")
+            pick?.kind === "nothing"
+              ? sayCount(count, "Show the model anyway", "Show all {n} models anyway")
+              : sayCount(count, "Show the model", "Show all {n} models")
           }
           defaultOpen={false}
           open={open}
@@ -205,12 +213,12 @@ export function LocalAiCatalog({
           </div>
         </Collapsible>
       ) : (
-        <p className="mt-3 text-xs text-ink4">No catalog models to show.</p>
+        <p className="mt-3 text-xs text-ink4">{say("No catalog models to show.")}</p>
       )}
       {recs && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <label className="text-xs text-ink3" htmlFor="localai-cadence">
-            Tell me when a better-fitting model appears
+            {say("Tell me when a better-fitting model appears")}
           </label>
           <Select
             id="localai-cadence"
@@ -218,18 +226,18 @@ export function LocalAiCatalog({
             onChange={(e) => onCadence(e.target.value)}
             className="w-auto text-xs"
           >
-            <option value="on-catalog-update">When PM's model list is updated</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-            <option value="manual">Never — I'll check myself</option>
+            <option value="on-catalog-update">{say("When PM's model list is updated")}</option>
+            <option value="weekly">{say("Weekly")}</option>
+            <option value="monthly">{say("Monthly")}</option>
+            <option value="manual">{say("Never — I'll check myself")}</option>
           </Select>
         </div>
       )}
-      <SectionInfo title="Does a local model cost anything?">
+      <SectionInfo title={say("Does a local model cost anything?")}>
         <p>
-          Local models don't appear in Settings → AI &amp; Models → Usage &amp; cost — that ledger
-          tracks only your paid cloud calls. Running a model on your own machine has no per-use cost
-          to count.
+          {say(
+            "Local models don't appear in Settings → AI & Models → Usage & cost — that ledger tracks only your paid cloud calls. Running a model on your own machine has no per-use cost to count.",
+          )}
         </p>
       </SectionInfo>
     </div>
@@ -250,7 +258,7 @@ function otherBuild(
     .map((t) => t.toLowerCase());
   if (tags.some((t) => servedTags.has(t))) return null;
   const id = recs.installed.find((m) => m.matched_repo === rec.repo)?.id;
-  return id ? `Your server has ${id}, another build of this model.` : null;
+  return id ? say("Your server has {id}, another build of this model.", { id }) : null;
 }
 
 /** One way to run a model: its file (the quant), its context and its cache. */
@@ -296,22 +304,29 @@ function bandLine(rec: LocalRecommendation, pick: LocalPick | undefined): string
   const sameFile = quant != null && rungs.some((f) => f.quant === quant);
   const capped = context != null && context < rec.context_length;
   const build = sameFile
-    ? `this card's ${quant} file`
-    : `this model as ${quant ?? "another build"}`;
+    ? say("this card's {quant} file", { quant })
+    : say("this model as {x}", { x: quant ?? say("another build") });
   const cache = (k: LocalFitResult["kv"]) =>
-    k === "q8_0" ? "a compressed (q8_0) cache" : "an f16 cache";
-  const as = `PM's pick is ${build}${context != null ? ` at a ${kTokens(context)} context` : ""} on ${cache(kv)}`;
-  const fitsWhat = pick.basis === "gpu" ? "your graphics card" : "your free memory";
+    k === "q8_0" ? "a compressed (q8_0) cache" : say("an f16 cache");
+  const as =
+    context != null
+      ? say("PM's pick is {build} at a {context} context on {kv}", {
+          build,
+          context: kTokens(context),
+          kv: cache(kv),
+        })
+      : say("PM's pick is {build} on {kv}", { build, kv: cache(kv) });
+  const fitsWhat = pick.basis === "gpu" ? say("your graphics card") : say("your free memory");
   const why =
     capped && (sameFile || pick.rung === "quality")
-      ? `the build that fits ${fitsWhat} at the context PM sizes it for`
+      ? say("the build that fits {fitsWhat} at the context PM sizes it for", { fitsWhat })
       : pick.rung === "gpu"
-        ? "so it fits your graphics card with the room PM keeps free"
+        ? say("so it fits your graphics card with the room PM keeps free")
         : pick.rung === "chat"
-          ? "the build quick enough for chat on your graphics card"
+          ? say("the build quick enough for chat on your graphics card")
           : pick.rung === "speed"
-            ? "the build quick enough for PM's background work from memory"
-            : "the best build of it that fits and that Ollama can download";
+            ? say("the build quick enough for PM's background work from memory")
+            : say("the best build of it that fits and that Ollama can download");
   // What the card itself shows, so the comparison names a figure the reader can see: the row with
   // the pick's file, or else how the card sizes the model as a whole.
   // With both rows on the same file, the one that runs where the pick does: on a card, its row.
@@ -321,44 +336,63 @@ function bandLine(rec: LocalRecommendation, pick: LocalPick | undefined): string
   const full = !capped
     ? ""
     : row?.context != null
-      ? ` — this card's ${quant} row is sized for a ${kTokens(row.context)} context on ${cache(row.kv)}`
-      : ` — this card sizes the model for as much of its ${kTokens(rec.context_length)} context as fits`;
-  return `${as}, ${why}${full}. It's under ${sectionLabel("sec-localai-start")}.`;
+      ? ` ${say("— this card's {quant} row is sized for a {context} context on {kv}", { quant, context: kTokens(row.context), kv: cache(row.kv) })}`
+      : ` ${say("— this card sizes the model for as much of its {contextLength} context as fits", { contextLength: kTokens(rec.context_length) })}`;
+  return say("{as}, {why}{full}. It's under {sectionLabel}.", {
+    as,
+    why,
+    full,
+    sectionLabel: sectionLabel("sec-localai-start"),
+  });
 }
 
 function NumbersGuide() {
   const items: Array<[string, string]> = [
     [
-      "Fit",
-      "Whether the model runs comfortably, only with a shrunk context, or is too big for now.",
+      say("Fit"),
+      say("Whether the model runs comfortably, only with a shrunk context, or is too big for now."),
     ],
     [
-      "Quant",
-      "How much the weights are compressed. Lower (e.g. Q4) is smaller and faster; higher (Q6/Q8) is more faithful but heavier.",
+      say("Quant"),
+      say(
+        "How much the weights are compressed. Lower (e.g. Q4) is smaller and faster; higher (Q6/Q8) is more faithful but heavier.",
+      ),
     ],
     [
-      "Context",
-      "How much text the model can consider at once. PM shrinks this to fit your memory when it has to, down to a floor.",
+      say("Context"),
+      say(
+        "How much text the model can consider at once. PM shrinks this to fit your memory when it has to, down to a floor.",
+      ),
     ],
     [
       "q8_0 KV",
-      "The running memory for the conversation is sized at f16 by default. When a card shows “q8_0 KV”, PM compressed that cache (near-lossless) so the model keeps a longer context or a higher-quality quant instead of shrinking either.",
+      say(
+        "The running memory for the conversation is sized at f16 by default. When a card shows “q8_0 KV”, PM compressed that cache (near-lossless) so the model keeps a longer context or a higher-quality quant instead of shrinking either.",
+      ),
     ],
     [
-      "Speed",
-      "How fast replies stream, in tokens a second (a token is roughly three-quarters of a word). It's PM's estimate, corrected by any speed you've measured on this computer that PM can use for it. On a graphics card PM divides the card's memory speed by how much of the model it reads for each token, worked out from the model file, and scales that by how fast ten builds of eight models really ran on one laptop graphics card PM tested: there it came within about 12% of all but one of them, and within about a quarter of that one (gemma 3 4b, which ran slower than PM expected). That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast. A long conversation replies slower than a fresh one. From system memory it's a rough guide in either direction, and on chips that share memory with the processor PM shows none until a measurement on this computer gives it one.",
+      say("Speed"),
+      say(
+        "How fast replies stream, in tokens a second (a token is roughly three-quarters of a word). It's PM's estimate, corrected by any speed you've measured on this computer that PM can use for it. On a graphics card PM divides the card's memory speed by how much of the model it reads for each token, worked out from the model file, and scales that by how fast ten builds of eight models really ran on one laptop graphics card PM tested: there it came within about 12% of all but one of them, and within about a quarter of that one (gemma 3 4b, which ran slower than PM expected). That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast. A long conversation replies slower than a fresh one. From system memory it's a rough guide in either direction, and on chips that share memory with the processor PM shows none until a measurement on this computer gives it one.",
+      ),
     ],
     [
-      "Memory",
-      "About how much RAM (or VRAM) the model needs loaded. It must sit under what you have free, with headroom.",
+      say("Memory"),
+      say(
+        "About how much RAM (or VRAM) the model needs loaded. It must sit under what you have free, with headroom.",
+      ),
     ],
     [
-      "MoE (mixture of experts)",
-      "A large model where only a few billion parameters fire per word. That makes it quicker than an ordinary model of its full size, but its whole weight still has to fit in memory — so a MoE is fast for its size, not lighter to load. On a graphics card it isn't as quick as an ordinary model the size of its active part: going by one published report, PM halves its estimate for a MoE there, since PM hasn't timed one itself — so take that figure with a pinch of salt. Cards show both the total and the active size.",
+      say("MoE (mixture of experts)"),
+      say(
+        "A large model where only a few billion parameters fire per word. That makes it quicker than an ordinary model of its full size, but its whole weight still has to fit in memory — so a MoE is fast for its size, not lighter to load. On a graphics card it isn't as quick as an ordinary model the size of its active part: going by one published report, PM halves its estimate for a MoE there, since PM hasn't timed one itself — so take that figure with a pinch of salt. Cards show both the total and the active size.",
+      ),
     ],
     [
-      "Two ways to run (with a graphics card)",
-      "When your best-quality fit is larger than your graphics memory, PM also shows a faster config that fits inside your GPU — usually a smaller quant and a shorter context, but replies stream much quicker. Both are yours to choose; PM never switches for you.",
+      say("Two ways to run (with a graphics card)"),
+      say(
+        "When your best-quality fit is larger than your graphics memory, PM also shows a faster config that fits inside your GPU — usually a smaller quant and a shorter context, but replies stream much quicker. Both are yours to choose; PM never switches for you.",
+      ),
     ],
   ];
   return (
@@ -370,13 +404,10 @@ function NumbersGuide() {
         </div>
       ))}
       <p className="pt-1 text-ink4">
-        Memory figures are designed never to come in under a real load — between about 2% and 11%
-        above it in PM's checks — so a model PM says fits should fit. Memory assumes an f16 cache
-        unless a card shows “q8_0 KV”, where PM sized it on a compressed (near-lossless) cache to
-        keep a larger context or quant — your server needs that setting too, and the context the
-        card shows. Each model's commands say what to set, and once your server is connected,{" "}
-        {sectionLabel("sec-localai-endpoint")}'s “{TUNING_TITLE}” has the steps. Your real speed and
-        memory depend on your server and its settings.
+        {say(
+          "Memory figures are designed never to come in under a real load — between about 2% and 11% above it in PM's checks — so a model PM says fits should fit. Memory assumes an f16 cache unless a card shows “q8_0 KV”, where PM sized it on a compressed (near-lossless) cache to keep a larger context or quant — your server needs that setting too, and the context the card shows. Each model's commands say what to set, and once your server is connected, {sectionLabel}'s “{tuningtitle}” has the steps. Your real speed and memory depend on your server and its settings.",
+          { sectionLabel: sectionLabel("sec-localai-endpoint"), tuningtitle: TUNING_TITLE },
+        )}
       </p>
     </dl>
   );
@@ -445,18 +476,24 @@ function ModelInstallHint({
         />
       ))}
       <p className="text-[0.6875rem] text-ink4">
-        {serve.length > 1 ? "Each llama-server line downloads" : "The llama-server line downloads"}{" "}
-        the model and serves it in one step, with the settings PM sized it for.
-        {ollama &&
-          pulls.length > 0 &&
-          ` An ollama pull only fetches the file: Ollama runs every model at the one context it is set to, so ${ollama} for it to run the way PM sized it.`}{" "}
-        In LM Studio, paste <span className="font-mono text-ink3">{repo}</span> into the Discover
-        tab's search{lmStudio ? `, and ${lmStudio}` : ""}.
+        {serve.length > 1
+          ? say(
+              "Each llama-server line downloads the model and serves it in one step, with the settings PM sized it for.",
+            )
+          : say(
+              "The llama-server line downloads the model and serves it in one step, with the settings PM sized it for.",
+            )}
+        {ollama && pulls.length > 0 && ` ${ollama}`}{" "}
+        {sayWith("In LM Studio, paste <b>{repo}</b> into the Discover tab's search.", {
+          b: (text) => <span className="font-mono text-ink3">{text}</span>,
+          repo,
+        })}
+        {lmStudio && ` ${lmStudio}`}
         {shardedQuant
-          ? " Ollama can't fetch this quantization — it ships as split files, which Ollama won't pull. A smaller one of the same model will work."
+          ? ` ${say("Ollama can't fetch this quantization — it ships as split files, which Ollama won't pull. A smaller one of the same model will work.")}`
           : ""}
         {pickElsewhere &&
-          ` These are for this card's ${rungs.length > 1 ? "rows" : "settings"}, not PM's pick, which is sized differently — its own steps are under ${sectionLabel("sec-localai-start")}.`}
+          ` ${sayCount(rungs.length, "These are for this card's settings, not PM's pick, which is sized differently — its own steps are under {sectionLabel}.", "These are for this card's rows, not PM's pick, which is sized differently — its own steps are under {sectionLabel}.", { sectionLabel: sectionLabel("sec-localai-start") })}`}
       </p>
     </div>
   );
@@ -472,22 +509,44 @@ function settingsFor(rungs: Rung[]): { ollama: string | null; lmStudio: string |
   const uniform = rungs.every(
     (r) => r.fit.context === first.fit.context && r.fit.kv === first.fit.kv,
   );
-  const lmCache = "the K and V cache quantization at Q8_0 (with Flash Attention on)";
   if (!uniform)
     return {
-      ollama:
-        "set that to the context on the row you choose, and its cache to q8_0 if the row shows “q8_0 KV”,",
-      lmStudio: `load it with the context on the row you choose — and, if the row shows “q8_0 KV”, ${lmCache}`,
+      ollama: say(
+        "An ollama pull only fetches the file: Ollama runs every model at the one context it is set to, so set that to the context on the row you choose, and its cache to q8_0 if the row shows “q8_0 KV”, for it to run the way PM sized it.",
+      ),
+      lmStudio: say(
+        "When you load it there, set the context on the row you choose — and, if the row shows “q8_0 KV”, the K and V cache quantization at Q8_0 (with Flash Attention on).",
+      ),
     };
   const { context, kv } = first.fit;
   const q8 = kv === "q8_0";
   if (context == null)
     return q8
-      ? { ollama: "set its cache to q8_0", lmStudio: `load it with ${lmCache}` }
+      ? {
+          ollama: say(
+            "An ollama pull only fetches the file: Ollama runs every model at the one context it is set to, so set its cache to q8_0 for it to run the way PM sized it.",
+          ),
+          lmStudio: say(
+            "When you load it there, set the K and V cache quantization at Q8_0 (with Flash Attention on).",
+          ),
+        }
       : { ollama: null, lmStudio: null };
   return {
-    ollama: `set that to ${context}${q8 ? " and its cache to q8_0" : ""}`,
-    lmStudio: `load it with a context length of ${context}${q8 ? ` and ${lmCache}` : ""}`,
+    ollama: q8
+      ? say(
+          "An ollama pull only fetches the file: Ollama runs every model at the one context it is set to, so set that to {context} and its cache to q8_0 for it to run the way PM sized it.",
+          { context },
+        )
+      : say(
+          "An ollama pull only fetches the file: Ollama runs every model at the one context it is set to, so set that to {context} for it to run the way PM sized it.",
+          { context },
+        ),
+    lmStudio: q8
+      ? say(
+          "When you load it there, set a context length of {context} and the K and V cache quantization at Q8_0 (with Flash Attention on).",
+          { context },
+        )
+      : say("When you load it there, set a context length of {context}.", { context }),
   };
 }
 
@@ -500,7 +559,7 @@ function CommandRow({ label, cmd }: { label: string | null; cmd: string }) {
         {cmd}
       </code>
       <Button variant="tertiary" size="sm" onClick={() => void navigator.clipboard?.writeText(cmd)}>
-        Copy
+        {say("Copy")}
       </Button>
     </div>
   );
@@ -535,13 +594,13 @@ function PullProgressRow({
       <IngestProgress
         processed={pct ?? 0}
         total={pct != null ? 100 : null}
-        label={`Downloading ${name}`}
+        label={say("Downloading {name}", { name })}
         mode="percent"
         startedAt={startedAt ?? undefined}
       />
       <div className="mt-1 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-mono text-[0.625rem] text-ink4">
-          {pullProg?.status ?? "starting…"}
+          {pullProg?.status ?? say("starting…")}
           {showMeta && pullProg?.total_bytes
             ? ` · ${formatBytes(pullProg.completed_bytes)} / ${formatBytes(pullProg.total_bytes)}`
             : ""}
@@ -549,7 +608,7 @@ function PullProgressRow({
         <span className="flex shrink-0 items-center gap-1.5">
           {action}
           <Button variant="tertiary" size="sm" onClick={onCancel}>
-            Cancel
+            {say("Cancel")}
           </Button>
         </span>
       </div>
@@ -617,13 +676,13 @@ function RecommendationCard({
     (pullingTag === rec.ollama_pull || pullingTag === gpuTarget?.tag);
   const showIt = (
     <Button variant="tertiary" size="sm" onClick={() => locate?.("sec-localai-start")}>
-      Show it
+      {say("Show it")}
     </Button>
   );
 
   const pickChip = (
     <span className="flex items-center gap-1.5">
-      <TokenChip token="--accent">PM's pick</TokenChip>
+      <TokenChip token="--accent">{say("PM's pick")}</TokenChip>
       {showIt}
     </span>
   );
@@ -639,12 +698,12 @@ function RecommendationCard({
     const tag = t?.tag ?? null;
     if (!tag) return null;
     if (servedTags.has(tag.toLowerCase()))
-      return <span className="text-[0.625rem] font-medium text-st-quick">Installed</span>;
+      return <span className="text-[0.625rem] font-medium text-st-quick">{say("Installed")}</span>;
     if (tag === pickTag) return isPick(tag, fit) ? pickChip : null;
     if (!canPull) return null;
     return (
       <Button variant="secondary" size="sm" onClick={() => onPull(tag)} disabled={busy}>
-        {pullingTag === tag ? "Downloading\u2026" : "Download"}
+        {pullingTag === tag ? say("Downloading…") : say("Download")}
       </Button>
     );
   };
@@ -657,7 +716,7 @@ function RecommendationCard({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-medium text-ink">{rec.display_name}</span>
             <FitBadge verdict={f.verdict} />
-            {showMeta && isMoe && <span className="text-[0.625rem] text-ink4">MoE</span>}
+            {showMeta && isMoe && <span className="text-[0.625rem] text-ink4">{say("MoE")}</span>}
             {/* No "vision" chip, though `rec.multimodal` still says so. This row is what PM will do
                 with the model, and PM cannot send it an image: chat messages carry a plain string,
                 so no picture reaches any model, cloud or local. PM reads images through the sidecar
@@ -665,10 +724,12 @@ function RecommendationCard({
                 than a lighter one, which is the opposite of true. A chip has no room for the caveat,
                 which is itself the argument for leaving it out. */}
             {showMeta && rec.reasoning && (
-              <span className="text-[0.625rem] text-ink4">reasoning</span>
+              <span className="text-[0.625rem] text-ink4">{say("reasoning")}</span>
             )}
             {showMeta && rec.role_hint && (
-              <span className="text-[0.625rem] text-ink4">suits {rec.role_hint}</span>
+              <span className="text-[0.625rem] text-ink4">
+                {say("suits {roleHint}", { roleHint: rec.role_hint })}
+              </span>
             )}
             <span className="text-[0.625rem] text-ink4">{languagesLine(rec.languages)}</span>
             {/* Every row says what its weights are under, in the same quiet ink: a restricted
@@ -682,29 +743,42 @@ function RecommendationCard({
               >
                 {rec.licence.name}
               </a>
-              {!rec.licence.open && " · its own terms"}
+              {!rec.licence.open ? ` ${say("· its own terms")}` : ""}
             </span>
           </div>
           {rec.gpu.kind === "split" ? (
             <div className="mt-1 space-y-1">
               <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[0.6875rem] text-ink4">
                 <span>
-                  {rec.parameters_b}B{isMoe ? " total" : ""}
+                  {isMoe ? (
+                    say("{parametersB}B total", { parametersB: rec.parameters_b })
+                  ) : (
+                    <>
+                      {rec.parameters_b}
+                      {"B"}
+                    </>
+                  )}
                 </span>
-                {isMoe && <span>{rec.active_parameters_b}B active</span>}
+                {isMoe && (
+                  <span>
+                    {say("{activeParametersB}B active", {
+                      activeParametersB: rec.active_parameters_b,
+                    })}
+                  </span>
+                )}
               </div>
               <p className="text-[0.625rem] text-ink4">
-                Two ways to run it here — same model, lighter settings for speed:
+                {say("Two ways to run it here — same model, lighter settings for speed:")}
               </p>
               {/* Each rung carries its OWN action, because each names its own file. The card held
                   one button wired to the Highest-quality rung, plus a caption admitting the faster
                   rung could not be fetched — which was also FALSE whenever the two rungs differ
                   only in context or KV precision, a split `gpu_fit` produces by design. */}
-              <ConfigRow label="Highest quality" fit={f} action={rungAction(ramTarget, f)} />
+              <ConfigRow label={say("Highest quality")} fit={f} action={rungAction(ramTarget, f)} />
               {/* The same file as the first row has its one action there — unless this row is the
                   pick's own config, which is what the chip marks. */}
               <ConfigRow
-                label="Fastest on GPU"
+                label={say("Fastest on GPU")}
                 fit={rec.gpu.fit}
                 action={
                   gpuTarget?.same_file
@@ -716,14 +790,16 @@ function RecommendationCard({
               />
               {gpuTarget?.same_file ? (
                 <p className="text-[0.625rem] text-ink4">
-                  Both rows are the same file — the difference is the settings your server runs it
-                  with.
+                  {say(
+                    "Both rows are the same file — the difference is the settings your server runs it with.",
+                  )}
                 </p>
               ) : (
                 gpuTarget?.sharded && (
                   <p className="text-[0.625rem] text-ink4">
-                    PM can't fetch the Fastest-on-GPU file: that quant ships as split parts, which
-                    Ollama's download route refuses. The command below still works.
+                    {say(
+                      "PM can't fetch the Fastest-on-GPU file: that quant ships as split parts, which Ollama's download route refuses. The command below still works.",
+                    )}
                   </p>
                 )
               )}
@@ -731,12 +807,27 @@ function RecommendationCard({
           ) : (
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[0.6875rem] text-ink4">
               <span>
-                {rec.parameters_b}B{isMoe ? " total" : ""}
+                {isMoe ? (
+                  say("{parametersB}B total", { parametersB: rec.parameters_b })
+                ) : (
+                  <>
+                    {rec.parameters_b}
+                    {"B"}
+                  </>
+                )}
               </span>
-              {isMoe && <span>{rec.active_parameters_b}B active</span>}
+              {isMoe && (
+                <span>
+                  {say("{activeParametersB}B active", {
+                    activeParametersB: rec.active_parameters_b,
+                  })}
+                </span>
+              )}
               {f.quant && <span>{f.quant}</span>}
-              {f.context != null && <span>{(f.context / 1024).toFixed(0)}k ctx</span>}
-              {f.kv === "q8_0" && <span>q8_0 KV</span>}
+              {f.context != null && (
+                <span>{say("{x}k ctx", { x: (f.context / 1024).toFixed(0) })}</span>
+              )}
+              {f.kv === "q8_0" && <span>{say("q8_0 KV")}</span>}
               {speedShort(f) && <span>{speedShort(f)}</span>}
               {f.est_memory_gb != null && <span>{formatGib(f.est_memory_gb)}</span>}
             </div>
@@ -745,7 +836,7 @@ function RecommendationCard({
         <div className="shrink-0">
           {/* A split card's actions live on its rows, beside the config each one fetches. */}
           {isSplit ? null : installed ? (
-            <span className="text-xs font-medium text-st-quick">Installed</span>
+            <span className="text-xs font-medium text-st-quick">{say("Installed")}</span>
           ) : rec.ollama_pull && rec.ollama_pull === pickTag ? (
             // The pick's file: marked only when the card runs it the pick's way; otherwise its one
             // Download is the start card's, and the band line says what the pick is.
@@ -759,7 +850,7 @@ function RecommendationCard({
               onClick={() => rec.ollama_pull && onPull(rec.ollama_pull)}
               disabled={busy || f.verdict === "stay_on_cloud"}
             >
-              {pullingTag === rec.ollama_pull ? "Downloading\u2026" : "Download"}
+              {pullingTag === rec.ollama_pull ? say("Downloading…") : say("Download")}
             </Button>
           ) : null}
         </div>
@@ -790,11 +881,11 @@ function RecommendationCard({
           // config even when it is the same file — its Ollama tag is then the first rung's, so only
           // its llama-server line differs.
           const rungs: Rung[] = [
-            { label: "Highest quality", tag: rec.ollama_pull, fit: f },
+            { label: say("Highest quality"), tag: rec.ollama_pull, fit: f },
             ...(rec.gpu.kind === "split"
               ? [
                   {
-                    label: "Fastest on GPU",
+                    label: say("Fastest on GPU"),
                     tag: gpuTarget?.same_file ? null : (gpuTarget?.tag ?? null),
                     fit: rec.gpu.fit,
                   },
@@ -803,7 +894,7 @@ function RecommendationCard({
           ];
           return (
             <Collapsible
-              title={canPull ? "Install it another way" : "How to get it"}
+              title={canPull ? say("Install it another way") : say("How to get it")}
               defaultOpen={false}
               className="mt-2"
             >

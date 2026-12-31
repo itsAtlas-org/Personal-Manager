@@ -10,6 +10,8 @@
 // headings that draw a name also clip it (`overflow-hidden`). Three is the most any real script
 // stacks on one letter (Thai, Hebrew pointing, Vietnamese with a dot below).
 
+import { say, sayQuoted, sayCommas, sayCount } from "../kit/lib/words";
+
 export const MAX_MARKS = 3;
 
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
@@ -43,14 +45,17 @@ export function makerCredit(authors: readonly string[] | undefined, publisher: s
     .filter((a) => a !== "");
   const who = plainLine(publisher);
   if (people.length === 0) return who;
-  return `${who || "an unnamed publisher"} · ${people.length === 1 ? "author" : "authors"}: ${people.join(", ")}`;
+  return sayCount(people.length, "{x} · author: {join}", "{x} · authors: {join}", {
+    x: who || say("an unnamed publisher"),
+    join: sayCommas(people),
+  });
 }
 
 /** The line every screen draws for it: "Made by Atlas · author: Bobby Yu", or "Maker
  *  not named". */
 export function madeByLine(authors: readonly string[] | undefined, publisher: string): string {
   const credit = makerCredit(authors, publisher);
-  return credit ? `Made by ${credit}` : "Maker not named";
+  return credit ? say("Made by {credit}", { credit }) : say("Maker not named");
 }
 
 const INVISIBLE_BUT_NEWLINE = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
@@ -78,5 +83,5 @@ export function hasAbout(description: string, help: readonly { body: string }[])
  *  `Calendar. Nothing was changed.` reads as the mod's name rather than as more of PM's sentence.
  *  Rust quotes names in its own messages for the same reason (package.rs `quote`). */
 export function quoteName(name: string): string {
-  return `“${plainLine(name).replace(/[“”"]/g, "'")}”`;
+  return sayQuoted(plainLine(name).replace(/[“”„"]/g, "'"));
 }

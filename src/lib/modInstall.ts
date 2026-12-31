@@ -32,14 +32,16 @@ import {
 } from "./modActions";
 import { quoteName } from "./modTextClean";
 import { failureText, modsErrorOf, type ConsentScreen, type InstallResult } from "./modsTypes";
+import { say } from "../kit/lib/words";
 
 /** The busy/error key of an install from a file (no mod id is known until the file is read). A
  *  catalogue install is keyed by the catalogue entry's mod id, as everything else about a mod is. */
 export const FILE_KEY = "install:file";
 
 /** What an unsigned file says while developer mode is off. It names the switch's home. */
-export const DEV_MODE_OFF_TEXT =
-  "This file isn't signed, and nobody has checked it. PM only takes a file like that when developer mode is on. Developer mode belongs to this computer: switch it on in Settings, under Developer, then choose the file again.";
+export const DEV_MODE_OFF_TEXT = say(
+  "This file isn't signed, and nobody has checked it. PM only takes a file like that when developer mode is on. Developer mode belongs to this computer: switch it on in Settings, under Developer, then choose the file again.",
+);
 
 /** A refusal in the backend's own shape, so `failureText` shows it as it is. */
 function devModeOff(problem: string | null): { code: "dev-mode-off"; message: string } {
@@ -79,8 +81,12 @@ function stage(screen: ConsentScreen, restart: ScreenRestart): void {
 export function startFileInstall(path: string): Promise<ModActionResult<ConsentScreen>> {
   clearModError(FILE_KEY);
   const read = () => screenForFile(path);
-  return runModAction(FILE_KEY, "Reading the file", "PM couldn't read that file.", read, (screen) =>
-    stage(screen, read),
+  return runModAction(
+    FILE_KEY,
+    say("Reading the file"),
+    say("PM couldn't read that file."),
+    read,
+    (screen) => stage(screen, read),
   );
 }
 
@@ -102,8 +108,8 @@ export function startFolderLoad(path: string): Promise<ModActionResult<ConsentSc
   const read = () => loadTestMod(path);
   return runModAction(
     FOLDER_KEY,
-    "Reading the folder",
-    "PM couldn't read that folder.",
+    say("Reading the folder"),
+    say("PM couldn't read that folder."),
     read,
     (screen) => stage(screen, read),
   );
@@ -113,8 +119,12 @@ export function startFolderLoad(path: string): Promise<ModActionResult<ConsentSc
 export function startCatalogueInstall(modId: string): Promise<ModActionResult<ConsentScreen>> {
   clearModError(modId);
   const fetch = () => installFromCatalogue(modId);
-  return runModAction(modId, "Downloading", "PM couldn't download that mod.", fetch, (screen) =>
-    stage(screen, fetch),
+  return runModAction(
+    modId,
+    say("Downloading"),
+    say("PM couldn't download that mod."),
+    fetch,
+    (screen) => stage(screen, fetch),
   );
 }
 
@@ -125,19 +135,25 @@ export function restartScreen(
   restart: ScreenRestart,
 ): Promise<ModActionResult<ConsentScreen>> {
   clearModError(old.id);
-  return runModAction(old.id, "Starting again", "PM couldn't start again.", restart, (fresh) => {
-    if (fresh.id !== old.id) setModScreen(old.id, null);
-    stage(fresh, restart);
-  });
+  return runModAction(
+    old.id,
+    say("Starting again"),
+    say("PM couldn't start again."),
+    restart,
+    (fresh) => {
+      if (fresh.id !== old.id) setModScreen(old.id, null);
+      stage(fresh, restart);
+    },
+  );
 }
 
 export type InstallKind = ConsentScreen["kind"];
 
 /** What an install is called while it runs, by kind. */
 export const DOING: Record<InstallKind, string> = {
-  update: "Updating",
-  repair: "Putting back",
-  fresh: "Installing",
+  update: say("Updating"),
+  repair: say("Putting back"),
+  fresh: say("Installing"),
 };
 
 /**
@@ -158,7 +174,7 @@ export function finishInstall(
   return runModAction(
     screen.id,
     DOING[kind],
-    "PM couldn't finish that.",
+    say("PM couldn't finish that."),
     async () => {
       try {
         return await installModConsented(screen.token, decisions, confirmId);
@@ -171,7 +187,7 @@ export function finishInstall(
           screen.id,
           modsErrorOf(e)?.code === "consent-expired"
             ? null
-            : failureText(e, "PM couldn't finish that."),
+            : failureText(e, say("PM couldn't finish that.")),
         );
         throw e;
       }
@@ -181,7 +197,15 @@ export function finishInstall(
       if (!done.grantsSaved) {
         addModNote(
           "warning",
-          `${quoteName(name)} was ${kind === "update" ? "updated" : "installed"}, but PM couldn't save your answers: ${done.grantsProblem?.message ?? "no reason given"} Everything it asked for is off until you turn it on in the Mods tab.`,
+          kind === "update"
+            ? say(
+                "{name} was updated, but PM couldn't save your answers: {x} Everything it asked for is off until you turn it on in the Mods tab.",
+                { name: quoteName(name), x: done.grantsProblem?.message ?? say("no reason given") },
+              )
+            : say(
+                "{name} was installed, but PM couldn't save your answers: {x} Everything it asked for is off until you turn it on in the Mods tab.",
+                { name: quoteName(name), x: done.grantsProblem?.message ?? say("no reason given") },
+              ),
         );
       }
     },
