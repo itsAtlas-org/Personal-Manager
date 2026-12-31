@@ -26,9 +26,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "3.386.0-alpha",
     date: "2026-12-31",
-    highlights: [
-      "Mail: a mail made of broken HTML can no longer keep PM busy for minutes.",
-    ],
+    highlights: ["Mail: a mail made of broken HTML can no longer keep PM busy for minutes."],
   },
   {
     version: "3.385.0-alpha",
