@@ -14,7 +14,8 @@ import { LinkNotice } from "./components/LinkNotice";
 import { DictationHost } from "./components/DictationHost";
 import { RecordingSign } from "./components/meetings/RecordingSign";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
-import { showMainWindow } from "./lib/ipc";
+import { recordWindowReady, showMainWindow } from "./lib/ipc";
+import { watchThisWindow } from "./lib/ownRecord";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
 import { keepTerminalsTable } from "./lib/calendarPrefs";
 import { watchRegionFormat } from "./lib/regionFormat";
@@ -39,10 +40,17 @@ const isBriefingWindow = windowKind === "briefing";
 const isCalendarWindow = windowKind === "calendar";
 const isPillWindow = windowKind === "pill";
 if (isPillWindow) document.documentElement.dataset.window = "pill";
-const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("./App")));
+const App = lazy(() => {
+  if (isCalendarWindow) return import("./CalendarWindow");
+  return import("./App").then((app) => {
+    requestAnimationFrame(() => void recordWindowReady().catch(() => {}));
+    return app;
+  });
+});
 
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
+watchThisWindow(windowKind === null ? "start" : `${windowKind}-window`);
 watchRegionFormat();
 pointerFeedback(window);
 keepTerminalsTable();

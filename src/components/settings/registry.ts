@@ -626,6 +626,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: "app lock password passphrase pin unlock security privacy fingerprint",
           },
           {
+            id: "sec-data-record",
+            label: "What PM records",
+            hint: "Failures and slow moments, and a report",
+            keywords:
+              "record log logs errors failures crash slow freeze report bug diagnostics telemetry",
+          },
+          {
             id: "sec-data-remove",
             label: "Remove data",
             hint: "Take PM's data off this computer",

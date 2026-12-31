@@ -6908,3 +6908,16 @@ export interface PmGuide {
   hidden_tabs: string[];
   settings: string[];
 }
+
+/** What PM has recorded about itself on this computer; mirrors `commands::own_record::OwnRecord`. */
+export interface OwnRecord {
+  on: boolean;
+  /** When the oldest run in it began, in unix seconds. */
+  since: number | null;
+  runs: number;
+  /** Runs that stopped without closing. */
+  cut: number;
+  failures: number;
+  slow: number;
+  froze: number;
+}

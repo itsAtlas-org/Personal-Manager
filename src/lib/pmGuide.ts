@@ -198,6 +198,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-data", "settings/data/sec-data-data"],
   ["settings-vault", "settings/data/sec-data-data"],
   ["settings-remove-data", "settings/data/sec-data-remove"],
+  ["settings-record", "settings/data/sec-data-record"],
   ["settings-license", "settings/data/sec-data-license"],
   ["settings-backup-folder", "settings/backup/sec-backup-places"],
   ["settings-backup-mod-data", "settings/backup/sec-backup-mods"],

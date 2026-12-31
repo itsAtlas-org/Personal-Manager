@@ -1260,6 +1260,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Your data",
     body: "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. In a private vault the files aren't encrypted unless you turn on 'Encrypt your files too', so rely on disk encryption; shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
   },
+  "settings-record": {
+    title: "What PM records",
+    body: "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy, for example to report a fault. What errors said can name your files, projects and accounts, so it is left out unless you tick it. It is kept for 90 days, then only as daily counts, and isn't in backups.",
+  },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
   // — the one place where "what does this actually do?" most deserves an answer.
   "settings-remove-data": {
