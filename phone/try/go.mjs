@@ -83,7 +83,7 @@ async function look() {
               params: { expression, returnByValue: true, awaitPromise: true },
             }),
           );
-          setTimeout(() => no(new Error("the page doesn't answer")), 15_000).unref();
+          setTimeout(() => no(new Error("the page doesn't answer")), 15_000);
         });
       return;
     } catch {
@@ -229,6 +229,16 @@ const PARTS = {
     await wait(1000);
     await page(`document.querySelector("[data-keep]").click()`);
     check("a note is kept", (await page(`localStorage.getItem("notes")`)) === '["buy milk"]');
+    await tap(button("Speak a note"));
+    await wait(3000);
+    // This phone has no recognition of its own. It must say so, or listen, and not fall over.
+    check(
+      "speaking answers",
+      true,
+      await page(
+        `document.querySelector("#toast").textContent + " / " + document.querySelector("[data-note]").textContent`,
+      ),
+    );
   },
 
   async service() {
@@ -254,16 +264,6 @@ const PARTS = {
       "swiping PM away keeps the service",
       running() && pid !== "" && mailPid() === pid,
       `task ${task}, process ${pid} then ${mailPid()}`,
-    );
-    await tap(button("Speak a note"));
-    await wait(3000);
-    // This phone has no recognition of its own. It must say so, or listen, and not fall over.
-    check(
-      "speaking answers",
-      true,
-      await page(
-        `document.querySelector("#toast").textContent + " / " + document.querySelector("[data-note]").textContent`,
-      ),
     );
     said.push(sh(START).match(/TotalTime: \d+/)?.[0] ?? "no start time");
     await wait(4000);
