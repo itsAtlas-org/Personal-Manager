@@ -19,6 +19,9 @@ const ipc = vi.hoisted(() => ({
   meetingsOn: vi.fn(),
   voiceInputOn: vi.fn(),
   onMeeting: vi.fn(),
+  meetingPill: vi.fn(),
+  setMeetingPill: vi.fn(),
+  onMeetingPill: vi.fn(),
   onModsChanged: vi.fn(),
   onVoiceInputChanged: vi.fn(),
 }));
@@ -38,6 +41,7 @@ const NONE: Meeting = {
   seconds: 0,
   behind: 0,
   level: 0,
+  heard: 0,
   computer: { is: "off" },
   words: [],
   saying: "",
@@ -66,7 +70,8 @@ beforeEach(() => {
   ipc.voiceStatus.mockResolvedValue(READY);
   ipc.meetingStatus.mockResolvedValue(NONE);
   ipc.meetingsOn.mockResolvedValue(true);
-  for (const on of [ipc.onMeeting, ipc.onModsChanged, ipc.onVoiceInputChanged])
+  ipc.meetingPill.mockResolvedValue({ on: false, words: false, stays: true });
+  for (const on of [ipc.onMeeting, ipc.onMeetingPill, ipc.onModsChanged, ipc.onVoiceInputChanged])
     on.mockResolvedValue(() => {});
   showMeeting(NONE);
 });
@@ -136,6 +141,40 @@ describe("the Meetings tab", () => {
     await waitFor(() =>
       expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false, false),
     );
+  });
+
+  it("offers the pill before a recording and during one, and the words in it only with it", async () => {
+    view();
+    const pill = "Show a floating pill while recording";
+    const press = (name: string) => fireEvent.click(screen.getByRole("switch", { name }));
+    ipc.setMeetingPill.mockResolvedValue(undefined);
+    expect((await screen.findByRole("switch", { name: pill })).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(screen.queryByRole("switch", { name: "Show the words in it" })).toBeNull();
+    press(pill);
+    expect(ipc.setMeetingPill).toHaveBeenLastCalledWith(true, false);
+    press("Show the words in it");
+    expect(ipc.setMeetingPill).toHaveBeenLastCalledWith(true, true);
+    act(() => showMeeting(RECORDING));
+    expect(await screen.findByRole("switch", { name: pill })).toBeTruthy();
+    // It was hidden in its own window.
+    const told = ipc.onMeetingPill.mock.lastCall![0];
+    await act(() => told({ on: false, words: true, stays: true }));
+    expect(screen.getByRole("switch", { name: pill }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("says so when the desktop won't keep the pill above, and when the choice wasn't kept", async () => {
+    ipc.meetingPill.mockResolvedValue({ on: false, words: false, stays: false });
+    ipc.setMeetingPill.mockRejectedValue("PM couldn't save this: the disk is full");
+    view();
+    expect(
+      await screen.findByText(/Your desktop doesn’t let apps keep a window above/),
+    ).toBeTruthy();
+    const pill = screen.getByRole("switch", { name: "Show a floating pill while recording" });
+    fireEvent.click(pill);
+    expect((await screen.findByRole("alert")).textContent).toContain("the disk is full");
+    expect(pill.getAttribute("aria-checked")).toBe("false");
   });
 
   it("says whether the others in a call are heard", () => {

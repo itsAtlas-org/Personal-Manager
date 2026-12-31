@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.369.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Meetings: a floating pill above your other windows can show that PM is recording. It moves when PM hears something, and shows the words as they are said if you like.",
+    ],
+  },
+  {
     version: "3.368.0-alpha",
     date: "2026-12-30",
     highlights: [
