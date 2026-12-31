@@ -24,11 +24,13 @@
 // from the checkbox, not from a label that flips. With Show events off the Event kinds switch has nothing to
 // act on, but it stays where it is, greyed, so the panel never moves under the pointer.
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
   DAY_COUNT_MAX,
   DAY_COUNT_MIN,
   RANGE_CHOICES,
+  readSwipeDays,
+  writeSwipeDays,
   type AgendaMode,
   type CalendarRange,
   type CalendarViewMode,
@@ -51,6 +53,7 @@ import {
   type SegOption,
 } from "../ui";
 import { HoursFields } from "./RangeControl";
+import { SwipeDaysSelect } from "./SwipeDaysSelect";
 
 export interface CalendarOptionsProps {
   view: CalendarViewMode;
@@ -193,6 +196,7 @@ export function CalendarOptions(props: CalendarOptionsProps) {
             />
           </Row>
           {view === "day" && <DaysRow {...props} />}
+          {grid && <StepRow />}
           {hours && <HoursRows {...props} />}
           {agenda && (
             // It changes how this one view lays out, so it sits with what else does and nowhere else
@@ -311,6 +315,32 @@ function DaysRow({ dayCount, onDayCountChange }: CalendarOptionsProps) {
           );
         })}
       </Select>
+    </label>
+  );
+}
+
+/** Day and Week: how far one sideways swipe goes, and ← and → with it. The one setting, also in
+ *  Settings → General; it's read each time the panel opens, since Settings can change it over a
+ *  calendar that stays mounted, and the calendar reads it at each step. */
+function StepRow() {
+  const id = useId();
+  const [step, setStep] = useState(readSwipeDays);
+  return (
+    <label
+      htmlFor={id}
+      className="flex items-center justify-between gap-6 whitespace-nowrap px-2 py-1 text-xs text-ink2"
+      data-help="settings-calendar-swipe-days"
+    >
+      ← → and side scroll move
+      <SwipeDaysSelect
+        id={id}
+        bar
+        value={step}
+        onChange={(d) => {
+          setStep(d);
+          writeSwipeDays(d);
+        }}
+      />
     </label>
   );
 }

@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.371.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Shift+C on the Calendar makes the event where your mouse is, or an hour from the next quarter when it isn't over the calendar.",
+      "Options on the Calendar sets how many days a side scroll moves, and the ← and → keys now go the same distance. The ‹ and › buttons still move everything on screen.",
+      "The Pinboard has one + Note button, with timelines, folders and task lists behind its arrow (Pinboard 1.6.0).",
+    ],
+  },
+  {
     version: "3.370.0-alpha",
     date: "2026-12-31",
     highlights: [

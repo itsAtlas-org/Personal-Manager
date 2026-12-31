@@ -527,8 +527,8 @@ export const HELP: Record<string, HelpEntry> = {
     body: "Normally the Calendar opens on today. Turn this on to reopen where you left it. Today always takes you back, and in Week view returns to a Monday-to-Sunday week.",
   },
   "settings-calendar-swipe-days": {
-    title: "A sideways swipe moves the calendar",
-    body: "How far one trackpad swipe or wheel tilt moves Week and Day views and Focus's Upcoming: 1 to 7 days, or all the days on screen. A quick swipe back undoes it. The ‹ › buttons aren't affected.",
+    title: "← → and side scroll move the calendar",
+    body: "How far ←, → or one trackpad swipe or wheel tilt moves Week and Day views (and a swipe on Focus's Upcoming): 1 to 7 days, or all the days on screen. Also in the Calendar's Options. The ‹ › buttons always move all the days on screen.",
   },
   "settings-models-footer": {
     title: "Models in use",
@@ -863,7 +863,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). In Day and Week, Options sets how many days ← → move. Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -890,7 +890,7 @@ export const HELP: Record<string, HelpEntry> = {
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Shift+C uses the time under your mouse, or the hour from the next quarter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
