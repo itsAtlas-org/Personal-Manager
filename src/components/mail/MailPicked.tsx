@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What can be done to the mails that are picked in the list, in the line over it: archive, move to a
+// folder, tag, mark read. Each is one press for all of them. Nothing here is for the mailbox but the first
+// two, which Undo takes back together.
+
+import { archiveOf, filingFolders } from "../../lib/mail";
+import { sharedTags } from "../../lib/mailStacks";
+import type { MailAccount, MailExpected, MailFolder, MailRow, MailTag } from "../../lib/types";
+import { Button, IconButton } from "../ui";
+import { ArchiveIcon, ReadIcon, UnreadIcon } from "../ui/ActionIcons";
+import { FolderPick, type PickedFolder } from "./FolderPick";
+import { TagPick } from "./TagPick";
+
+interface Props {
+  mails: readonly MailRow[];
+  accounts: readonly MailAccount[];
+  tags: readonly MailTag[];
+  expected: Readonly<Record<number, MailExpected>>;
+  /** What the folder is for that a mail lies in. */
+  roleOf: (mail: MailRow) => MailFolder["role"] | undefined;
+  /** Whether a mail lies where it can be moved from. */
+  movable: (mail: MailRow) => boolean;
+  /** Not all that the list has is picked. */
+  onAll?: () => void;
+  onNone: () => void;
+  onArchive: () => void;
+  onMove: (folder: PickedFolder) => void;
+  onMakeFolder: (sourceId: string, name: string) => Promise<number>;
+  onTag: (tag: MailTag, on: boolean) => void;
+  onMakeTag: (name: string) => Promise<number>;
+  onRead: (read: boolean) => void;
+}
+
+/** The folders PM expects these in, the one it expects most of them in first. */
+function likelyFor(mails: readonly MailRow[], expected: Props["expected"]): number[] {
+  const count = new Map<number, number>();
+  for (const { id } of mails) {
+    const { guess, likely = [] } = expected[id] ?? {};
+    for (const folder of new Set([...(guess ? [guess.folder] : []), ...likely]))
+      count.set(folder, (count.get(folder) ?? 0) + (folder === guess?.folder ? 2 : 1));
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).map(([folder]) => folder);
+}
+
+export function MailPicked(p: Props) {
+  const { mails } = p;
+  const theirs = p.accounts.filter((a) => mails.some((m) => m.source_id === a.source_id));
+  const account = theirs.length === 1 ? theirs[0] : undefined;
+  const role = new Set(mails.map(p.roleOf));
+  const away = (["junk", "trash", "drafts"] as const).some((r) => role.has(r));
+  const cant = !theirs.every((a) => a.can_file)
+    ? "PM can’t move mail in every account of these"
+    : !mails.every(p.movable)
+      ? "Some of these lie where PM doesn’t move mail from"
+      : null;
+  const archives = role.size === 1 && role.has("inbox") && theirs.every(archiveOf);
+  const inbox = role.has("inbox") ? undefined : account?.folders.find((f) => f.role === "inbox");
+  const unread = mails.some((m) => m.unread);
+  // One that was read at the server can't be made unread from here.
+  const canUnread = mails.some((m) => !m.read_there);
+  return (
+    <div
+      role="group"
+      aria-label="Selected mail"
+      data-help="mail-select"
+      className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5"
+    >
+      <IconButton label="Select none (Esc)" onClick={p.onNone}>
+        ×
+      </IconButton>
+      <span role="status" className="whitespace-nowrap text-xs font-semibold text-ink">
+        {mails.length} selected
+      </span>
+      {p.onAll && (
+        <Button
+          size="xs"
+          variant="tertiary"
+          title="Select every mail the list has loaded, up to 500"
+          onClick={p.onAll}
+        >
+          All
+        </Button>
+      )}
+      <span className="ml-auto flex items-center gap-1">
+        <IconButton
+          label="Archive"
+          title={cant ?? (archives ? "Archive" : "Only mail in an inbox can be archived")}
+          disabled={cant !== null || !archives}
+          onClick={p.onArchive}
+        >
+          <ArchiveIcon />
+        </IconButton>
+        <span
+          title={
+            cant ?? (account ? undefined : "Select mail of one account to move it to a folder")
+          }
+        >
+          <FolderPick
+            size="xs"
+            label="Move"
+            ariaLabel="Move to a folder"
+            disabled={cant !== null || !account}
+            folders={[...(inbox ? [inbox] : []), ...filingFolders(account)].filter(
+              (f) => !mails.every((m) => m.folder === f.name),
+            )}
+            likely={likelyFor(mails, p.expected)}
+            onPick={p.onMove}
+            onMake={(name) => p.onMakeFolder(mails[0].source_id, name)}
+          />
+        </span>
+        {!away && (
+          <TagPick tags={p.tags} on={sharedTags(mails)} onPut={p.onTag} onMake={p.onMakeTag} />
+        )}
+        {(unread || canUnread) && (
+          <IconButton label={unread ? "Mark read" : "Mark unread"} onClick={() => p.onRead(unread)}>
+            {unread ? <ReadIcon /> : <UnreadIcon />}
+          </IconButton>
+        )}
+      </span>
+    </div>
+  );
+}

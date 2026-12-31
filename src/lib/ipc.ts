@@ -2164,6 +2164,8 @@ export const listMail = (wanted: {
   scope: MailScope;
   words?: string;
   unread_only?: boolean;
+  /** The mails of one conversation in one row. */
+  stacked?: boolean;
   after?: MailAfter | null;
 }) => invoke<MailPage>("list_mail", { wanted });
 
@@ -2197,9 +2199,9 @@ export const putMailWaiting = (id: number, waiting: boolean) =>
 /** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
 export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
 
-/** Put a tag on a mail, or take it off. */
-export const putMailTag = (id: number, tag: number, on: boolean) =>
-  invoke<void>("put_mail_tag", { id, tag, on });
+/** Put a tag on mails, or take it off. */
+export const putMailTag = (ids: number[], tag: number, on: boolean) =>
+  invoke<void>("put_mail_tag", { ids, tag, on });
 
 export const renameMailTag = (tag: number, name: string) =>
   invoke<void>("rename_mail_tag", { tag, name });
@@ -2252,9 +2254,9 @@ export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail
 /** Forget a rule. The mail it moved stays where it is. */
 export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
-/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
-export const markMailOpened = (id: number, opened: boolean) =>
-  invoke<void>("mark_mail_opened", { id, opened });
+/** Mark mails as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (ids: number[], opened: boolean) =>
+  invoke<void>("mark_mail_opened", { ids, opened });
 
 // Filing: each is a press of the person's.
 

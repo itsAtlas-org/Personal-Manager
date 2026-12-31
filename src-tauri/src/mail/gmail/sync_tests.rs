@@ -416,6 +416,7 @@ pub(in crate::mail) fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
         scope,
         words: String::new(),
         unread_only: false,
+        stacked: false,
         after: None,
     };
     store::list(&store.conn, &wanted).unwrap().rows

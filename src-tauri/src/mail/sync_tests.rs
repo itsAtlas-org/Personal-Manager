@@ -86,6 +86,7 @@ pub(in crate::mail) fn wanted(scope: Scope) -> Wanted {
         scope,
         words: String::new(),
         unread_only: false,
+        stacked: false,
         after: None,
     }
 }
@@ -219,6 +220,7 @@ async fn a_first_pass_brings_in_who_what_and_when_and_the_recent_text() {
         scope: store::Scope::Everything,
         words: String::new(),
         unread_only: false,
+        stacked: false,
         after: None,
     };
     let all = store::list(&store.conn, &wanted).unwrap().rows;

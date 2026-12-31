@@ -16,6 +16,7 @@ mod found;
 mod gmail;
 mod outlook;
 mod rules;
+mod stacks;
 mod tags;
 mod threads;
 mod tidy;
@@ -38,6 +39,7 @@ pub use found::*;
 pub use gmail::*;
 pub use outlook::*;
 pub use rules::*;
+pub use stacks::talk;
 pub use tags::*;
 pub use threads::*;
 pub use tidy::*;
@@ -1029,6 +1031,9 @@ pub struct Wanted {
     pub words: String,
     #[serde(default)]
     pub unread_only: bool,
+    /// The mails of one conversation in one row.
+    #[serde(default)]
+    pub stacked: bool,
     #[serde(default)]
     pub after: Option<After>,
 }
@@ -1056,6 +1061,9 @@ pub struct MailRow {
     pub flagged: bool,
     pub answered: bool,
     pub files: usize,
+    /// In a stacked list, the older mails of its conversation that the list has too, the newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rest: Vec<MailRow>,
 }
 
 #[derive(Clone, Serialize)]
@@ -1115,6 +1123,7 @@ fn mail_row(r: &Row<'_>) -> rusqlite::Result<MailRow> {
         labels: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
         to: first_few(&r.get::<_, String>(14)?),
         tags: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
+        rest: Vec::new(),
     })
 }
 
@@ -1123,8 +1132,9 @@ fn first_few(recipients: &str) -> Vec<Party> {
     to.into_iter().chain(cc).take(4).collect()
 }
 
-pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
-    let mut sql = format!("{} WHERE ", *ROW);
+/// What a list asks of a mail `m` in its folder `f`, but for where the page starts.
+fn asked(conn: &Connection, wanted: &Wanted) -> Result<(String, Vec<rusqlite::types::Value>)> {
+    let mut sql = String::new();
     let mut with: Vec<rusqlite::types::Value> = Vec::new();
     match &wanted.scope {
         Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
@@ -1181,6 +1191,15 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
         );
         with.extend((0..4).map(|_| rusqlite::types::Value::from(like.clone())));
     }
+    Ok((sql, with))
+}
+
+pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
+    let (which, mut with) = asked(conn, wanted)?;
+    if wanted.stacked {
+        return stacks::page(conn, &which, &with, wanted.after.as_ref());
+    }
+    let mut sql = format!("{} WHERE {which}", *ROW);
     if let Some(after) = &wanted.after {
         sql.push_str(" AND (m.received_at, m.id) < (?, ?)");
         with.push(after.received_at.clone().into());
