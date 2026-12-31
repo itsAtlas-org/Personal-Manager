@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Opening PM from anywhere (#1310): the Settings section, and the page collecting what was asked for.
+//! Opening PM from anywhere (#1310): the Settings section, the page collecting what was asked for, and what
+//! the small window shows.
 
 use tauri::AppHandle;
 
@@ -33,4 +34,10 @@ pub fn change_open_anywhere_key(app: AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn take_open_request(app: AppHandle) -> Result<Option<String>> {
     Ok(open_anywhere::take_pending(&app).await)
+}
+
+/// The pieces the small window shows (`open_anywhere::panel`), for its own page.
+#[tauri::command]
+pub fn get_briefing_panel(app: AppHandle) -> String {
+    open_anywhere::panel(&app).to_string()
 }

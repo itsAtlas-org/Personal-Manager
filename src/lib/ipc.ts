@@ -3369,6 +3369,9 @@ export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_ke
  *  lock screen: what is taken is gone. */
 export const takeOpenRequest = () => invoke<string | null>("take_open_request");
 
+/** The pieces the small always-on-top window shows, as `lib/panelParts` reads them. */
+export const getBriefingPanel = () => invoke<string>("get_briefing_panel");
+
 /** The map PM can show (#1269): whether it streams, the areas the person downloaded, and what else is kept
  *  of it on this computer. */
 export const getMapData = () => invoke<MapDataInfo>("get_map_data");
@@ -3441,6 +3444,10 @@ export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
 /** Subscribe to `open-anywhere://status`: the key changed, or the desktop answered. */
 export const onOpenAnywhereStatus = (handler: () => void): Promise<UnlistenFn> =>
   listen("open-anywhere://status", () => handler());
+
+/** Subscribe to `briefing://panel`: the small window is to show other pieces ({@link getBriefingPanel}). */
+export const onBriefingPanel = (handler: () => void): Promise<UnlistenFn> =>
+  listen("briefing://panel", () => handler());
 
 /** Where the main window should go, from a link in the pop-out Calendar or the briefing window. */
 export interface MainNavigate {

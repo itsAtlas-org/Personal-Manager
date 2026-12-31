@@ -36,7 +36,7 @@ const base: OpenAnywhereStatus = {
   target: "last",
   go: "there",
   accelerator: null,
-  can_choose_desktop: true,
+  places: ["there", "here", "pointer"],
   method: "desktop",
   state: "off",
   key_label: "",
@@ -100,22 +100,52 @@ it("keeps what it opens, and where PM comes up", async () => {
   expect(ipc.setOpenAnywhere).toHaveBeenLastCalledWith(
     expect.objectContaining({ target: "calendar-window", enabled: true }),
   );
-  await act(async () => fireEvent.click(screen.getByText("Bring it here")));
+  await act(async () => fireEvent.click(screen.getByText("On this desktop")));
   expect(ipc.setOpenAnywhere).toHaveBeenLastCalledWith(
     expect.objectContaining({ go: "here", target: "calendar-window" }),
   );
 });
 
+it("puts what is ticked in the small window, and keeps one piece ticked", async () => {
+  await show({ enabled: true, target: "panel:briefing+assistant" });
+  const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+  const target = (word: string) =>
+    expect(ipc.setOpenAnywhere).toHaveBeenLastCalledWith(expect.objectContaining({ target: word }));
+  const press = (el: HTMLElement) => act(async () => void fireEvent.click(el));
+  expect(box("Today's briefing").checked && box("The assistant").checked).toBe(true);
+  await press(box("Upcoming, from your calendar"));
+  target("panel:briefing+upcoming+assistant");
+  await press(screen.getByText("Like texting"));
+  target("panel:briefing+upcoming+assistant-texting");
+  await press(box("The assistant"));
+  target("panel:briefing+upcoming");
+  expect(screen.queryByText("Like texting")).toBeNull();
+  await press(box("Today's briefing"));
+  target("panel:upcoming");
+  expect(box("Upcoming, from your calendar").disabled).toBe(true);
+  await press(screen.getByText("At the pointer"));
+  expect(ipc.setOpenAnywhere).toHaveBeenLastCalledWith(
+    expect.objectContaining({ go: "pointer", target: "panel:upcoming" }),
+  );
+  expect(screen.getByText("pm --open panel:upcoming")).toBeTruthy();
+});
+
+it("has no pieces to tick, and no pointer, for a tab", async () => {
+  await show({ enabled: true, target: "calendar" });
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByText("At the pointer")).toBeNull();
+});
+
 it("gives the command instead of a switch where an app can't have a key", async () => {
-  await show({ method: "command", can_choose_desktop: false, target: "focus" });
+  await show({ method: "command", places: ["there"], target: "focus" });
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.getByText("pm --open focus")).toBeTruthy();
-  expect(screen.queryByText("Bring it here")).toBeNull();
+  expect(screen.queryByText("On this desktop")).toBeNull();
 });
 
 it("records a key on Windows, keeps Escape to itself, and says why one is refused", async () => {
   desktop.is = "windows";
-  await show({ method: "keys", enabled: true, state: "no_key", can_choose_desktop: false });
+  await show({ method: "keys", enabled: true, state: "no_key", places: ["there"] });
   const outside = vi.fn();
   window.addEventListener("keydown", outside);
   const record = () => fireEvent.click(screen.getByText("Record"));

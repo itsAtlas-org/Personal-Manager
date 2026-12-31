@@ -204,6 +204,21 @@ describe("Today's tasks on Focus", () => {
     expect(screen.getByRole("dialog", { name: "Task editor" }).textContent).toBe(`new on ${WED}`);
   });
 
+  it("hands a task on, and makes no new one, where there is no editor", async () => {
+    ipc.tasks = [task({ id: 5, title: "Write the brief", do_start: WED })];
+    const onOpenTask = vi.fn();
+    render(
+      <ThemeProvider>
+        <FocusToday onOpenTask={onOpenTask} />
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Write the brief" }));
+    expect(onOpenTask).toHaveBeenCalledWith(5);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ New task" })).toBeNull();
+  });
+
   it("opens a task's project, and a milestone's", async () => {
     ipc.tasks = [task({ id: 1, title: "Write the brief", do_start: WED, project_name: "Atlas" })];
     ipc.milestones = [milestone({ id: 1, label: "Pitch", project_name: "Orbit", due_date: WED })];

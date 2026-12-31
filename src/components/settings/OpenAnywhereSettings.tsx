@@ -10,10 +10,24 @@ import {
   setOpenAnywhere,
 } from "../../lib/ipc";
 import { useNav } from "../../lib/nav";
-import { acceleratorOf, openChoices, openCommand } from "../../lib/openAnywhere";
+import {
+  acceleratorOf,
+  openChoices,
+  openCommand,
+  openPlace,
+  openPlaces,
+} from "../../lib/openAnywhere";
+import {
+  PANEL_PARTS,
+  panelOfTarget,
+  targetOfPanel,
+  type Panel,
+  type PanelPart,
+  type PanelReplies,
+} from "../../lib/panelParts";
 import { PLATFORM } from "../../lib/setupGuide";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
-import type { OpenAnywhereChoice, OpenAnywhereStatus } from "../../lib/types";
+import type { OpenAnywhereChoice, OpenAnywhereStatus, OpenPlace } from "../../lib/types";
 import { CommandLine } from "../localai/CommandLine";
 import {
   Button,
@@ -97,6 +111,8 @@ export function OpenAnywhereSettings() {
   if (!status) return null;
   const choices = openChoices([...resolved.shown, ...resolved.hidden], status.target);
   const byCommand = status.method === "command";
+  const panel = panelOfTarget(status.target);
+  const places = openPlaces(status);
   const command = <CommandLine command={openCommand(status, status.target)} />;
 
   return (
@@ -204,17 +220,21 @@ export function OpenAnywhereSettings() {
           </Select>
         )}
       </SettingRow>
-      {status.can_choose_desktop && (
-        <SettingRow label="When it is on another desktop">
+      {panel && (
+        <SmallWindow
+          panel={panel}
+          busy={busy}
+          onChange={(next) => void change({ target: targetOfPanel(next) })}
+        />
+      )}
+      {places.length > 1 && (
+        <SettingRow label="Where it comes up">
           {(a11y) => (
             <SegmentedControl
               {...a11y}
-              value={status.go}
+              value={openPlace(status)}
               onChange={(go) => void change({ go })}
-              options={[
-                { value: "there", label: "Go there" },
-                { value: "here", label: "Bring it here" },
-              ]}
+              options={places.map((value) => ({ value, ...PLACES[value] }))}
             />
           )}
         </SettingRow>
@@ -263,6 +283,74 @@ export function OpenAnywhereSettings() {
         )}
       </SectionInfo>
     </div>
+  );
+}
+
+const PLACES: Record<OpenPlace, { label: string; title: string }> = {
+  there: { label: "Where it is", title: "Goes to its window, on whatever desktop that is" },
+  here: { label: "On this desktop", title: "Brings its window to the desktop you are on" },
+  pointer: { label: "At the pointer", title: "Opens it where your mouse pointer is" },
+};
+
+/** What the small window has in it, and how the assistant answers there. One piece stays ticked. */
+function SmallWindow({
+  panel,
+  busy,
+  onChange,
+}: {
+  panel: Panel;
+  busy: boolean;
+  onChange: (next: Panel) => void;
+}) {
+  const { parts, replies } = panel;
+  function toggle(part: PanelPart) {
+    const next = new Set(parts);
+    if (!next.delete(part)) next.add(part);
+    onChange({ parts: next, replies });
+  }
+  return (
+    <>
+      <SettingRow label="In the small window">
+        {(a11y) => (
+          <div role="group" {...a11y} className="flex flex-col">
+            {PANEL_PARTS.map(({ id, label }) => {
+              const on = parts.has(id);
+              return (
+                <label
+                  key={id}
+                  className="flex min-h-[var(--tap-min,24px)] cursor-pointer items-center gap-2 text-sm text-ink2"
+                >
+                  <input
+                    type="checkbox"
+                    className="shrink-0 accent-[var(--accent)]"
+                    checked={on}
+                    disabled={busy || (on && parts.size === 1)}
+                    onChange={() => toggle(id)}
+                  />
+                  {label}
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </SettingRow>
+      {parts.has("assistant") && (
+        <SettingRow label="The assistant's answers there">
+          {(a11y) => (
+            <SegmentedControl<PanelReplies>
+              {...a11y}
+              value={replies}
+              onChange={(next) => onChange({ parts, replies: next })}
+              options={[
+                { value: "focus", label: "As on Focus" },
+                { value: "one", label: "One at a time" },
+                { value: "texting", label: "Like texting" },
+              ]}
+            />
+          )}
+        </SettingRow>
+      )}
+    </>
   );
 }
 

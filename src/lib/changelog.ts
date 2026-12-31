@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.368.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Choose what the hotkey opens: a small window with today's briefing, your tasks, what is coming up and the assistant, any of them alone or together, where it is, on this desktop or at the mouse pointer.",
+    ],
+  },
+  {
     version: "3.367.0-alpha",
     date: "2026-12-30",
     highlights: [
