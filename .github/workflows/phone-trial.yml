@@ -1,0 +1,44 @@
+name: Phone trial
+
+# Opens the trial app (phone/) on a simulated Android phone and goes through it: every tab, the standing
+# service, the way from Rust to Android and back. Only on its own branch.
+#
+# What it saw goes into the run's notes, as words and as small pictures.
+
+on:
+  push:
+    branches: [phone-app]
+    paths: ["phone/**", ".github/workflows/phone-trial.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-trial
+  cancel-in-progress: true
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Android toolkit
+        run: |
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "emulator" "platform-tools" "system-images;android-36;google_apis;x86_64" > sdk.log 2>&1 || { tail -c 600 sdk.log; exit 1; }
+          echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          rustup target add x86_64-linux-android
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Build
+        working-directory: phone
+        run: |
+          npm ci
+          npx tauri android build --apk --target x86_64 --ci > ../build.log 2>&1 || { grep -E "error|FAILED|wrong|> " ../build.log | head -20 | sed 's/^/::error::/'; exit 1; }
+      - name: Try it on a phone
+        run: bash phone/try/on-a-phone.sh
