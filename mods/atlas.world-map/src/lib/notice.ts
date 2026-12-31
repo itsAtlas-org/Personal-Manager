@@ -6,7 +6,7 @@
 
 import { isInside } from "../map/view";
 import { CODE, DEEPEST_ZOOM, type Area, type PmError } from "./pm";
-import { hasSource, isUndecided, type MapState } from "./store";
+import { hasSource, isUndecided, showsTravels, type MapState } from "./store";
 
 export interface Notice {
   text: string;
@@ -46,9 +46,10 @@ function isLostHere(state: MapState): boolean {
 const ABOUT = {
   map: { show: "show map data", use: "use map data" },
   people: { show: "show people on the map", use: "see where people live" },
+  travels: { show: "show where you've been", use: "see where you've been" },
 };
 
-/** What stops the map, or the people on it, whichever call met it. */
+/** What stops the map, or what is on it, whichever call met it. */
 function blocked(problem: PmError, about: keyof typeof ABOUT): Notice | null {
   if (problem.gone) {
     return { text: "World Map lost its connection to PM. Close this tab and open it again." };
@@ -80,12 +81,29 @@ export function whyNobody({ showPeople, spots, hidden, peopleProblem }: MapState
   return null;
 }
 
+/** Why there is no line, or no hotspot, while they are shown; null when there is, or PM couldn't say. */
+export function whyNoTravels(state: MapState): string | null {
+  const { showRoutes, showSpots, travels, travelsProblem } = state;
+  if (!showsTravels(state) || travelsProblem) return null;
+  if (!travels) return "Looking up where you've been…";
+  const hasRoutes = travels.some(({ routes }) => routes.length > 0);
+  const hasSpots = travels.some(({ spots }) => spots.length > 0);
+  if (!hasRoutes && !hasSpots) {
+    return "Your flights and places come from the Travel mod. Add some there, or open it once if you have.";
+  }
+  if (showRoutes && !hasRoutes) return "Travel knows of no flight of yours yet.";
+  if (showSpots && !hasSpots) return "Travel knows of no place you've been to yet.";
+  return null;
+}
+
 export function noticeFor(state: MapState, isListOpen: boolean): Notice | null {
   const map = aboutMap(state);
   const nobody = whyNobody(state);
   // Without the list this line alone says it, and that matters more than a part of the map that isn't there.
   const isFirst = map === null || (!isListOpen && map.isAbsentPart === true);
   if (nobody !== null && isFirst) return { text: nobody, isInList: true };
+  const noTravels = whyNoTravels(state);
+  if (noTravels !== null && (map === null || map.isAbsentPart)) return { text: noTravels };
   return map ?? aboutArea(state);
 }
 
@@ -100,7 +118,8 @@ function aboutArea({ status, wantsArea }: MapState): Notice | null {
 }
 
 function aboutMap(state: MapState): Notice | null {
-  const { status, statusProblem, windowProblem, peopleProblem, drawProblem, missing } = state;
+  const { status, statusProblem, windowProblem, drawProblem, missing } = state;
+  const { peopleProblem, travelsProblem } = state;
   if (statusProblem) {
     return (
       blocked(statusProblem, "map") ?? {
@@ -131,6 +150,14 @@ function aboutMap(state: MapState): Notice | null {
       }
     );
   }
+  if (travelsProblem) {
+    return (
+      blocked(travelsProblem, "travels") ?? {
+        text: "PM couldn't say where you've been.",
+        action: RETRY,
+      }
+    );
+  }
   if (!status) return null;
   if (missing.failed) {
     return (
@@ -141,13 +168,19 @@ function aboutMap(state: MapState): Notice | null {
     );
   }
   if (missing.held) {
-    return state.showPeople
+    if (state.showPeople) {
+      return {
+        text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
+        action: WINDOW,
+      };
+    }
+    return showsTravels(state)
       ? {
-          text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
+          text: "Streets aren't streamed while your travels are shown, so no one learns which streets you know.",
           action: WINDOW,
         }
       : {
-          text: "PM still holds streets back, because people were shown. If trying again is no use, open this tab again.",
+          text: "PM still holds streets back, because people or your travels were shown. If trying again is no use, open this tab again.",
           action: RETRY,
         };
   }

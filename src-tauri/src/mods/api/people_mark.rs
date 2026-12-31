@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The mark that a mod shows people on its map (#1269, INVARIANTS.md I-44): from then on PM streams it
-//! nothing nearer than a town, until its page says that it shows nobody any more (`people.done`).
+//! The mark that a mod shows people on its map, or where the person was (`layer_calls`; #1269, INVARIANTS.md
+//! I-44): from then on PM streams it nothing nearer than a town, until its page says that it shows neither any
+//! more (`people.done`, `map.layersDone`).
 //!
 //! **It is kept twice.** The session has it, for the squares that are on their way (`runtime`), and the vault
 //! has it for the mod, because a page doesn't start afresh: a map opened again goes back to where it was,
@@ -11,8 +12,8 @@
 //!
 //! It is one row of the mod's own storage, under a key no mod can name (`package::is_data_key` has no
 //! colon), and with nothing in it. So it goes with the mod's row, and into a backup where the mod's own
-//! data does, a map's last view included. Taking `people.places` away takes it away
-//! (`grants::set_decision`).
+//! data does, a map's last view included. Taking away the last of `people.places` and `map.layers` takes it
+//! away (`grants::set_decision`).
 
 use std::sync::Arc;
 

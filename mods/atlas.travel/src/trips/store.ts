@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The page's one source of truth: what is kept, with what the person just did to it, and the dates that
-// puts on PM's Calendar. The Calendar gets the whole set each time, after what it is made of is stored.
+// puts on PM's Calendar, and what World Map may draw of it. Both get the whole of it each time, after what it is
+// made of is stored.
 
 import {
   byYear,
@@ -18,9 +19,10 @@ import {
   type Seen,
 } from "../exports/seen";
 import { homes } from "../exports/suggest";
-import { setCalendar } from "../lib/pm";
+import { PERMISSION_OFF, PmError, setCalendar, setMapLayer } from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue, type Shelf } from "../lib/shelf";
 import { calendarEntries } from "./calendar";
+import { mapLayer } from "./mapLayer";
 import {
   PARTS_MOST,
   readJourney,
@@ -45,6 +47,7 @@ export interface StoreEnv {
 
 const NOT_SAVED = "Your change wasn't saved.";
 const NOT_ON_CALENDAR = "The dates on PM's Calendar couldn't be brought up to date.";
+const NOT_ON_MAP = "World Map couldn't be brought up to date.";
 const NOT_VALID = "That can't be kept as it is.";
 const FULL = `You have ${TRIPS_MOST} trips, which is as many as Travel keeps. Delete one to add another.`;
 const DAYS_LOCKED =
@@ -64,6 +67,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   };
   let closed = false;
   let sending = false;
+  let leaving = false;
 
   /** Every write, one after the other. */
   let writes: Promise<unknown> = Promise.resolve();
@@ -95,6 +99,22 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     });
   }
 
+  /** The same for World Map. The person may have taken that right away: then it is as they want it. */
+  function sendMap() {
+    if (leaving) return;
+    leaving = true;
+    void queue(async () => {
+      leaving = false;
+      if (state.locked) return;
+      try {
+        await setMapLayer(mapLayer(state.trips, state.seen, env.today()));
+      } catch (error) {
+        if (error instanceof PmError && error.code === PERMISSION_OFF) return;
+        set({ notice: `${NOT_ON_MAP} ${reasonOf(error)}` });
+      }
+    });
+  }
+
   /** Where they live by the days they brought in, or else by their language. */
   const guessed = (seen: Seen): Pick<TravelState, "home" | "homeGuessed"> => {
     const last = [...seen.keys()].reduce((a, b) => (a > b ? a : b), "");
@@ -110,7 +130,10 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     show: (trips, problem) => {
       set({ trips: trips ?? [], locked: trips === null, ...unsaved(problem) });
       // What wasn't kept is not on the page any more, so it goes from the Calendar too.
-      if (problem !== null) sendDates();
+      if (problem !== null) {
+        sendDates();
+        sendMap();
+      }
     },
     queue,
   });
@@ -134,6 +157,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   const showDays = (problem: string | null) => {
     const seen = new Map([...days.values()].flatMap(({ seen }) => [...(seen ?? [])]));
     set({ seen, ...(state.homeGuessed ? guessed(seen) : {}), ...unsaved(problem) });
+    if (state.ready) sendMap();
   };
   let yearList: readonly number[] = [];
   const years = shelf<readonly number[]>({
@@ -181,6 +205,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   function change(make: Change<readonly Trip[]>) {
     kept.change(make);
     sendDates();
+    sendMap();
   }
   const each = (id: string, make: (trip: Trip) => Trip) =>
     change((trips) => trips.map((trip) => (trip.id === id ? widened(make(trip)) : trip)));
@@ -216,7 +241,9 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       for (const year of [...yearList]) await openYear(year);
       showDays(null);
       set({ ready: true });
-      if (!closed && !state.locked) sendDates();
+      if (closed || state.locked) return;
+      sendDates();
+      sendMap();
     },
     addTrip(draft, place) {
       const good = checked(readTripDraft(draft));

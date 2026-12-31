@@ -137,8 +137,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
 /// 1.4 one event more, 1.5 `focus.panel.set`, 1.6 a call and an event for a pick from the calendar and
-/// five rows for a list kept in one, 1.9 three calls and two events for spoken words, and 1.10 `ai.kept`, all
-/// experimental.
+/// five rows for a list kept in one, 1.9 three calls and two events for spoken words, 1.10 `ai.kept`, and 1.12
+/// three calls for what one mod puts on the map of another, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -340,6 +340,20 @@ pub const ROWS: &[Row] = &[
         (1, 9),
         experimental_call("voice.stop", "voice.words", Class::Local, Family::General),
     ),
+    // What one mod of Atlas's leaves for the map of another: where the person was, and which way they flew.
+    since(
+        (1, 12),
+        experimental_call("map.layer.set", "map.share", Class::Local, Family::General),
+    ),
+    since(
+        (1, 12),
+        experimental_call("map.layers", "map.layers", Class::Read, Family::General),
+    ),
+    // The page shows nobody and no layer any more, as `people.done`.
+    since(
+        (1, 12),
+        experimental_call("map.layersDone", "map.layers", Class::Read, Family::General),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -515,7 +529,8 @@ mod tests {
     /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`), and so it is with `focus.panel.set` and Focus. `map.tile` takes three whole numbers inside the
     /// world and asks one website for that square, so what it can carry is where on Earth, and no words;
     /// `ui.openMapData` opens PM's own window, and the name it is given of an area is dropped for a mod that
-    /// shows people. `people.done` takes nothing. `ui.openPerson` hands PM a uid PM gave it, for PM's own tab.
+    /// shows people. `people.done`, `map.layers` and `map.layersDone` take nothing; `map.layer.set` would hand a
+    /// place to another mod, and its permission is not on the short list. `ui.openPerson` hands PM a uid PM gave it, for PM's own tab.
     #[test]
     fn the_calls_beside_people_places_are_these() {
         let mut reachable: Vec<&str> = ROWS
@@ -533,6 +548,8 @@ mod tests {
             [
                 "calendar.overlay.set",
                 "focus.panel.set",
+                "map.layers",
+                "map.layersDone",
                 "map.status",
                 "map.tile",
                 "people.done",
@@ -544,7 +561,10 @@ mod tests {
                 "ui.openPerson",
             ]
         );
-        assert_eq!(BESIDE_PEOPLE_PLACES, ["storage", "ui.tab", "map.tiles"]);
+        assert_eq!(
+            BESIDE_PEOPLE_PLACES,
+            ["storage", "ui.tab", "map.tiles", "map.layers"]
+        );
     }
 
     /// The coverage gate (spec §1.5): every handler has a call row, every call row a handler (but a
@@ -643,7 +663,7 @@ mod tests {
     /// The only experimental rows the live table may ever carry are PR B's four calls and `ai.kept`, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
-    /// list kept in one, and the three calls and two events of spoken words, each under the family its limits are written for; every other row is
+    /// list kept in one, the three calls and two events of spoken words, and the three calls of a map's layers, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -676,11 +696,14 @@ mod tests {
                     | "ui.openCalendarSync" => (Family::General, Kind::Call),
                     "voice.status" | "voice.start" | "voice.stop" => (Family::General, Kind::Call),
                     "voice.heard" | "voice.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the thirty"),
+                    "map.layer.set" | "map.layers" | "map.layersDone" => {
+                        (Family::General, Kind::Call)
+                    }
+                    other => panic!("{other} is experimental but isn't one of the thirty-three"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
-                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9
-                // and `ai.kept` with 1.10; the others were there from the first.
+                // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
+                // `ai.kept` with 1.10 and a map's layers with 1.12; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
@@ -689,6 +712,7 @@ mod tests {
                     (_, Some("people.places")) => (1, 3),
                     (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
                     (_, Some("voice.words")) => (1, 9),
+                    (_, Some("map.share" | "map.layers")) => (1, 12),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -703,7 +727,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these thirty, in table order (the Developer tab lists them so).
+        // Exactly these thirty-three, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -728,6 +752,9 @@ mod tests {
                 "voice.status",
                 "voice.start",
                 "voice.stop",
+                "map.layer.set",
+                "map.layers",
+                "map.layersDone",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",

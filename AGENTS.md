@@ -372,7 +372,7 @@ release remain the open post-v1 work.
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
     the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places` and `voice.words` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `map.share`, `map.layers` and `voice.words` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -386,7 +386,8 @@ release remain the open post-v1 work.
     which square or area was asked for: it is where somebody looked. `people.places` is
     `api/place_calls.rs` over `people/for_mods.rs`, the one read of the address book a mod has (I-40): it
     marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
-    than a town until it says it shows nobody (`people.done`). An address becomes a
+    than a town until it says it shows nobody (`people.done`). `api/layer_calls.rs` passes where the person was and
+    flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way. An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
     lists of `lists.rs` (GeoNames, only the ones the person ticked). "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.

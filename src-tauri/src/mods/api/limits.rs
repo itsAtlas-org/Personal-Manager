@@ -231,6 +231,17 @@ pub const FOCUS_ID_MAX_CHARS: usize = 200;
 pub const FOCUS_TEXT_MAX_CHARS: usize = 200;
 /// The small words beside it (a source, a time), in characters.
 pub const FOCUS_DETAIL_MAX_CHARS: usize = 80;
+/// The places, the routes and the spots of one `map.layer.set`: a life of travelling, inside
+/// [`MAX_ARGS_BYTES`].
+pub const LAYER_MAX_PLACES: usize = 5000;
+pub const LAYER_MAX_ROUTES: usize = 5000;
+pub const LAYER_MAX_SPOTS: usize = 20_000;
+/// The name of a place on it, in characters.
+pub const LAYER_NAME_MAX_CHARS: usize = 120;
+/// How much one route or spot may stand for.
+pub const LAYER_MAX_COUNT: u32 = 1_000_000;
+/// How many mods' layers `map.layers` answers with: together they fit [`MAX_RESULT_BYTES`].
+pub const LAYERS_MAX: usize = 5;
 /// The first and last year an overlay entry may fall in.
 pub const OVERLAY_YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
 

@@ -6,8 +6,8 @@
 // schema (https://openmaptiles.org/schema/, CC-BY 4.0).
 //
 // From the bottom up: the sea, the outline of the world's land, then for each square that has data a sheet
-// of land and the data on it, then the edges of the downloaded areas, then the names, then the people's
-// pins.
+// of land and the data on it, then the edges of the downloaded areas, then where the person was and flew
+// (travels.ts), then the names, then the people's pins.
 //
 // It has two looks: PM's own colours with few things on it, and the fuller street map (fuller.ts). Both are
 // drawn from the same squares, so changing the look asks for nothing, and a downloaded area works in both.
@@ -48,6 +48,7 @@ import {
 } from "./parts";
 import { pinImage } from "./pinImage";
 import type { Pin } from "./pins";
+import { travelLayers, travelNames, type Travels } from "./travels";
 
 /** The scheme PM's squares of data are asked for under. */
 export const SCHEME = "pmtile";
@@ -63,6 +64,8 @@ export interface Scene {
   hasData: boolean;
   /** The areas to draw the edges of. */
   areas: readonly Area[];
+  /** Where the person was and flew; null while that isn't shown. */
+  travels: Travels | null;
   /** The people's pins, as they are grouped at this distance. */
   pins: readonly Pin[];
   /** The number of the place whose card is open. */
@@ -156,6 +159,22 @@ function areaShapes(areas: readonly Area[]): Shapes {
     },
   };
 }
+
+const travelShapes = ({ routes, spots, warmth, names }: Travels): Record<string, Shapes> => ({
+  "travel-routes": { type: "geojson", data: routes },
+  "travel-spots": { type: "geojson", data: spots },
+  "travel-warmth": { type: "geojson", data: warmth },
+  "travel-names": {
+    type: "geojson",
+    data: {
+      ...names,
+      features: names.features.map((one) => ({
+        ...one,
+        properties: { ...one.properties, name: areaLabel(String(one.properties?.name)) },
+      })),
+    },
+  },
+});
 
 // --- layers ---------------------------------------------------------------------------------------
 
@@ -586,7 +605,7 @@ function pinLayers(c: Palette, textScale: number): LayerSpecification[] {
 
 /** The whole map for a scene. */
 export function buildStyle(
-  { colors, streets, textScale, hasData, areas, pins, chosen }: Scene,
+  { colors, streets, textScale, hasData, areas, travels, pins, chosen }: Scene,
   round = 0,
 ): StyleSpecification {
   return {
@@ -598,6 +617,7 @@ export function buildStyle(
       shores: SHORES,
       areas: areaShapes(areas),
       pins: pinShapes(pins, chosen),
+      ...(travels ? travelShapes(travels) : {}),
       ...(hasData ? { [DATA]: dataSource(round) } : {}),
     },
     layers: [
@@ -617,8 +637,10 @@ export function buildStyle(
       },
       ...(hasData ? groundLayers(colors, streets) : []),
       ...areaLayers(colors, textScale).slice(0, 1),
+      ...(travels ? travelLayers(colors) : []),
       ...(hasData ? nameLayers(colors, streets, textScale) : []),
       ...areaLayers(colors, textScale).slice(1),
+      ...(travels ? [travelNames(colors, textScale)] : []),
       ...pinLayers(colors, textScale),
     ],
   };

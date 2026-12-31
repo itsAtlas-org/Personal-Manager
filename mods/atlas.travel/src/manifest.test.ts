@@ -98,8 +98,10 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these four", () => {
-    expect(namedCalls).toEqual(["calendar.overlay.set", "storage.get", "storage.set", "theme.get"]);
+  it("the calls the source names are the calls a run makes, and these five", () => {
+    expect(namedCalls).toEqual([
+      ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
+    ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
 

@@ -5,6 +5,7 @@
 // the Calendar, and what happens when either can't be done.
 
 import { afterEach, describe, expect, it } from "vitest";
+import type { MapLayer } from "../../../../src/kit/mapData";
 import { connectPm } from "../lib/pm";
 import { at, flight, memoryPm, refuse, stay, trip, type MemoryPm } from "../testing";
 import type { Entry } from "./calendar";
@@ -100,6 +101,46 @@ describe("the store", () => {
     expect(pm.storage.get("settings")?.value).toEqual({ v: 1, home: "NL" });
     store.setHome(null);
     expect(store.get().home).toBeNull();
+  });
+});
+
+describe("what is left for World Map", () => {
+  const layers = (pm: MemoryPm) => pm.of("map.layer.set").map(({ args }) => args as MapLayer);
+  const past = trip({
+    from: "2026-01-03",
+    to: "2026-01-10",
+    journeys: [flight({ day: "2026-01-03" })],
+  });
+
+  it("is all of it at the start, and again after each change, once for several in a row", async () => {
+    const pm = await open({ trips: { v: 1, items: [past] } });
+    expect(layers(pm).map(({ routes }) => routes.length)).toEqual([1]);
+    store.addSeen(
+      new Map([["2025-05-01", [{ town: "Porto", country: "PT", count: 3, at: null }]]]),
+    );
+    await settled(pm);
+    expect(layers(pm)[layers(pm).length - 1].spots.map(([, , , year]) => year)).toContain(2025);
+    const before = layers(pm).length;
+    store.removeTrip("t1");
+    store.addTrip({ ...draft, from: "2026-01-20", to: "2026-01-21" }, lisbon);
+    await settled(pm);
+    expect(layers(pm)).toHaveLength(before + 1);
+    expect(layers(pm)[before].routes).toEqual([]);
+    store.forgetSeen();
+    await settled(pm);
+    expect(layers(pm)[layers(pm).length - 1].spots.map(([, , , year]) => year)).toEqual([2026]);
+  });
+
+  it("is nothing while the trips can't be read", async () => {
+    expect(layers(await open({ trips: { v: 9 } }))).toEqual([]);
+  });
+
+  it("is the person's to forbid without a word about it, and any other trouble is said", async () => {
+    await open({}, { "map.layer.set": refuse("MOD-2001") });
+    expect(store.get().notice).toBeNull();
+    store.close();
+    await open({}, { "map.layer.set": refuse("MOD-9001", "PM failed.") });
+    expect(store.get().notice).toBe("World Map couldn't be brought up to date. PM failed.");
   });
 });
 

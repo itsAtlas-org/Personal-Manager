@@ -106,6 +106,8 @@ export const PERMISSIONS = [
   "calendar.pick",
   "calendar.sync",
   "voice.words",
+  "map.share",
+  "map.layers",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -113,11 +115,13 @@ export const FIRST_PARTY_PERMISSIONS = [
   "people.places",
   "calendar.sync",
   "voice.words",
+  "map.share",
+  "map.layers",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
 export const PEOPLE_PLACES = "people.places";
-export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles"];
+export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles", "map.layers"];
 /** The contributions it may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES = ["nav.tab", "help"];
 const FORBIDDEN_SECRET_HEADERS = [

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { area, spot, status } from "../testing";
+import { area, spot, status, travels } from "../testing";
 import { FIRST_VIEW } from "../map/view";
 import { noticeFor } from "./notice";
 import { CODE, PmError, type Area } from "./pm";
@@ -21,6 +21,9 @@ const say = (over: Partial<MapState>, isListOpen = false) =>
       missing: NOTHING_MISSING,
       spots: null,
       peopleProblem: null,
+      travels: null,
+      travelsProblem: null,
+      year: null,
       asked: null,
       hasPieces: true,
       wantsArea: null,
@@ -32,6 +35,32 @@ const say = (over: Partial<MapState>, isListOpen = false) =>
 const missing = (over: Partial<MapState["missing"]>) => ({ ...NOTHING_MISSING, ...over });
 const areas = (...states: Area["state"][]) =>
   status({ areas: states.map((state) => area({ state })) });
+
+const TRAVELS = [travels()];
+
+describe("why there is no line and no hotspot", () => {
+  it("is said while they are shown and there are none", () => {
+    const shown = { showRoutes: true, showSpots: true };
+    expect(say({ travels: [] })).toBeNull();
+    expect(say(shown)?.text).toBe("Looking up where you've been…");
+    expect(say({ ...shown, travels: [] })?.text).toMatch(/^Your flights and places come from/);
+    expect(say({ ...shown, travels: [travels({ routes: [] })] })?.text).toMatch(/no flight/);
+    expect(say({ ...shown, travels: [travels({ spots: [] })] })?.text).toMatch(/no place/);
+    expect(say({ showSpots: true, travels: [travels({ routes: [] })] })).toBeNull();
+    expect(say({ ...shown, travels: TRAVELS })).toBeNull();
+  });
+
+  it("is PM's to say when it can't, or may not", () => {
+    const shown = { showSpots: true };
+    expect(say({ ...shown, travelsProblem: new PmError("No.") })).toEqual({
+      text: "PM couldn't say where you've been.",
+      action: { does: "retry", label: "Try again" },
+    });
+    expect(say({ ...shown, travelsProblem: new PmError("No.", CODE.permissionOff) })?.text).toMatch(
+      /isn't allowed to see where you've been.*Mods tab/,
+    );
+  });
+});
 
 describe("the one line under the map", () => {
   it("is not there when nothing is wrong, nor before PM has said anything", () => {
@@ -102,9 +131,12 @@ describe("the one line under the map", () => {
       text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
       action: { does: "window", label: "Map data" },
     });
+    expect(say({ ...held, showSpots: true, travels: TRAVELS })?.text).toBe(
+      "Streets aren't streamed while your travels are shown, so no one learns which streets you know.",
+    );
     // PM couldn't be told that nobody is shown any more.
     expect(say(held)).toEqual({
-      text: "PM still holds streets back, because people were shown. If trying again is no use, open this tab again.",
+      text: "PM still holds streets back, because people or your travels were shown. If trying again is no use, open this tab again.",
       action: { does: "retry", label: "Try again" },
     });
   });

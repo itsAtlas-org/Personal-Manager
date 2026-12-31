@@ -13,10 +13,11 @@ import {
   connectPm,
   getStored,
   mapStatus,
+  mapLayers,
   mapTile,
+  nothingPrivate,
   openMapData,
   PmAnswerError,
-  peopleDone,
   PmError,
   setStored,
 } from "./pm";
@@ -129,12 +130,34 @@ describe("ui.openMapData", () => {
   });
 });
 
-describe("people.done", () => {
+describe("nothing private is shown any more", () => {
   it("counts only once PM has said that it knows", async () => {
     const pm = await memoryPm({ answers: { "people.done": { done: true } } });
-    await answerTo(pm, peopleDone());
+    await answerTo(pm, nothingPrivate());
     pm.answer("people.done", {});
-    expect(await errorOf(pm, peopleDone())).toBeInstanceOf(PmAnswerError);
+    expect(await errorOf(pm, nothingPrivate())).toBeInstanceOf(PmAnswerError);
+    expect(pm.of("map.layersDone")).toEqual([]);
+  });
+
+  it("is said by the other right when the one to people was taken away, and by none for any other trouble", async () => {
+    const pm = await memoryPm({
+      answers: { "people.done": refuse("MOD-2001"), "map.layersDone": { done: true } },
+    });
+    await answerTo(pm, nothingPrivate());
+    expect(pm.of("map.layersDone")).toHaveLength(1);
+    pm.answer("people.done", refuse("MOD-9001"));
+    expect((await errorOf(pm, nothingPrivate())).code).toBe("MOD-9001");
+    expect(pm.of("map.layersDone")).toHaveLength(1);
+  });
+});
+
+describe("the travels", () => {
+  it("are read by the kit's rules, and refused whole when they break one", async () => {
+    const layer = { mod: "atlas.travel", name: "Travel", places: [], routes: [], spots: [] };
+    const pm = await memoryPm({ answers: { "map.layers": { layers: [layer] } } });
+    expect(await answerTo(pm, mapLayers())).toEqual([layer]);
+    pm.answer("map.layers", { layers: [{ ...layer, spots: [[0, 0, 0, 2026, 1]] }] });
+    expect(await errorOf(pm, mapLayers())).toBeInstanceOf(PmAnswerError);
   });
 });
 

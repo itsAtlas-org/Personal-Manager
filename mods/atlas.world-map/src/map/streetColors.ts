@@ -6,7 +6,16 @@
 // in every look, one set for the light and one for the dark. Its names, lines and pins still come from PM's
 // theme, and are moved until they can be read on every one of those grounds (colors.test.ts).
 
-import { css, mix, parseColor, readTheme, standingOut, type Lab, type Palette } from "./colors";
+import {
+  css,
+  mix,
+  parseColor,
+  readTheme,
+  standingOut,
+  travelColors,
+  type Lab,
+  type Palette,
+} from "./colors";
 import type { StreetPalette } from "./fuller";
 
 /** The colours of the fuller street map: those every map has, and those only it has (fuller.ts). */
@@ -139,6 +148,7 @@ export function streetPalette(vars: Readonly<Record<string, string>>): StreetCol
       pin: over(accent, 3, [...grounds, bg]),
       now: over(mix(plant, ink, dark ? 0.1 : 0.3), 3, [...grounds, bg]),
       pinEdge: css(bg),
+      ...travelColors(vars, lab(land), grounds),
     },
     streets: { ...streets, kinds },
   };

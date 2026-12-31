@@ -115,6 +115,9 @@ export interface Palette {
   pin: string;
   now: string;
   pinEdge: string;
+  /** Where the person was, from now and then to very often; and the ways they flew. */
+  heat: readonly [low: string, middle: string, high: string];
+  route: string;
 }
 
 /** What is drawn with when PM's theme lacks a colour: the page's own first paint (style.css). */
@@ -126,6 +129,7 @@ const FALLBACK: Record<string, string> = {
   "--ink2": "oklch(0.845 0.02 46.3)",
   "--ink4": "oklch(0.575 0.016 46.3)",
   "--accent-text": "oklch(0.683 0.113 46.3)",
+  "--st-due": "oklch(0.7 0.13 29)",
   "--st-quick": "oklch(0.712 0.095 120.2)",
   "--st-look": "oklch(0.741 0.116 79.3)",
   "--st-part": "oklch(0.688 0.04 190)",
@@ -161,6 +165,39 @@ export function readTheme(vars: Readonly<Record<string, string>>) {
   /** The far end of the scale: what a name or a line is pushed towards when a look's own falls short. */
   const far: Lab = { L: dark ? 1 : 0, a: 0, b: 0 };
   return { token, bg, ink, dark, far };
+}
+
+/** The warmth where the person was, and the lines of their flights. The warmth goes from PM's red to its amber in
+ *  the dark, where more is brighter, and the other way in the light, where more is deeper. Of PM's own it has
+ *  the hue alone: those are made to be read as words, and as a wash they are brown or pale. Neither is the pins'
+ *  colour, since pins may stand on them. */
+export function travelColors(
+  vars: Readonly<Record<string, string>>,
+  land: Lab,
+  grounds: readonly Lab[],
+): Pick<Palette, "heat" | "route"> {
+  const { token, dark, far } = readTheme(vars);
+  const hue = (color: Lab) => Math.atan2(color.b, color.a);
+  const [red, amber] = [hue(token("--st-due")), hue(token("--st-look"))];
+  const at = (L: number, C: number, h: number): Lab => ({
+    L,
+    a: C * Math.cos(h),
+    b: C * Math.sin(h),
+  });
+  const between = (red + amber) / 2;
+  const [low, middle, high] = dark
+    ? [at(0.48, 0.13, red), at(0.66, 0.16, between), at(0.86, 0.14, amber)]
+    : [at(0.82, 0.12, amber), at(0.7, 0.16, between), at(0.55, 0.2, red)];
+  return {
+    heat: [
+      css(standingOut(low, far, [land], 1.25)),
+      css(middle),
+      css(standingOut(high, far, [land], 3)),
+    ],
+    route: css(
+      standingOut(mix(token("--st-part"), token("--accent-text"), 0.25), far, grounds, 3.5),
+    ),
+  };
 }
 
 /** The map's colours in PM's theme. `vars` is what PM set on its own page (theme.get). */
@@ -231,5 +268,6 @@ export function palette(vars: Readonly<Record<string, string>>): Palette {
     pin: css(pin),
     now: css(now),
     pinEdge: css(bg),
+    ...travelColors(vars, land, grounds),
   };
 }

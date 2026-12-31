@@ -18,7 +18,7 @@ import manifest from "../manifest.json";
 import { boot } from "./frame/boot";
 import { connectPm } from "./lib/pm";
 import { VIEW_SAVE_MS } from "./lib/store";
-import { area, fakeDrawing, memoryPm, place, status, type MemoryPm } from "./testing";
+import { area, fakeDrawing, memoryPm, place, refuse, status, type MemoryPm } from "./testing";
 
 // ---- what PM says ---------------------------------------------------------------------------------
 
@@ -108,6 +108,12 @@ beforeAll(async () => {
   await doing(() => fireEvent.click(screen.getByRole("button", { name: "Open in People" })));
   run.answer("people.done", { done: true });
   await flip("Show people");
+  run.answer("map.layers", { layers: [] });
+  await flip("Hotspots");
+  // Without the right to people, the other one says that nothing is shown any more.
+  run.answer("people.done", refuse("MOD-2001"));
+  run.answer("map.layersDone", { done: true });
+  await flip("Hotspots");
   act(() => void window.dispatchEvent(new Event("pagehide")));
   connectPm(null);
 });
@@ -119,9 +125,9 @@ const keysOf = (method: string): string[] =>
 // ---- the tests ------------------------------------------------------------------------------------
 
 describe("what the page does is covered by what the manifest asks for", () => {
-  it("the calls the source names are the calls a run makes, and these nine", () => {
+  it("the calls the source names are the calls a run makes, and these eleven", () => {
     const calls = [
-      ...["map.status", "map.tile", "people.done", "people.places"],
+      ...["map.layers", "map.layersDone", "map.status", "map.tile", "people.done", "people.places"],
       ...["storage.get", "storage.set", "theme.get"],
       ...["ui.openMapData", "ui.openPerson"],
     ];
@@ -135,10 +141,10 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect(written).toHaveLength(CODE.split(/\bhost\.call\(/).length - 1);
   });
 
-  it("asks for storage, a tab, map data and people's places, and nothing else", () => {
+  it("asks for storage, a tab, map data, people's places and the person's travels, and nothing else", () => {
     const declared = manifest.permissions.map((p) => p.id).sort();
-    expect(declared).toEqual(["map.tiles", "people.places", "storage", "ui.tab"]);
-    // It sees where people live, so there is no way to anyone else among these: check-mods holds it to that too.
+    expect(declared).toEqual(["map.layers", "map.tiles", "people.places", "storage", "ui.tab"]);
+    // It sees where people live and where the person was, so there is no way to anyone else among these: check-mods holds it to that too.
     const needed = new Set<string | null>([
       "ui.tab", // the tab itself, not a call
       ...named.map((name) => ROWS.get(name) ?? null),

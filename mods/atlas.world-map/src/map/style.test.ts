@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { area } from "../testing";
+import { area, travels } from "../testing";
 import { palette } from "./colors";
 import { readPinImage } from "./pinImage";
 import type { Pin } from "./pins";
 import { GROUND_LAYER } from "./ground";
 import { streetPalette } from "./streetColors";
+import { drawTravels } from "./travels";
 import { PIN_LAYERS, areaLabel, buildStyle, dataAddress, type Scene } from "./style";
 
 const scene = (over: Partial<Scene> = {}): Scene => ({
@@ -16,6 +17,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   textScale: 1,
   hasData: true,
   areas: [],
+  travels: null,
   pins: [],
   chosen: null,
   ...over,
@@ -291,5 +293,37 @@ describe("the people's pins", () => {
       ...[false, false],
     ]);
     expect(looks(1.3).map((look) => look?.scale)).toEqual([1.3, 1.3, 1.3, 1.3]);
+  });
+});
+
+describe("where the person was and flew", () => {
+  const all = { showRoutes: true, showSpots: true, year: null };
+
+  it.each(LOOKS)("is drawn in %s too, with a colour for every part", (_, look) => {
+    const { layers } = buildStyle(scene({ ...look, travels: drawTravels([travels()], all) }));
+    const own = layers.filter(({ id }) => id.startsWith("travel"));
+    expect(own).toHaveLength(5);
+    expect(JSON.stringify(own)).not.toMatch(/null|undefined/);
+  });
+
+  it("lies over the ground and under the names, and its own names over those", () => {
+    expect(layerIds()).not.toContain("travel-routes");
+    const ids = layerIds({ travels: drawTravels([travels()], all) });
+    const at = (id: string) => ids.indexOf(id);
+    expect(at("travel-heat")).toBeGreaterThan(at("building"));
+    expect(at("travel-heat")).toBeLessThan(at("travel-routes"));
+    expect(at("travel-names")).toBeLessThan(at("pin-group"));
+    const firstName = ids.findIndex(
+      (id) => /name|label|town|city|country/.test(id) && at(id) > at("travel-routes"),
+    );
+    expect(at("travel-routes")).toBeLessThan(firstName);
+  });
+
+  it("a name reaches the drawing as one plain line in the data, and nowhere else", () => {
+    const hostile = travels({ places: travels().places.map((p) => ({ ...p, name: HOSTILE })) });
+    const { sources, layers } = buildStyle(scene({ travels: drawTravels([hostile], all) }));
+    expect(JSON.stringify(layers)).not.toContain("onerror");
+    expect(JSON.stringify(sources["travel-names"])).toContain(JSON.stringify(areaLabel(HOSTILE)));
+    expect(JSON.stringify(sources["travel-names"])).not.toMatch(/\\u202e|\u202e|a{60}/);
   });
 });

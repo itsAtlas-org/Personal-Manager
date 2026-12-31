@@ -313,7 +313,15 @@ var PmHost = (function(exports) {
 		/** No arguments, `{ done: true }`: this page shows nobody any more. Call it when the people's layer goes
 		*  off: until then PM streams this mod's map to town level only, also when it is opened again. */
 		placesDone: "people.done",
-		openPerson: "ui.openPerson"
+		openPerson: "ui.openPerson",
+		/** Leave a layer for the map, in place of the one before ([`MapLayer`]). An empty one takes it away. */
+		setLayer: "map.layer.set",
+		/** What the person's other mods left. It can show where the person lives, so from here on PM streams this
+		*  mod's map to town level only, as after `people.places`. */
+		layers: "map.layers",
+		/** `people.done` under this permission: the page shows no layer and nobody any more. There is one mark for
+		*  both, so say either only when neither is on the map. */
+		layersDone: "map.layersDone"
 	};
 	/** What a bad answer says. Our words only: nothing PM answered is repeated, since an answer about
 	*  people would carry a name or an address into a log. */

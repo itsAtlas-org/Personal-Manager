@@ -2,6 +2,17 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.6.0
+
+- Plane routes: a line for every way you have flown, thicker the more often. They are the flights in the
+  Travel mod.
+- Hotspots: where you've been, warmer the more often, and a dot for each spot when you go closer. They are the
+  places in Travel, with what you brought in there from Google Photos and Timeline.
+- One year of them, or all.
+- While either is on, PM streams the map no closer than a town, as it does for people: hotspots can show where
+  you live.
+- It needs a PM that passes them on (mod API 1.12).
+
 ## 1.5.1
 
 - PM's colours and Street map are two buttons on the map now. They were one small list that only showed the

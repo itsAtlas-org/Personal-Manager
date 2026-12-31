@@ -56,14 +56,15 @@ pub fn names(conn: &Connection) -> Result<Vec<String>> {
 /// read here may go to an AI model in the cloud.
 const PRIVATE_KEY: &str = "private-";
 
-/// The words in what each mod has stored, at most `lines` of each value. The Pinboard's board has a section
+/// The words in what each mod has stored, at most `lines` of each value. A key with a colon in it is PM's own
+/// note of the mod, such as the places it left for a map (`mods::api::layer_calls`), and isn't read either. The Pinboard's board has a section
 /// of its own, so it isn't here.
 pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
     let mut stmt = conn.prepare(
         "SELECT substr(m.name, 1, 40), kv.class = 'content', kv.value \
            FROM mod_kv kv JOIN mods m ON m.id = kv.mod_id \
           WHERE m.id <> ?1 AND m.state NOT IN (?2, ?3) AND length(CAST(kv.value AS BLOB)) <= ?4 \
-            AND substr(kv.key, 1, length(?6)) <> ?6 \
+            AND substr(kv.key, 1, length(?6)) <> ?6 AND instr(kv.key, ':') = 0 \
           ORDER BY kv.class = 'content' DESC, kv.updated_at DESC, kv.mod_id, kv.key LIMIT ?5",
     )?;
     let rows = stmt.query_map(
@@ -236,6 +237,7 @@ mod tests {
         for (key, value) in [
             ("private-payments", r#"["Kept from the assistant"]"#),
             ("privately", r#"["Only begins alike"]"#),
+            ("pm:map-layer", r#"["PM's own note of the mod"]"#),
         ] {
             conn.execute(
                 "INSERT INTO mod_kv(mod_id, key, class, value) \

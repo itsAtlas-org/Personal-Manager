@@ -103,12 +103,14 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `links` | Open web links in the person's browser. |
 | `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
+| `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
+| `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places` and `voice.words` are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for one,
-as an installed package and as a test folder. And because people's addresses must not leave the
-computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
-it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
+`map.tiles`, `people.places`, `map.share`, `map.layers` and `voice.words` are for a mod Atlas made and signed: PM
+refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
+computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
+beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
 They hold for later versions as well: an update of a mod that has had `people.places` may ask for
 nothing outside them, even once it no longer asks for that, because its storage may still hold what it
@@ -188,7 +190,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.11.
+This PM serves mod API 1.12.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -218,6 +220,8 @@ This PM serves mod API 1.11.
   [below](#an-answer-that-waits-for-your-mod)), for any mod that may use AI.
 - **1.11** added having spoken words tidied up (`tidy` on `voice.stop`, and the tidied-up text in
   `voice.heard`), for PM's own mods. A mod that doesn't send `tidy` gets the words as they were said.
+- **1.12** added where the person was and flew on the map (`map.layer.set`, `map.layers` and `map.layersDone`,
+  [below](#the-map)), for PM's own mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -353,7 +357,7 @@ the same as for any `ai.complete`; when PM still has to ask the person something
 
 ## Experimental surfaces
 
-Thirty surfaces are outside the API's stability promise. They may change in any minor version, and
+Thirty-three surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -376,6 +380,9 @@ lasting on them yet:
 | `ui.openPerson` | `people.places` | Show PM's own People tab on somebody. |
 | `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
 | `map.showPlace` (event) | `people.places` | The person pressed "Show on map" beside an address on somebody's record; open your map on it. |
+| `map.layer.set` | `map.share` | Leave places, flights and spots for the map, in place of the ones before; an empty set takes them away. |
+| `map.layers` | `map.layers` | What the person's other mods left for the map. |
+| `map.layersDone` | `map.layers` | Say that your page shows neither that nor anybody any more, so that PM may stream streets to it again. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
@@ -552,6 +559,17 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   PM can't always work out where an address is, so the row may have no `position`: open your list on it and
   offer `ui.openMapData({ country })`. The row may also be gone by then: open on the plain map. What
   is streamed near a home stays as above.
+- `map.layer.set({ places, routes, spots })` is how one mod puts something on the map of another: Travel does,
+  and World Map draws it. A place is `{ name, at: [lon, lat] }`; a route goes from one place to another by their
+  numbers in that list, `{ from, to, year, count }`; a spot is `[lon, lat, place, year, count]`. At most 5,000
+  places, 5,000 routes and 20,000 spots, and all of it within the size of one call. What you send replaces what
+  you sent before, one bad part refuses the whole, and `{ places: [], routes: [], spots: [] }` takes it away. PM
+  leaves it out of backups, so send it whenever your page opens and whenever it changes. You aren't told
+  whether anybody reads it.
+- `map.layers()` answers `{ layers }`, one for each mod that runs, left something and may: `{ mod, name, places,
+  routes, spots }`. **It holds streets back exactly as `people.places` does**, since a map of where somebody was
+  shows where they live. There is one mark for both, so say `map.layersDone()` or `people.done()`, whichever you
+  may, only when neither is on the map. Keep nothing of the answer.
 
 ## Connected apps are not mods
 

@@ -118,6 +118,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   textScale: 1,
   hasData: true,
   areas: [],
+  travels: null,
   pins: [],
   chosen: null,
   ...over,

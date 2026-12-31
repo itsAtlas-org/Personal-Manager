@@ -1,7 +1,14 @@
 {
   "about": "Which permissions a manifest may ask for, and which it may ask for together, as every verifier must answer: package.rs (permission_fault), scripts/pack-mod.mjs (permissionFault) and, through it, scripts/check-mods.mjs. Read by the tests of all three. 'contributions' names the ones the case's manifest has, none if left out. 'says' is part of the refusal's sentence, the same on both sides.",
-  "firstPartyOnly": ["map.tiles", "people.places", "calendar.sync", "voice.words"],
-  "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles"],
+  "firstPartyOnly": [
+    "map.tiles",
+    "people.places",
+    "calendar.sync",
+    "voice.words",
+    "map.share",
+    "map.layers"
+  ],
+  "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
   "aLaterPermission": "photos.read",
   "accepted": [
@@ -9,6 +16,8 @@
     { "tier": "first", "permissions": ["people.places"] },
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles", "people.places"] },
     { "tier": "first", "permissions": ["people.places", "map.tiles", "ui.tab", "storage"] },
+    { "tier": "first", "permissions": ["storage", "map.tiles", "people.places", "map.layers"] },
+    { "tier": "first", "permissions": ["storage", "ui.tab", "map.share"] },
     {
       "tier": "first",
       "permissions": ["storage", "ui.tab", "map.tiles", "people.places"],
@@ -36,6 +45,21 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "map.share"],
+      "says": "only an Atlas mod may ask for \"map.share\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["storage", "map.layers"],
+      "says": "only an Atlas mod may ask for \"map.layers\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.places", "map.share"],
+      "says": "a mod that asks for \"people.places\" may not ask for \"map.share\" too"
+    },
     {
       "tier": "second",
       "permissions": ["storage", "voice.words"],

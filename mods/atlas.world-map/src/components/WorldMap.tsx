@@ -62,7 +62,16 @@ function NoticeLine({
   );
 }
 
-function Credit({ map, places }: { map: string | null; places: string | null }) {
+function Credit({
+  map,
+  places,
+  hasTowns,
+}: {
+  map: string | null;
+  places: string | null;
+  /** The person's hotspots are on the map, by the names Travel gives the towns. */
+  hasTowns: boolean;
+}) {
   return (
     <p
       data-help="world-map-credit"
@@ -73,6 +82,7 @@ function Credit({ map, places }: { map: string | null; places: string | null }) 
       {map !== null && " · "}
       {places !== null && <bdi>{places}</bdi>}
       {places !== null && " · "}
+      {hasTowns && "Hotspots' towns: GeoNames, CC BY 4.0 · "}
       Outline: Natural Earth
     </p>
   );
@@ -175,17 +185,23 @@ export function WorldMap({
   };
   const openPerson = ({ person }: Spot) => void store.openPerson(person);
 
-  const onShowPeople = (on: boolean) => {
-    if (!on) {
-      const map = engine();
-      // It may be on its way to somebody.
-      map?.stop();
-      if (store.isHeldBack(map?.bounds())) {
-        if (map) map.backTo(TOWN_ZOOM);
-        store.leaveStreets();
-      }
-    }
-    store.setShowPeople(on);
+  /** Nothing private is on the map a moment from now, and PM streams streets again: so the map leaves them. */
+  const leaveStreets = () => {
+    const map = engine();
+    // It may be on its way to somebody.
+    map?.stop();
+    if (!store.isHeldBack(map?.bounds())) return;
+    if (map) map.backTo(TOWN_ZOOM);
+    store.leaveStreets();
+  };
+  const onShowPeople = (showPeople: boolean) => {
+    if (store.endsPrivate({ showPeople })) leaveStreets();
+    else if (!showPeople) engine()?.stop();
+    store.setShowPeople(showPeople);
+  };
+  const onShowTravels = (change: { showRoutes?: boolean; showSpots?: boolean }) => {
+    if (store.endsPrivate(change)) leaveStreets();
+    store.setShowTravels(change);
   };
 
   const showList = () => {
@@ -325,6 +341,7 @@ export function WorldMap({
               onOpenPlain={openPlain}
               onOpenHere={openHere}
               onShowPeople={onShowPeople}
+              onShowTravels={onShowTravels}
               onShowList={showPeople && !isListOpen ? showList : undefined}
             />
           )}
@@ -368,6 +385,7 @@ export function WorldMap({
             <Credit
               map={status?.attribution ?? null}
               places={showPeople ? (status?.placesAttribution ?? null) : null}
+              hasTowns={state.showSpots && state.travels !== null}
             />
           </div>
         </div>

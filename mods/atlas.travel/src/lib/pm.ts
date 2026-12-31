@@ -10,6 +10,7 @@
 // own sentence, ready to be shown.
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
+import type { MapLayer } from "../../../../src/kit/mapData";
 import type { Entry } from "../trips/calendar";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
@@ -32,9 +33,10 @@ export class PmAnswerError extends PmError {
   }
 }
 
-/** The code the page acts on (pm.test.ts pins it to the Rust one). Every other refusal is only shown, in
+/** The codes the page acts on (pm.test.ts pins them to the Rust ones). Every other refusal is only shown, in
  *  PM's words. */
 export const STALE_REVISION = "MOD-4001";
+export const PERMISSION_OFF = "MOD-2001";
 
 let current: ModHost | null = null;
 
@@ -89,4 +91,10 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("calendar.overlay.set");
+}
+
+/** Leave this for World Map, in place of what was left before. */
+export async function setMapLayer(layer: MapLayer): Promise<void> {
+  const reply = await call("map.layer.set", layer);
+  if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("map.layer.set");
 }

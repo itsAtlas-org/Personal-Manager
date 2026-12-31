@@ -14,8 +14,10 @@ import { describe, expect, it } from "vitest";
 
 import fixtures from "../../../tests/map-data-fixtures.json";
 import { ModCallError } from "../../kit/host";
-import { FAKE_PLACES, fakeMapData, townArea } from "../../kit/fakeMapData";
+import { FAKE_PLACES, fakeMapData, townArea, type MapPermission } from "../../kit/fakeMapData";
 import {
+  LAYER_LIMITS,
+  LAYERS_PERMISSION,
   MAP_CALL,
   MAP_ERROR,
   MAP_EVENT,
@@ -26,9 +28,11 @@ import {
   MapAnswerError,
   PLACES_PERMISSION,
   PLACES_PER_PAGE,
+  SHARE_PERMISSION,
   TILES_PER_SECOND,
   TILE_BURST,
   TOWN_ZOOM,
+  readLayers,
   readMapStatus,
   readMapTile,
   readPlacesPage,
@@ -56,12 +60,25 @@ const opened = (value: unknown) => {
   expect(value).toEqual({ opened: true });
   return value;
 };
+const done = (value: unknown) => {
+  expect(value).toEqual({ done: true });
+  return value;
+};
+const PERMISSIONS: readonly MapPermission[] = [
+  MAP_PERMISSION,
+  PLACES_PERMISSION,
+  SHARE_PERMISSION,
+  LAYERS_PERMISSION,
+];
 const READERS: Record<string, (value: unknown) => unknown> = {
   [MAP_CALL.status]: readMapStatus,
   [MAP_CALL.tile]: readMapTile,
   [MAP_CALL.places]: readPlacesPage,
-  [MAP_CALL.placesDone]: (value) => {
-    expect(value).toEqual({ done: true });
+  [MAP_CALL.placesDone]: done,
+  [MAP_CALL.layers]: (value) => ({ layers: readLayers(value) }),
+  [MAP_CALL.layersDone]: done,
+  [MAP_CALL.setLayer]: (value) => {
+    expect(value).toEqual({ count: expect.any(Number) });
     return value;
   },
   [MAP_CALL.openMapData]: opened,
@@ -84,6 +101,7 @@ describe("the map contract's examples", () => {
       tileBurst: TILE_BURST,
       placesPerPage: PLACES_PER_PAGE,
     });
+    expect(fixtures.layerLimits).toEqual(LAYER_LIMITS);
   });
 
   it("are what the kit's readers accept, field for field", () => {
@@ -121,7 +139,7 @@ describe("the map contract's examples", () => {
 
   it("are answered alike by the stand-in, from the permission each call needs", async () => {
     for (const [name, { args, permission }] of CALLS) {
-      expect([MAP_PERMISSION, PLACES_PERMISSION], name).toContain(permission);
+      expect(PERMISSIONS, name).toContain(permission);
       const pm = fakeMapData({ streaming: true, areas: [townArea()] });
       for (const example of args.accepted) {
         const answer = await pm.host.call(name, example);
@@ -132,13 +150,12 @@ describe("the map contract's examples", () => {
         expect(said, `${name} ${JSON.stringify(example)}`).toBeInstanceOf(ModCallError);
         expect((said as ModCallError).code, JSON.stringify(example)).toBe(MAP_ERROR.badArgs);
       }
-      pm.setPermission(permission as typeof MAP_PERMISSION, false);
+      pm.setPermission(permission as MapPermission, false);
       const said = await pm.host.call(name, args.accepted[0]).catch((e: unknown) => e);
       expect(said, name).toMatchObject({ code: MAP_ERROR.notGranted, permission });
-      // And the other permission doesn't answer for it.
-      const other = permission === MAP_PERMISSION ? PLACES_PERMISSION : MAP_PERMISSION;
+      // And no other permission is asked for.
       const only = fakeMapData();
-      only.setPermission(other, false);
+      for (const other of PERMISSIONS) if (other !== permission) only.setPermission(other, false);
       await expect(only.host.call(name, args.accepted[0]), name).resolves.toBeDefined();
     }
   });
