@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings → Connectors → Google → Gmail: which accounts' mail PM reads. The mail itself is in the Mail
-// tab. PM only reads the mailbox until "Turn on filing", which asks Google to let it change labels.
+// tab. PM only reads the mailbox until "Turn on filing", which asks Google to let it change labels, or
+// "Turn on everything", which asks for filing, sending and rules together.
 
 import { useCallback, useEffect, useState } from "react";
 import { linkGoogleMail, mailOverview, onMailChanged, unlinkGoogleMail } from "../lib/ipc";
@@ -29,6 +30,11 @@ import {
 import { Button, Callout, ConfirmDialog } from "./ui";
 import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
+import { EverythingTick, WholeMailRow } from "./mail/WholeMail";
+import { allowWholeMail } from "./mail/allowMail";
+
+/** What "Turn on everything" asks for beside reading. */
+const ALL = { filing: true, sending: true, rules: true };
 
 const GmailApiLink = () => (
   <a
@@ -59,6 +65,8 @@ export function GoogleMailConnection({
   const [removing, setRemoving] = useState<string | null>(null);
   const { busy, error, run: runBusy } = useBusyRun();
   const onBoard = useOnBoard();
+  // Linking asks for everything PM can do with mail, not just for reading it.
+  const [whole, setWhole] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -84,11 +92,15 @@ export function GoogleMailConnection({
   };
   const link = (reconnect?: string) =>
     run(reconnect ?? "link", async () => {
-      await linkGoogleMail({ reconnect });
+      await linkGoogleMail(whole && !reconnect ? ALL : { reconnect });
     });
   const turnOnFiling = (email: string) =>
     run(`filing:${email}`, async () => {
       await linkGoogleMail({ reconnect: email, filing: true });
+    });
+  const turnOnAll = (a: MailAccount) =>
+    run(`all:${a.owner}`, async () => {
+      await allowWholeMail(a);
     });
   const remove = (email: string) =>
     run(`remove:${email}`, async () => {
@@ -168,14 +180,8 @@ export function GoogleMailConnection({
                   Remove
                 </Button>
               </PartBar>
-              {!a.needs_reconnect && !a.can_file && (
-                <div className="conn-row">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <span className="text-sm text-ink2">Filing</span>
-                    <p className="text-xs text-ink3">
-                      PM only reads this mail. Google asks you to let it change labels.
-                    </p>
-                  </div>
+              <WholeMailRow account={a} busy={busy} onTurnOn={() => void turnOnAll(a)}>
+                {!a.can_file && (
                   <Button
                     size="sm"
                     disabled={busy !== null}
@@ -184,8 +190,8 @@ export function GoogleMailConnection({
                   >
                     {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
                   </Button>
-                </div>
-              )}
+                )}
+              </WholeMailRow>
             </>
           ),
         }));
@@ -211,6 +217,8 @@ export function GoogleMailConnection({
               </p>
               <p>
                 Google asks you to let PM view your messages and see your labels. Leave both ticked.
+                With Turn on everything it asks for filing, sending and rules on the same page, so
+                you won&rsquo;t be asked again. PM still sends only what you press Send on.
               </p>
               <p>
                 Turn on filing lets PM move a mail to a label when you press it in the Mail tab.
@@ -235,15 +243,22 @@ export function GoogleMailConnection({
                 disabled={busy !== null}
                 onAdd={() => void link(account ?? undefined)}
               >
-                <p className="text-xs text-ink3">
-                  Read your mail in PM. Google asks for two things: leave both ticked.
-                </p>
+                <EverythingTick
+                  checked={whole}
+                  disabled={busy !== null}
+                  onChange={setWhole}
+                  otherwise="PM only reads it. Leave both of Google’s boxes ticked."
+                  ticked="Filing, sending and rules too. Leave every box Google shows ticked."
+                />
               </AddByBrowser>
             ) : (
               <SignInFirst company="Google" to="link Gmail" />
             )}
             <GoogleOwnProjectConnect
               service="mail"
+              connect={(clientId, clientSecret, projectOf) =>
+                linkGoogleMail({ clientId, clientSecret, projectOf, ...(whole && ALL) })
+              }
               disabled={busy !== null}
               onConnected={() => {
                 onGrantOutcome(null);

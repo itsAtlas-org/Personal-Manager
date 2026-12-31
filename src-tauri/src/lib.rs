@@ -171,6 +171,7 @@ mod notes;
 mod oauth_loopback;
 // "Not working, use something else": the card a failed chat reply shows, and the one-click offers on it.
 mod offers;
+mod one_sign_in;
 mod onedrive;
 // Open PM from anywhere (#1310): a key or a command that brings PM up where you want it.
 mod open_anywhere;
@@ -3180,6 +3181,9 @@ pub fn run() {
             commands::read_document_image,
             commands::view_document,
             commands::allow_connected_editing,
+            commands::link_google_everything,
+            commands::link_microsoft_everything,
+            commands::accounts_not_everything,
             commands::open_connected_document,
             commands::save_connected_document,
             commands::view_document_pages,

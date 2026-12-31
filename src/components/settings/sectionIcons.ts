@@ -120,6 +120,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-connectors-speed": "gauge",
   "sec-data-data": "shield",
   "sec-data-applock": "lock",
+  "sec-data-apps": "plug",
   "sec-data-remove": "bin",
   "sec-data-license": "scales",
   "sec-backup-passphrase": "key",

@@ -129,7 +129,9 @@ function ClientSetupGuide() {
           a project, or reuse one.
         </SetupStep>
         <SetupStep name="Turn on what you’ll use">
-          With your project selected, press <span className={said}>Enable</span> on each:{" "}
+          With your project selected, open{" "}
+          <PageLink href={GOOGLE_PAGES.allApis}>all six on one page</PageLink> and press{" "}
+          <span className={said}>Enable</span>. Or turn on only the ones you want:{" "}
           <PageLink href={GOOGLE_PAGES.calendarApi}>Google Calendar API</PageLink>,{" "}
           <PageLink href={GOOGLE_PAGES.peopleApi}>Google People API</PageLink> (that is Contacts),{" "}
           <PageLink href={GOOGLE_PAGES.driveApi}>Google Drive API</PageLink>,{" "}

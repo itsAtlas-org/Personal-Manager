@@ -16,6 +16,9 @@ export const GOOGLE_PAGES = {
   driveApi: "https://console.cloud.google.com/apis/library/drive.googleapis.com",
   docsApi: "https://console.cloud.google.com/apis/library/docs.googleapis.com",
   sheetsApi: "https://console.cloud.google.com/apis/library/sheets.googleapis.com",
+  /** The six above in one go. */
+  allApis:
+    "https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com,people.googleapis.com,gmail.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com",
 } as const;
 
 export const MICROSOFT_REGISTER_URL =

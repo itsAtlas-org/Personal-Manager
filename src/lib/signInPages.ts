@@ -10,7 +10,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
-import { onSignInClosed, onSignInOpened } from "./ipc";
+import { cancelSignIn, onSignInClosed, onSignInOpened } from "./ipc";
 import { subscribeUntilCleanup } from "./subscribe";
 import type { SignInPage } from "./types";
 
@@ -34,6 +34,18 @@ export function signInOpened(page: SignInPage) {
 /** A sign-in's wait ended, however it ended. */
 export function signInClosed(id: number) {
   if (pages.some((p) => p.id === id)) set(pages.filter((p) => p.id !== id));
+}
+
+/** Stop waiting for a sign-in: its strip goes, and the button that started it is free again at once. */
+export function stopSignIn(id: number) {
+  signInClosed(id);
+  // Should it fail, the wait ends by itself as it did before.
+  void cancelSignIn(id).catch(() => {});
+}
+
+/** The same for every sign-in waiting under `label` (`SignInPage.label`). */
+export function stopSignInsFor(label: string) {
+  pages.filter((p) => p.label === label).forEach((p) => stopSignIn(p.id));
 }
 
 /** Follow the backend's sign-ins while mounted. Mount once, where it lives as long as the window. */

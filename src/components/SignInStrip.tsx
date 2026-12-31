@@ -3,9 +3,9 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { cancelSignIn, openUrl } from "../lib/ipc";
+import { openUrl } from "../lib/ipc";
 import { dismissLinkFailure } from "../lib/linkFailure";
-import { signInClosed, useSignInPages } from "../lib/signInPages";
+import { stopSignIn, useSignInPages } from "../lib/signInPages";
 import type { SignInPage } from "../lib/types";
 import { Button, Callout, CopyLinkButton, IconButton } from "./ui";
 
@@ -78,11 +78,6 @@ function SignInRow({ page }: { page: SignInPage }) {
       () => setFailed(true),
     );
   };
-  const dismiss = () => {
-    signInClosed(page.id);
-    // Should it fail, the wait ends by itself as it did before.
-    void cancelSignIn(page.id).catch(() => {});
-  };
   return (
     <Callout
       tone="info"
@@ -119,7 +114,7 @@ function SignInRow({ page }: { page: SignInPage }) {
         label={`Cancel the ${page.label} sign-in`}
         title="Cancel this sign-in"
         variant="subtle"
-        onClick={dismiss}
+        onClick={() => stopSignIn(page.id)}
       >
         ✕
       </IconButton>

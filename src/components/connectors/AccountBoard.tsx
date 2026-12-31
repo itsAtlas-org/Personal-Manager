@@ -6,8 +6,11 @@
 // say by account and gives the open one a place to draw.
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { SignInCompany } from "../../lib/everything";
 import { Button, Skeleton } from "../ui";
 import { AccountCard, type ServiceTile } from "./AccountCard";
+import { EverythingOutcome, NewEverything, RestOfAccount } from "./Everything";
+import { useAccountsLeft, useEverything } from "./useEverything";
 import { BoardContext, sameAccount, type Board, type PartState } from "./board";
 import { useLocated, useWaited } from "./located";
 
@@ -23,11 +26,17 @@ export interface BoardService {
 export function AccountBoard({
   company,
   services,
+  configured,
+  onLinked,
   children,
 }: {
-  /** "Google": whose accounts these are. */
-  company: string;
+  /** Whose accounts these are. */
+  company: SignInCompany;
   services: BoardService[];
+  /** The company's sign-in is set up, so everything can be linked at once. */
+  configured: boolean;
+  /** That was done: the blocks read their accounts again. */
+  onLinked: () => unknown;
   /** The blocks. */
   children: ReactNode;
 }) {
@@ -122,6 +131,12 @@ export function AccountBoard({
     open !== null && (open.account === account || sameAccount(open.account ?? "", account));
   const openService = open?.service;
   const openAccount = open?.account ?? null;
+  const everything = useEverything(company, onLinked);
+  // Turning something on in a tile changes what is left, and then what its block says of it.
+  const left = useAccountsLeft(company, JSON.stringify([said, open]));
+  const leftOf = (account: string) =>
+    configured ? left.find((l) => sameAccount(l.email, account))?.left : undefined;
+
   const board = useMemo<Board>(
     () => ({
       report,
@@ -134,6 +149,7 @@ export function AccountBoard({
   return (
     <div ref={root}>
       <BoardContext value={board}>{children}</BoardContext>
+      <EverythingOutcome company={company} everything={everything} />
       <div className="conn-cards">
         {accounts.map((account) => (
           <AccountCard
@@ -143,12 +159,34 @@ export function AccountBoard({
             open={isOpen(account) ? open!.service : null}
             onOpen={show(account)}
             panelRef={isOpen(account) ? setSlot : undefined}
+            foot={
+              leftOf(account) && (
+                <RestOfAccount
+                  company={company}
+                  account={account}
+                  left={leftOf(account)!}
+                  everything={everything}
+                />
+              )
+            }
           />
         ))}
         {accounts.length === 0 && unread && <Skeleton className="h-24 w-full" />}
         {newCard && (
           <AccountCard
-            name={`A new ${company} account: what should PM get from it first?`}
+            name={
+              configured
+                ? `A new ${company} account`
+                : `A new ${company} account: what should PM get from it first?`
+            }
+            head={
+              configured && (
+                <>
+                  <NewEverything company={company} everything={everything} />
+                  <p className="mt-3 text-sm font-medium text-ink">Or one thing at a time</p>
+                </>
+              )
+            }
             tiles={tilesFor(null)}
             open={isOpen(null) ? open!.service : null}
             onOpen={show(null)}

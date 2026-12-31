@@ -63,7 +63,17 @@ pub async fn connect_drive(
 ) -> Result<drive::DriveAccount> {
     require_vault_owner(&app)?;
     let own = own_client(client_id, client_secret)?;
-    let saved_account = saved_project_account(account);
+    do_connect_drive(&app, own, saved_project_account(account), None).await
+}
+
+/// `part` is this service's part of a page that asked for everything (`commands::everything`): nobody is
+/// asked again, and PM may edit the account's files if it holds the permission.
+pub(super) async fn do_connect_drive(
+    app: &AppHandle,
+    own: Option<(String, String)>,
+    saved_account: Option<String>,
+    part: Option<google::Token>,
+) -> Result<drive::DriveAccount> {
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
     // Request read-only Drive AND read-only Sheets together (space-joined per OAuth), so the account
@@ -74,10 +84,12 @@ pub async fn connect_drive(
     // The sign-in uses a project pasted for this account, else the one already saved for
     // `saved_account` (an Advanced-Protection account connected to another Google service), else the
     // shared client.
-    let token = match (&own, &saved_account) {
-        (Some((id, secret)), _) => {
+    let everything = part.is_some();
+    let token = match (part, &own, &saved_account) {
+        (Some(part), ..) => part,
+        (None, Some((id, secret)), _) => {
             google::run_consent_with_client(
-                &app,
+                app,
                 &scopes,
                 "Google Drive",
                 id.clone(),
@@ -85,10 +97,10 @@ pub async fn connect_drive(
             )
             .await?
         }
-        (None, Some(email)) => {
-            google::run_consent_with_saved_project(&app, email, &scopes, "Google Drive").await?
+        (None, None, Some(email)) => {
+            google::run_consent_with_saved_project(app, email, &scopes, "Google Drive").await?
         }
-        (None, None) => google::run_consent(&app, &scopes, "Google Drive").await?,
+        (None, None, None) => google::run_consent(app, &scopes, "Google Drive").await?,
     };
     let (email, name) = drive::about_user(&token).await?;
     if let Some(expected) = &saved_account {
@@ -114,6 +126,9 @@ pub async fn connect_drive(
         let conn = state.conn()?;
         store_unchanged(&state, epoch, "Google")?;
         drive::upsert_account(&conn, &email, &name)?;
+        if everything {
+            super::connected_edit::drive_allowed_with_everything(&conn, &token_key)?;
+        }
         drive::list_accounts(&conn)?
             .into_iter()
             .find(|a| a.email == email)
@@ -1076,9 +1091,21 @@ pub fn clear_microsoft_client(app: AppHandle, state: State<'_, AppState>) -> Res
 #[tauri::command]
 pub async fn connect_onedrive(app: AppHandle) -> Result<onedrive::OneDriveAccount> {
     require_vault_owner(&app)?;
+    do_connect_onedrive(&app, None).await
+}
+
+/// `part` as for Google Drive ([`do_connect_drive`]).
+pub(super) async fn do_connect_onedrive(
+    app: &AppHandle,
+    part: Option<microsoft::Token>,
+) -> Result<onedrive::OneDriveAccount> {
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
-    let token = microsoft::run_consent(&app, microsoft::ONEDRIVE_SCOPE, "OneDrive").await?;
+    let everything = part.is_some();
+    let token = match part {
+        Some(part) => part,
+        None => microsoft::run_consent(app, microsoft::ONEDRIVE_SCOPE, "OneDrive").await?,
+    };
     let (email, name) = onedrive::me_account(&token).await?;
     // Check, save and record as one step, as `enable_calendar_editing` does: the key's refresh lock
     // (so a refresh in flight can't save the old token over this one), then the DB guard, which
@@ -1096,6 +1123,10 @@ pub async fn connect_onedrive(app: AppHandle) -> Result<onedrive::OneDriveAccoun
     )?;
     microsoft::save_token(&token_key, &token)?;
     let written = onedrive::upsert_account(&conn, &email, &name)
+        .and_then(|()| match everything {
+            true => super::connected_edit::onedrive_allowed_with_everything(&conn, &token_key),
+            false => Ok(()),
+        })
         .and_then(|()| onedrive::list_accounts(&conn))
         .and_then(|all| {
             all.into_iter().find(|a| a.email == email).ok_or_else(|| {

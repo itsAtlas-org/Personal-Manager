@@ -15,7 +15,15 @@ import { useId, type ReactNode } from "react";
 import type { ICloudDrive, IcsFeedInfo, LocalFolder } from "../../lib/types";
 import { Button, SectionInfo } from "../ui";
 import { SetupIcon, SetupTile, type SetupIconName } from "./setupIcons";
-import { GROUPS, SERVICES, stepsLeft, type Provider, type Service } from "./signInSteps";
+import {
+  GROUPS,
+  SERVICES,
+  WHOLES,
+  canLinkWhole,
+  stepsLeft,
+  type Provider,
+  type Service,
+} from "./signInSteps";
 import type { SignIns } from "./useSignIns";
 
 const PICTURE: Record<string, SetupIconName> = {
@@ -192,13 +200,14 @@ export function AddStep({
         icon={MARK[provider]}
         name={name}
         line={busy === id ? "Waiting…" : loaded ? stepsLeft(id, state) : "Checking…"}
-        label={`Link ${name}`}
+        label={`Link ${name.replace(/^Everything/, "everything")}`}
         disabled={!loaded}
         onClick={() => onOpen(id)}
       />
     );
   }
 
+  const wholes = WHOLES.filter((w) => canLinkWhole(w, state));
   const drive = icloud?.path ?? null;
   const driveChosen = folders.some((f) => f.icloud) || (drive !== null && pending.includes(drive));
   const noFolder = pending.length + folders.length === 0;
@@ -287,6 +296,17 @@ export function AddStep({
         <p className="text-sm text-ink2">
           On a shared vault, its owner links accounts and folders. You see everything they bring in.
         </p>
+      )}
+      {owner && wholes.length > 0 && (
+        <section className="setup-panel" data-help="connectors-everything">
+          <div>
+            <h2 className="pm-h2">Everything at once</h2>
+            <p className="mt-1 text-xs text-ink3">
+              Calendar, contacts, files and mail in one sign-in, and PM may change them too.
+            </p>
+          </div>
+          <ul className="grid gap-1.5 min-[44rem]:grid-cols-2">{wholes.map(service)}</ul>
+        </section>
       )}
       <div className="grid items-stretch gap-4 min-[44rem]:grid-cols-2">
         {GROUPS.map(({ title, services }) => (

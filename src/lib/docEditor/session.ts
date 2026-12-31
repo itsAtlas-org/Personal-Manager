@@ -27,6 +27,7 @@ import type {
   Document,
   DocumentEdit,
   DocumentEditPolicy,
+  DocumentElsewhere,
   DocumentRefusal,
   DocumentWrite,
 } from "../types";
@@ -179,6 +180,9 @@ export class DocumentSession {
   /** The text can only be shown as Markdown, and the one line that says why. */
   plainOnly: string | null = null;
   saving: "save" | "create" | null = null;
+  /** Whose page is open in the browser, asking to let PM change files (`allowAndSave`). It can take
+   *  minutes, so the window says so and offers the way out. */
+  permitting: DocumentElsewhere["home"] | null = null;
   /** The last save did all it was asked to. Not the same as a "saved" notice, which other things say too,
    *  nor as `!dirty()`, which also goes by what was typed after it. */
   landed = false;
@@ -630,16 +634,19 @@ export class DocumentSession {
   async allowAndSave(): Promise<void> {
     if (this.id == null || this.saving || this.reloading) return;
     this.begin("save");
+    this.permitting = this.policy.elsewhere?.home ?? null;
     this.notice = null;
     this.changed();
     try {
       this.policy = await allowConnectedEditing(this.id);
       this.saving = null;
+      this.permitting = null;
       await this.save();
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
     this.saving = null;
+    this.permitting = null;
     this.changed();
   }
 

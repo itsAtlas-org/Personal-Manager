@@ -2078,6 +2078,29 @@ export interface MailAccount {
   };
 }
 
+/** What one page at Google or Microsoft can link of an account, in the order PM does it. */
+export type AccountService = "calendar" | "contacts" | "files" | "mail";
+
+/** What a page that asked for everything came to (`link_google_everything`). */
+export interface LinkedEverything {
+  email: string;
+  services: {
+    service: AccountService;
+    /** `on`: linked, with all PM can do there. `reads`: linked, and only read. `held`: Google Contacts,
+     *  with sending paused because changes from before wait. `not`: not linked, and `says` has why. */
+    came: "on" | "reads" | "held" | "not";
+    says: string | null;
+  }[];
+}
+
+/** An account that doesn't let PM do everything yet, and what that is (`accounts_not_everything`). */
+export interface AccountLeft {
+  company: "google" | "microsoft";
+  email: string;
+  /** `linked`: PM reads it already, and may change nothing there. */
+  left: { service: AccountService; linked: boolean }[];
+}
+
 /** What PM found out about an address before any password (`find_mail_server`). */
 export interface MailServerFound {
   address: string;

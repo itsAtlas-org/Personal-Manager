@@ -239,6 +239,41 @@
 }
 
 /* The provider's sign-in and what else belongs to no one account. */
+/* Everything of an account at once: over a new account's tiles, and at the foot of one that lacks some. */
+.conn-everything {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+.conn-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.25rem;
+}
+.conn-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--rule);
+}
+.conn-outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--st-look) 14%, transparent);
+  color: var(--ink3);
+  font-size: 0.8125rem;
+}
+.conn-outcome p + p {
+  margin-top: 0.375rem;
+}
+
 .conn-below {
   margin-top: 1rem;
   padding-top: 0.75rem;

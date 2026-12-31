@@ -11,12 +11,11 @@ import {
 import { Button, Callout, Input } from "./ui";
 
 type Service = "drive" | "calendar" | "mail";
+/** With a pasted project, or through the one saved for `projectOf`. */
+type Connect = (clientId?: string, clientSecret?: string, projectOf?: string) => Promise<unknown>;
 
-/** Each service's sign-in through a pasted project, or through the one saved for `projectOf`. */
-const CONNECT: Record<
-  Service,
-  (clientId?: string, clientSecret?: string, projectOf?: string) => Promise<unknown>
-> = {
+/** Each service's sign-in. */
+const CONNECT: Record<Service, Connect> = {
   drive: (...of) => connectDrive(...of),
   calendar: (...of) => connectGoogleCalendarAccount(...of),
   mail: (clientId, clientSecret, projectOf) =>
@@ -39,14 +38,20 @@ const CONNECT: Record<
  * Self-contained: it runs the connect itself (`CONNECT`, with the creds) and calls `onConnected` so the host refreshes its account list (and, for Calendar, syncs).
  */
 export function GoogleOwnProjectConnect({
-  service,
   disabled = false,
   onConnected,
-}: {
-  service: Service;
+  ...what
+}: /** `connect` in place of the service's own, for a host that asks for more. */
+(
+  | { service: Service; connect?: Connect }
+  /** Several services with one sign-in, which the host asks for itself. */
+  | { service: "everything"; connect: Connect }
+) & {
   disabled?: boolean;
   onConnected: () => void | Promise<void>;
 }) {
+  const signIn =
+    what.service === "everything" ? what.connect : (what.connect ?? CONNECT[what.service]);
   const [open, setOpen] = useState(false);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
@@ -92,11 +97,11 @@ export function GoogleOwnProjectConnect({
   const submit = () => {
     const id = clientId.trim();
     const secret = clientSecret.trim();
-    return connectWith("paste", () => CONNECT[service](id, secret));
+    return connectWith("paste", () => signIn(id, secret));
   };
 
   const connectSaved = (email: string) =>
-    connectWith(email, () => CONNECT[service](undefined, undefined, email));
+    connectWith(email, () => signIn(undefined, undefined, email));
 
   return (
     <div className="mt-2">

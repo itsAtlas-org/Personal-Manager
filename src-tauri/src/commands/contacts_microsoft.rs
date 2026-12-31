@@ -65,10 +65,24 @@ pub async fn link_outlook_contacts(
     let expected = email
         .map(|e| contacts_accounts::key_of(&e))
         .filter(|e| !e.is_empty());
+    link_account(&app, expected, mode, None).await
+}
+
+/// [`link_outlook_contacts`] once the window and the owner are checked. `part` is this service's part of a
+/// page that asked for everything (`commands::everything`), so nobody is asked again.
+pub(super) async fn link_account(
+    app: &AppHandle,
+    expected: Option<String>,
+    mode: SyncMode,
+    part: Option<microsoft::Token>,
+) -> Result<ContactsAccount> {
     let state = app.state::<AppState>();
     // The store the user linked from: Microsoft's page can stay open for minutes.
     let epoch = state.store_epoch();
-    let token = microsoft::run_consent(&app, microsoft::CONTACTS_SCOPE, "Outlook Contacts").await?;
+    let token = match part {
+        Some(part) => part,
+        None => microsoft::run_consent(app, microsoft::CONTACTS_SCOPE, "Outlook Contacts").await?,
+    };
     if !may_read(token.scope.as_deref()) {
         return Err(Error::Other(
             "Microsoft didn't give PM permission to read your contacts, so nothing was saved."
@@ -102,8 +116,8 @@ pub async fn link_outlook_contacts(
     }
     .await;
     let read = sign_in.settle_locked(&state, written).await?;
-    contacts_sync::start_first_sync_for(&app, outlook(&email));
-    people::announce_changed(&app);
+    contacts_sync::start_first_sync_for(app, outlook(&email));
+    people::announce_changed(app);
     account_from(&read, &email)
 }
 
