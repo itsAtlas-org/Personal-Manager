@@ -2,6 +2,11 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.6.0
+
+- Where you've been shows how long you were in the air, as an estimate from the distance, and the airports and
+  airlines you flew with most. The airline comes from the flight number.
+
 ## 1.5.0
 
 - Add a document to a trip: a ticket, a boarding pass or an insurance that PM has, also from Google Drive. PM lists

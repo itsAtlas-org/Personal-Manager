@@ -136,6 +136,33 @@ describe("where you've been", () => {
     expect(within(list).getByText("ABC123")).toBeTruthy();
   });
 
+  it("says how long that was in the air, with which airlines and from which airports", async () => {
+    const codes = ["LHR", "LIS", "OPO", "JFK", "HND", "SIN", "ATH"];
+    const journeys = codes
+      .slice(1)
+      .map((code, i) =>
+        flight({ id: `f${i}`, number: i === 0 ? "" : `BA${i}`, from: at("LHR"), to: at(code) }),
+      );
+    await show([trip({ journeys })]);
+    expect(number("In the air")).toMatch(/^about \d\d hours$/);
+    const airports = screen.getByRole("list", { name: "7 airports" });
+    expect(within(airports).getAllByRole("listitem")).toHaveLength(5);
+    expect(airports.firstElementChild?.textContent).toBe("London Heathrow (LHR)6 flights");
+    press("Show all 7");
+    expect(within(airports).getAllByRole("listitem")).toHaveLength(7);
+    press("Show fewer");
+    expect(within(airports).getAllByRole("listitem")).toHaveLength(5);
+    const airlines = screen.getByRole("list", { name: "1 airline" });
+    expect(airlines.textContent).toBe("British Airways5 flights");
+    expect(screen.getByText("1 flight without a flight number.")).toBeTruthy();
+  });
+
+  it("shows no airports or airlines for a year without a flight", async () => {
+    await show([trip({ stays: [stay()] })]);
+    expect(number("In the air")).toBe("0 hours");
+    expect(screen.queryByText(/airport|airline/i)).toBeNull();
+  });
+
   it("goes to another year, or to all of them", async () => {
     const older = trip({
       id: "t2",

@@ -26,19 +26,28 @@ export function daysText(span: { from: Day; to: Day }): string {
 }
 
 /** "1 night", "1,204 nights". */
-export function countText(n: number, of: "night" | "day" | "town" | "photo" | "flight"): string {
+export function countText(
+  n: number,
+  of: "night" | "day" | "hour" | "town" | "photo" | "flight" | "airport" | "airline",
+): string {
   const shown = { n: formatNumber(n) };
   switch (of) {
     case "night":
       return sayCount(n, "{n} night", "{n} nights", shown);
     case "day":
       return sayCount(n, "{n} day", "{n} days", shown);
+    case "hour":
+      return sayCount(n, "{n} hour", "{n} hours", shown);
     case "town":
       return sayCount(n, "{n} town", "{n} towns", shown);
     case "photo":
       return sayCount(n, "{n} photo", "{n} photos", shown);
     case "flight":
       return sayCount(n, "{n} flight", "{n} flights", shown);
+    case "airport":
+      return sayCount(n, "{n} airport", "{n} airports", shown);
+    case "airline":
+      return sayCount(n, "{n} airline", "{n} airlines", shown);
   }
 }
 
@@ -68,3 +77,9 @@ export function distanceText(km: number): string {
     ? say("{formatNumber} miles", { formatNumber: formatNumber(Math.round(km / KM_A_MILE)) })
     : say("{formatNumber} km", { formatNumber: formatNumber(Math.round(km)) });
 }
+
+/** "about 43 hours": it is worked out, not known. */
+export const hoursText = (hours: number): string =>
+  hours === 0
+    ? countText(0, "hour")
+    : say("about {hours}", { hours: countText(Math.round(hours), "hour") });

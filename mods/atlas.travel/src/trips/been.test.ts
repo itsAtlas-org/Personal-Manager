@@ -90,6 +90,55 @@ it("a flight from an airport the mod doesn't know counts, without a distance", (
   expect(been([t], NOWHERE, 2026, "GB", TODAY)).toMatchObject({ flights: 1, flown: 0, ways: [] });
 });
 
+describe("the flights of a year", () => {
+  const flights = trip({
+    journeys: [
+      flight({ number: "XY 304" }),
+      flight({ id: "f2", number: "BA117", from: at("LIS"), to: at("LHR") }),
+      flight({ id: "f3", number: "BA 118", to: at("JFK") }),
+      flight({
+        id: "f4",
+        from: at("LGW"),
+        to: { airport: null, town: "Old Field", country: "GB" },
+      }),
+      flight({ id: "f5", by: "train", number: "AP 123" }),
+    ],
+  });
+  const found = been([flights], NOWHERE, 2026, "GB", TODAY);
+
+  it("have their airports, the busiest first", () => {
+    expect(found.airports.map(({ what, flights: n }) => [what.airport, n])).toEqual([
+      ["LHR", 3],
+      ["LIS", 2],
+      ["JFK", 1],
+      ["LGW", 1],
+    ]);
+  });
+
+  it("have their airlines, and say how many have none", () => {
+    expect(found.airlines).toEqual([
+      { what: "British Airways", flights: 2 },
+      { what: "flynas", flights: 1 },
+    ]);
+    expect(found.unnamed).toBe(1);
+  });
+
+  it("take about as long as the timetable says", () => {
+    // Twice London and Lisbon, and once London and New York.
+    expect(found.hours).toBeGreaterThan(11);
+    expect(found.hours).toBeLessThan(12.5);
+    expect(been([trip({ journeys: [flight()] })], NOWHERE, 2026, "GB", TODAY).hours).toBeCloseTo(
+      2.3,
+      1,
+    );
+  });
+
+  it("aren't counted in another year", () => {
+    const none = { airports: [], airlines: [], unnamed: 0, hours: 0 };
+    expect(been([flights], NOWHERE, 2025, "GB", TODAY)).toMatchObject(none);
+  });
+});
+
 it("days that were brought in count, but home and the towns by it don't", () => {
   const moments = [
     ...Array.from({ length: 12 }, (_, i) => ({
