@@ -195,7 +195,7 @@ const PARTS = {
 
   /** What a finger does, with nothing linked yet. */
   async hands() {
-    await press("ThreeDays", 1500);
+    await press("ThreeDays", 4000);
     const spot = () =>
       page(
         `(() => { const c = document.querySelector(".cal"); return [Math.round(c.scrollLeft), Math.round(c.scrollTop), devicePixelRatio, innerWidth, innerHeight, navigator.userAgent.match(/Chrome.\\d+/)[0]]; })()`,

@@ -473,6 +473,8 @@ export function hours(then) {
         bars();
       }
       if (first < 0) top = head();
+      // Said also where room() finds nothing to change: without it no height in the styles counts.
+      cal.style.setProperty("--top", `${top}px`);
       setHigh(S.hh);
       if (i === null || !same) api.show(S.day, "instant");
       else cal.scrollLeft = i * dayWide;

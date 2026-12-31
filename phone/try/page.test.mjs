@@ -229,29 +229,33 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(made.draft.time.start_time, "19:30");
   });
 
-  it("swipes a day on, squeezes the hours to a whole day, and leaves nothing under it", async (t) => {
-    const p = await open(t);
-    await p.press("ThreeDays");
-    const day = await p.S(() => window.pm.S.day);
-    await p.finger(line([350, 500], [215, 500], 10));
-    await p.waitForTimeout(700);
-    assert.equal(await p.S(() => window.pm.S.day), day + 1);
-    const pinch = Array.from({ length: 12 }, (_, i) => [
-      [220, 300 + i * 14],
-      [240, 640 - i * 14],
-    ]);
-    await p.finger(pinch);
-    await p.finger(pinch);
-    const [room, all] = await p.locator(".cal").evaluate((e) => [e.clientHeight, e.scrollHeight]);
-    assert.ok(all - room <= 1, `${all} in ${room}`);
-    await p.press("Main");
-    await p.press("Day");
-    assert.equal(await p.S(() => window.pm.S.day), day + 1);
-    assert.equal(
-      await p.locator(".cal").evaluate((e) => Math.round(e.scrollLeft / 135) >= 0),
-      true,
-    );
-  });
+  for (const [name, made] of [
+    ["with events", {}],
+    ["with none", { empty: true }],
+  ])
+    it(`swipes a day on, squeezes the hours to a whole day, and leaves nothing under it, ${name}`, async (t) => {
+      const p = await open(t, { made });
+      await p.press("ThreeDays");
+      const day = await p.S(() => window.pm.S.day);
+      await p.finger(line([350, 500], [215, 500], 10));
+      await p.waitForTimeout(700);
+      assert.equal(await p.S(() => window.pm.S.day), day + 1);
+      const pinch = Array.from({ length: 12 }, (_, i) => [
+        [220, 300 + i * 14],
+        [240, 640 - i * 14],
+      ]);
+      await p.finger(pinch);
+      await p.finger(pinch);
+      const [room, all] = await p.locator(".cal").evaluate((e) => [e.clientHeight, e.scrollHeight]);
+      assert.ok(all - room <= 1, `${all} in ${room}`);
+      await p.press("Main");
+      await p.press("Day");
+      assert.equal(await p.S(() => window.pm.S.day), day + 1);
+      assert.equal(
+        await p.locator(".cal").evaluate((e) => Math.round(e.scrollLeft / 135) >= 0),
+        true,
+      );
+    });
 
   it("draws an event with a held finger, and moves one", async (t) => {
     const p = await open(t);
