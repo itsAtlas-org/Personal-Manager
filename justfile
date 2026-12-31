@@ -367,7 +367,7 @@ words:
 # each that is missing.
 words-tidy:
     node scripts/words.mjs --tidy
-    npx prettier --write src/locales src/kit/locales "mods/*/src/locales"
+    npx prettier --write src/locales src/kit/locales "mods/*/src/locales/*.json"
 
 # Put `say(…)` round the texts of these files that have none. Read the difference afterwards.
 words-mark +files:
