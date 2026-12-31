@@ -170,9 +170,13 @@ p {
 .cal::-webkit-scrollbar {
   display: none;
 }
+/* The height is said, not left to the days: a day outside the screen keeps the height it had before a
+   pinch, and would leave a long empty strip under 24:00. */
 .days {
   display: flex;
   width: max-content;
+  height: calc(var(--top) + 24 * var(--h));
+  overflow-y: clip;
 }
 .gutter {
   position: sticky;
@@ -206,6 +210,7 @@ p {
 .day {
   flex: none;
   width: var(--day);
+  height: 100%;
   scroll-snap-align: start;
   content-visibility: auto;
   contain-intrinsic-size: var(--day) calc(var(--top) + 24 * var(--h));
