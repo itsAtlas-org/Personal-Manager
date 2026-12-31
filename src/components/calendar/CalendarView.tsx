@@ -53,7 +53,7 @@ import type {
   TaskInput,
   TaskStack,
 } from "../../lib/types";
-import { backTo, movedTo, newAt, type EventAsk } from "../../lib/calendarAsk";
+import { backTo, movedTo, newAt, zoneOf, type EventAsk } from "../../lib/calendarAsk";
 import {
   laterToLoad,
   nextWindow,
@@ -1142,7 +1142,8 @@ export function CalendarView({
             ? slotSeed(
                 newAt(at, dayKey(startOfDay(now)), lengthFor(overview, target) / 60_000),
                 now,
-                zone,
+                // The zone the line names, so the form shows the times as they were typed.
+                zoneOf(at) ?? zone,
               )
             : mode === "quick"
               ? newEventSeed(dayKey(startOfDay(day)), now, zone, DEFAULT_LENGTH_MS, QUARTER_HOUR)

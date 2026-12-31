@@ -17,6 +17,7 @@ use crate::assistant::Switches;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::milestones::ops::Aftermath;
+use crate::own_record::asked::{self, Step};
 use crate::{clock, flags, milestones, tasks, AppState};
 
 use super::shared::{main_window_ok, resolve_zone};
@@ -99,6 +100,38 @@ pub(super) fn require_on(switches: Switches) -> Result<()> {
     }
 }
 
+/// What came of changes that a line in the Focus box asked for, for the assistant's log (`own_record::asked`).
+fn log_outcomes(conn: &Connection, outcomes: &[Outcome], done: Step) {
+    for outcome in outcomes {
+        match outcome {
+            Outcome::Done { id } => log_ids(conn, &[*id], done, ""),
+            Outcome::Changed { id, .. } => {
+                log_ids(conn, &[*id], Step::Held, "it isn't as it was any more");
+            }
+            Outcome::Refused { id, why } => log_ids(conn, &[*id], Step::Held, why),
+            // The Calendar tab tells how that went (`set_event_undone`).
+            Outcome::InCalendar { .. } => {}
+        }
+    }
+}
+
+fn log_ids(conn: &Connection, ids: &[i64], what: Step, more: &str) {
+    if !crate::own_record::keeps_asked() {
+        return;
+    }
+    for entry in changes::entries(conn, ids).unwrap_or_default() {
+        let said = [entry.about.as_str(), more].map(str::trim);
+        let said = said.into_iter().filter(|s| !s.is_empty());
+        log_entry(conn, &entry, what, &said.collect::<Vec<_>>().join(": "));
+    }
+}
+
+fn log_entry(conn: &Connection, entry: &Entry, what: Step, said: &str) {
+    if entry.origin.from == From::Focus {
+        asked::step(conn, &entry.said, what, said);
+    }
+}
+
 /// What waits for a yes; nothing while the assistant is off.
 #[tauri::command]
 pub async fn assistant_waiting(window: tauri::Window) -> Result<Vec<Entry>> {
@@ -141,7 +174,9 @@ pub async fn decide_assistant_changes(
 ) -> Result<Vec<Outcome>> {
     write(window, move |conn, switches, now| {
         require_on(switches)?;
-        changes::decide(conn, &ids, yes, anyway, now)
+        let decided = changes::decide(conn, &ids, yes, anyway, now)?;
+        log_outcomes(conn, &decided.0, if yes { Step::Yes } else { Step::No });
+        Ok(decided)
     })
     .await
 }
@@ -155,10 +190,9 @@ pub async fn revise_assistant_change(
 ) -> Result<Entry> {
     write(window, move |conn, switches, now| {
         require_on(switches)?;
-        Ok((
-            changes::revise(conn, id, change, now)?,
-            Aftermath::default(),
-        ))
+        let entry = changes::revise(conn, id, change, now)?;
+        log_entry(conn, &entry, Step::Edited, &asked::as_data(&entry.change));
+        Ok((entry, Aftermath::default()))
     })
     .await
 }
@@ -170,13 +204,23 @@ pub async fn undo_assistant_changes(
     ids: Vec<i64>,
     anyway: bool,
 ) -> Result<Vec<Outcome>> {
-    write(window, move |conn, _, _| changes::undo(conn, &ids, anyway)).await
+    write(window, move |conn, _, _| {
+        let undone = changes::undo(conn, &ids, anyway)?;
+        log_outcomes(conn, &undone.0, Step::Undone);
+        Ok(undone)
+    })
+    .await
 }
 
 /// Undo the newest change that stands; pressed again, the one before it. None left is an empty answer.
 #[tauri::command]
 pub async fn undo_last_assistant_change(window: tauri::Window) -> Result<Vec<Outcome>> {
-    write(window, |conn, _, _| changes::undo_last(conn)).await
+    write(window, |conn, _, _| {
+        let undone = changes::undo_last(conn)?;
+        log_outcomes(conn, &undone.0, Step::Undone);
+        Ok(undone)
+    })
+    .await
 }
 
 /// The Calendar tab changed an event because a line in the Focus box asked it to (#1447): `change` says what,
@@ -192,6 +236,8 @@ pub async fn note_event_change(
     require_main(&window)?;
     write(window, move |conn, _, _| {
         let id = changes::note_event(conn, &said, &title, &change)?;
+        let what = format!("\"{title}\": {}", asked::as_data(&change));
+        asked::step(conn, &said, Step::Saved, &what);
         Ok((id, Aftermath::default()))
     })
     .await
@@ -202,10 +248,10 @@ pub async fn note_event_change(
 pub async fn set_event_undone(window: tauri::Window, id: i64, undone: bool) -> Result<()> {
     require_main(&window)?;
     write(window, move |conn, _, _| {
-        Ok((
-            changes::event_undone(conn, id, undone)?,
-            Aftermath::default(),
-        ))
+        changes::event_undone(conn, id, undone)?;
+        let what = if undone { Step::Undone } else { Step::Saved };
+        log_ids(conn, &[id], what, "");
+        Ok(((), Aftermath::default()))
     })
     .await
 }

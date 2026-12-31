@@ -81,7 +81,7 @@ pub use blacklist::{
     clear_waiting, dismiss_resumed, read_resumed, read_waiting, set_waiting, ApplyReport, Resumed,
     Waiting, WaitingKind,
 };
-pub use dev_switch::{set_dev_mode_for_this_device, DevSwitch};
+pub use dev_switch::{on_here as developer_mode_is_on, set_dev_mode_for_this_device, DevSwitch};
 pub use folder::{
     list_test_mods, reload_test_mod, unload_test_mod, FolderLoad, Reloaded, TestModStatus,
     ALLOW_ATLAS_FOLDERS,
@@ -672,11 +672,11 @@ impl<'a, S: LedgerStore> Ledger<'a, S> {
                     detail: "its manifest isn't text".into(),
                 })
             })?;
-        let (current, granted, asked_for_places) = self.with_conn(|c| {
+        let (current, granted, asked_about_people) = self.with_conn(|c| {
             Ok((
                 read_current(c, &m.id)?,
                 read_granted(c, &m.id)?,
-                was_asked_for_places(c, &m.id)?,
+                was_asked_about_people(c, &m.id)?,
             ))
         })?;
         // The signed list removed the installed mod: its row waits for the user's answer about
@@ -710,8 +710,8 @@ impl<'a, S: LedgerStore> Ledger<'a, S> {
         // is recorded as waiting like any other that asks for more: once, and not downloaded again every
         // few hours. Whoever then opens it is told why it can't be installed, and what to do instead.
         if let (InstallKind::Update, Some(c)) = (kind, &current) {
-            if policy::may_pass_on_places(&c.manifest, asked_for_places, m) {
-                return Err(Refusal::MayPassOnPlaces.into());
+            if policy::may_pass_on_people(&c.manifest, &asked_about_people, m) {
+                return Err(Refusal::MayPassOnPeople.into());
             }
         }
         Ok(Checked {
@@ -1235,14 +1235,22 @@ fn read_granted(conn: &Connection, id: &ModId) -> rusqlite::Result<BTreeSet<Stri
     rows.collect()
 }
 
-/// Whether the person ever answered for this install about where people live, yes or no: the row an
-/// earlier version left stays when a later one stops asking ([`policy::may_pass_on_places`]).
-fn was_asked_for_places(conn: &Connection, id: &ModId) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM mod_grants WHERE mod_id = ?1 AND permission = ?2)",
-        params![id.as_str(), package::PEOPLE_PLACES],
-        |r| r.get(0),
-    )
+/// Which of the permissions about people ([`package::ABOUT_PEOPLE`]) the person ever answered about for
+/// this install, yes or no: the row an earlier version left stays when a later one stops asking
+/// ([`policy::may_pass_on_people`]).
+fn was_asked_about_people(
+    conn: &Connection,
+    id: &ModId,
+) -> rusqlite::Result<BTreeSet<&'static str>> {
+    let mut stmt =
+        conn.prepare("SELECT 1 FROM mod_grants WHERE mod_id = ?1 AND permission = ?2")?;
+    let mut asked = BTreeSet::new();
+    for (about, _) in package::ABOUT_PEOPLE {
+        if stmt.exists(params![id.as_str(), about])? {
+            asked.insert(*about);
+        }
+    }
+    Ok(asked)
 }
 
 fn read_rows(conn: &Connection) -> rusqlite::Result<Vec<Row>> {
@@ -2255,6 +2263,45 @@ mod tests {
     /// version that did. So no later version gets a way to send it, whoever says yes and however many
     /// versions it takes, until the mod is uninstalled and its storage goes with it.
     #[test]
+    fn an_update_never_gives_a_mod_that_saw_who_knows_whom_a_way_to_pass_it_on() {
+        let asking = |version: &str, permissions: &[&str]| {
+            pkg(version, |m| {
+                m["permissions"] = permissions
+                    .iter()
+                    .map(|p| serde_json::json!({"id": p, "why": "x"}))
+                    .collect();
+            })
+        };
+        let refused = |w: &World, package: &(Vec<u8>, PublicKey)| {
+            let r = w.install(package, Approval::Approved);
+            assert!(
+                matches!(r, Err(LedgerError::Refused(Refusal::MayPassOnPeople))),
+                "{r:?}"
+            );
+        };
+        let w = world();
+        let relations = ["storage", "ui.tab", "people.relations"];
+        w.install(&asking("1.0.0", &relations), Approval::Approved)
+            .unwrap();
+        // Neither something that sends, nor the other permission about people.
+        for also in ["links", "tasks.write", "people.places", "map.tiles"] {
+            refused(&w, &asking("1.1.0", &["storage", "ui.tab", also]));
+        }
+        // By way of a version that asks for nothing: the person's answer still stands there.
+        w.install(
+            &asking("1.1.0", &["storage", "ui.tab"]),
+            Approval::Unattended,
+        )
+        .unwrap();
+        w.exec(
+            "INSERT OR REPLACE INTO mod_grants(mod_id, permission, decision) \
+             VALUES ('atlas.map', 'people.relations', 'denied')",
+        );
+        refused(&w, &asking("1.2.0", &["storage", "ui.tab", "links"]));
+    }
+
+    /// The same for where people live, and every way round it.
+    #[test]
     fn an_update_never_gives_a_mod_that_saw_where_people_live_a_way_to_pass_it_on() {
         let asking = |version: &str, permissions: &[&str], overlay: bool| {
             pkg(version, |m| {
@@ -2275,7 +2322,7 @@ mod tests {
         let refused = |w: &World, package: &(Vec<u8>, PublicKey), approval| {
             let r = w.install(package, approval);
             assert!(
-                matches!(r, Err(LedgerError::Refused(Refusal::MayPassOnPlaces))),
+                matches!(r, Err(LedgerError::Refused(Refusal::MayPassOnPeople))),
                 "{approval:?}: {r:?}"
             );
         };

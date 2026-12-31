@@ -228,7 +228,7 @@ describe("constants agree with package.rs", () => {
     expect([...body.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(pack.PERMISSIONS);
   });
 
-  it("who may ask for first party's own permissions, and what may stand beside people.places", () => {
+  it("who may ask for first party's own permissions, and what may stand beside the two about people", () => {
     const list = (name) => {
       // rustfmt puts a list that is a little too long on the line below.
       const body = rust(new RegExp(`pub const ${name}: &\\[&str\\] =\\s+&\\[([^\\]]*)\\]`));
@@ -236,10 +236,10 @@ describe("constants agree with package.rs", () => {
     };
     expect(list("FIRST_PARTY_PERMISSIONS")).toEqual(pack.FIRST_PARTY_PERMISSIONS);
     expect(list("BESIDE_PEOPLE_PLACES")).toEqual(pack.BESIDE_PEOPLE_PLACES);
-    expect(list("CONTRIBUTIONS_BESIDE_PEOPLE_PLACES")).toEqual(
-      pack.CONTRIBUTIONS_BESIDE_PEOPLE_PLACES,
-    );
+    expect(list("BESIDE_PEOPLE_RELATIONS")).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
+    expect(list("CONTRIBUTIONS_BESIDE_PEOPLE")).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(rust(/pub const PEOPLE_PLACES: &str = "([^"]+)";/)).toBe(pack.PEOPLE_PLACES);
+    expect(rust(/pub const PEOPLE_RELATIONS: &str = "([^"]+)";/)).toBe(pack.PEOPLE_RELATIONS);
   });
 
   it("the most combining marks one letter may carry", () => {
@@ -499,7 +499,8 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
   it("takes every accepted case of the shared permission table and refuses every refused one", () => {
     expect(RULES.firstPartyOnly).toEqual(pack.FIRST_PARTY_PERMISSIONS);
     expect(RULES.besidePeoplePlaces).toEqual(pack.BESIDE_PEOPLE_PLACES);
-    expect(RULES.contributionsBesidePeoplePlaces).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
+    expect(RULES.besidePeopleRelations).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
+    expect(RULES.contributionsBesidePeople).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(RULES.accepted.length).toBeGreaterThanOrEqual(8);
     expect(RULES.refused.length).toBeGreaterThanOrEqual(8);
     for (const c of RULES.accepted) {
@@ -508,28 +509,33 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     for (const c of RULES.refused) refused(() => pack.checkManifest(askingFor(c), files), c.says);
   });
 
-  it("lets people.places stand beside its three and beside no other permission, a later one included", () => {
-    const beside = pack.PERMISSIONS.filter((p) => p !== pack.PEOPLE_PLACES).filter((p) => {
-      const c = { tier: "first", permissions: [pack.PEOPLE_PLACES, p] };
-      try {
-        pack.checkManifest(askingFor(c), files);
-        return true;
-      } catch (e) {
-        expect(e.message).toContain(`may not ask for ${JSON.stringify(p)} too`);
-        return false;
-      }
-    });
-    expect(beside.sort()).toEqual([...pack.BESIDE_PEOPLE_PLACES].sort());
-    // One PM doesn't have yet is unknown to checkManifest, so it is asked of the rule itself.
-    const later = RULES.aLaterPermission;
-    expect(pack.PERMISSIONS).not.toContain(later);
-    const asked = new Set([pack.PEOPLE_PLACES, later]);
-    expect(pack.permissionFault("first", asked, [])).toContain(later);
-    expect(pack.permissionFault("first", new Set([later]), ["calendar.overlay"])).toBeNull();
-    // And so is a contribution it doesn't have yet.
-    const places = new Set([pack.PEOPLE_PLACES]);
-    expect(pack.permissionFault("first", places, ["nav.tab", "nav.badge"])).toContain("nav.badge");
-  });
+  it.each(pack.ABOUT_PEOPLE)(
+    "lets %s stand beside its few and no other, a later one included",
+    (about, few) => {
+      const beside = pack.PERMISSIONS.filter((p) => p !== about).filter((p) => {
+        const c = { tier: "first", permissions: [about, p] };
+        try {
+          pack.checkManifest(askingFor(c), files);
+          return true;
+        } catch (e) {
+          // The two together are refused in the name of the first.
+          expect(e.message).toMatch(/may not ask for "[a-z.]+" too/);
+          expect(e.message).toContain(JSON.stringify(p));
+          return false;
+        }
+      });
+      expect(beside.sort()).toEqual([...few].sort());
+      // One PM doesn't have yet is unknown to checkManifest, so it is asked of the rule itself.
+      const later = RULES.aLaterPermission;
+      expect(pack.PERMISSIONS).not.toContain(later);
+      const asked = new Set([about, later]);
+      expect(pack.permissionFault("first", asked, [])).toContain(later);
+      expect(pack.permissionFault("first", new Set([later]), ["calendar.overlay"])).toBeNull();
+      // And so is a contribution it doesn't have yet.
+      const alone = new Set([about]);
+      expect(pack.permissionFault("first", alone, ["nav.tab", "nav.badge"])).toContain("nav.badge");
+    },
+  );
 
   it("neither packs, stages nor verifies a package whose permissions PM refuses", () => {
     for (const [what, manifest, unsigned] of [

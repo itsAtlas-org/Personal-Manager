@@ -14,8 +14,8 @@
 //! - **First party's alone.** A permission whose cell for the mod's tier is `Never` is refused before
 //!   anything the user said is looked at, and no grant for it is written: the manifest check already
 //!   keeps such a mod out (`package.rs`), and this holds for a row that got in some other way.
-//! - **`people.places` beside little else.** The same twice over: a manifest that has anything
-//!   `package::not_beside_people_places` names gets no such grant and no use of one ([`check`],
+//! - **`people.places` and `people.relations` beside little else.** The same twice over: a manifest that has
+//!   anything `package::not_beside_people` names gets no such grant and no use of one ([`check`],
 //!   [`grantable`]), however the row got in.
 //! - **D3 and the engine.** Unsigned mods are judged together ([`permissions::EXCLUSIONS`]), on every
 //!   call and on every grant change; and none gets a read-class grant while the engine is unsealed
@@ -35,9 +35,7 @@ use super::permissions::{self, Class, Origin, Policy, PolicyTier, When};
 use super::{layer_calls, people_mark};
 use crate::mods::ids::ModId;
 use crate::mods::own_key;
-use crate::mods::package::{
-    not_beside_people_places, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES,
-};
+use crate::mods::package::{not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES};
 use crate::mods::store;
 
 /// A stored decision.
@@ -71,7 +69,8 @@ pub enum Refused {
     Undeclared,
     /// Only a first-party mod may ever hold it ([`When::Never`] for this one's tier).
     FirstPartyOnly,
-    /// `people.places`, for a mod whose manifest has something that may not stand beside it.
+    /// `people.places` or `people.relations`, for a mod whose manifest has something that may not stand
+    /// beside it.
     NotBeside,
     /// The user said no.
     Denied,
@@ -325,18 +324,19 @@ pub fn holdings_except(
     Ok(held)
 }
 
-/// Whether `permission` is `people.places` in a manifest with something that may not stand beside it.
+/// Whether `permission` is one about people (`package::ABOUT_PEOPLE`) in a manifest with something that may
+/// not stand beside it.
 pub fn crowded(
     permission: &str,
     declared: &BTreeSet<String>,
     contributions: &BTreeSet<String>,
 ) -> bool {
-    permission == PEOPLE_PLACES
-        && not_beside_people_places(
-            declared.iter().map(String::as_str),
-            contributions.iter().map(String::as_str),
-        )
-        .is_some()
+    not_beside_people(
+        permission,
+        declared.iter().map(String::as_str),
+        contributions.iter().map(String::as_str),
+    )
+    .is_some()
 }
 
 /// May `facts`' mod use `permission` now? Reads the decision, and the tier's holdings only when an
@@ -600,7 +600,7 @@ mod tests {
     use crate::mods::api::permissions::POLICIES;
     use crate::mods::api::test_support::{insert_mod, manifest, store, ModRow};
     use crate::mods::package::{
-        BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE_PLACES, FIRST_PARTY_PERMISSIONS,
+        ABOUT_PEOPLE, BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE, FIRST_PARTY_PERMISSIONS,
     };
     use PolicyTier::{First, Second, Unsigned};
 
@@ -774,10 +774,16 @@ mod tests {
             "map.layers",
             "bookings.pick",
             "documents.pick",
+            "people.relations",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
-        // `people.places` stands beside a short list only, so no one mod may hold all of them.
+        // The two about people stand beside short lists only, so no one mod may hold all of them.
+        let people_asks = ["storage", "people.relations"];
+        insert_mod(
+            &conn,
+            &ModRow::signed("atlas.people-map", "first", &people_asks),
+        );
         let map_asks = ["storage", "map.tiles", "people.places", "map.layers"];
         let list_asks = [
             "storage",
@@ -832,6 +838,7 @@ mod tests {
         for (m, asks) in [
             ("atlas.world-map", &map_asks[..]),
             ("atlas.finances", &list_asks[..]),
+            ("atlas.people-map", &people_asks[..]),
         ] {
             let m = id(m);
             let facts = read_mod(&conn, &m).unwrap().unwrap();
@@ -881,7 +888,7 @@ mod tests {
             .collect();
 
         // The short list, whole: granted, and usable.
-        let facts = becomes(&short, CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
+        let facts = becomes(&short, CONTRIBUTIONS_BESIDE_PEOPLE);
         set_decision(&conn, &m, PEOPLE_PLACES, Decision::Granted, true).unwrap();
         assert!(check(&conn, &facts, PEOPLE_PLACES, true).is_ok());
 
@@ -917,6 +924,35 @@ mod tests {
             cases += 1;
         }
         assert_eq!(cases, POLICIES.len() - short.len() + 1);
+    }
+
+    /// The same for who knows whom, whose list is shorter, and which doesn't stand beside where people live
+    /// either way round.
+    #[test]
+    fn people_relations_is_refused_beside_anything_its_shorter_list_does_not_name() {
+        let set = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        let none = BTreeSet::new();
+        for (about, beside) in ABOUT_PEOPLE {
+            for p in POLICIES.iter().map(|p| p.id).filter(|p| p != about) {
+                let declared: BTreeSet<String> = set(&[about, p]);
+                assert_eq!(
+                    crowded(about, &declared, &none),
+                    !beside.contains(&p),
+                    "{about} beside {p}"
+                );
+                // It is only ever the permission about people that is refused.
+                if ABOUT_PEOPLE.iter().all(|(a, _)| *a != p) {
+                    assert!(!crowded(p, &declared, &none), "{p}");
+                }
+            }
+            let declared = set(&[about]);
+            assert!(!crowded(
+                about,
+                &declared,
+                &set(CONTRIBUTIONS_BESIDE_PEOPLE)
+            ));
+            assert!(crowded(about, &declared, &set(&["focus.panel"])));
+        }
     }
 
     /// An Atlas mod's own test folder: its row says unsigned and third party, and it is judged as first

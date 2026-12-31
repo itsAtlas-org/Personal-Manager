@@ -220,8 +220,8 @@ release remain the open post-v1 work.
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
-    tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
-    for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
+    tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
+    mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
     search PM chose by itself never holds a contact's name (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
@@ -266,9 +266,9 @@ release remain the open post-v1 work.
     Google's budget and lets the person go before the copying), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
     asks), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with
     `store/gmail.rs` and `store/outlook.rs` (the mail, its folders and labels), `sync.rs` (one iCloud
-    account's pass, and one of a server the person named: `server.rs` finds it and keeps its password to it, I-49)
+    account's pass, and one of a server the person named: `server.rs` finds it and keeps its password to it and to the server it sends by, I-49)
     and the scheduler in `mod.rs`. Filing, in iCloud, and in a Gmail account once the person
-    turned it on, not in Outlook or on a named server yet (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
+    turned it on, on a named server that can move a mail in one step, not in Outlook yet (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
     `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
     belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`), a Google one's
     (`commands/mail_google.rs`), a Microsoft one's (`commands/mail_outlook.rs`) or a named server's
@@ -362,7 +362,8 @@ release remain the open post-v1 work.
     added to that list only after its own live test. An app's question to the assistant is answered from
     that app's own reads and nothing else (`mcp/to_assistant.rs`, `assistant/for_app.rs`), and what it suggests
     waits for a yes. With a tick of its own an app adds and changes tasks or milestones (`mcp/writes.rs`), through
-    `assistant/changes.rs`'s `record`, and never deletes one.
+    `assistant/changes.rs`'s `record`, and never deletes one. With another it reads PM's own report
+    (`mcp/report.rs`, I-50).
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a
@@ -381,11 +382,11 @@ release remain the open post-v1 work.
     documents (`document_picks.rs`, `PickDocumentsWindow.tsx`, `api/document_calls.rs`), both for Travel.
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick` and `voice.words` are
-    first party's alone, and what may stand beside `people.places` (permissions and contributions) is
-    an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick` and `voice.words` are
+    first party's alone, and what may stand beside `people.places` and `people.relations` (permissions and contributions) is
+    an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
-    (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_places`).
+    (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_people`).
     What `map.tiles` reaches is `src-tauri/src/map_data/` (INVARIANTS.md I-44): `source.rs` is the one
     way out to the map's site, shut until the person turns streaming on or presses Download on an area
     in the "Map data" window (`src/components/mapData/`), `cache.rs` the month of squares PM keeps,
@@ -393,13 +394,15 @@ release remain the open post-v1 work.
     the site's terms, and presses wait for each other in `line.rs`, as the lists' do; each area a plain MBTiles file, in PM's folder or one the person chose, which
     `folders.rs` checks), and `api/map_calls.rs` the calls. Nothing there may print, or put in an error,
     which square or area was asked for: it is where somebody looked. `people.places` is
-    `api/place_calls.rs` over `people/for_mods.rs`, the one read of the address book a mod has (I-40): it
+    `api/place_calls.rs` over `people/for_mods.rs`, one of the two reads of the address book a mod has (I-40): it
     marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
     than a town until it says it shows nobody (`people.done`). `api/layer_calls.rs` passes where the person was and
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way. An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
     lists of `lists.rs` (GeoNames, only the ones the person ticked). "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
+    The other read is `people.relations`, for the map of who knows whom (`mods/atlas.people-map/`):
+    `api/relation_calls.rs` over `people/relations_for_mods.rs`.
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).
@@ -574,7 +577,7 @@ that needs you have grounds of their own (`--pp-*`, `--mn-*`, `--hc-*`, through 
 `pm-hot`), so text on them stays readable. Times, dates and counts are `font-num`; `font-mono` is only for
 code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
-system can't express), the calendar's per-calendar
+system can't express) and People Map's label colours for the same reason (`mods/atlas.people-map/src/people/palette.ts`), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
 and the text colour each carries (`src/theme/eventPalette.ts`), the white paper a file is shown on in the
 reader (`src/styles/doc-view.css`; its own colours were chosen for that), and the fixed modal scrim tint.

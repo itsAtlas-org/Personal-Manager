@@ -34,6 +34,9 @@ const SYNC_MOD = `mod icloud_io;\nfn wire() { crate::commands::contacts_wire(); 
 /** The one read a mod has, and the call that hands it over. */
 const FOR_MODS = `// never an email, and it doesn't UPDATE\nuse crate::map_data::address::Wanted; use crate::map_data::geo::Position;\npub fn places() { "SELECT p.uid FROM people p"; }\n`;
 const PLACE_CALLS = `use crate::people::for_mods::Cursor;\nuse crate::map_data::geo::Found;\nfn f() { crate::people::for_mods::places(&conn, after); lists.place(&wanted); }\nfn s() { emit_with(host, MAP_SHOW_PLACE, one, json!({ "person": person, "kind": kind, "id": id })); }\n`;
+/** The other read a mod may have, and its call. */
+const RELATIONS_FOR_MODS = `// never where they live\npub fn relations() { "SELECT p.uid FROM people p"; }\n`;
+const RELATION_CALLS = `use crate::people::relations_for_mods::Cursor;\nuse crate::people::relations_for_mods::To;\nfn f() { crate::people::relations_for_mods::relations(&conn, after); }\n`;
 /** The one read the assistant has, and the gatherer that takes it (a model path: it cuts text for one). */
 const FOR_ASSISTANT = `// it doesn't UPDATE\npub fn who_matters() { "SELECT display_name FROM people"; }\n`;
 const GATHER = `use crate::openrouter::clip_prompt_line;\nfn f() { crate::people::for_assistant::who_matters(&conn, &crate::people::for_assistant::Now { today }); }\n`;
@@ -89,12 +92,14 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
-    "src-tauri/src/people/mod.rs": `pub mod for_assistant;\npub mod for_mods;`,
+    "src-tauri/src/people/mod.rs": `pub mod for_assistant;\npub mod for_mods;\npub mod relations_for_mods;`,
     "src-tauri/src/people/for_assistant.rs": FOR_ASSISTANT,
     "src-tauri/src/assistant/gather.rs": GATHER,
     "src-tauri/src/assistant/for_chat.rs": FOR_CHAT,
     "src-tauri/src/people/for_mods.rs": FOR_MODS,
     "src-tauri/src/mods/api/place_calls.rs": PLACE_CALLS,
+    "src-tauri/src/people/relations_for_mods.rs": RELATIONS_FOR_MODS,
+    "src-tauri/src/mods/api/relation_calls.rs": RELATION_CALLS,
     "src-tauri/src/mods/api/events.rs": EVENTS,
     "src-tauri/src/mcp_shim.rs": `fn shim() {}`,
     "src/lib/ipc.ts": `export const syncContactsNow = () => invoke<number>("sync_contacts_now");\n${wrappers.join("")}export const last = 1;\n`,
@@ -431,6 +436,58 @@ describe("contacts write fence", () => {
       // A test of it doesn't ship.
       const tested = `#[cfg(test)]\nmod tests { fn t() { heard("map.showPlace"); } }`;
       expect(problems({ "src-tauri/src/mods/api/surface.rs": tested })).toBe("");
+    });
+  });
+
+  describe("the other read a mod may have", () => {
+    const READ = "src-tauri/src/people/relations_for_mods.rs";
+    const CALL = "src-tauri/src/mods/api/relation_calls.rs";
+
+    it("lets its call take that read, and not the one of where people live", () => {
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::relations_for_mods::everybody(&conn);",
+        "crate::people::for_mods::places(&conn, None);",
+      ]) {
+        expect(problems({ [CALL]: `${RELATION_CALLS}fn g() { ${more} }` }), more).toMatch(
+          /relation_calls\.rs:4 is a mod's or the MCP server's Rust and names the address book/,
+        );
+      }
+      const the = "fn g() { crate::people::relations_for_mods::relations(&conn, None); }";
+      expect(problems({ "src-tauri/src/mods/api/place_calls.rs": `${PLACE_CALLS}${the}` })).toMatch(
+        /place_calls\.rs:5 names `people::relations_for_mods`/,
+      );
+      expect(problems({ "src-tauri/src/commands/people.rs": the })).toMatch(
+        /commands\/people\.rs:1 names `people::relations_for_mods`/,
+      );
+    });
+
+    it("refuses a write, a way to reach somebody and where they live in it, and a way out in either", () => {
+      for (const planted of [
+        `"UPDATE people SET starred = 1"`,
+        `KIND_EMAIL`,
+        `p.birthday`,
+        `KIND_ADDRESS`,
+        `"SELECT d.place FROM person_details d"`,
+        `reqwest::get(url)`,
+      ]) {
+        expect(
+          problems({ [READ]: `${RELATIONS_FOR_MODS}fn g() { ${planted}; }` }),
+          planted,
+        ).toMatch(/relations_for_mods\.rs:3 is what a mod may read of the address book, and names/);
+      }
+      expect(problems({ [CALL]: `${RELATION_CALLS}fn g() { host.hops(); }` })).toMatch(
+        /relation_calls\.rs:4 is what a mod may read of the address book, and names/,
+      );
+    });
+
+    it("fails when either file is gone, or the call reads people some other way", () => {
+      for (const path of [READ, CALL]) {
+        expect(problems({ [path]: null }), path).toContain(`${path} is missing`);
+      }
+      expect(problems({ [CALL]: `fn f() {}` })).toMatch(
+        /no longer reads people through `relations_for_mods::relations`/,
+      );
     });
   });
 

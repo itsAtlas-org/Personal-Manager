@@ -108,6 +108,8 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
     setMotion,
     ripples,
     setRipples,
+    glow,
+    setGlow,
     modelsVisible,
     setModelsVisible,
     appearanceIsDefault,
@@ -422,13 +424,30 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
             )}
           </SettingRow>
           <SettingRow
+            label={say("Pointer light")}
+            description={motion === "full" ? undefined : say("Shown only with Motion on Full.")}
+            explain={
+              <Explain title={say("What is the pointer light?")}>
+                <p>
+                  {say(
+                    "A soft light that follows the pointer over cards and lists. It is drawn anew each time the pointer moves, so on an older computer PM can feel quicker without it. Plain has no light.",
+                  )}
+                </p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <Toggle {...a11y} checked={glow} onChange={setGlow} disabled={motion !== "full"} />
+            )}
+          </SettingRow>
+          <SettingRow
             label={say("Click ripples")}
             description={motion === "full" ? undefined : say("Shown only with Motion on Full.")}
             explain={
               <Explain title={say("What are click ripples?")}>
                 <p>
                   {say(
-                    "The small mark a click leaves where you pressed. Each look draws its own. The soft light that follows the pointer is not part of this.",
+                    "The small mark a click leaves where you pressed. Each look draws its own. The soft light that follows the pointer has a switch of its own, Pointer light.",
                   )}
                 </p>
               </Explain>

@@ -110,6 +110,7 @@ export const PERMISSIONS = [
   "map.layers",
   "bookings.pick",
   "documents.pick",
+  "people.relations",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -121,13 +122,22 @@ export const FIRST_PARTY_PERMISSIONS = [
   "map.layers",
   "bookings.pick",
   "documents.pick",
+  "people.relations",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
 export const PEOPLE_PLACES = "people.places";
 export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles", "map.layers"];
-/** The contributions it may have, by the same rule. */
-export const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES = ["nav.tab", "help"];
+/** Who knows whom there, and its own list, by the same rule. */
+export const PEOPLE_RELATIONS = "people.relations";
+export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
+/** package.rs `ABOUT_PEOPLE`: the two, in its order. */
+export const ABOUT_PEOPLE = [
+  [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES],
+  [PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS],
+];
+/** The contributions a manifest that asks for either may have, by the same rule. */
+export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
 const FORBIDDEN_SECRET_HEADERS = [
   "connection",
   "content-length",
@@ -482,17 +492,16 @@ export function permissionFault(tier, asked, contributions) {
     const voice = ["voice.input", "voice.meetings"].find((c) => contributions.includes(c));
     if (voice) return `only an Atlas mod may have a ${voice}`;
   }
-  if (!asked.has(PEOPLE_PLACES)) return null;
-  const other = [...asked]
-    .sort(cmp)
-    .find((p) => p !== PEOPLE_PLACES && !BESIDE_PEOPLE_PLACES.includes(p));
-  if (other !== undefined) {
-    return `a mod that asks for ${quote(PEOPLE_PLACES)} may not ask for ${quote(other)} too`;
+  for (const [about, beside] of ABOUT_PEOPLE) {
+    if (!asked.has(about)) continue;
+    const other = [...asked].sort(cmp).find((p) => p !== about && !beside.includes(p));
+    if (other !== undefined) {
+      return `a mod that asks for ${quote(about)} may not ask for ${quote(other)} too`;
+    }
+    const drawn = contributions.find((c) => !CONTRIBUTIONS_BESIDE_PEOPLE.includes(c));
+    if (drawn !== undefined) return `a mod that asks for ${quote(about)} may not have a ${drawn}`;
   }
-  const drawn = contributions.find((c) => !CONTRIBUTIONS_BESIDE_PEOPLE_PLACES.includes(c));
-  return drawn === undefined
-    ? null
-    : `a mod that asks for ${quote(PEOPLE_PLACES)} may not have a ${drawn}`;
+  return null;
 }
 
 /** The permission a mod must declare to hold `data.projectRefs` (package.rs `refs::PERMISSION`). */

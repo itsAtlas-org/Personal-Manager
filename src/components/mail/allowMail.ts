@@ -8,7 +8,8 @@ import { linkGoogleMail, linkOutlookMail } from "../../lib/ipc";
 import { listed } from "../../lib/labelChangeWords";
 import type { MailAccount } from "../../lib/types";
 
-/** The two companies that ask for each. Apple's password allows it all, and other servers are only read. */
+/** The two companies that ask for each. Apple's password allows it all, and at other
+ *  servers only sending is asked for. */
 export const asksForEach = (a: MailAccount): boolean =>
   a.provider === "gmail" || a.provider === "outlook";
 
