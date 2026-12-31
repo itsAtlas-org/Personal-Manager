@@ -54,13 +54,17 @@ import { type DocumentSession, noEngine } from "../../lib/docEditor/session";
 import {
   beforeLosingText,
   closeEditor,
+  editingSignIn,
   editorHoldsText,
+  providerOf,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
 import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";
+import { stopSignInsFor } from "../../lib/signInPages";
 import { LinkPanel } from "../calendar/edit/LinkPanel";
+import { SignInWait } from "../SignInWait";
 import { ZoomControl } from "../ZoomControl";
 import { Button, Callout, ConfirmDialog, IconButton, Toggle, VisuallyHidden } from "../ui";
 import { DocumentFacts, DocumentTitle } from "./DocumentFacts";
@@ -78,7 +82,11 @@ const TOO_LONG =
   "This is over 2 MB of text, which is the most PM can save in one document. Take some out, or move part of it to another document.";
 
 /** What a save on its way has goes on without the window (`closeEditor`). */
-const leave = () => beforeLosingText("close", closeEditor);
+function leave(session: DocumentSession): void {
+  // Nothing is being written yet: the wait for the provider ends, and the text is asked about.
+  if (session.permitting) stopSignInsFor(editingSignIn(session.permitting));
+  beforeLosingText("close", closeEditor);
+}
 
 const ARIA_MOD = IS_MAC ? "Meta" : "Control";
 
@@ -152,11 +160,11 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   const busy = saving != null || session.reloading;
 
   useLayoutEffect(() => {
-    closeRef.current = leave;
+    closeRef.current = () => leave(session);
     return () => {
       closeRef.current = null;
     };
-  }, [closeRef]);
+  }, [closeRef, session]);
 
   // A reload of the page itself, where the engine asks for us.
   useEffect(() => {
@@ -387,7 +395,12 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               />
             </>
           )}
-          <IconButton label="Close" variant="subtle" className="ml-2" onClick={leave}>
+          <IconButton
+            label="Close"
+            variant="subtle"
+            className="ml-2"
+            onClick={() => leave(session)}
+          >
             ✕
           </IconButton>
         </div>
@@ -433,6 +446,16 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               onSelect={(from, to) =>
                 setCursor((was) => (was.from === from && was.to === to ? was : { from, to }))
               }
+            />
+          </div>
+        )}
+
+        {session.permitting && (
+          <div className="shrink-0 border-t border-border px-5 py-3">
+            <SignInWait
+              label={editingSignIn(session.permitting)}
+              provider={providerOf(session.permitting)}
+              onCancel={() => stopSignInsFor(editingSignIn(session.permitting!))}
             />
           </div>
         )}
@@ -590,7 +613,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2" data-help="document-editor-save">
-          <Button variant="tertiary" onClick={leave}>
+          <Button variant="tertiary" onClick={() => leave(session)}>
             Close
           </Button>
           {!isNew && !session.elsewhere && (

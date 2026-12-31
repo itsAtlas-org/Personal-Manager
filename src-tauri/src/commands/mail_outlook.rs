@@ -5,7 +5,7 @@
 //! [`crate::mail::outlook`]'s.
 //!
 //! **Its own sign-in.** Mail asks Microsoft to read mail and nothing else until the person turns sending on or
-//! has a rule run in Outlook, which asks for that too, and keeps that sign-in under a
+//! has a rule run in Outlook, which asks for that too, or turns everything on, and keeps that sign-in under a
 //! key of its own, apart from OneDrive's and Calendar's. Microsoft has no way for PM to take a permission
 //! back: taking Mail out deletes the sign-in here, and the person can remove PM's app at Microsoft.
 //!
@@ -119,16 +119,46 @@ pub async fn link_outlook_mail(
     require_main_window(&window)?;
     require_vault_owner(&app)?;
     let known = reconnect.map(|e| key_of(&e)).filter(|e| !e.is_empty());
+    let more = Lets {
+        send: sending == Some(true),
+        rules: rules == Some(true),
+    };
+    link(&app, known, more, None).await
+}
+
+/// Link the mail of an account from Mail's part of a page that asked for everything
+/// (`commands::everything`): nobody is asked again, and sending and rules are on.
+pub(super) async fn link_part(app: &AppHandle, part: microsoft::Token) -> Result<String> {
+    let all = Lets {
+        send: true,
+        rules: true,
+    };
+    link(app, None, all, Some(part)).await
+}
+
+/// [`link_outlook_mail`] once the window and the owner are checked. `more` is what to turn on beside what is
+/// on already.
+async fn link(
+    app: &AppHandle,
+    known: Option<String>,
+    more: Lets,
+    part: Option<microsoft::Token>,
+) -> Result<String> {
     let state = app.state::<AppState>();
     // The store the person linked from: Microsoft's page can stay open for minutes.
     let epoch = state.store_epoch();
     let mut lets = lets_already(&*state.conn()?, known.as_deref())?;
-    lets.send |= sending == Some(true);
-    lets.rules |= rules == Some(true);
-    let scope = microsoft::mail_scope_for(lets.send, lets.rules);
-    let token = microsoft::run_consent(&app, &scope, LABEL)
-        .await
-        .map_err(|e| said_no(e, lets))?;
+    lets.send |= more.send;
+    lets.rules |= more.rules;
+    let token = match part {
+        Some(part) => part,
+        None => {
+            let scope = microsoft::mail_scope_for(lets.send, lets.rules);
+            microsoft::run_consent(app, &scope, LABEL)
+                .await
+                .map_err(|e| said_no(e, lets))?
+        }
+    };
     check(token.scope.as_deref(), lets)?;
     let (address, _) = microsoft::me(&token).await?;
     let email = key_of(&address);
@@ -162,8 +192,8 @@ pub async fn link_outlook_mail(
     sign_in.settle_locked(&state, written).await?;
     let source = store::outlook_source_id(&email);
     state.mail.forget(&source);
-    mail::announce(&app);
-    mail::start(&app, Some(source));
+    mail::announce(app);
+    mail::start(app, Some(source));
     Ok(email)
 }
 

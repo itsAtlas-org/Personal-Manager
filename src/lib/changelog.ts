@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.380.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Link Google or Microsoft once and allow everything: calendar, contacts, files and mail, with nothing to turn on later.",
+      "Setup asks how much you want to set up: quick, detailed, or every setting, one calm screen at a time. You find it again in Settings › General, Run setup again.",
+      "The window that waits for Google or Microsoft to allow editing can be closed.",
+    ],
+  },
+  {
     version: "3.379.0-alpha",
     date: "2026-12-31",
     highlights: [

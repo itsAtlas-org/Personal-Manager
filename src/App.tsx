@@ -1332,12 +1332,16 @@ export default function App() {
         {/* Here as well: a new vault after "Start fresh" begins with this page. */}
         <FreshStartStrip vault={vault?.fresh_start ?? null} />
         <div className="min-h-0 flex-1">
-          <SetupFlow
-            onDone={() => {
-              setAiReady(true);
-              void refreshConversations(true);
-            }}
-          />
+          {/* Help mode is one of the settings setup can go through. */}
+          <HelpContext.Provider value={{ enabled: helpMode, setEnabled: updateHelpMode }}>
+            {" "}
+            <SetupFlow
+              onDone={() => {
+                setAiReady(true);
+                void refreshConversations(true);
+              }}
+            />
+          </HelpContext.Provider>
         </div>
       </div>
     );

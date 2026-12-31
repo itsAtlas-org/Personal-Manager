@@ -25,10 +25,12 @@ function Page({
   calendar,
   mail,
   note,
+  configured = false,
 }: {
   calendar: AccountPart[] | null;
   mail: AccountPart[] | null;
   note?: string;
+  configured?: boolean;
 }) {
   const block = (service: string, title: string, parts: AccountPart[] | null) => (
     <ServiceParts
@@ -41,7 +43,7 @@ function Page({
     />
   );
   return (
-    <AccountBoard company="Example" services={SERVICES}>
+    <AccountBoard company="Google" services={SERVICES} configured={configured} onLinked={() => {}}>
       {block("calendar", "Calendar", calendar)}
       {block("mail", "Mail", mail)}
     </AccountBoard>
@@ -61,6 +63,16 @@ afterEach(() => {
 });
 
 describe("a connector's page of accounts", () => {
+  it("offers everything at once over a new account's tiles, once the sign-in is set up", () => {
+    const { rerender } = render(<Page calendar={[]} mail={[]} />);
+    expect(screen.queryByRole("button", { name: "Link everything" })).toBeNull();
+    rerender(<Page calendar={[]} mail={[]} configured />);
+    expect(
+      within(card("A new Google account")).getByRole("button", { name: "Link everything" }),
+    ).toBeTruthy();
+    expect(tile("A new Google account", /Mail/)).toBeTruthy();
+  });
+
   it("has one card for each account, whoever of the blocks knows it, however it is typed", () => {
     render(
       <Page
@@ -94,11 +106,11 @@ describe("a connector's page of accounts", () => {
 
   it("adds an account in a card of its own, and goes on in that account's card", () => {
     const page = render(<Page calendar={[part(ANA, "cal")]} mail={[]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add a Example account" }));
-    fireEvent.click(tile(/A new Example account/, /Calendar/));
+    fireEvent.click(screen.getByRole("button", { name: "Add a Google account" }));
+    fireEvent.click(tile(/A new Google account/, /Calendar/));
     expect(screen.getByText("Add Calendar for a new account")).toBeTruthy();
     page.rerender(<Page calendar={[part(ANA, "cal"), part(BEN, "cal")]} mail={[]} />);
-    expect(screen.queryByRole("group", { name: /A new Example account/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /A new Google account/ })).toBeNull();
     expect(within(card(BEN)).getByText(`cal of ${BEN}`)).toBeTruthy();
   });
 
@@ -113,7 +125,7 @@ describe("a connector's page of accounts", () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(tile(/A new Example account/, /Calendar/)).toBeTruthy();
+    expect(tile(/A new Google account/, /Calendar/)).toBeTruthy();
   });
 
   it("opens the service a link lands on, for the account that needs something", async () => {

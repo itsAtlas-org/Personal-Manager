@@ -360,6 +360,10 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "src-tauri/src/commands/contacts_microsoft.rs",
     "the Outlook contacts commands (link, copy once, stop, forget, read now)",
   ],
+  [
+    "src-tauri/src/commands/everything.rs",
+    "links an account's services with one page: hands Contacts its part of the sign-in, no contact value",
+  ],
   ["src-tauri/src/commands/mod.rs", "declares the command modules and re-exports them"],
   ["src-tauri/src/lib.rs", "names every module and registers every command"],
   ["src-tauri/src/db/migrations.rs", "the schema's own words in SQL comments, no contact value"],

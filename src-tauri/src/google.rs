@@ -9,7 +9,8 @@
 //! one-shot local HTTP server to catch the redirect, and exchanges the code for
 //! tokens. Scopes are read-only except three opt-ins: `drive.file` for encrypted backups,
 //! `calendar.events` for calendar editing and `contacts` for sending People's changes to Google
-//! Contacts, which the user turns on per account. Access tokens are
+//! Contacts, which the user turns on per account, or all together when they link everything at once
+//! ([`everything_scopes`]). Access tokens are
 //! refreshed transparently; the token blob lives only in the keychain, never on disk.
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use tauri::AppHandle;
 use crate::error::{Error, Result};
 use crate::google_refusal::GoogleRefusal;
 use crate::oauth_loopback;
+use crate::one_sign_in::{self, Pass, Service};
 use crate::secret::Secret;
 use crate::secrets;
 use crate::shared_http::{new_client, Shared};
@@ -27,7 +29,7 @@ const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 /// Read-only calendar scope: every calendar connect asks for it, and the mirror syncs through it.
 pub const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.readonly";
 /// Calendar write scope: create, change and delete events on the calendars the account can edit.
-/// Asked for only by the per-account "Turn on editing" consent, always together with
+/// Asked for by the per-account "Turn on editing" consent and by [`everything_scopes`], always together with
 /// [`CALENDAR_SCOPE`] (see [`calendar_editing_scopes`]); it can't list calendars by itself. Holding it
 /// is not enough to edit: `crate::calendar_editing` also requires the user's own switch.
 pub const CALENDAR_EVENTS_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events";
@@ -45,8 +47,9 @@ pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 pub const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets.readonly";
 /// Reading and changing the files in Drive, for the document editor (`crate::connected_edit`): Google has
 /// no narrower scope that reaches a file PM didn't make, and the Docs API takes this one too. Asked for
-/// on the first Edit of a file in an account ([`drive_editing_scopes`]), never by a connect. Holding it is
-/// not enough to change anything: the person's own yes has to be there as well.
+/// on the first Edit of a file in an account ([`drive_editing_scopes`]) or when the person links everything
+/// at once ([`everything_scopes`]), never by a connect of Drive alone. Holding
+/// it is not enough to change anything: the person's own yes has to be there as well.
 pub const DRIVE_EDIT_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 /// The Drive **write** scope, least-privilege, granted just for encrypted backup (PM's other Google
 /// write scopes are [`DRIVE_EDIT_SCOPE`], [`CALENDAR_EVENTS_SCOPE`] and [`CONTACTS_SCOPE`]). `drive.file` can create and manage only
@@ -83,12 +86,12 @@ pub const MAIL_SERVICE: &str = "mail";
 /// The names of the labels: [`GMAIL_READ_SCOPE`] gives only their ids.
 pub const GMAIL_LABELS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labels.readonly";
 /// Changing which labels a mail wears, for filing it: add one, take the inbox's off. It deletes nothing and
-/// sends nothing, and doesn't read either. Asked for only when the person turns filing on.
+/// sends nothing, and doesn't read either. Asked for only when the person turns filing, or everything, on.
 pub const GMAIL_MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.messages.modify";
 /// Making a new label. Changing or deleting one takes another permission, which PM doesn't ask for.
 pub const GMAIL_NEW_LABEL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labels.create";
 /// Sending a mail the person wrote. It reads nothing and changes nothing. Asked for only when the person
-/// turns sending on.
+/// turns sending, or everything, on.
 pub const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
 /// Rules that run in Gmail: "Read, create, and delete your filters", and none of Gmail's other settings.
 pub const GMAIL_FILTERS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.settings.filters";
@@ -144,6 +147,67 @@ pub fn mail_scopes_for(files: bool, sends: bool, rules: bool) -> String {
     scopes
 }
 
+/// Everything PM can do with one service of an account: what linking it asks for, and what turning on
+/// changes there does. The drive one names the backups' permission too, or an account that keeps PM's
+/// backups would lose it to a sign-in without it.
+fn everything_of(service: Service) -> String {
+    match service {
+        Service::Calendar => calendar_editing_scopes(),
+        Service::Contacts => contacts_sending_scopes(),
+        Service::Files => format!("{} {DRIVE_FILE_SCOPE}", drive_editing_scopes()),
+        Service::Mail => mail_scopes_for(true, true, true),
+    }
+}
+
+/// The scope set that links `services` with one page ("Link everything at once"), and says whose account
+/// it is.
+pub fn everything_scopes(services: &[Service]) -> String {
+    let who = format!("{USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}");
+    one_sign_in::together(services.iter().map(|s| everything_of(*s)).chain([who]))
+}
+
+/// Whether a sign-in may read what linking `service` needs. Google's page has a box for each permission.
+pub fn reads(granted: &str, service: Service) -> bool {
+    let needs: &[&str] = match service {
+        Service::Calendar => &[CALENDAR_SCOPE],
+        Service::Contacts => &[CONTACTS_READONLY_SCOPE],
+        Service::Files => &[DRIVE_SCOPE],
+        Service::Mail => &[GMAIL_READ_SCOPE, GMAIL_LABELS_SCOPE],
+    };
+    needs.iter().all(|s| scope_set_has(granted, s))
+}
+
+/// Whether a sign-in may change what is in `service`.
+pub fn changes(granted: &str, service: Service) -> bool {
+    let needs: &[&str] = match service {
+        Service::Calendar => &[CALENDAR_EVENTS_SCOPE],
+        Service::Contacts => &[CONTACTS_SCOPE],
+        Service::Files => &[DRIVE_EDIT_SCOPE],
+        Service::Mail => &[
+            GMAIL_MODIFY_SCOPE,
+            GMAIL_NEW_LABEL_SCOPE,
+            GMAIL_SEND_SCOPE,
+            GMAIL_FILTERS_SCOPE,
+        ],
+    };
+    needs.iter().all(|s| scope_set_has(granted, s))
+}
+
+/// The part of `whole` that `service` keeps (`crate::one_sign_in`): it names that service's permissions
+/// alone, and is renewed before it is first used, so the pass that opens everything is never saved.
+pub fn part_for(whole: &Token, service: Service) -> Token {
+    let granted = whole.scope.as_deref().unwrap_or_default();
+    let own = everything_of(service);
+    let mut own: Vec<&str> = own.split_ascii_whitespace().collect();
+    own.retain(|s| scope_set_has(granted, s));
+    Token {
+        scope: Some(own.join(" ")),
+        expiry: 0,
+        part: true,
+        ..whole.clone()
+    }
+}
+
 /// Whether the space-separated scope set `scopes` (a token's granted `scope`, or a consent request)
 /// contains `wanted`, compared whole so `calendar` never matches `calendar.readonly`.
 pub fn scope_set_has(scopes: &str, wanted: &str) -> bool {
@@ -193,6 +257,10 @@ pub struct Token {
     /// clients happen to be saved. Absent on tokens saved before 3.139.9; those resolve as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
+    /// One service's part of a sign-in that opens several ([`part_for`]): its refresh token is worth more
+    /// than its `scope` says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
 }
 
 /// True once the user has pasted a client id + secret.
@@ -892,17 +960,21 @@ async fn do_refresh(token_key: &str, force: bool) -> Result<Token> {
         .clone()
         .ok_or_else(|| Error::Reauth("Google session expired — reconnect in Settings.".into()))?;
     let (client_id, client_secret) = client_creds_for_token(token_key, &current)?;
-    let params = [
+    let base = [
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh.expose()),
         ("client_id", client_id.as_str()),
         ("client_secret", client_secret.expose()),
     ];
-    let resp = new_client()?
-        .post(TOKEN_ENDPOINT)
-        .form(&params)
-        .send()
-        .await?;
+    let ask = |pass: Pass<'_>| {
+        let form = pass.form(&base);
+        new_client().map(|c| c.post(TOKEN_ENDPOINT).form(&form).send())
+    };
+    let pass = Pass::of(current.part, current.scope.as_deref());
+    let mut resp = ask(pass)?.await?;
+    if pass.ask_whole_after(resp.status().as_u16()) {
+        resp = ask(Pass::Whole)?.await?;
+    }
     if !resp.status().is_success() {
         let status = resp.status();
         let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());
@@ -917,9 +989,9 @@ async fn do_refresh(token_key: &str, force: bool) -> Result<Token> {
     // the field, `token_has_scope` reads false, and an account that genuinely HOLDS the Sheets grant
     // starts being nagged to reconnect for it. A refresh can never narrow a grant, so inheriting the
     // previous value is always at least as accurate as dropping it.
-    if token.scope.is_none() {
-        token.scope = current.scope.clone();
-    }
+    token.scope =
+        one_sign_in::scope_after_renewal(current.part, current.scope.clone(), token.scope);
+    token.part = current.part;
     // The minting client never changes across refreshes; a refresh response never carries it.
     if token.client_id.is_none() {
         token.client_id = current.client_id.clone();
@@ -958,6 +1030,7 @@ async fn token_from_response(resp: reqwest::Response) -> Result<Token> {
         expiry: oauth_loopback::now_unix() + t.expires_in.unwrap_or(3600),
         scope: t.scope,
         client_id: None,
+        part: false,
     })
 }
 
@@ -1268,6 +1341,81 @@ mod tests {
         assert!(!scope_set_has(&contacts_link_scopes(), CONTACTS_SCOPE));
         assert!(scope_set_has(&contacts_sending_scopes(), CONTACTS_SCOPE));
         assert!(!scope_set_has(CONTACTS_READONLY_SCOPE, CONTACTS_SCOPE));
+    }
+
+    fn whole(scope: String) -> Token {
+        Token {
+            access_token: Secret::from("pass".to_string()),
+            refresh_token: Some(Secret::from("refresh".to_string())),
+            expiry: i64::MAX,
+            scope: Some(scope),
+            client_id: Some("client".into()),
+            part: false,
+        }
+    }
+
+    /// One page for everything asks what each service's own pages ask, once each, and merges nothing in.
+    /// Each service keeps a sign-in that names its own permissions only and is renewed before it is used.
+    #[test]
+    fn everything_is_asked_once_and_kept_in_parts() {
+        use Service::*;
+        let all = everything_scopes(&[Calendar, Contacts, Files, Mail]);
+        let mut each: Vec<&str> = all.split(' ').collect();
+        let asked = each.len();
+        each.sort();
+        each.dedup();
+        assert_eq!(each.len(), asked);
+        assert!(!merges_granted_scopes(&all));
+        for one in [
+            calendar_editing_scopes(),
+            contacts_sending_scopes(),
+            drive_editing_scopes(),
+            mail_scopes_for(true, true, true),
+        ] {
+            assert!(one.split(' ').all(|s| scope_set_has(&all, s)), "{one}");
+        }
+        for service in [Calendar, Contacts, Files, Mail] {
+            assert!(reads(&all, service) && changes(&all, service));
+            let part = part_for(&whole(all.clone()), service);
+            let own = part.scope.clone().unwrap();
+            assert_eq!(own, everything_of(service));
+            assert!(part.part && part.expiry == 0);
+            assert_eq!(part.client_id.as_deref(), Some("client"));
+            for other in [Calendar, Contacts, Files, Mail] {
+                assert_eq!(reads(&own, other), other == service);
+            }
+            // Windows takes 1280 characters for a whole sign-in, the pass and the refresh token included.
+            assert!(own.len() < 480, "{service:?}: {}", own.len());
+        }
+        // Files alone still says whose account it is, and asks for nothing of the others.
+        let files = everything_scopes(&[Files]);
+        assert!(scope_set_has(&files, USERINFO_EMAIL_SCOPE) && scope_set_has(&files, OPENID_SCOPE));
+        assert!(!reads(&files, Mail) && !reads(&files, Calendar));
+    }
+
+    /// A box left empty on Google's page: the part doesn't claim it.
+    #[test]
+    fn a_part_claims_only_what_was_given() {
+        let given = format!("{CALENDAR_SCOPE} {GMAIL_READ_SCOPE} {OPENID_SCOPE}");
+        let part = part_for(&whole(given.clone()), Service::Calendar);
+        assert_eq!(part.scope.as_deref(), Some(CALENDAR_SCOPE));
+        assert!(reads(&given, Service::Calendar) && !changes(&given, Service::Calendar));
+        assert!(!reads(&given, Service::Mail));
+    }
+
+    /// A sign-in saved before there were parts reads as a whole one, and is written as it was.
+    #[test]
+    fn a_sign_in_from_before_is_no_part() {
+        let old = r#"{"access_token":"a","refresh_token":"r","expiry":1,"scope":"x"}"#;
+        let token: Token = serde_json::from_str(old).unwrap();
+        assert!(!token.part);
+        assert!(!token_json(&token).unwrap().contains("part"));
+        let part = Token {
+            part: true,
+            ..token
+        };
+        let back: Token = serde_json::from_str(&token_json(&part).unwrap()).unwrap();
+        assert!(back.part);
     }
 
     #[test]

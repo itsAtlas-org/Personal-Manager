@@ -236,11 +236,15 @@ pub(crate) fn allowed(conn: &Connection, target: &Target) -> Result<bool> {
     let Some(key) = &target.token_key else {
         return Ok(true);
     };
-    if !crate::calendar_editing::read_account_set(conn, ALLOWED_KEY)?.contains(&key.to_lowercase())
-    {
-        return Ok(false);
-    }
-    granted(target.home, key)
+    Ok(said_yes(conn, key)? && granted(target.home, key)?)
+}
+
+/// The person's own half of it: they let PM change the files this sign-in reaches.
+pub(crate) fn said_yes(conn: &Connection, token_key: &str) -> Result<bool> {
+    Ok(
+        crate::calendar_editing::read_account_set(conn, ALLOWED_KEY)?
+            .contains(&token_key.to_lowercase()),
+    )
 }
 
 /// Whether the saved sign-in can write.

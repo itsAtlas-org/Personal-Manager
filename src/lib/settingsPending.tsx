@@ -15,7 +15,15 @@
 // several levels down, and threading a dirty flag up through each one would mean every future
 // deferred control has to remember to wire it. Registering is one hook call at the control.
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 
 /** One tab's uncommitted edit. `labels` names the affected settings in the user's own words —
@@ -49,17 +57,21 @@ export function SettingsPendingProvider({ children }: { children: ReactNode }) {
   const entries = useRef(new Map<string, PendingChange>());
   const [version, setVersion] = useState(0);
 
+  // The same function for good: registering bumps the version, so a control that registered anew with each
+  // version would never come to rest.
+  const set = useCallback<Registry["set"]>((id, entry) => {
+    const had = entries.current.has(id);
+    if (entry) entries.current.set(id, entry);
+    else entries.current.delete(id);
+    // Only re-render when dirtiness actually flips. A draft edited from "1" to "15" stays
+    // registered throughout and must not re-render the tree on each keystroke.
+    if (had !== !!entry) setVersion((v) => v + 1);
+  }, []);
+
   const value = useMemo<Registry>(
     () => ({
       version,
-      set(id, entry) {
-        const had = entries.current.has(id);
-        if (entry) entries.current.set(id, entry);
-        else entries.current.delete(id);
-        // Only re-render when dirtiness actually flips. A draft edited from "1" to "15" stays
-        // registered throughout and must not re-render the tree on each keystroke.
-        if (had !== !!entry) setVersion((v) => v + 1);
-      },
+      set,
       forTab(tab) {
         return [...entries.current.values()].filter((e) => e.tab === tab);
       },
@@ -72,7 +84,7 @@ export function SettingsPendingProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [version],
+    [version, set],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -99,7 +111,7 @@ export function useRegisterPending(
   labels: string[],
   save: () => Promise<void>,
 ): void {
-  const reg = useSettingsPending();
+  const set = useSettingsPending()?.set;
   const saveRef = useRef(save);
   saveRef.current = save;
   // Same for the labels: a new array literal each render must not re-run the effect. Keyed by
@@ -110,12 +122,12 @@ export function useRegisterPending(
   const labelKey = JSON.stringify(labels);
 
   useEffect(() => {
-    if (!reg) return;
+    if (!set) return;
     if (!dirty) {
-      reg.set(id, null);
+      set(id, null);
       return;
     }
-    reg.set(id, { tab, labels: labelsRef.current, save: () => saveRef.current() });
-    return () => reg.set(id, null);
-  }, [reg, id, tab, dirty, labelKey]);
+    set(id, { tab, labels: labelsRef.current, save: () => saveRef.current() });
+    return () => set(id, null);
+  }, [set, id, tab, dirty, labelKey]);
 }

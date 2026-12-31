@@ -906,7 +906,7 @@ mod tests {
             ),
             (
                 connectors,
-                "pub async fn connect_drive(",
+                "async fn do_connect_drive(",
                 "google::save_consented_token(",
             ),
             (
@@ -916,17 +916,17 @@ mod tests {
             ),
             (
                 calendars,
-                "pub async fn connect_outlook_calendar(",
+                "async fn do_connect_outlook_calendar(",
                 "microsoft::save_consented_token(",
             ),
             (
                 contacts,
-                "pub async fn link_google_contacts(",
+                "async fn link_account(",
                 "google::save_consented_token(",
             ),
             (
                 outlook_contacts,
-                "pub async fn link_outlook_contacts(",
+                "async fn link_account(",
                 "microsoft::save_consented_token(",
             ),
         ] {
@@ -942,7 +942,7 @@ mod tests {
         }
         in_order(
             connectors,
-            "pub async fn connect_onedrive(",
+            "async fn do_connect_onedrive(",
             &[
                 "NewSignIn::before_save(",
                 "microsoft::save_token(",
@@ -957,7 +957,7 @@ mod tests {
                 "google::require_sign_in(&token_key)?;",
             ),
             (
-                "pub async fn connect_outlook_calendar(",
+                "async fn do_connect_outlook_calendar(",
                 "outlook_calendar::list_calendars(",
                 "microsoft::require_sign_in(&token_key)?;",
             ),

@@ -1306,6 +1306,7 @@ mod tests {
                 expiry: 0,
                 scope: scope.clone(),
                 client_id: None,
+                part: false,
             };
             let message = fetch_signed_in_address(&token)
                 .await

@@ -218,21 +218,101 @@
   transform: rotate(90deg) scale(1.2);
 }
 
-/* The step dots: the one you are on is long, so it is told by shape as well as colour. */
-.setup-dot {
-  height: 0.625rem;
-  width: 0.625rem;
+/* The bar on top: a stretch for each chapter, as wide as it has steps, filled as far as one has come. */
+.setup-bar {
+  display: flex;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+.setup-bar li {
+  flex: var(--steps) 1 0;
+  min-width: max-content;
+}
+/* No room for all the names: the one you are in. */
+@media (max-width: 44rem) {
+  .setup-bar li {
+    min-width: 0;
+  }
+  .setup-bar li:not([aria-current]) .setup-bar-name {
+    visibility: hidden;
+  }
+}
+.setup-bar button {
+  display: block;
+  width: 100%;
+  padding-block: 0.375rem;
+  text-align: left;
+}
+.setup-bar-track {
+  position: relative;
+  display: block;
+  height: 0.5rem;
+  overflow: hidden;
   border-radius: 99px;
-  border: 1px solid var(--ink4);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border2);
 }
-.setup-dot[data-state="done"] {
-  border-color: var(--accent);
+.setup-bar-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--accent);
+  clip-path: inset(0 calc((1 - var(--done)) * 100%) 0 0 round 99px);
 }
-.setup-dot[data-state="here"] {
-  width: 2rem;
-  border-color: var(--hot);
+:root[data-motion="full"] .setup-bar-track::after {
+  transition: clip-path 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.setup-bar-name {
+  display: block;
+  margin-top: 0.375rem;
+  padding-right: 0.5rem;
+  overflow: hidden;
+  color: var(--ink3);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-bar li[aria-current] .setup-bar-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.setup-bar button:enabled:hover .setup-bar-name {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* A screen of Settings' sections: panels as in steps 2 and 3, in setup's colours. Sections of one page fill
+ * two columns; those of two pages have one each. One alone keeps to a line that reads well. */
+.setup-set.pm-settings-page {
+  padding: 0;
+}
+.setup-set[data-count="1"],
+.setup-set[data-column] {
+  max-width: 48rem;
+}
+.setup-set:not([data-parts="1"]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.setup-set.pm-settings-page .setup-set-part,
+.setup-set.pm-settings-page .setup-set-part > div:has(> [data-settings-section]) {
+  align-items: start;
+}
+.setup-set:is([data-column], [data-count="1"], :not([data-parts="1"])).pm-settings-page
+  :is(.setup-set-part, .setup-set-part > div):has(> [data-settings-section]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.setup-set .pm-set-intro {
+  display: none;
+}
+.setup-set.pm-settings-page [data-settings-section]:not([data-settings-section] *)::before {
   background: var(--hot);
+}
+.setup-set.pm-settings-page [data-settings-section]:not([data-settings-section] *)::after {
+  background: var(--hot-ink);
 }
 
 /* ── The drawing of a look, on its card ─────────────────────────────────────
