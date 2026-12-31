@@ -198,7 +198,7 @@ const CHAPTERS: readonly Chapter[] = [
         id: "open",
         from: "detailed",
         title: say("Open PM from anywhere?"),
-        say: say("One key brings it up over whatever you are doing."),
+        say: say("One keyboard shortcut brings it up over whatever you are doing."),
         parts: [{ tab: "general", sections: ["sec-general-open"] }],
       },
       {
@@ -298,6 +298,7 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-storage-builtin": "information",
   "sec-storage-mods": "information",
   "sec-storage-old": "a tool",
+  "sec-dev-languages": "a test",
   "sec-dev-api": "information",
   "sec-dev-endpoints": "information",
   "sec-dev-limits": "information",

@@ -28,6 +28,7 @@ use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, ChatDelta, LlmOutcome, Plan, Provider, Role};
+use crate::own_record::asked::{self, Step};
 use crate::preferences::{self, PrefContext};
 use crate::retrieval::{Citation, RetrievedChunk};
 use crate::{chat, db, tags, AppState};
@@ -191,11 +192,16 @@ pub(super) async fn in_turn(
     let stop = state.focus_talk.begin(typed, state.store_epoch())?;
     let _turn = InTurn(app.clone());
     let _ = app.emit(CHANGED, ());
-    tokio::select! {
+    let answered = tokio::select! {
         answered = state.in_one_vault(Box::pin(work)) => answered.map(Some),
         // Dropping the answer drops its request.
         () = stop.notified() => Ok(None),
+    };
+    if matches!(answered, Ok(None)) {
+        asked::step_in(app, typed, Step::Stopped, "");
     }
+    asked::ended(app, typed, &answered);
+    answered
 }
 
 /// What is read from the store before the model is asked.

@@ -107,6 +107,7 @@ describe("ThemeProvider with a ThemeStore", () => {
         "dotWeight",
         "font",
         "fontScale",
+        "glow",
         "legibleFont",
         "modePref",
         "motion",

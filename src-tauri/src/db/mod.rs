@@ -1631,6 +1631,8 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE record_asked_steps; \
+             DROP TABLE record_asked; \
              DROP TABLE record_events; \
              DROP TABLE record_runs; \
              DROP TABLE record_days; \
@@ -1908,6 +1910,8 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE record_asked_steps; \
+             DROP TABLE record_asked; \
              DROP TABLE record_events; \
              DROP TABLE record_runs; \
              DROP TABLE record_days; \

@@ -24,9 +24,9 @@ use crate::{
 use super::archivist::refuse_if_rebuilding;
 use super::shared::own_client;
 use super::shared::{
-    forget_write_grants, google_grant_token_keys, google_grant_users, pin_existing_grants,
-    release_plan, saved_project_account, store_unchanged, wrong_account, GoogleDisconnect,
-    GoogleUse, GrantRelease, NewSignIn,
+    forget_write_grants, google_grant_token_keys, google_grant_users, only_new,
+    pin_existing_grants, release_plan, saved_project_account, store_unchanged, wrong_account,
+    wrong_microsoft_account, GoogleDisconnect, GoogleUse, GrantRelease, NewSignIn,
 };
 use super::vaults::require_vault_owner;
 
@@ -53,17 +53,28 @@ pub fn drive_status(state: State<'_, AppState>) -> Result<DriveStatus> {
 /// (Drive `about`), store that account's token under its own keychain key, and register it. Returns
 /// the connected account. Normally uses the shared BYO Google client; if `client_id`/`client_secret`
 /// are supplied, this account signs in with its OWN Cloud project (the Advanced-Protection path) and
-/// that client is remembered for the account so later token refreshes reuse it.
+/// that client is remembered for the account so later token refreshes reuse it. `adding` refuses an
+/// account that is linked already; `reconnect` signs a linked one in again, and no other.
 #[tauri::command]
 pub async fn connect_drive(
     app: AppHandle,
     client_id: Option<String>,
     client_secret: Option<String>,
     account: Option<String>,
+    reconnect: Option<String>,
+    adding: Option<bool>,
 ) -> Result<drive::DriveAccount> {
     require_vault_owner(&app)?;
     let own = own_client(client_id, client_secret)?;
-    do_connect_drive(&app, own, saved_project_account(account), None).await
+    do_connect_drive(
+        &app,
+        own,
+        saved_project_account(account),
+        saved_project_account(reconnect),
+        adding == Some(true),
+        None,
+    )
+    .await
 }
 
 /// `part` is this service's part of a page that asked for everything (`commands::everything`): nobody is
@@ -72,6 +83,8 @@ pub(super) async fn do_connect_drive(
     app: &AppHandle,
     own: Option<(String, String)>,
     saved_account: Option<String>,
+    reconnect: Option<String>,
+    adding: bool,
     part: Option<google::Token>,
 ) -> Result<drive::DriveAccount> {
     let state = app.state::<AppState>();
@@ -83,7 +96,7 @@ pub(super) async fn do_connect_drive(
     let scopes = format!("{} {}", google::DRIVE_SCOPE, google::SHEETS_SCOPE);
     // The sign-in uses a project pasted for this account, else the one already saved for
     // `saved_account` (an Advanced-Protection account connected to another Google service), else the
-    // shared client.
+    // one `reconnect`, an account linked here, signed in through before, else the shared client.
     let everything = part.is_some();
     let token = match (part, &own, &saved_account) {
         (Some(part), ..) => part,
@@ -100,15 +113,30 @@ pub(super) async fn do_connect_drive(
         (None, None, Some(email)) => {
             google::run_consent_with_saved_project(app, email, &scopes, "Google Drive").await?
         }
-        (None, None, None) => google::run_consent(app, &scopes, "Google Drive").await?,
+        (None, None, None) => match &reconnect {
+            Some(email) => {
+                let key = drive::account_token_key(email);
+                google::run_consent_for_key(app, &key, email, &scopes, "Google Drive").await?
+            }
+            None => google::run_consent(app, &scopes, "Google Drive").await?,
+        },
     };
     let (email, name) = drive::about_user(&token).await?;
-    if let Some(expected) = &saved_account {
+    if let Some(expected) = saved_account.as_ref().or(reconnect.as_ref()) {
         if !expected.eq_ignore_ascii_case(&email) {
             return Err(wrong_account(expected, &email));
         }
     }
     store_unchanged(&state, epoch, "Google")?;
+    only_new(
+        adding,
+        || {
+            let linked = drive::list_accounts(&*state.conn()?)?;
+            Ok(linked.iter().any(|a| a.email.eq_ignore_ascii_case(&email)))
+        },
+        &email,
+        "Google",
+    )?;
     if let Some((id, secret)) = &own {
         let keys = google_grant_token_keys(&*state.conn()?, &email)?;
         pin_existing_grants(&keys).await?;
@@ -1088,15 +1116,28 @@ pub fn clear_microsoft_client(app: AppHandle, state: State<'_, AppState>) -> Res
 /// Connect a Microsoft OneDrive account (read-only): run the consent flow, learn which account it
 /// granted (Graph `/me`), store that account's token under its own keychain key, and register it.
 /// Returns the connected account. The BYO Microsoft client id must already be configured.
+/// `adding` refuses an account that is linked already; `reconnect` signs a linked one in again, and no other.
 #[tauri::command]
-pub async fn connect_onedrive(app: AppHandle) -> Result<onedrive::OneDriveAccount> {
+pub async fn connect_onedrive(
+    app: AppHandle,
+    reconnect: Option<String>,
+    adding: Option<bool>,
+) -> Result<onedrive::OneDriveAccount> {
     require_vault_owner(&app)?;
-    do_connect_onedrive(&app, None).await
+    do_connect_onedrive(
+        &app,
+        saved_project_account(reconnect),
+        adding == Some(true),
+        None,
+    )
+    .await
 }
 
 /// `part` as for Google Drive ([`do_connect_drive`]).
 pub(super) async fn do_connect_onedrive(
     app: &AppHandle,
+    reconnect: Option<String>,
+    adding: bool,
     part: Option<microsoft::Token>,
 ) -> Result<onedrive::OneDriveAccount> {
     let state = app.state::<AppState>();
@@ -1107,6 +1148,9 @@ pub(super) async fn do_connect_onedrive(
         None => microsoft::run_consent(app, microsoft::ONEDRIVE_SCOPE, "OneDrive").await?,
     };
     let (email, name) = onedrive::me_account(&token).await?;
+    if let Some(expected) = reconnect.filter(|e| !e.eq_ignore_ascii_case(email.trim())) {
+        return Err(wrong_microsoft_account(&expected, &email));
+    }
     // Check, save and record as one step, as `enable_calendar_editing` does: the key's refresh lock
     // (so a refresh in flight can't save the old token over this one), then the DB guard, which
     // Disconnect and Clear client hold across their own delete. So neither can get in between the save
@@ -1115,6 +1159,15 @@ pub(super) async fn do_connect_onedrive(
     let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
     let conn = state.conn()?;
     store_unchanged(&state, epoch, "Microsoft")?;
+    only_new(
+        adding,
+        || {
+            let linked = onedrive::list_accounts(&conn)?;
+            Ok(linked.iter().any(|a| a.email.eq_ignore_ascii_case(&email)))
+        },
+        &email,
+        "Microsoft",
+    )?;
     let sign_in = NewSignIn::before_save(
         &conn,
         &token_key,

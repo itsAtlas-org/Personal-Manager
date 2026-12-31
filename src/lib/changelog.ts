@@ -24,6 +24,76 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.403.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "On Linux PM does much less work for each frame, so moving about is smoother, most of all in Settings.",
+      "The soft light that follows the pointer can be switched off: Settings › Look, Corners and motion, Pointer light.",
+    ],
+  },
+  {
+    version: "3.402.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Connected apps such as Claude Code can read PM's own report, if you tick it: Settings, Connected apps, PM's report.",
+    ],
+  },
+  {
+    version: "3.401.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail at other providers: move mail to folders and send from those mailboxes too. Turn on sending where you write the mail.",
+    ],
+  },
+  {
+    version: "3.400.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Developer tab: a log of what you ask the assistant, off until you turn it on, and the debugging log's switches beside it.",
+    ],
+  },
+  {
+    version: "3.399.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "An event asked for in Focus keeps the end you typed, and a time zone you name, like Buenos Aires time, counts.",
+    ],
+  },
+  {
+    version: "3.398.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Adding an account in Settings → Connectors can no longer turn off editing for one you have linked already.",
+      "Calendar, Drive and OneDrive accounts that need a new sign-in have a Reconnect button.",
+    ],
+  },
+  {
+    version: "3.397.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The light under the mouse, the click ripples and the rows that lift move smoothly in every look, most of all in Skylight.",
+    ],
+  },
+  {
+    version: "3.396.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "On KDE the Copilot key can open PM: turn on “Let KDE use the Copilot key” in Settings, and log out and in once.",
+    ],
+  },
+  {
+    version: "3.395.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Setup can link more accounts of a service you have linked already."],
+  },
+  {
+    version: "3.394.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "German, Hindi and Simplified Chinese can be tried out: Settings, Developer, Test more languages.",
+    ],
+  },
+  {
     version: "3.393.0-alpha",
     date: "2026-12-31",
     highlights: [
@@ -88,7 +158,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.384.0-alpha",
     date: "2026-12-31",
     highlights: [
-      "PM speaks German, Hindi and Simplified Chinese: choose it in the setup or in Settings, General.",
+      "PM can be shown in German, Hindi and Simplified Chinese. It is being tested: turn on Test more languages in Settings, Developer.",
     ],
   },
   {

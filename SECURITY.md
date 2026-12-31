@@ -65,7 +65,7 @@ has the drive sees a backup's name and size, and a small file with a random numb
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
 telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
-about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself.
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
 It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
@@ -244,12 +244,14 @@ is. Removing the account deletes the copy and the sign-in here. Microsoft gives 
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
 
 **Mail at other providers.** A mailbox at Yahoo, Fastmail, a work or a domain of your own is linked with its server's
-name, a user name and a password. The password goes only to that server, over a connection that is encrypted from
-the start, and only after the server showed a valid certificate for its name. PM has no way to go on without one.
-The password is in the OS keychain with the server's name beside it, as `mail_server_password::<address>`, never in the
+name, a user name and a password. The password goes only to that server, and to the server for sending once you turn
+sending on for it, which PM shows you by name first. Each gets it over an encrypted connection, and only after it
+showed a valid certificate for its name. PM has no way to go on without one.
+The password is in the OS keychain with the servers' names beside it, as `mail_server_password::<address>`, never in the
 database, a backup or a log, and PM uses it for no other server, also when a restored vault names one. A stolen
 password opens all that your provider lets it open, which can be the whole mailbox: where your provider offers
-app passwords, use one. PM only reads such a mailbox. The mail PM copies is kept as Gmail's is. Removing the mailbox
+app passwords, use one. PM moves a mail there only when you say so, and only where the server can do that in one
+step; it has no command that deletes one. The mail PM copies is kept as Gmail's is. Removing the mailbox
 deletes the copy and the password here; to end an app password, delete it at your provider too. (INVARIANTS.md
 I-49.)
 
@@ -257,7 +259,7 @@ I-49.)
 Send on a page that shows who gets it, every word and the name of every file. No setting skips that page, and the assistant, mods and
 connected apps can't send. A stolen sign-in with sending on could send mail as you. Gmail and Outlook mail
 goes through the services above; iCloud mail goes to `smtp.mail.me.com` over an encrypted line with the same app-specific
-password. A mail names no program, and nothing in it reports back when it is read. Mails you
+password, and mail from another provider's mailbox to the server for sending you turned on. A mail names no program, and nothing in it reports back when it is read. Mails you
 haven't sent, with a copy of the files you attach, are in the encrypted database only, not in your mailbox, a backup or an export. **Turn off sending**
 in Settings stops PM from sending; Google's or Microsoft's permission itself ends when you remove the account
 there.
@@ -409,7 +411,9 @@ chose for the assistant, and the Assistant page in Settings lists each one with 
 propose a task, a day or that something is done, and nothing happens until you say yes. The last two, off as well, let it **add and change tasks, or
 milestones**, right away. It can't delete anything, make a project or touch your calendar, it makes 200 changes a
 day at most, and the Assistant page in Settings lists each one under the app's name, where you can undo it. Tick them only
-for an app you trust with that: a document it reads can talk its AI into a change you didn't want. What it reads goes to that app and
+for an app you trust with that: a document it reads can talk its AI into a change you didn't want. For an app that helps to fix PM there are two
+more, off like the rest: PM's own report (what failed, what was slow, and what you did in PM if you have that recorded),
+and the words in it (what errors said, and the assistant's log if you keep one). What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,
 and PM can't stop an app acting on them; every tool says so in its description. The attacker this

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings › Data & Security › What PM records: PM's own record on this computer (`own_record.rs`), its
-// switch, the report made from it, and the button that deletes it.
+// switch, the report made from it, and the button that deletes it. The Developer tab shows the same under Logs.
 
 import { useCallback, useEffect, useState } from "react";
 import { deleteOwnRecord, ownRecordState, setOwnRecord, setOwnRecordActions } from "../../lib/ipc";
@@ -137,7 +137,11 @@ export function RecordSettings() {
       {error && <Callout className="mt-3">{error}</Callout>}
       {record && <p className="mt-3 text-xs text-ink3">{recordLine(record)}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={empty || busy} onClick={() => setReport(true)}>
+        <Button
+          variant="secondary"
+          disabled={(empty && !record?.asked) || busy}
+          onClick={() => setReport(true)}
+        >
           {say("Make a report…")}
         </Button>
         <Button variant="tertiary" disabled={empty || busy} onClick={() => setAsking(true)}>
@@ -147,6 +151,7 @@ export function RecordSettings() {
       {report && (
         <RecordReport
           hasActions={(record?.did ?? 0) > 0 || (record?.minutes ?? 0) > 0}
+          hasAsked={(record?.asked ?? 0) > 0}
           onClose={() => setReport(false)}
         />
       )}

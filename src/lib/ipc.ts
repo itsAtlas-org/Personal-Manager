@@ -17,6 +17,8 @@ import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AskedLog,
+  AskedStep,
   AccountLeft,
   AccountService,
   LinkedEverything,
@@ -2023,13 +2025,25 @@ export const setCalendarKind = (calendarId: string, kind: EventKind | null) =>
 /** Connect a Google Calendar account (multi-account) — opens the browser; resolves on sign-in.
  *  Pass an account's own project `clientId`/`clientSecret` to sign in with it (Advanced-Protection
  *  path), or `account` to reuse the project already saved for that account (see
- *  {@link googleSavedProjects}); omit all three to use the shared group client. */
+ *  {@link googleSavedProjects}); omit all three to use the shared group client.
+ *
+ *  `adding`, here and in the other connects: an account that is linked already is refused and stays as
+ *  it is. Without it, signing in to one again asks for reading only, which turns its editing off.
+ *  `reconnect`: signs that linked account in again, and refuses any other. */
 export const connectGoogleCalendarAccount = (
   clientId?: string,
   clientSecret?: string,
   account?: string,
+  adding?: boolean,
+  reconnect?: string,
 ) =>
-  invoke<CalendarAccount>("connect_google_calendar_account", { clientId, clientSecret, account });
+  invoke<CalendarAccount>("connect_google_calendar_account", {
+    clientId,
+    clientSecret,
+    account,
+    reconnect,
+    adding,
+  });
 
 /** Disconnect one Google Calendar account (by email). Names the features that still use the account,
  *  which kept PM's access at Google alive. */
@@ -2078,7 +2092,9 @@ export const linkGoogleContacts = (
   email?: string,
   clientId?: string,
   clientSecret?: string,
-) => invoke<LinkedContacts>("link_google_contacts", { email, mode, clientId, clientSecret });
+  adding?: boolean,
+) =>
+  invoke<LinkedContacts>("link_google_contacts", { email, mode, clientId, clientSecret, adding });
 
 /** Ask for the sending consent: Google's "see, edit, download and permanently delete your contacts"
  *  screen, for a Keep in sync account. Resolves to the account; `sending` stays `"off"` when the
@@ -2194,6 +2210,7 @@ export const linkGoogleMail = (o: {
   filing?: boolean;
   sending?: boolean;
   rules?: boolean;
+  adding?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2203,8 +2220,12 @@ export const unlinkGoogleMail = (email: string) =>
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
  *  `rules` to let it make rules there. Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null, sending = false, rules = false) =>
-  invoke<string>("link_outlook_mail", { reconnect, sending, rules });
+export const linkOutlookMail = (
+  reconnect: string | null,
+  sending = false,
+  rules = false,
+  adding?: boolean,
+) => invoke<string>("link_outlook_mail", { reconnect, sending, rules, adding });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2218,6 +2239,16 @@ export const findMailServer = (address: string) =>
  *  new password for one PM has. `name` empty is the address. Answers with the address. */
 export const linkServerMail = (address: string, server: string, name: string, appSecret: string) =>
   invoke<string>("link_server_mail", { address, server, name, appSecret });
+
+/** The server for sending of such a mailbox, as it would be typed. PM looks beside the server it reads from
+ *  and at the address's own domain, without the password. Null when none answers. */
+export const findSendingServer = (sourceId: string) =>
+  invoke<string | null>("find_sending_server", { sourceId });
+
+/** Let PM send from such a mailbox by this server, which is given the mailbox's password and asked whether it
+ *  takes it. No mail goes out. `letMailSend` turns it off again. */
+export const letServerSend = (sourceId: string, server: string) =>
+  invoke<void>("let_server_send", { sourceId, server });
 
 /** Take PM's copy of such a mailbox away, and its password. Nothing in the mailbox changes. */
 export const unlinkServerMail = (address: string) =>
@@ -2461,8 +2492,8 @@ export const syncIcloudContactsNow = (appleId: string) =>
 
 /** Link a Microsoft account for Contacts, in the chosen mode: opens the browser for Microsoft's sign-in
  *  (reading only). `email` is the account being reconnected, so signing in as another is refused. */
-export const linkOutlookContacts = (mode: ContactsMode, email?: string) =>
-  invoke<ContactsAccount>("link_outlook_contacts", { email, mode });
+export const linkOutlookContacts = (mode: ContactsMode, email?: string, adding?: boolean) =>
+  invoke<ContactsAccount>("link_outlook_contacts", { email, mode, adding });
 
 /** Switch an Outlook account from Keep in sync to Copy once: the sign-in goes, every link stays. */
 export const switchOutlookContactsToCopyOnce = (email: string) =>
@@ -2601,7 +2632,8 @@ export const googleAccountsOfLabel = (labelId: number) =>
   invoke<LabelGoogleAccount[]>("google_accounts_of_label", { labelId });
 
 /** Connect an Outlook / Microsoft 365 calendar account (Graph OAuth) — opens the browser. */
-export const connectOutlookCalendar = () => invoke<CalendarAccount>("connect_outlook_calendar");
+export const connectOutlookCalendar = (adding?: boolean, reconnect?: string) =>
+  invoke<CalendarAccount>("connect_outlook_calendar", { reconnect, adding });
 
 /** Disconnect one Outlook calendar account (by email). */
 export const disconnectOutlookCalendar = (email: string) =>
@@ -2916,8 +2948,13 @@ export const driveStatus = () => invoke<DriveStatus>("drive_status");
  *  account's own project `clientId`/`clientSecret` to sign in with it (Advanced-Protection path), or
  *  `account` to reuse the project already saved for that account (see {@link googleSavedProjects});
  *  omit all three to use the shared group client. */
-export const connectDrive = (clientId?: string, clientSecret?: string, account?: string) =>
-  invoke<DriveAccount>("connect_drive", { clientId, clientSecret, account });
+export const connectDrive = (
+  clientId?: string,
+  clientSecret?: string,
+  account?: string,
+  adding?: boolean,
+  reconnect?: string,
+) => invoke<DriveAccount>("connect_drive", { clientId, clientSecret, account, reconnect, adding });
 
 /** Disconnect one account: forget its token + flag its items unreachable (kept findable). Names the
  *  features that still use the account, which kept PM's access at Google alive. */
@@ -3046,7 +3083,8 @@ export const clearMicrosoftClient = () => invoke<void>("clear_microsoft_client")
 export const oneDriveStatus = () => invoke<OneDriveStatus>("onedrive_status");
 
 /** Connect a Microsoft OneDrive account — opens the browser; resolves with the connected account. */
-export const connectOneDrive = () => invoke<OneDriveAccount>("connect_onedrive");
+export const connectOneDrive = (adding?: boolean, reconnect?: string) =>
+  invoke<OneDriveAccount>("connect_onedrive", { reconnect, adding });
 
 /** Disconnect one account: forget its token + flag its items unreachable (kept findable). */
 export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_onedrive", { email });
@@ -3441,14 +3479,17 @@ export const openCalendarWindow = () => invoke<void>("open_calendar_window");
 /** Destroy the pop-out Calendar, for "Remove PM data" (a second JS context on the same store). */
 export const destroyCalendarWindow = () => invoke<void>("destroy_calendar_window");
 
-/** The language this window starts in. `system` is the computer's languages, the preferred one first: a PM
- *  that nobody has used yet starts in the first of them it has. */
-export const appLanguageAtStart = (system: readonly string[]) =>
-  invoke<AppLanguage>("app_language", { system });
+/** The language this window starts in, and whether any but English can be chosen. */
+export const appLanguageAtStart = () =>
+  invoke<{ language: AppLanguage; testing: boolean }>("app_language");
 
 /** Show PM in `language`. Every window loads its page again, so ask about unsaved text first. */
 export const setAppLanguage = (language: AppLanguage) =>
   invoke<void>("set_app_language", { language });
+
+/** Offer the languages that are being tested, or stop. Stopping puts PM back into English, and every window
+ *  loads its page again if it was in another language. */
+export const offerMoreLanguages = (on: boolean) => invoke<void>("set_language_testing", { on });
 
 /** The language was changed, in this window or another. */
 export const onAppLanguageChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3463,6 +3504,9 @@ export const setOpenAnywhere = (choice: OpenAnywhereChoice) =>
 
 /** Open the desktop's own window for changing the key (Linux). */
 export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_key");
+
+/** Have KDE know the Copilot key, or no longer. It counts from the next login. */
+export const setCopilotKey = (on: boolean) => invoke<OpenAnywhereStatus>("set_copilot_key", { on });
 
 /** What the main window was asked to open and hasn't yet, as a word, once, or null. Ask only past every
  *  lock screen: what is taken is gone. */
@@ -4661,11 +4705,23 @@ export const setOwnRecord = (on: boolean) => invoke<void>("set_own_record", { on
 export const setOwnRecordActions = (on: boolean) => invoke<void>("set_own_record_actions", { on });
 
 /** A report on the last 1, 7, 30 or 90 days, as text to read. `full` puts in what errors said, and `actions`
- *  what the person did. */
-export const ownRecordReport = (days: number, full: boolean, actions: boolean) =>
-  invoke<string>("own_record_report", { days, full, actions });
+ *  what the person did, `asked` what they asked the assistant. */
+export const ownRecordReport = (days: number, full: boolean, actions: boolean, asked: boolean) =>
+  invoke<string>("own_record_report", { days, full, actions, asked });
 
 /** Save the report made last where the person says. `false` when they changed their mind. */
 export const saveOwnRecordReport = () => invoke<boolean>("save_own_record_report");
 
 export const deleteOwnRecord = () => invoke<void>("delete_own_record");
+
+/** The assistant's log, for the Developer tab: what was typed in the Focus box, and all that came of it. */
+export const askedLog = () => invoke<AskedLog>("asked_log");
+
+export const setAskedLog = (on: boolean) => invoke<void>("set_asked_log", { on });
+
+/** Forget the line `id`, or with null all of them. */
+export const forgetAsked = (id: number | null) => invoke<void>("forget_asked", { id });
+
+/** A press in the Focus box, for the assistant's log. Whatever comes of it, the press goes on. */
+export const noteAsked = (line: string, what: AskedStep, said = "") =>
+  void invoke<void>("note_asked", { line, what, said }).catch(() => {});

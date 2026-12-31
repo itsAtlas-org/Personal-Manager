@@ -21,6 +21,7 @@ use crate::calendar::CalendarEvent;
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, LlmOutcome, Role};
 use crate::openrouter::ChatMessage;
+use crate::own_record::asked::{self, Step};
 use crate::reply_shape::ReplyShape;
 use crate::{clock, flags, AppState};
 
@@ -45,6 +46,39 @@ pub enum Ordered {
     Nothing { why: String },
 }
 
+impl Ordered {
+    /// In one line, with the data that a wrong one is found by.
+    fn in_words(&self) -> String {
+        match self {
+            Ordered::Proposed { proposed } => {
+                let each = proposed
+                    .entries
+                    .iter()
+                    .map(|e| format!("{} ({}): {}", e.about, e.state, asked::as_data(&e.change)));
+                each.collect::<Vec<_>>().join("; ")
+            }
+            Ordered::Which { options } => {
+                let each = options.iter().map(|o| o.label.as_str());
+                format!("to pick from: {}", each.collect::<Vec<_>>().join("; "))
+            }
+            Ordered::NewEvent { title, at } => {
+                format!("a new event \"{title}\": {}", asked::as_data(at))
+            }
+            Ordered::MoveEvent { events, at } => {
+                let each = events
+                    .iter()
+                    .map(|e| format!("\"{}\" at {}", e.summary, e.start));
+                format!(
+                    "to move {} to {}",
+                    each.collect::<Vec<_>>().join(" or "),
+                    asked::as_data(at)
+                )
+            }
+            Ordered::Nothing { why } => format!("nothing: {why}"),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Pick {
     pub label: String,
@@ -64,7 +98,11 @@ pub async fn change_from_focus(
     let typed = focus::typed(&text)?;
     let state = app.state::<AppState>();
     state.mark_user_activity();
-    state.in_one_vault(Box::pin(order(&app, typed, flag))).await
+    let ordered = state
+        .in_one_vault(Box::pin(order(&app, typed.clone(), flag)))
+        .await;
+    log_what_came(&app, &typed, &ordered);
+    ordered
 }
 
 /// The person picked which one they meant.
@@ -82,7 +120,18 @@ pub async fn pick_focus_change(
         let conn = state.conn()?;
         !focus::leans(&typed, clock::today_in_at(resolve_zone(&conn), Utc::now()))
     };
-    propose(&app, typed, vec![draft], plain).await
+    asked::step_in(&app, &typed, Step::Picked, &asked::as_data(&draft.change));
+    let ordered = propose(&app, typed.clone(), vec![draft], plain).await;
+    log_what_came(&app, &typed, &ordered);
+    ordered
+}
+
+/// What the person is about to see, for the assistant's log.
+fn log_what_came(app: &AppHandle, typed: &str, ordered: &Result<Ordered>) {
+    if let Ok(ordered) = ordered {
+        asked::step_in(app, typed, Step::Suggested, &ordered.in_words());
+    }
+    asked::ended(app, typed, ordered);
 }
 
 async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Ordered> {
@@ -119,7 +168,7 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
         })
         .await?
     };
-    let reply = ask(app, &asked.messages(), &orders::shape()).await?;
+    let reply = ask(app, &typed, &asked.messages(), &orders::shape()).await?;
     let outcome = reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)?;
     match outcome {
         Outcome::Changes(drafts) => propose(app, typed, drafts, asked.plain()).await,
@@ -139,11 +188,14 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
 
 /// A line about the calendar: what it asks for, to be shown.
 async fn for_the_calendar(app: &AppHandle, typed: String) -> Result<Ordered> {
-    let asked = read(app, move |conn, now, zone| {
-        events::Asked::read(conn, &typed, now, zone)
-    })
-    .await?;
-    let reply = ask(app, &asked.messages(), &events::shape()).await?;
+    let asked = {
+        let typed = typed.clone();
+        read(app, move |conn, now, zone| {
+            events::Asked::read(conn, &typed, now, zone)
+        })
+        .await?
+    };
+    let reply = ask(app, &typed, &asked.messages(), &events::shape()).await?;
     let nothing = |why: &str| Ordered::Nothing { why: why.into() };
     Ok(
         match reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)? {
@@ -180,6 +232,7 @@ async fn read<T: Send + 'static>(
 /// matters.
 async fn ask(
     app: &AppHandle,
+    typed: &str,
     messages: &[ChatMessage],
     shape: &ReplyShape,
 ) -> Result<Option<String>> {
@@ -192,13 +245,10 @@ async fn ask(
         .model
         .as_deref()
         .or(Some(plan.primary_model_id()));
-    log_usage(
-        &*app.state::<AppState>().conn()?,
-        "background",
-        model,
-        &completion.usage,
-        &meta,
-    );
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    log_usage(&conn, "background", model, &completion.usage, &meta);
+    asked::step(&conn, typed, Step::Reply, &completion.text);
     Ok(completion.usable_text().map(str::to_owned))
 }
 

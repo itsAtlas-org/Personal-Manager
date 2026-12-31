@@ -295,6 +295,33 @@ pub(super) fn wrong_account(expected: &str, signed_in_as: &str) -> Error {
     ))
 }
 
+/// [`wrong_account`] for Microsoft's page.
+pub(super) fn wrong_microsoft_account(expected: &str, signed_in_as: &str) -> Error {
+    let email = signed_in_as.trim();
+    Error::Other(format!(
+        "You chose {expected} but signed in as {email}. Pick the same account on Microsoft's \
+         page. PM didn't keep the {email} sign-in."
+    ))
+}
+
+/// For a sign-in that was to add an account (`adding`): refuse one that PM reads already. Its own sign-in
+/// asked for reading only, so keeping it would quietly take away the editing, filing or sending that the
+/// account has. Asked before anything is saved, and PM lets go of the sign-in as in [`wrong_account`].
+pub(super) fn only_new(
+    adding: bool,
+    linked: impl FnOnce() -> Result<bool>,
+    email: &str,
+    company: &str,
+) -> Result<()> {
+    if adding && linked()? {
+        return Err(Error::Other(format!(
+            "{email} is already linked, so nothing changed. To add another account, pick that one on \
+             {company}'s page."
+        )));
+    }
+    Ok(())
+}
+
 /// What one Google disconnect may release, given every feature using the account
 /// ([`google_grant_users`]) and the one leaving.
 #[derive(Debug, PartialEq, Eq)]
@@ -425,6 +452,25 @@ pub(super) fn temp_db() -> (tempfile::TempDir, Connection) {
     let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     let conn = db::open(&path, key).unwrap();
     (dir, conn)
+}
+
+/// For the tests of the connects: `function` refuses an account PM has ([`only_new`]), and another account
+/// than the one to sign in again ([`wrong_account`]), before anything of the new sign-in is kept, the
+/// account's own project included.
+#[cfg(test)]
+pub(super) fn asks_before_it_saves(source: &str, function: &str) {
+    let body = &source[source.find(function).unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let asked = body
+        .find("only_new(")
+        .unwrap_or_else(|| panic!("{function}"));
+    // Mail's `link` asks that in a function of its own, which has its own tests.
+    let checked = body.find("Err(wrong_").unwrap_or(0);
+    assert!(checked > 0 || function == "async fn link(", "{function}");
+    for kept in ["set_google_client_for_account(", "NewSignIn::before_save("] {
+        let first = body.find(kept).unwrap_or(usize::MAX);
+        assert!(first > asked && first > checked, "{function}");
+    }
 }
 
 #[cfg(test)]
@@ -878,6 +924,45 @@ mod tests {
             .settle::<()>(Some(&conn), Err(Error::Other("the row write".into())))
             .is_err());
         assert!(secrets::get_google_token_for(&key).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_account_pm_has_is_not_added_again() {
+        let ask = |adding, linked| only_new(adding, || Ok(linked), "mia@example.org", "Google");
+        assert!(ask(true, true)
+            .unwrap_err()
+            .to_string()
+            .starts_with("mia@example.org is already linked, so nothing changed."));
+        assert!(ask(true, false).is_ok());
+        // Connecting one again is not adding it.
+        assert!(ask(false, true).is_ok());
+    }
+
+    /// Mail's two connects ask the same in their own files: this one may not name the mail (I-47).
+    #[test]
+    fn every_connect_asks_whether_the_account_is_new_before_it_saves() {
+        for (source, function) in [
+            (include_str!("connectors.rs"), "async fn do_connect_drive("),
+            (
+                include_str!("connectors.rs"),
+                "async fn do_connect_onedrive(",
+            ),
+            (
+                include_str!("calendars.rs"),
+                "async fn do_connect_google_calendar(",
+            ),
+            (
+                include_str!("calendars.rs"),
+                "async fn do_connect_outlook_calendar(",
+            ),
+            (include_str!("contacts_google.rs"), "async fn link_account("),
+            (
+                include_str!("contacts_microsoft.rs"),
+                "async fn link_account(",
+            ),
+        ] {
+            asks_before_it_saves(source, function);
+        }
     }
 
     /// A connect needs a browser and the network, so what each one does is held by its text.

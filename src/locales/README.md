@@ -1,7 +1,10 @@
 # PM's words in other languages
 
-PM is written in English and shown in English, German, Hindi or Simplified Chinese. The person chooses in the
-setup or under Settings > General, for this computer, and every window loads again in the new language.
+PM is written in English and shown in English, German, Hindi or Simplified Chinese. The person chooses, for this
+computer, and every window loads again in the new language.
+
+The translations are being tested, so the choice is behind a switch: Settings > Developer > Test more languages.
+With it on, the choice is there, under Settings > General and at the start of the setup. Off, PM is in English.
 
 ## Correcting a translation
 

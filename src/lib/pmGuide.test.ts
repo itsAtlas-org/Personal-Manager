@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS_TABS } from "../components/settings/registry";
 import { HELP } from "./help";
+import { setMoreLanguages } from "./moreLanguages";
 import { CORE_NAV } from "./nav";
 import { placeOfHelp, pmGuide, readPlace, wayTo } from "./pmGuide";
 
@@ -11,6 +12,7 @@ const grouping = vi.hoisted(() => ({ by: "company" as "company" | "kind" }));
 vi.mock("./connectorGrouping", () => ({ readConnectorGrouping: () => grouping.by }));
 afterEach(() => {
   grouping.by = "company";
+  setMoreLanguages(false);
 });
 
 describe("what the assistant is told about PM", () => {
@@ -26,6 +28,7 @@ describe("what the assistant is told about PM", () => {
 
   it.each(["company", "kind"] as const)("has every tab and section, sorted by %s", (by) => {
     grouping.by = by;
+    setMoreLanguages(true);
     const { parts } = pmGuide("power", true);
     const places = new Set(parts.map((p) => p.place));
     for (const tab of CORE_NAV) expect(places, tab.label).toContain(`tab/${tab.id}`);
@@ -42,6 +45,12 @@ describe("what the assistant is told about PM", () => {
       }
     }
     for (const part of parts) expect(part.way === null, part.name).toBe(part.place === null);
+  });
+
+  it("sends nobody to a choice of languages that isn't there", () => {
+    const places = pmGuide("power", true).parts.map((p) => p.place);
+    expect(places).not.toContain("settings/general/sec-general-language");
+    expect(places).toContain("settings/developer/sec-dev-languages");
   });
 
   it("says which tabs are out of sight, and leaves out what only a tester sees", () => {

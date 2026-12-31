@@ -7,6 +7,7 @@ import { failureText } from "../../lib/modsTypes";
 import { Button, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 import { DevSection, DeveloperKit } from "./DeveloperKit";
 import { OFF_HINT } from "./kitWords";
+import { MoreLanguages } from "./MoreLanguages";
 import { TestKeys } from "./TestKeys";
 import { TestMods } from "./TestMods";
 import { say } from "../../kit/lib/words";
@@ -15,7 +16,9 @@ import { say } from "../../kit/lib/words";
  *  owns it (`useDevMode`): the toggle waits for the answer, shows what the backend now holds, and
  *  when the write fails it stays where it was and says why. `onOpenDev` jumps to the Dev tab.
  *
- *  Under the switch sit the kit's rail sections (registry.ts): the API, endpoints and limits PM
+ *  The languages being tested have a switch of their own (MoreLanguages), which asks for no developer mode.
+ *
+ *  Under them sit the kit's rail sections (registry.ts): the API, endpoints and limits PM
  *  answers for (DeveloperKit), "Load a test mod" (TestMods) and "Test keys" (TestKeys). They are
  *  always there, so the rail's links land, and say so while developer mode is off. */
 export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
@@ -91,6 +94,8 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
           </p>
         </SectionInfo>
       </div>
+
+      <MoreLanguages />
 
       <DeveloperKit on={devMode} />
 

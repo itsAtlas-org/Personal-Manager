@@ -14,12 +14,14 @@
 import {
   CONNECTOR_ANCHORS,
   MCP_SECTION_ID,
+  sectionThere,
   SETTINGS_TABS,
   type SettingsTab,
 } from "../components/settings/registry";
 import type { Depth } from "../theme";
 import { readConnectorGrouping, type ConnectorGrouping } from "./connectorGrouping";
 import { HELP } from "./help";
+import { moreLanguages } from "./moreLanguages";
 import { CORE_NAV, readNavPlacement, resolveNav, type CoreView } from "./nav";
 import type { PmGuide, PmGuidePart } from "./types";
 import { say } from "../kit/lib/words";
@@ -210,6 +212,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-storage-old-vaults", "settings/storage/sec-storage-old"],
   ["settings-storage-", "settings/storage/sec-storage-builtin"],
   ["settings-storage", "settings/storage"],
+  ["settings-developer-languages", "settings/developer/sec-dev-languages"],
   ["settings-developer-api", "settings/developer/sec-dev-api"],
   ["settings-developer-endpoints", "settings/developer/sec-dev-endpoints"],
   ["settings-developer-limits", "settings/developer/sec-dev-limits"],
@@ -232,10 +235,13 @@ export function placeOfHelp(id: string, by: ConnectorGrouping = "company"): Plac
 
 /** What only helps somebody who is testing PM. */
 const FOR_DEVELOPERS = /^(dev-|nav-dev$|assistant-try$)/;
+/** The help of a section that is only there while languages are being tested. */
+const FOR_LANGUAGES = "settings-language";
 
 function fromHelp(devMode: boolean, by: ConnectorGrouping): PmGuidePart[] {
   return Object.entries(HELP)
     .filter(([id]) => devMode || !FOR_DEVELOPERS.test(id))
+    .filter(([id]) => id !== FOR_LANGUAGES || moreLanguages())
     .map(([id, { title, body }]) => {
       const place = placeOfHelp(id, by) || null;
       return { name: title, text: body, words: "", place, way: place && wayTo(place) };
@@ -243,11 +249,14 @@ function fromHelp(devMode: boolean, by: ConnectorGrouping): PmGuidePart[] {
 }
 
 function fromSettings(by: ConnectorGrouping): PmGuidePart[] {
+  const features = { connectorsBy: by, languages: moreLanguages() };
   return SETTINGS_TABS.flatMap((tab) => {
     const page = `settings/${tab.id}`;
     // Its only section would be the page itself.
     const parts =
-      tab.id === "apps" ? [{ ...tab, id: "" }] : tab.sections.filter((s) => !s.by || s.by === by);
+      tab.id === "apps"
+        ? [{ ...tab, id: "" }]
+        : tab.sections.filter((s) => sectionThere(s, features));
     return parts.map(({ id, label, hint, keywords }) => {
       const place = id && id !== MCP_SECTION_ID ? `${page}/${id}` : page;
       return { name: label, text: hint, words: keywords, place, way: wayTo(place) };

@@ -40,6 +40,7 @@ const CONNECT: Record<Service, Connect> = {
  */
 export function GoogleOwnProjectConnect({
   disabled = false,
+  working = [],
   onConnected,
   ...what
 }: /** `connect` in place of the service's own, for a host that asks for more. */
@@ -49,6 +50,9 @@ export function GoogleOwnProjectConnect({
   | { service: "everything"; connect: Connect }
 ) & {
   disabled?: boolean;
+  /** Accounts linked to this service that work: their saved project isn't offered, since signing in to one
+   *  again only asks for reading. A pasted project is still taken for them, to change to it. */
+  working?: string[];
   onConnected: () => void | Promise<void>;
 }) {
   const signIn =
@@ -104,6 +108,9 @@ export function GoogleOwnProjectConnect({
   const connectSaved = (email: string) =>
     connectWith(email, () => signIn(undefined, undefined, email));
 
+  const linked = working.map((email) => email.toLowerCase());
+  const offered = saved.filter((email) => !linked.includes(email.toLowerCase()));
+
   return (
     <div className="mt-2">
       <button
@@ -127,13 +134,13 @@ export function GoogleOwnProjectConnect({
               },
             )}
           </p>
-          {saved.length > 0 && (
+          {offered.length > 0 && (
             <div className="space-y-1">
               <p className="text-xs text-ink3">
                 {say("Already saved a project for one of these accounts?")}
               </p>
               <div className="flex flex-wrap gap-2">
-                {saved.map((email) => (
+                {offered.map((email) => (
                   <Button
                     key={email}
                     variant="secondary"

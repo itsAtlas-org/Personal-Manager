@@ -29,7 +29,9 @@ use crate::people::{self, sources::ForgottenLinks, PROVIDER_MICROSOFT};
 use crate::{microsoft, oauth_loopback, secrets, AppState};
 
 use super::contacts_google::read_sync_status;
-use super::shared::{require_people_main_window, store_unchanged, NewSignIn};
+use super::shared::{
+    only_new, require_people_main_window, store_unchanged, wrong_microsoft_account, NewSignIn,
+};
 use super::vaults::require_vault_owner;
 
 fn outlook(email: &str) -> Acct<'_> {
@@ -52,20 +54,21 @@ fn may_read(granted: Option<&str>) -> bool {
 /// Link an account's contacts, or sign a known one (`email`) in again: Microsoft's page, then which
 /// account signed in, and only then is anything saved. Another account than the one asked for is
 /// refused. The people in PM and their links are never touched, so linking again matches by Microsoft's
-/// id and creates nobody twice.
+/// id and creates nobody twice. `adding` refuses an account that is linked already.
 #[tauri::command]
 pub async fn link_outlook_contacts(
     window: tauri::Window,
     app: AppHandle,
     email: Option<String>,
     mode: SyncMode,
+    adding: Option<bool>,
 ) -> Result<ContactsAccount> {
     require_people_main_window(&window)?;
     require_vault_owner(&app)?;
     let expected = email
         .map(|e| contacts_accounts::key_of(&e))
         .filter(|e| !e.is_empty());
-    link_account(&app, expected, mode, None).await
+    link_account(&app, expected, mode, adding == Some(true), None).await
 }
 
 /// [`link_outlook_contacts`] once the window and the owner are checked. `part` is this service's part of a
@@ -74,6 +77,7 @@ pub(super) async fn link_account(
     app: &AppHandle,
     expected: Option<String>,
     mode: SyncMode,
+    adding: bool,
     part: Option<microsoft::Token>,
 ) -> Result<ContactsAccount> {
     let state = app.state::<AppState>();
@@ -92,13 +96,16 @@ pub(super) async fn link_account(
     let (signed_in_as, _) = microsoft::me(&token).await?;
     let email = contacts_accounts::key_of(&signed_in_as);
     if let Some(expected) = expected.filter(|e| *e != email) {
-        return Err(Error::Other(format!(
-            "You chose {expected} but signed in as {email}. Pick the same account on Microsoft's \
-             page. PM didn't keep the {email} sign-in."
-        )));
+        return Err(wrong_microsoft_account(&expected, &email));
     }
     // Before any keychain write: no token is kept for a store that is gone.
     store_unchanged(&state, epoch, "Microsoft")?;
+    only_new(
+        adding,
+        || Ok(contacts_accounts::sync_mode_for(&*state.conn()?, outlook(&email))?.is_some()),
+        &email,
+        "Microsoft",
+    )?;
     let token_key = contacts_accounts::microsoft_token_key(&email);
     let sign_in = NewSignIn::before_save(
         &*state.conn()?,

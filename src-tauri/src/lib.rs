@@ -278,6 +278,8 @@ mod versions;
 mod web_decide;
 mod web_picture;
 mod websearch;
+#[cfg(target_os = "linux")]
+mod window_ground;
 mod windows_zones;
 mod wipe;
 mod wire_mark;
@@ -2270,8 +2272,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(mods::SCHEME, mods::handle_scheme_request)
         .setup(|app| {
             let handle = app.handle();
-            // The language PM is shown in, before anything writes in the data folder: a folder with no file
-            // in it is how it knows a PM that nobody has used yet.
+            // The language PM is shown in, before anything that says something.
             app_language::at_launch(&paths::data_dir(handle)?);
             // The sealed webview engine (Mods spec §1.4) before anything else. Its sinkhole has to be
             // listening before any window exists, because WebView2's browser args carry its port and
@@ -3079,6 +3080,8 @@ pub fn run() {
             commands::find_mail_server,
             commands::link_server_mail,
             commands::unlink_server_mail,
+            commands::find_sending_server,
+            commands::let_server_send,
             commands::list_mail,
             commands::open_mail,
             commands::mail_page,
@@ -3239,9 +3242,11 @@ pub fn run() {
             commands::open_calendar_window,
             commands::app_language,
             commands::set_app_language,
+            commands::set_language_testing,
             commands::get_open_anywhere,
             commands::set_open_anywhere,
             commands::change_open_anywhere_key,
+            commands::set_copilot_key,
             commands::get_briefing_panel,
             commands::take_open_request,
             commands::get_map_data,
@@ -3476,6 +3481,10 @@ pub fn run() {
             commands::set_own_record,
             commands::set_own_record_actions,
             commands::own_record_report,
+            commands::asked_log,
+            commands::set_asked_log,
+            commands::forget_asked,
+            commands::note_asked,
             commands::save_own_record_report,
             commands::delete_own_record,
             commands::decide_assistant_changes,

@@ -59,6 +59,7 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { useMoreLanguages } from "../../lib/moreLanguages";
 import { LanguageChoice } from "../LanguageChoice";
 import { ResetLink, TabResetSection } from "./ResetControls";
 import { ZoneSearchList } from "../calendar/ZoneSearchList";
@@ -72,6 +73,7 @@ import { say, sayAs } from "../../kit/lib/words";
  *  batch. Errors surface inline. How PM looks is on the Look page. */
 export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   const help = useHelp();
+  const languages = useMoreLanguages();
   // Where the Calendar tab opens. Stored as a mode string; surfaced as a plain on/off because
   // "today" is the default and "where I left it" is the opt-in.
   const [openOnLast, setOpenOnLast] = useState(() => readOpenOn() === "last");
@@ -301,37 +303,39 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
     <>
       {error && <Callout className="mb-4">{error}</Callout>}
 
-      <div
-        id="sec-general-language"
-        data-settings-section
-        className="pm-set-section"
-        data-help="settings-language"
-      >
-        <SectionLabel
-          explain={
-            <Explain title={say("What changes with the language?")}>
-              <p>
-                {say(
-                  "Everything PM says, and what the assistant writes for you, such as the plan of the day. Your own files, mail and notes stay as they are, and a chat answers in the language you write in.",
-                )}
-              </p>
-              <p>
-                {say(
-                  "How the clock, numbers and money are written is chosen under Region format. Whether search finds things across languages is chosen under Search.",
-                )}
-              </p>
-            </Explain>
-          }
+      {languages && (
+        <div
+          id="sec-general-language"
+          data-settings-section
+          className="pm-set-section"
+          data-help="settings-language"
         >
-          {say("Language")}
-        </SectionLabel>
-        <div className="mt-3">
-          <LanguageChoice from="settings" />
+          <SectionLabel
+            explain={
+              <Explain title={say("What changes with the language?")}>
+                <p>
+                  {say(
+                    "Everything PM says, and what the assistant writes for you, such as the plan of the day. Your own files, mail and notes stay as they are, and a chat answers in the language you write in.",
+                  )}
+                </p>
+                <p>
+                  {say(
+                    "How the clock, numbers and money are written is chosen under Region format. Whether search finds things across languages is chosen under Search.",
+                  )}
+                </p>
+              </Explain>
+            }
+          >
+            {say("Language")}
+          </SectionLabel>
+          <div className="mt-3">
+            <LanguageChoice from="settings" />
+          </div>
+          <p className="mt-2 text-xs text-ink3">
+            {say("PM loads its windows again. It takes a moment.")}
+          </p>
         </div>
-        <p className="mt-2 text-xs text-ink3">
-          {say("PM loads its windows again. It takes a moment.")}
-        </p>
-      </div>
+      )}
 
       <div id="sec-general-focus" data-settings-section className="pm-set-section">
         <SectionLabel

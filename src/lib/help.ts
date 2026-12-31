@@ -122,7 +122,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -248,7 +248,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-send-on": {
     title: say("Turn on sending"),
     body: say(
-      "PM can't send from an account until you turn this on for it. Google and Microsoft then ask, in your browser, to let PM send; for iCloud your app-specific password is enough. Each mail still asks before it goes, and the assistant can't send any. Turn it off again in Settings, Connectors.",
+      "PM can't send from an account until you turn this on for it. Google and Microsoft then ask, in your browser, to let PM send; for iCloud your app-specific password is enough. For any other mailbox PM looks for its server for sending and shows you its name: that server gets the mailbox's password when you press Turn on sending. Each mail still asks before it goes, and the assistant can't send any. Turn it off again in Settings, Connectors.",
     ),
   },
   "mail-not-sent": {
@@ -410,7 +410,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-server-mail": {
     title: say("Other email"),
     body: say(
-      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM only reads such a mailbox: it can't move or send mail there yet. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
+      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM moves a mail there when you press a folder, if the server can do that in one step, and sends what you press Send on, once you turn on sending: that goes by another server, which gets the password too. It never deletes mail there. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
     ),
   },
   "settings-apple-contacts": {
@@ -780,7 +780,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-open-anywhere": {
     title: say("Open PM from anywhere"),
     body: say(
-      "A keyboard shortcut that brings up PM from any program, to a place you choose. The small window stays on top and shows what you tick: today's briefing, today's tasks, Upcoming, the assistant, or any of them together. It can come up where it is, on the desktop you are on, or at the mouse pointer, as far as your system lets PM choose. The shortcut works while PM is running. A locked PM stays locked; your choice opens if you unlock within five minutes. With a dialog open, a tab or new document won't replace it. On Linux, KDE Plasma (and GNOME from version 48) can set the key if PM is installed as a package; otherwise, or to start PM, put the command shown into your system's shortcut settings. Kept on this computer and not backed up.",
+      "A keyboard shortcut that brings up PM from any program, to a place you choose. The small window stays on top and shows what you tick: today's briefing, today's tasks, Upcoming, the assistant, or any of them together. It can come up where it is, on the desktop you are on, or at the mouse pointer, as far as your system lets PM choose. The shortcut works while PM is running. A locked PM stays locked; your choice opens if you unlock within five minutes. With a dialog open, a tab or new document won't replace it. On Linux, KDE Plasma (and GNOME from version 48) can set the shortcut if PM is installed as a package; otherwise, or to start PM, put the command shown into your system's shortcut settings. On KDE, one more switch may be there for the Copilot key: it counts after you log in again, and turning it off takes it away. Kept on this computer and not backed up.",
     ),
   },
   "settings-focus": {
@@ -1681,7 +1681,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-connected-apps": {
     title: say("Connected apps"),
     body: say(
-      "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in Settings, under Assistant with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+      "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. Two others let it add and change tasks or milestones right away. Each change is listed in Settings, under Assistant with the app's name, and you can undo it there. No app can delete anything or change your calendar. For an app that helps to fix PM, two ticks let it read PM's own report. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
     ),
   },
   "settings-connectors": {
@@ -1740,13 +1740,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-calendar-editing": {
     title: say("Calendar editing"),
     body: say(
-      "Lets PM create, change, move and delete events on this Google account that you're allowed to edit, reply to invitations, and more. Google asks for permission: tick both boxes, seeing calendars and changing events. 'Turn off editing' stops PM using it at once. Google keeps the permission until you disconnect the account here (or, if Drive or backups still use it, remove PM at myaccount.google.com/permissions). Reconnecting the account turns editing off.",
+      "Lets PM create, change, move and delete events on this Google account that you're allowed to edit, reply to invitations, and more. Google asks for permission: tick both boxes, seeing calendars and changing events. 'Turn off editing' stops PM using it at once. Google keeps the permission until you disconnect the account here (or, if Drive or backups still use it, remove PM at myaccount.google.com/permissions).",
     ),
   },
   "settings-calendar-editing-microsoft": {
     title: say("Calendar editing"),
     body: say(
-      "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars. Outlook always emails an event's guests about a change, so PM says who before you save. PM can't change calendars shared with you. 'Turn off editing' stops PM using it at once. Reconnecting the account turns editing off.",
+      "Lets PM create, change and delete events in this Outlook account's own calendars, and reply to invitations. Microsoft asks for permission to change your calendars. Outlook always emails an event's guests about a change, so PM says who before you save. PM can't change calendars shared with you. 'Turn off editing' stops PM using it at once.",
     ),
   },
   "settings-calendar-editing-apple": {
@@ -1913,6 +1913,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Adds a read-only Dev tab and shows technical details across PM, for finding problems. It also allows unsigned mods, so it applies to this computer only, never through a backup or shared vault. Turning it off pauses unsigned mods. Off by default.",
     ),
   },
+  "settings-developer-languages": {
+    title: say("More languages"),
+    body: say(
+      "PM is being translated into German, Hindi and Simplified Chinese. With the switch on, you can choose one of them here, under General and at the start of the setup. Some texts may still read oddly. Turning it off puts PM back into English. It is kept for this computer and needs no developer mode.",
+    ),
+  },
   "settings-developer-api": {
     title: say("API version"),
     body: say(
@@ -1965,6 +1971,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Raw table browser"),
     body: say(
       "Browse the database, newest first, without changing it. Only some columns show, and personal or long content is cut short or hidden.",
+    ),
+  },
+  "dev-assistant-log": {
+    title: say("Assistant log"),
+    body: say(
+      "Off until you turn it on. It keeps each line you type in the Focus box word for word, with what the model wrote, what PM suggested or answered, and whether you said yes, no or changed it. Use it to show why the assistant read something wrongly: copy one line, or tick it in a report. It stays in PM's encrypted store on this computer for 90 days, isn't in backups, and stops while developer mode is off.",
     ),
   },
   "dev-work-log": {

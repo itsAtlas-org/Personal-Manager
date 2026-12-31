@@ -20,6 +20,8 @@
 
 #[cfg(any(windows, target_os = "macos", test))]
 pub mod accelerator;
+#[cfg(target_os = "linux")]
+pub mod copilot;
 #[cfg(any(windows, target_os = "macos"))]
 mod keys;
 #[cfg(target_os = "linux")]
@@ -582,11 +584,16 @@ pub struct OpenAnywhereStatus {
     pub error: Option<String>,
     /// How to start this PM from a command line, without the `--open` part.
     pub command: String,
+    /// The switch that has KDE know the Copilot key, where it needs one.
+    #[cfg(target_os = "linux")]
+    pub copilot: Option<copilot::Copilot>,
 }
 
 pub async fn status(app: &AppHandle) -> OpenAnywhereStatus {
     let saved = saved(app);
     let (method, places) = abilities().await;
+    #[cfg(target_os = "linux")]
+    let kwin = places.contains(&Go::Here);
     let key = lock(&app.state::<OpenAnywhere>().key).clone();
     OpenAnywhereStatus {
         enabled: saved.enabled,
@@ -601,6 +608,12 @@ pub async fn status(app: &AppHandle) -> OpenAnywhereStatus {
         // Said beside a switch, which isn't there with the command.
         error: key.error.filter(|_| method != Method::Command),
         command: this_command(),
+        #[cfg(target_os = "linux")]
+        copilot: if kwin && !on_x11() {
+            copilot::status(app).await
+        } else {
+            None
+        },
     }
 }
 
@@ -740,13 +753,22 @@ pub fn change_key(app: &AppHandle) -> Result<()> {
             running.change_key();
             Ok(())
         }
-        None => Err(Error::Other("Turn the key on first.".into())),
+        None => Err(Error::Other("Turn the shortcut on first.".into())),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn change_key(_app: &AppHandle) -> Result<()> {
-    Err(Error::Other("PM records the key itself here.".into()))
+    Err(Error::Other("PM records the shortcut itself here.".into()))
+}
+
+/// Have KDE know the Copilot key, or no longer ([`copilot`]).
+pub async fn set_copilot_key(app: &AppHandle, on: bool) -> Result<OpenAnywhereStatus> {
+    #[cfg(target_os = "linux")]
+    copilot::set(app, on)?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = on;
+    Ok(status(app).await)
 }
 
 /// How this PM is started from a command line.

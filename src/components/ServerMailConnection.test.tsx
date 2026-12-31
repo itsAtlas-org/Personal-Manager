@@ -14,6 +14,7 @@ const ipc = vi.hoisted(() => ({
   findMailServer: vi.fn(),
   linkServerMail: vi.fn(),
   unlinkServerMail: vi.fn(),
+  letMailSend: vi.fn(),
 }));
 vi.mock("../lib/ipc", () => ({ ...ipc, onMailChanged: vi.fn(async () => () => {}) }));
 
@@ -185,7 +186,18 @@ describe("mail at another provider in Settings", () => {
     expect(screen.getByRole("status").textContent).toContain(`Removed the mail of ${TOM}`);
   });
 
-  it("shows no other company's mailboxes, and offers no sending", async () => {
+  it("turns sending off, and says where the server can't move mail", async () => {
+    ipc.letMailSend.mockResolvedValue(undefined);
+    await show([account({ can_send: true })]);
+    expect(screen.getByText(/can’t move mail in one step/)).toBeTruthy();
+    await press(`Turn off sending from ${TOM}`);
+    expect(ipc.letMailSend).toHaveBeenCalledWith(`servermail:${TOM}`, false);
+    cleanup();
+    await show([account({ can_file: true })]);
+    expect(screen.queryByText(/can’t move mail in one step/)).toBeNull();
+  });
+
+  it("shows no other company's mailboxes, and offers sending where a mail is written", async () => {
     await show([account(), account({ provider: "gmail", address: "mia-hale@gmail.com" })]);
     expect(screen.queryByText("mia-hale@gmail.com")).toBeNull();
     expect(screen.queryByRole("button", { name: /sending/i })).toBeNull();

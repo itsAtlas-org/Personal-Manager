@@ -17,21 +17,24 @@ import { Button, SectionInfo } from "../ui";
 import { SetupIcon, SetupTile, type SetupIconName } from "./setupIcons";
 import {
   GROUPS,
+  PART_OF,
   SERVICES,
   WHOLES,
   canLinkWhole,
   stepsLeft,
+  takesAnother,
+  type Kind,
   type Provider,
   type Service,
 } from "./signInSteps";
 import type { SignIns } from "./useSignIns";
 import { say, sayCommas } from "../../kit/lib/words";
 
-const PICTURE: Record<string, SetupIconName> = {
-  Calendar: "calendar",
-  Contacts: "people",
-  Mail: "mail",
-  Files: "folder",
+const PICTURE: Record<Kind, SetupIconName> = {
+  calendar: "calendar",
+  contacts: "people",
+  mail: "mail",
+  files: "folder",
 };
 
 const MARK: Record<Provider, SetupIconName> = {
@@ -94,11 +97,14 @@ function Has({
   icon,
   name,
   line,
+  below,
   children,
 }: {
   icon: SetupIconName;
   name: string;
   line: ReactNode;
+  /** Under the line: what more can be had of it. */
+  below?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -107,13 +113,14 @@ function Has({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-ink">{name}</span>
         <span className="block break-words text-xs text-ink3">{line}</span>
+        {below}
       </span>
       {children}
     </li>
   );
 }
 
-const Done = ({ children = "✓ Linked" }: { children?: ReactNode }) => (
+const Done = ({ children = say("✓ Linked") }: { children?: ReactNode }) => (
   <span className="shrink-0 text-xs text-ink2">{children}</span>
 );
 
@@ -127,6 +134,7 @@ export function AddStep({
   signIns,
   owner,
   onOpen,
+  onAddAnother,
   onAddLink,
   onAddFolder,
   onError,
@@ -144,12 +152,14 @@ export function AddStep({
   /** False on a shared vault that someone else on this computer owns: only they link accounts. */
   owner: boolean;
   onOpen: (service: Service) => void;
+  /** Link one account more of a service that is linked. */
+  onAddAnother: (service: Service) => void;
   onAddLink: () => void;
   /** Add a folder now (`again`). */
   onAddFolder: (path: string) => Promise<void>;
   onError: (message: string | null) => void;
 }) {
-  const { state, loaded, busy, fresh } = signIns;
+  const { state, loaded, busy, fresh, known } = signIns;
 
   async function choose(find: () => Promise<string | null>) {
     onError(null);
@@ -174,9 +184,26 @@ export function AddStep({
           icon={MARK[provider]}
           name={name}
           line={sayCommas(accounts.map((a) => a.name))}
+          below={
+            owner &&
+            known(id) &&
+            takesAnother(id, state) && (
+              <button
+                type="button"
+                aria-label={say("Link another account's {name}", { name })}
+                onClick={() => onAddAnother(id)}
+                className="mt-1 block text-left text-xs text-accent-text hover:brightness-110"
+              >
+                <span aria-hidden>+ </span>
+                {busy === id ? say("Waiting…") : say("Add another account")}
+              </button>
+            )
+          }
         >
           {signedOut ? (
-            <Done>{say("Sign in again in Settings → Connectors")}</Done>
+            <span className="max-w-32 shrink-0 text-right text-xs text-ink2">
+              {say("Sign in again in Settings → Connectors")}
+            </span>
           ) : (
             <span className="flex items-center gap-2">
               {fresh[id] !== undefined && (
@@ -208,28 +235,42 @@ export function AddStep({
     );
   }
 
-  const wholes = WHOLES.filter((w) => canLinkWhole(w, state));
+  /** Services PM couldn't read: said, and not offered as if nothing of them were linked. */
+  const unsure = (kind: Kind, services: Service[]) => (
+    <Has
+      key="unsure"
+      icon={services.length === 1 ? MARK[SERVICES[services[0]].provider] : PICTURE[kind]}
+      name={sayCommas(services.map((s) => SERVICES[s].name))}
+      line={say("PM couldn’t check what is linked.")}
+    >
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={signIns.checking}
+        aria-label={say("Check {names} again", {
+          names: sayCommas(services.map((s) => SERVICES[s].name)),
+        })}
+        onClick={() => void signIns.checkAgain()}
+      >
+        {signIns.checking ? say("Checking…") : say("Try again")}
+      </Button>
+    </Has>
+  );
+
+  const wholes = WHOLES.filter(
+    (w) => canLinkWhole(w, state) && (!loaded || Object.values(PART_OF[w]).every(known)),
+  );
   const drive = icloud?.path ?? null;
   const driveChosen = folders.some((f) => f.icloud) || (drive !== null && pending.includes(drive));
   const noFolder = pending.length + folders.length === 0;
-  const extra: Record<string, ReactNode> = {
-    Calendar: (
-      <>
-        {feeds.map((f) => (
-          <Has key={f.id} icon="link" name={f.label} line={say("Calendar link")}>
-            <Done>{say("✓ Added")}</Done>
-          </Has>
-        ))}
-        <Choice
-          icon="link"
-          name={say("A calendar link")}
-          line={say("Easiest. Any calendar, no sign-in")}
-          label={say("Add a calendar link")}
-          onClick={onAddLink}
-        />
-      </>
-    ),
-    Files: (
+  // What PM has of a kind beside accounts, and what can be added with no sign-in.
+  const added: Partial<Record<Kind, ReactNode>> = {
+    calendar: feeds.map((f) => (
+      <Has key={f.id} icon="link" name={f.label} line={say("Calendar link")}>
+        <Done>{say("✓ Added")}</Done>
+      </Has>
+    )),
+    files: (
       <>
         {folders.map((f) => (
           <Has
@@ -266,6 +307,21 @@ export function AddStep({
             </Button>
           </Has>
         ))}
+      </>
+    ),
+  };
+  const easy: Partial<Record<Kind, ReactNode>> = {
+    calendar: (
+      <Choice
+        icon="link"
+        name={say("A calendar link")}
+        line={say("Easiest. Any calendar, no sign-in")}
+        label={say("Add a calendar link")}
+        onClick={onAddLink}
+      />
+    ),
+    files: (
+      <>
         <Choice
           icon="folder"
           name={noFolder ? say("A folder") : say("Another folder")}
@@ -285,9 +341,9 @@ export function AddStep({
       </>
     ),
   };
-  const missing: Record<string, string | null> = {
-    Contacts: say("A contacts file can be imported in People."),
-    Files: icloud && drive === null ? WITHOUT_ICLOUD_DRIVE[icloud.system] : null,
+  const missing: Partial<Record<Kind, string | null>> = {
+    contacts: say("A contacts file can be imported in People."),
+    files: icloud && drive === null ? WITHOUT_ICLOUD_DRIVE[icloud.system] : null,
   };
 
   return (
@@ -318,22 +374,30 @@ export function AddStep({
         </section>
       )}
       <div className="grid items-stretch gap-4 min-[44rem]:grid-cols-2">
-        {GROUPS.map(({ title, services }) => (
-          <section key={title} className="setup-panel">
-            <div className="flex items-center gap-3">
-              <SetupTile name={PICTURE[title]} />
-              <h2 className="pm-h2">{title}</h2>
-            </div>
-            <ul className="flex flex-col gap-1.5">
-              {/* A folder and a link need no sign-in, so they come first. */}
-              {owner && extra[title]}
-              {services.filter((s) => owner || state.linked[s].length > 0).map(service)}
-            </ul>
-            {owner && missing[title] && (
-              <p className="mt-auto pt-1 text-xs text-ink3">{missing[title]}</p>
-            )}
-          </section>
-        ))}
+        {GROUPS.map(({ kind, title, services }) => {
+          const linked = services.filter((s) => state.linked[s].length > 0);
+          const rest = owner ? services.filter((s) => !linked.includes(s)) : [];
+          const unread = loaded ? rest.filter((s) => !known(s)) : [];
+          return (
+            <section key={title} className="setup-panel">
+              <div className="flex items-center gap-3">
+                <SetupTile name={PICTURE[kind]} />
+                <h2 className="pm-h2">{title}</h2>
+              </div>
+              <ul className="flex flex-col gap-1.5">
+                {/* What PM has, then what it can have: a folder and a link need no sign-in, so they lead. */}
+                {linked.map(service)}
+                {owner && added[kind]}
+                {unread.length > 0 && unsure(kind, unread)}
+                {owner && easy[kind]}
+                {rest.filter((s) => !unread.includes(s)).map(service)}
+              </ul>
+              {owner && missing[kind] && (
+                <p className="mt-auto pt-1 text-xs text-ink3">{missing[kind]}</p>
+              )}
+            </section>
+          );
+        })}
       </div>
       {owner && (
         <div className="flex flex-wrap items-start gap-x-8">

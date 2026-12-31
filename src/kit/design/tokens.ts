@@ -67,6 +67,8 @@ export interface A11yTheme {
   motion: Motion;
   /** A click leaves a mark (`lib/pointerFeedback`), while `motion` is "full". */
   ripples: boolean;
+  /** The soft light that follows the pointer (`lib/pointerFeedback`), while `motion` is "full". */
+  glow: boolean;
   font: FontChoice;
   corners: Corners;
   /** The dots on Daybook's page. Other looks have none and ignore it. */
@@ -399,8 +401,9 @@ export function applyTheme(
     el.dataset.corners = a11y.corners;
     el.dataset.font = a11y.font;
     el.dataset.motion = a11y.motion;
-    // A variable, not a stamp: a mod's page is given every one of PM's variables, so this reaches it too.
+    // Variables, not stamps: a mod's page is given every one of PM's variables, so these reach it too.
     el.style.setProperty("--pm-ripples", a11y.ripples ? "on" : "off");
+    el.style.setProperty("--pm-light", a11y.glow ? "on" : "off");
     if (a11y.motion === "off") el.dataset.reducedMotion = "on";
     else delete el.dataset.reducedMotion;
     el.dataset.density = a11y.density;

@@ -16,6 +16,7 @@ const setCalendarEditingPaused = vi.fn();
 const enableOutlookEditing = vi.fn();
 const setOutlookEditingPaused = vi.fn();
 const connectGoogleCalendarAccount = vi.fn();
+const connectOutlookCalendar = vi.fn();
 const disconnectGoogleCalendarAccount = vi.fn();
 const syncCalendar = vi.fn();
 const setCalendarSelected = vi.fn();
@@ -28,7 +29,7 @@ vi.mock("../lib/ipc", () => ({
   setOutlookEditingPaused: (...a: unknown[]) => setOutlookEditingPaused(...a),
   connectGoogleCalendarAccount: (...a: unknown[]) => connectGoogleCalendarAccount(...a),
   disconnectGoogleCalendarAccount: (...a: unknown[]) => disconnectGoogleCalendarAccount(...a),
-  connectOutlookCalendar: vi.fn(),
+  connectOutlookCalendar: (...a: unknown[]) => connectOutlookCalendar(...a),
   disconnectOutlookCalendar: vi.fn(),
   setCalendarSelected: (...a: unknown[]) => setCalendarSelected(...a),
   setCalendarQuiet: vi.fn(),
@@ -254,6 +255,76 @@ describe("CalendarConnection editing switch", () => {
     expect(
       await screen.findByText(new RegExp(`Microsoft didn't.*${EMAIL} stays read-only`)),
     ).toBeTruthy();
+  });
+});
+
+// "Add another account" refuses a linked one, so an account that is signed out has a way in of its own.
+describe("a signed-out calendar account", () => {
+  const signedOut = (
+    provider: "google" | "microsoft",
+    editing: EditingStatus,
+  ): CalendarOverview => {
+    const id = provider === "google" ? ID : `outlook:${EMAIL}`;
+    return {
+      ...overview(editing),
+      microsoft_client_configured: true,
+      accounts: [{ ...overview(editing).accounts[0], id, provider, state: "unreachable" }],
+      editing: { [id]: editing },
+    };
+  };
+  const reconnect = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: `Reconnect ${EMAIL}` }));
+
+  it("adds only an account that isn't linked", async () => {
+    calendarOverview.mockResolvedValue(overview("on"));
+    render(<CalendarConnection provider="google" />);
+    const add = await screen.findByRole("button", { name: "Add another account" });
+    expect(screen.queryByRole("button", { name: /^Reconnect/ })).toBeNull();
+    fireEvent.click(add);
+    await waitFor(() =>
+      expect(connectGoogleCalendarAccount).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+  });
+
+  it("signs in again as that account, for reading where it only read", async () => {
+    calendarOverview.mockResolvedValue(signedOut("google", "off"));
+    render(<CalendarConnection provider="google" />);
+    await reconnect();
+    expect(await screen.findByText("Connected. Synced 3 events.")).toBeTruthy();
+    expect(connectGoogleCalendarAccount).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      EMAIL,
+    );
+    expect(enableCalendarEditing).not.toHaveBeenCalled();
+  });
+
+  it("asks for editing again where it was on, and leaves it off in PM where it was paused", async () => {
+    calendarOverview.mockResolvedValue(signedOut("google", "paused"));
+    enableCalendarEditing.mockResolvedValue("on");
+    render(<CalendarConnection provider="google" />);
+    await reconnect();
+    await waitFor(() => expect(setCalendarEditingPaused).toHaveBeenCalledWith(EMAIL, true));
+    expect(enableCalendarEditing).toHaveBeenCalledWith(EMAIL);
+    expect(connectGoogleCalendarAccount).not.toHaveBeenCalled();
+  });
+
+  it("asks Microsoft for reading alone when it holds editing back", async () => {
+    calendarOverview.mockResolvedValue(signedOut("microsoft", "on"));
+    enableOutlookEditing.mockResolvedValue("off");
+    render(<CalendarConnection provider="microsoft" />);
+    await reconnect();
+    expect(
+      await screen.findByText(new RegExp(`Microsoft didn't.*${EMAIL} stays read-only`)),
+    ).toBeTruthy();
+    expect(connectOutlookCalendar).toHaveBeenCalledWith(undefined, EMAIL);
   });
 });
 

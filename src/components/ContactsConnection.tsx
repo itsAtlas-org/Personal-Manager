@@ -115,7 +115,9 @@ export function ContactsConnection({
   const link = (mode: ContactsMode, email?: string) => {
     setLinkingMode(mode);
     return run(`link:${email ?? "new"}`, async () => {
-      const out = await linkGoogleContacts(mode, email);
+      const out = await (email === undefined
+        ? linkGoogleContacts(mode, undefined, undefined, undefined, true)
+        : linkGoogleContacts(mode, email));
       setNote(
         out.sending_turned_off
           ? RECONNECT_TURNED_SENDING_OFF

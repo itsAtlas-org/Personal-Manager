@@ -125,11 +125,11 @@ describe("Outlook contacts in Settings", () => {
   it("links an account in the mode chosen, Copy once unless another is", async () => {
     await show([]);
     await press("Link a Microsoft account");
-    expect(ipc.linkOutlookContacts).toHaveBeenLastCalledWith("once", undefined);
+    expect(ipc.linkOutlookContacts).toHaveBeenLastCalledWith("once", undefined, true);
     expect(screen.getByText(`Linked ${ME}. PM is reading its contacts now.`)).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /Keep in sync/ }));
     await press("Link a Microsoft account");
-    expect(ipc.linkOutlookContacts).toHaveBeenLastCalledWith("live", undefined);
+    expect(ipc.linkOutlookContacts).toHaveBeenLastCalledWith("live", undefined, true);
   });
 
   it("shows only Microsoft's accounts, and never a way to send", async () => {

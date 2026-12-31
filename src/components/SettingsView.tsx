@@ -31,6 +31,7 @@ import {
 import { useSettingsPending } from "../lib/settingsPending";
 import { ChosenSection } from "./settings/chosenSection";
 import { useConnectorGrouping } from "../lib/connectorGrouping";
+import { useMoreLanguages } from "../lib/moreLanguages";
 import { SectionList, useSectionsHere } from "./settings/SectionList";
 import { sectionIconStyles } from "./settings/sectionIcons";
 import { SavedTick } from "./settings/SavedTick";
@@ -93,6 +94,7 @@ export function SettingsView({
     apps: useMcpOffered(),
     voice: [useVoiceInputOn(), useMeetingsOn()].includes(true),
     connectorsBy: useConnectorGrouping(),
+    languages: useMoreLanguages(),
   };
   const appSuggested = useAppSuggested();
   const [error, setError] = useState<string | null>(null);
@@ -366,7 +368,7 @@ export function SettingsView({
             remove-my-data steps) render INSIDE this one, and that placement is load-bearing:
             `useDialogLayer`'s topmost rule is DOM containment, so a sibling would not shadow
             Settings and one Escape would close both. */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="pm-set-pane flex min-w-0 flex-1 flex-col">
           <div ref={onPage} className="pm-page pm-set min-h-0 flex-1 overflow-y-auto">
             <style>{pageStyles}</style>
             <div

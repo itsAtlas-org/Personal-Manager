@@ -954,6 +954,8 @@
 :root[data-motion="full"] .pm-projects .pm-proj-li:not([data-editing]) > :first-child {
   transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
   will-change: transform;
+  /* Said at rest as well. From no transform at all to one, WebKit draws the whole row again. */
+  transform: translate(0, 0);
 }
 :root[data-motion="full"]:is([data-system="daybook"], [data-system="sky"], [data-system="poster"])
   .pm-projects
