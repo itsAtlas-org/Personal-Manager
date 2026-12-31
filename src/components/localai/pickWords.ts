@@ -34,14 +34,19 @@ import { TUNING_TITLE } from "./locate";
 import { isLoopback, serverIgnoresCard, spillsOffCard } from "./readiness";
 import { sectionLabel } from "./sections";
 import { speedShort } from "./speedWords";
+import { say, sayList } from "../../kit/lib/words";
 
-const LANGUAGES: Record<string, string> = { de: "German", hi: "Hindi", zh: "Chinese" };
+const LANGUAGES: Record<string, string> = {
+  de: say("German"),
+  hi: say("Hindi"),
+  zh: say("Chinese"),
+};
 
 /** Which languages a model was made for, of those PM speaks. The publisher's word, not a measurement. */
 export function languagesLine(codes: string[]): string {
   const names = codes.map((c) => LANGUAGES[c]).filter((n) => n !== undefined);
-  if (names.length === 0) return "made for English";
-  return `also for ${names.join(", ").replace(/, ([^,]+)$/, " and $1")}`;
+  if (names.length === 0) return say("made for English");
+  return say("also for {replace}", { replace: sayList(names) });
 }
 
 export type ShownPick = Exclude<LocalPick, { kind: "nothing" }>;
@@ -55,23 +60,23 @@ function kOf(context: number | null): string {
 
 /** What the fit leaves free, said only for a fit that has it. */
 function room(fit: LocalFitResult): string {
-  if (fit.verdict === "comfortable") return ", with room to spare";
-  if (fit.verdict === "tight") return " — with only a little room to spare";
+  if (fit.verdict === "comfortable") return say(", with room to spare");
+  if (fit.verdict === "tight") return ` ${say("— with only a little room to spare")}`;
   return "";
 }
 
 /** Where a model of this basis fits, for the owned sentences. */
 const FITS_IN: Record<LocalPickBasis, string> = {
-  gpu: "entirely on your graphics card",
-  shared: "the memory this computer shares between its processor and graphics",
-  system: "the memory you have free",
+  gpu: say("entirely on your graphics card"),
+  shared: say("the memory this computer shares between its processor and graphics"),
+  system: say("the memory you have free"),
 };
 
 const FOLDER: Record<LocalDiskSource, string> = {
-  ollama: "Ollama's folder",
-  lm_studio: "LM Studio's folder",
-  hugging_face: "your Hugging Face folder",
-  folder: "the folder you added",
+  ollama: say("Ollama's folder"),
+  lm_studio: say("LM Studio's folder"),
+  hugging_face: say("your Hugging Face folder"),
+  folder: say("the folder you added"),
 };
 
 /** Whether the pick is the model both jobs already run on locally. */
@@ -98,9 +103,9 @@ export function pickInUse(
 
 /** The line above the pick's name. */
 export function eyebrow(pick: ShownPick, inUse: boolean): string {
-  if (inUse) return "In use — PM's pick for this computer";
-  if (pick.kind === "owned") return "PM's pick for this computer — you already have it";
-  return "PM's pick for this computer";
+  if (inUse) return say("In use — PM's pick for this computer");
+  if (pick.kind === "owned") return say("PM's pick for this computer — you already have it");
+  return say("PM's pick for this computer");
 }
 
 /** "30", the chat floor as the copy prints it. */
@@ -122,26 +127,40 @@ export function why(pick: ShownPick, speed: LocalChatSpeed): string {
   if (pick.kind === "catalogue") {
     switch (pick.basis) {
       case "gpu":
-        text = `The largest model in PM's list that fits entirely on your graphics card at the context PM sizes it for${r}, and that PM expects to reply at ${floor} tok/s or more.`;
+        text = say(
+          "The largest model in PM's list that fits entirely on your graphics card at the context PM sizes it for{r}, and that PM expects to reply at {floor} tok/s or more.",
+          { r, floor },
+        );
         break;
       case "shared":
-        text = `The largest model in PM's list that fits the memory this computer shares between its processor and graphics${r}, and that PM's cautious estimate says is quick enough for its background work.`;
+        text = say(
+          "The largest model in PM's list that fits the memory this computer shares between its processor and graphics{r}, and that PM's cautious estimate says is quick enough for its background work.",
+          { r },
+        );
         break;
       default:
-        text = `Without a separate graphics card, models run from system memory. This is the largest in PM's list that fits what you have free${r}, and that PM's cautious estimate says is quick enough for its background work.`;
+        text = say(
+          "Without a separate graphics card, models run from system memory. This is the largest in PM's list that fits what you have free{r}, and that PM's cautious estimate says is quick enough for its background work.",
+          { r },
+        );
     }
   } else {
     const where = pick.served
-      ? "It's on your server"
-      : `It's already on this computer, in ${FOLDER[pick.source ?? "folder"]}`;
+      ? say("It's on your server")
+      : say("It's already on this computer, in {x}", { x: FOLDER[pick.source ?? "folder"] });
     text =
       pick.basis === "gpu"
-        ? `${where}, it fits entirely on your graphics card${r}, PM expects it to reply at ${floor} tok/s or more, and nothing in PM's list that does both is at least 15% larger.`
-        : `${where}, it fits ${FITS_IN[pick.basis]}${r}, and nothing in PM's list that fits is at least 15% larger.`;
+        ? say(
+            "{where}, it fits entirely on your graphics card{r}, PM expects it to reply at {floor} tok/s or more, and nothing in PM's list that does both is at least 15% larger.",
+            { where, r, floor },
+          )
+        : say(
+            "{where}, it fits {basis}{r}, and nothing in PM's list that fits is at least 15% larger.",
+            { where, basis: FITS_IN[pick.basis], r },
+          );
   }
   if (pick.kind === "owned" && !pick.measured)
-    text +=
-      " PM can't see which file your server loaded, so these figures are for the largest version of it in PM's list.";
+    text += ` ${say("PM can't see which file your server loaded, so these figures are for the largest version of it in PM's list.")}`;
   return text;
 }
 
@@ -158,28 +177,35 @@ export function facts(
   const vram = formatGib(recs.hardware.vram_gb);
   const row = [
     pick.basis === "gpu"
-      ? `${mem} of your ${vram} graphics card`
+      ? say("{mem} of your {vram} graphics card", { mem, vram })
       : pick.basis === "shared"
-        ? `${mem} of shared memory`
-        : `${mem} of the ${free} free`,
+        ? say("{mem} of shared memory", { mem })
+        : say("{mem} of the {free} free", { mem, free }),
   ];
   if (f.quant) row.push(f.quant);
-  if (f.context != null) row.push(`${kOf(f.context)} context`);
+  if (f.context != null) row.push(say("{context} context", { context: kOf(f.context) }));
   if (f.kv === "q8_0") row.push("compressed cache (q8_0)");
   const speed = speedShort(f);
   if (speed) row.push(speed);
   const rec = recs.curated.find((r) => r.repo === pick.repo);
   const params = rec
-    ? `${rec.parameters_b}B parameters${
-        rec.active_parameters_b + 0.01 < rec.parameters_b
-          ? `, ${rec.active_parameters_b}B active`
-          : ""
-      }`
+    ? rec.active_parameters_b + 0.01 < rec.parameters_b
+      ? say("{parametersB}B parameters, {activeParametersB}B active", {
+          parametersB: rec.parameters_b,
+          activeParametersB: rec.active_parameters_b,
+        })
+      : say("{parametersB}B parameters", { parametersB: rec.parameters_b })
     : null;
   const reserve =
     pick.basis === "gpu"
-      ? `Sized against ${vram} less the ${formatGib(recs.gpu_reserve_gb)} PM keeps free on the card.`
-      : `Sized against ${free} free, less the ${formatGib(recs.reserve_gb)} PM keeps for everything else.`;
+      ? say("Sized against {vram} less the {gpuReserveGb} PM keeps free on the card.", {
+          vram,
+          gpuReserveGb: formatGib(recs.gpu_reserve_gb),
+        })
+      : say("Sized against {free} free, less the {reserveGb} PM keeps for everything else.", {
+          free,
+          reserveGb: formatGib(recs.reserve_gb),
+        });
   return { row, params, reserve };
 }
 
@@ -209,31 +235,55 @@ export function settingsLine(
   const cache = fit.kv === "q8_0";
   if (!longContext && !cache) return null;
   const both = longContext && cache;
-  const sized = `PM sized this for a ${kOf(fit.context)} context${
-    cache ? " with a compressed (q8_0) cache" : ""
-  }`;
-  const fold = `under ${sectionLabel("sec-localai-endpoint")}, in “${TUNING_TITLE}”`;
+  const sized = cache
+    ? say("PM sized this for a {context} context with a compressed (q8_0) cache", {
+        context: kOf(fit.context),
+      })
+    : say("PM sized this for a {context} context", { context: kOf(fit.context) });
+  const fold = say("under {sectionLabel}, in “{tuningtitle}”", {
+    sectionLabel: sectionLabel("sec-localai-endpoint"),
+    tuningtitle: TUNING_TITLE,
+  });
   // Before connecting, the guide step 1 is showing is the server the reader is about to set up.
   const runner = server.configured ? server.runner : (server.setup ?? server.runner);
   if (runner === "Ollama") {
     const where = server.configured
       ? fold
       : server.setup === "Ollama"
-        ? "in step 1 below"
-        : `${fold}, once you've connected`;
-    return `${sized}. Ollama only runs it that way once ${both ? "both are" : "that's"} set — the steps are ${where}.`;
+        ? say("in step 1 below")
+        : say("{fold}, once you've connected", { fold });
+    return both
+      ? say("{sized}. Ollama only runs it that way once both are set — the steps are {where}.", {
+          sized,
+          where,
+        })
+      : say("{sized}. Ollama only runs it that way once that's set — the steps are {where}.", {
+          sized,
+          where,
+        });
   }
   if (runner === "LM Studio") {
     // LM Studio's V cache compresses only with Flash Attention on. Model server's tuning step says
     // so too, but only once something is connected — before that, this line is all there is.
-    return `${sized}. In LM Studio, set the context length to ${fit.context ?? ""}${
-      cache ? " and the K and V cache quantization to Q8_0, with Flash Attention on," : ""
-    } in the model's load settings.`;
+    return cache
+      ? say(
+          "{sized}. In LM Studio, set the context length to {x} and the K and V cache quantization to Q8_0, with Flash Attention on, in the model's load settings.",
+          { sized, x: fit.context ?? "" },
+        )
+      : say("{sized}. In LM Studio, set the context length to {x} in the model's load settings.", {
+          sized,
+          x: fit.context ?? "",
+        });
   }
   if (runner === "llama-server" && server.commandShown) {
-    return `${sized} — the command in step 2 includes ${both ? "both settings" : "that setting"}.`;
+    return both
+      ? say("{sized} — the command in step 2 includes both settings.", { sized })
+      : say("{sized} — the command in step 2 includes that setting.", { sized });
   }
-  return `${sized}; your server needs ${both ? "both settings" : "that setting"} too, or the model may not fit.`;
+  return say("{sized}; your server needs {x} too, or the model may not fit.", {
+    sized,
+    x: both ? say("both settings") : say("that setting"),
+  });
 }
 
 /** The download and the disk it lands on, with a warning when it doesn't fit there. */
@@ -243,10 +293,15 @@ export function diskLine(
 ): { line: string; over: string | null } {
   const disk = recs.hardware.disk_free_gb;
   return {
-    line: `${formatGib(pick.download_gb)} download · ${formatGib(disk)} free on disk`,
+    line: say("{downloadGb} download · {disk} free on disk", {
+      downloadGb: formatGib(pick.download_gb),
+      disk: formatGib(disk),
+    }),
     over:
       disk != null && pick.download_gb > disk
-        ? `That's more than the ${formatGib(disk)} free on this computer's disk.`
+        ? say("That's more than the {disk} free on this computer's disk.", {
+            disk: formatGib(disk),
+          })
         : null,
   };
 }
@@ -262,22 +317,45 @@ export function nothingSentence(
 ): string {
   const allModels = sectionLabel("sec-localai-models");
   const meanwhile = hasCloud
-    ? `Keep using your cloud model for now, or choose one yourself under ${allModels}`
-    : `You can still choose one yourself under ${allModels}`;
+    ? say("Keep using your cloud model for now, or choose one yourself under {allModels}", {
+        allModels,
+      })
+    : say("You can still choose one yourself under {allModels}", { allModels });
   const vram = formatGib(recs.hardware.vram_gb);
   switch (pick.reason) {
     case "too_slow_for_chat":
-      return `Every model in PM's list that fits your ${vram} graphics card would reply at under ${floorOf(recs.chat_speed)} tok/s by PM's estimate, too slow for PM to pick one for chat. ${meanwhile}, where each says how fast PM expects it to be.`;
+      return say(
+        "Every model in PM's list that fits your {vram} graphics card would reply at under {chatSpeed} tok/s by PM's estimate, too slow for PM to pick one for chat. {meanwhile}, where each says how fast PM expects it to be.",
+        { vram, chatSpeed: floorOf(recs.chat_speed), meanwhile },
+      );
     case "nothing_on_gpu":
       return pick.system_fallback
-        ? `Nothing in PM's list fits your ${vram} graphics card with the room PM keeps free. Some would run from system memory instead, several times slower, and PM doesn't pick one of those on a computer with a graphics card. You can still choose one yourself under ${allModels}, where each says how it would run.`
-        : `Nothing in PM's list fits your ${vram} graphics card with the room PM keeps free, and the models that fit system memory would reply too slowly for PM's background work to finish in time, by PM's cautious estimate. ${meanwhile}.`;
+        ? say(
+            "Nothing in PM's list fits your {vram} graphics card with the room PM keeps free. Some would run from system memory instead, several times slower, and PM doesn't pick one of those on a computer with a graphics card. You can still choose one yourself under {allModels}, where each says how it would run.",
+            { vram, allModels },
+          )
+        : say(
+            "Nothing in PM's list fits your {vram} graphics card with the room PM keeps free, and the models that fit system memory would reply too slowly for PM's background work to finish in time, by PM's cautious estimate. {meanwhile}.",
+            { vram, meanwhile },
+          );
     case "too_slow":
-      return `Every model PM could fit here would run from ${
-        pick.basis === "shared" ? "this computer's shared memory" : "system memory"
-      } too slowly for PM's background work to finish in time, by PM's cautious estimate. ${meanwhile} — it may be fine for chat.`;
+      return pick.basis === "shared"
+        ? say(
+            "Every model PM could fit here would run from this computer's shared memory too slowly for PM's background work to finish in time, by PM's cautious estimate. {meanwhile} — it may be fine for chat.",
+            { meanwhile },
+          )
+        : say(
+            "Every model PM could fit here would run from system memory too slowly for PM's background work to finish in time, by PM's cautious estimate. {meanwhile} — it may be fine for chat.",
+            { meanwhile },
+          );
     case "too_little_memory":
-      return `Nothing in PM's list fits the ${formatGib(recs.live_available_ram_gb)} of memory free right now, after the ${formatGib(recs.reserve_gb)} PM keeps for everything else. Closing some apps and pressing Check again may change that.`;
+      return say(
+        "Nothing in PM's list fits the {liveAvailableRamGb} of memory free right now, after the {reserveGb} PM keeps for everything else. Closing some apps and pressing Check again may change that.",
+        {
+          liveAvailableRamGb: formatGib(recs.live_available_ram_gb),
+          reserveGb: formatGib(recs.reserve_gb),
+        },
+      );
   }
 }
 
@@ -298,8 +376,11 @@ export function alsoHaveLine(pick: CataloguePick, recs: LocalRecommendations): s
   if (!have) return null;
   const p = recs.curated.find((r) => r.repo === pick.repo)?.parameters_b ?? null;
   const q = paramsOfOwned(have.id, recs);
-  const sizes = p != null && q != null ? ` (${p}B parameters against ${q}B)` : "";
-  return `You already have ${have.display_name}, which fits too — ${pick.display_name} is at least 15% larger${sizes}, so it's the one PM picks.`;
+  const sizes = p != null && q != null ? ` ${say("({p}B parameters against {q}B)", { p, q })}` : "";
+  return say(
+    "You already have {displayName}, which fits too — {displayName2} is at least 15% larger{sizes}, so it's the one PM picks.",
+    { displayName: have.display_name, displayName2: pick.display_name, sizes },
+  );
 }
 
 /**
@@ -318,16 +399,27 @@ function servedElsewhere(have: LocalOwnedRef, baseUrl: string | null | undefined
 function expects(
   tps: number,
   corrected: LocalAppliedCorrection | undefined,
-  what: string = "it",
+  what: "it" | "that build" = "it",
 ): string {
-  const from = corrected ? "going by your measurements, " : "";
-  return `${from}PM expects ${what} to reply at about ${tps.toFixed(0)} tok/s`;
+  const values = {
+    from: corrected ? `${say("going by your measurements,")} ` : "",
+    tps: tps.toFixed(0),
+  };
+  return what === "it"
+    ? say("{from}PM expects it to reply at about {tps} tok/s", values)
+    : say("{from}PM expects that build to reply at about {tps} tok/s", values);
 }
 
 /** PM's figure for the user's copy on this card, said of this card and not of the server elsewhere
  *  that runs it. */
 function slowOnThisCard(po: LocalPassedOver, recs: LocalRecommendations): string {
-  return `It's larger than PM's pick, and ${expects(po.est_tokens_per_sec, po.speed_correction)} on this computer's graphics card — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat — but your server runs it on its own hardware, so PM can't say how fast it is there.`;
+  return say(
+    "It's larger than PM's pick, and {estTokensPerSec} on this computer's graphics card — under the {chatSpeed} tok/s it wants for chat — but your server runs it on its own hardware, so PM can't say how fast it is there.",
+    {
+      estTokensPerSec: expects(po.est_tokens_per_sec, po.speed_correction),
+      chatSpeed: floorOf(recs.chat_speed),
+    },
+  );
 }
 
 /**
@@ -348,12 +440,24 @@ export function passedOverLine(
   const have = po.have;
   if (have && bound && have.id.toLowerCase() === bound.toLowerCase()) return null;
   if (have && servedElsewhere(have, baseUrl))
-    return `You already have ${have.display_name} on your model server. ${slowOnThisCard(po, recs)}`;
+    return say("You already have {displayName} on your model server. {po}", {
+      displayName: have.display_name,
+      po: slowOnThisCard(po, recs),
+    });
   if (have && saidTooSlow(recs, po.repo, po.est_tokens_per_sec)) return null;
-  const slow = `${expects(po.est_tokens_per_sec, po.speed_correction)} here — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat`;
+  const slow = say("{estTokensPerSec} here — under the {chatSpeed} tok/s it wants for chat", {
+    estTokensPerSec: expects(po.est_tokens_per_sec, po.speed_correction),
+    chatSpeed: floorOf(recs.chat_speed),
+  });
   if (have)
-    return `You already have ${have.display_name}, which is larger and also fits your graphics card, but ${slow}.`;
-  return `${po.display_name} is larger and also fits your graphics card, but ${slow}. It's under ${sectionLabel("sec-localai-models")} if you'd rather have the larger model.`;
+    return say(
+      "You already have {displayName}, which is larger and also fits your graphics card, but {slow}.",
+      { displayName: have.display_name, slow },
+    );
+  return say(
+    "{displayName} is larger and also fits your graphics card, but {slow}. It's under {sectionLabel} if you'd rather have the larger model.",
+    { displayName: po.display_name, slow, sectionLabel: sectionLabel("sec-localai-models") },
+  );
 }
 
 /**
@@ -374,23 +478,47 @@ export function inUseLine(
   // A server not using the card at all runs any model from system memory, the pick included, so it
   // is said without pointing at the pick.
   if (pick.basis === "gpu" && serverIgnoresCard(recs, bound))
-    return `You're using ${bound}, which runs entirely from system memory because your server isn't using your graphics card.`;
+    return say(
+      "You're using {bound}, which runs entirely from system memory because your server isn't using your graphics card.",
+      { bound },
+    );
   // Only when the backend showed it doesn't fit the card (`spills_gpu`, via `spillsOffCard`) — never
   // from the row's sizing, which is f16 first and high by design.
   if (pick.basis === "gpu" && spillsOffCard(recs, bound))
-    return `You're using ${bound}, which runs at least partly from system memory rather than your graphics card, so it replies slowly. PM's pick is sized to fit on the card.`;
+    return say(
+      "You're using {bound}, which runs at least partly from system memory rather than your graphics card, so it replies slowly. PM's pick is sized to fit on the card.",
+      { bound },
+    );
   // The model in use is the larger one PM passed over for speed: it fits the card, so the reason it
   // isn't the pick is the chat floor, and the line says that rather than comparing sizes.
   const po = pick.passed_over;
   if (po?.have && po.have.id.toLowerCase() === b) {
     // On a server elsewhere the pick's figure is this card's too, so it is no comparison either.
     if (servedElsewhere(po.have, baseUrl))
-      return `You're using ${bound} on your model server. ${slowOnThisCard(po, recs)}`;
+      return say("You're using {bound} on your model server. {po}", {
+        bound,
+        po: slowOnThisCard(po, recs),
+      });
     if (saidTooSlow(recs, po.repo, po.est_tokens_per_sec)) return usingIt(bound);
     const m = pick.fit.est_tokens_per_sec?.toFixed(0);
-    return `You're using ${bound}, which is larger, but ${expects(po.est_tokens_per_sec, po.speed_correction)} here — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat.${
-      m != null ? ` PM's pick should reply at about ${m}.` : ""
-    }`;
+    return m != null
+      ? say(
+          "You're using {bound}, which is larger, but {estTokensPerSec} here — under the {chatSpeed} tok/s it wants for chat. PM's pick should reply at about {m}.",
+          {
+            bound,
+            estTokensPerSec: expects(po.est_tokens_per_sec, po.speed_correction),
+            chatSpeed: floorOf(recs.chat_speed),
+            m,
+          },
+        )
+      : say(
+          "You're using {bound}, which is larger, but {estTokensPerSec} here — under the {chatSpeed} tok/s it wants for chat.",
+          {
+            bound,
+            estTokensPerSec: expects(po.est_tokens_per_sec, po.speed_correction),
+            chatSpeed: floorOf(recs.chat_speed),
+          },
+        );
   }
   // A build PM can show fits the card but is too slow for chat there, which `passed_over` never names
   // when it isn't larger than the pick — most often a heavier build of the pick's own model.
@@ -401,22 +529,40 @@ export function inUseLine(
     const floor = floorOf(recs.chat_speed);
     const m = pick.fit.est_tokens_per_sec?.toFixed(0);
     if (row.matched_repo === pick.repo)
-      return `You're using ${bound}, but ${expects(tps, corrected, "that build")} here — under the ${floor} tok/s it wants for chat. PM's pick is a quicker build of the same model${m != null ? `, at about ${m}` : ""}.`;
+      return m != null
+        ? say(
+            "You're using {bound}, but {tps} here — under the {floor} tok/s it wants for chat. PM's pick is a quicker build of the same model, at about {m}.",
+            { bound, tps: expects(tps, corrected, "that build"), floor, m },
+          )
+        : say(
+            "You're using {bound}, but {tps} here — under the {floor} tok/s it wants for chat. PM's pick is a quicker build of the same model.",
+            { bound, tps: expects(tps, corrected, "that build"), floor },
+          );
     const p = recs.curated.find((r) => r.repo === pick.repo)?.parameters_b ?? null;
     const q = row.matched_repo
       ? (recs.curated.find((r) => r.repo === row.matched_repo)?.parameters_b ?? null)
       : null;
-    const larger = p != null && q != null && q > p ? ", which is larger," : ",";
-    return `You're using ${bound}${larger} but ${expects(tps, corrected)} here — under the ${floor} tok/s it wants for chat.${m != null ? ` PM's pick should reply at about ${m}.` : ""}`;
+    const larger = p != null && q != null && q > p ? say(", which is larger,") : ",";
+    return m != null
+      ? say(
+          "You're using {bound}{larger} but {tps} here — under the {floor} tok/s it wants for chat. PM's pick should reply at about {m}.",
+          { bound, larger, tps: expects(tps, corrected), floor, m },
+        )
+      : say(
+          "You're using {bound}{larger} but {tps} here — under the {floor} tok/s it wants for chat.",
+          { bound, larger, tps: expects(tps, corrected), floor },
+        );
   }
   if (row && row.matched_repo === null)
-    return `You're using ${bound}, which isn't in PM's list, so PM can't compare the two.`;
+    return say("You're using {bound}, which isn't in PM's list, so PM can't compare the two.", {
+      bound,
+    });
   const p = recs.curated.find((r) => r.repo === pick.repo)?.parameters_b ?? null;
   const q = row?.matched_repo
     ? (recs.curated.find((r) => r.repo === row.matched_repo)?.parameters_b ?? null)
     : null;
   if (p != null && q != null && p >= q * 1.15)
-    return `You're using ${bound}. PM's pick is at least 15% larger and also fits.`;
+    return say("You're using {bound}. PM's pick is at least 15% larger and also fits.", { bound });
   return null;
 }
 
@@ -446,7 +592,7 @@ function saidTooSlow(recs: LocalRecommendations, repo: string | null, tps: numbe
 }
 
 /** What is left to say of a model in use when `measuredLine` has said the rest. */
-const usingIt = (bound: string) => `You're using ${bound} now.`;
+const usingIt = (bound: string) => say("You're using {bound} now.", { bound });
 
 /**
  * Why the pick is this one, when it would be another without the speeds measured on this computer
@@ -461,24 +607,40 @@ export function measuredLine(recs: LocalRecommendations): string | null {
   const pick = recs.pick && recs.pick.kind !== "nothing" ? recs.pick : null;
   const tps = pick?.fit.est_tokens_per_sec;
   const now = pick
-    ? `PM's pick for this computer is now ${[pick.display_name, pick.fit.quant].filter(Boolean).join(" ")}${tps != null ? `, at about ${tps.toFixed(0)} tok/s` : ""}.`
-    : "PM has no pick for this computer now.";
-  if (one?.applied_tps == null) return `Going by your measurements on this computer, ${now}`;
+    ? tps != null
+      ? say("PM's pick for this computer is now {join}, at about {tps} tok/s.", {
+          join: [pick.display_name, pick.fit.quant].filter(Boolean).join(" "),
+          tps: tps.toFixed(0),
+        })
+      : say("PM's pick for this computer is now {join}.", {
+          join: [pick.display_name, pick.fit.quant].filter(Boolean).join(" "),
+        })
+    : say("PM has no pick for this computer now.");
+  if (one?.applied_tps == null)
+    return say("Going by your measurements on this computer, {now}", { now });
   const measured = one.applied_tps.toFixed(0);
   const floor = floorOf(recs.chat_speed);
   const expected = one.estimate_tps?.toFixed(0);
   let against = "";
-  if (provedTooSlow(one, recs)) against = `, under the ${floor} tok/s chat needs`;
+  if (provedTooSlow(one, recs)) against = say(", under the {floor} tok/s chat needs", { floor });
   else if (expected !== undefined && expected !== measured)
-    against = ` where PM expected ${expected}`;
-  return `Measured here, ${one.name} runs at ${measured} tok/s${against}. ${now}`;
+    against = ` ${say("where PM expected {expected}", { expected })}`;
+  return say("Measured here, {name} runs at {measured} tok/s{against}. {now}", {
+    name: one.name,
+    measured,
+    against,
+    now,
+  });
 }
 
 /** "How PM picks", the folded explainer under the start card. The chat-floor sentence needs the
  *  backend's figure, so with no payload (`speed` null) it is left out rather than guessed. */
 export function howPmPicks(speed: LocalChatSpeed | null): string {
   const chat = speed
-    ? `On a graphics card it must also be quick enough for chat: PM wants at least ${floorOf(speed)} tok/s, enough to write an answer of a few paragraphs in about ${speed.reply_secs.toFixed(0)} seconds, and when a model's best build is slower than that, PM tries its smaller builds before passing it over. Those speeds are PM's own estimates, from your card's published memory speed (or a typical one when PM doesn't recognise the card) and tests on one laptop graphics card, corrected by the speeds you've measured on this computer, where PM can use them. `
+    ? `${say("On a graphics card it must also be quick enough for chat: PM wants at least {speed} tok/s, enough to write an answer of a few paragraphs in about {replySecs} seconds, and when a model's best build is slower than that, PM tries its smaller builds before passing it over. Those speeds are PM's own estimates, from your card's published memory speed (or a typical one when PM doesn't recognise the card) and tests on one laptop graphics card, corrected by the speeds you've measured on this computer, where PM can use them.", { speed: floorOf(speed), replySecs: speed.reply_secs.toFixed(0) })} `
     : "";
-  return `PM looks for the largest model in its list that runs entirely on your graphics card with the room PM keeps free, at the context PM sizes it for — 32k tokens, less for a model made for less, and more for one your server already runs with more — because a model that spills into system memory replies many times slower. ${chat}On a computer without a separate graphics card, it only considers models its cautious estimate says are quick enough for PM's background work. If you already have a model that passes the same tests and nothing in the list is at least 15% larger, PM points at the one you have. It never downloads or switches anything for you.`;
+  return say(
+    "PM looks for the largest model in its list that runs entirely on your graphics card with the room PM keeps free, at the context PM sizes it for — 32k tokens, less for a model made for less, and more for one your server already runs with more — because a model that spills into system memory replies many times slower. {chat}On a computer without a separate graphics card, it only considers models its cautious estimate says are quick enough for PM's background work. If you already have a model that passes the same tests and nothing in the list is at least 15% larger, PM points at the one you have. It never downloads or switches anything for you.",
+    { chat },
+  );
 }

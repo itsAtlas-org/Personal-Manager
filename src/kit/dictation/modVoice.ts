@@ -11,6 +11,7 @@
 import type { DictationBegun, DictationEvent } from "../../lib/types";
 import type { HostEvent, ModHost } from "../host";
 import type { Voice } from "./controller";
+import { say } from "../lib/plainWords";
 
 export const VOICE_PERMISSION = "voice.words";
 export const VOICE_CALL = {
@@ -68,7 +69,7 @@ function readBegun(v: unknown): DictationBegun {
     !orNull(isText, v.company) ||
     typeof v.live !== "boolean"
   ) {
-    throw new Error("PM's answer wasn't what this page expected.");
+    throw new Error(say("PM's answer wasn't what this page expected."));
   }
   return { id: v.id, company: v.company, live: v.live };
 }
@@ -91,7 +92,7 @@ export function modVoice(host: ModHost): Voice {
     // Words may be among what this page was too slow for, or the end: better none than some.
     for (const id of [...hearing.keys()]) {
       void host.call(VOICE_CALL.stop, { id, drop: true }).catch(() => {});
-      const why = "This page was too busy to keep up, so PM stopped listening.";
+      const why = say("This page was too busy to keep up, so PM stopped listening.");
       tell(id, { kind: "over", why, again: null });
     }
   };

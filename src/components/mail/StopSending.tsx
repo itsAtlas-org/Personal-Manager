@@ -8,6 +8,7 @@ import { letMailSend } from "../../lib/ipc";
 import type { MailAccount } from "../../lib/types";
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function StopSending({ account }: { account: MailAccount }) {
   const { busy, error, run } = useBusyRun();
@@ -17,11 +18,11 @@ export function StopSending({ account }: { account: MailAccount }) {
       variant="tertiary"
       size="sm"
       disabled={busy !== null}
-      aria-label={`Turn off sending from ${account.address}`}
+      aria-label={say("Turn off sending from {address}", { address: account.address })}
       title={error ?? undefined}
       onClick={() => void run("sending", () => letMailSend(account.source_id, false))}
     >
-      {error === null ? "Turn off sending" : "Try again to turn off sending"}
+      {error === null ? say("Turn off sending") : say("Try again to turn off sending")}
     </Button>
   );
 }

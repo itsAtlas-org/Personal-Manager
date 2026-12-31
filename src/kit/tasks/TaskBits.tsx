@@ -18,6 +18,7 @@ import {
 import { madeByName, madeByText, tierWord } from "../lib/madeBy";
 import type { MadeBy, Task, TaskStack, TaskStatus } from "../../lib/types";
 import { cn } from "../ui/cn";
+import { say } from "../lib/words";
 
 /** The tick that cycles a task's status: an empty box (to do), a half-filled box (doing), a ticked
  *  box (done), drawn in CSS from tokens. Its name
@@ -34,7 +35,10 @@ export function TaskStatusButton({
   className?: string;
 }) {
   const next = nextStatus(status);
-  const name = `${TASK_STATUS_LABEL[status]}: mark as ${TASK_STATUS_LABEL[next].toLowerCase()}`;
+  const name = say("{status}: mark as {next}", {
+    status: TASK_STATUS_LABEL[status],
+    next: TASK_STATUS_LABEL[next].toLowerCase(),
+  });
   return (
     <button
       type="button"
@@ -100,7 +104,7 @@ export function DeadlineChip({
       )}
     >
       {mark}
-      {info?.text ?? "no date"}
+      {info?.text ?? say("no date")}
     </span>
   );
 }
@@ -153,7 +157,7 @@ export function MadeByChip({
   if (!made) return null;
   return (
     <span
-      title={`Made by ${madeByText(made)}`}
+      title={say("Made by {made}", { made: madeByText(made) })}
       className={cn(
         "inline-flex max-w-[14rem] shrink-0 items-baseline gap-1 rounded-[var(--radius-sm)] border border-border px-1 text-[0.6875rem] text-ink3",
         className,
@@ -182,7 +186,12 @@ export function ProjectChip({
     className,
   );
   return onOpen ? (
-    <button type="button" className={cls} title={`Open ${project}`} onClick={() => onOpen(project)}>
+    <button
+      type="button"
+      className={cls}
+      title={say("Open {project}", { project })}
+      onClick={() => onOpen(project)}
+    >
       {project}
     </button>
   ) : (

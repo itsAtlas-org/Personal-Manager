@@ -32,6 +32,7 @@ import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { useDepth } from "../../../theme";
 import { eventColour } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
+import { say } from "../../../kit/lib/words";
 
 interface RowProps {
   colorOf: (calendarId: string) => string;
@@ -50,7 +51,7 @@ interface DayRow {
  *  timed event whose run started earlier, a continuation arrow, with the time it ends on its last
  *  day (`→ 02:00`). */
 function rowTime(ev: CalendarEvent, day: Date): string {
-  if (ev.all_day) return "all-day";
+  if (ev.all_day) return say("all-day");
   const start = new Date(ev.start);
   if (Number.isNaN(start.getTime())) return "";
   if (dayKey(startOfDay(start)) === dayKey(day)) return formatClock(start);
@@ -83,7 +84,7 @@ export function TerminalAgenda({
   if (!rows.some((r) => r.items.length > 0)) {
     return (
       <div className="flex flex-1 items-center justify-center p-8 font-mono">
-        <p className="text-sm text-ink4">{emptyText ?? "No events in view."}</p>
+        <p className="text-sm text-ink4">{emptyText ?? say("No events in view.")}</p>
       </div>
     );
   }
@@ -253,7 +254,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
               <span className={cn(isToday ? "text-accent-text" : "text-ink2")}>
                 {weekdayShort(row.day)} {formatDateLocal(row.day)}
               </span>
-              {isToday && <span className="text-accent-text">❮ today</span>}
+              {isToday && <span className="text-accent-text">{say("❮ today")}</span>}
             </div>
             {row.items.length === 0 ? (
               <div className="pl-2 text-sm text-faint">·</div>
@@ -308,7 +309,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
                         <span className={cn("break-words text-ink", declined && "line-through")}>
                           {drawnTitle(ev)}
                         </span>
-                        {declined && <span className="sr-only">, declined</span>}
+                        {declined && <span className="sr-only">{say(", declined")}</span>}
                         {showPower && ev.location && (
                           <div className="break-words text-ink4">{ev.location}</div>
                         )}

@@ -13,6 +13,7 @@ import { EverythingOutcome, NewEverything, RestOfAccount } from "./Everything";
 import { useAccountsLeft, useEverything } from "./useEverything";
 import { BoardContext, sameAccount, type Board, type PartState } from "./board";
 import { useLocated, useWaited } from "./located";
+import { say } from "../../kit/lib/words";
 
 export interface BoardService {
   key: string;
@@ -121,7 +122,7 @@ export function AccountBoard({
         icon: s.icon,
         helpId: s.helpId,
         id: anchorAt(s, account),
-        status: part?.status ?? (read ? "Add" : "…"),
+        status: part?.status ?? (read ? say("Add") : "…"),
         tone: part?.tone ?? (read ? "none" : "quiet"),
         sync: part?.sync,
       };
@@ -176,14 +177,16 @@ export function AccountBoard({
           <AccountCard
             name={
               configured
-                ? `A new ${company} account`
-                : `A new ${company} account: what should PM get from it first?`
+                ? say("A new {company} account", { company })
+                : say("A new {company} account: what should PM get from it first?", { company })
             }
             head={
               configured && (
                 <>
                   <NewEverything company={company} everything={everything} />
-                  <p className="mt-3 text-sm font-medium text-ink">Or one thing at a time</p>
+                  <p className="mt-3 text-sm font-medium text-ink">
+                    {say("Or one thing at a time")}
+                  </p>
                 </>
               )
             }
@@ -202,7 +205,7 @@ export function AccountBoard({
             setAdding(!newCard);
           }}
         >
-          {newCard ? "Cancel" : `Add a ${company} account`}
+          {newCard ? say("Cancel") : say("Add a {company} account", { company })}
         </Button>
       )}
     </div>

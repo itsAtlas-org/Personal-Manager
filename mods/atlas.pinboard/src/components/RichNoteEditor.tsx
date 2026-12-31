@@ -75,6 +75,7 @@ import { TABLE_ACTIONS, type Align, type TableAction } from "../lib/pinboard/not
 import { openLink } from "../lib/linkFailure";
 import { canOpenLink } from "../lib/pinboard/links";
 import { openContextMenu, type MenuItem } from "../../../../src/kit/lib/contextMenu";
+import { say } from "../../../../src/kit/lib/words";
 
 export type RichFormat = "bold" | "italic" | "heading" | "bullet" | "number" | "checkbox";
 
@@ -471,7 +472,7 @@ function tableMenu(view: EditorView, e: MouseEvent): boolean {
       },
     },
   ]);
-  openContextMenu(e, "Table", items);
+  openContextMenu(e, say("Table"), items);
   return true;
 }
 
@@ -688,7 +689,7 @@ const rules = inputRules({
 function drawBox(el: HTMLElement, ticked: boolean) {
   el.setAttribute("role", "checkbox");
   el.setAttribute("aria-checked", String(ticked));
-  el.setAttribute("aria-label", ticked ? "Done" : "Not done");
+  el.setAttribute("aria-label", ticked ? say("Done") : say("Not done"));
 }
 
 /** A table cell's box. A click ticks it; from the keyboard, type "[x] " or "[] " after it. */
@@ -994,7 +995,7 @@ export const RichNoteEditor = memo(
                 },
               },
               attributes: {
-                "aria-label": "Note text",
+                "aria-label": say("Note text"),
                 "aria-description": LEAVE_NOTE_HINT,
                 spellcheck: "true",
               },

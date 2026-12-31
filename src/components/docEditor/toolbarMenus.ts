@@ -9,23 +9,24 @@ import type { FormatKey, FormatState } from "../../lib/docEditor/editing";
 import { IS_MAC, MOD, SHIFT } from "../../lib/setupGuide";
 import { HIGHLIGHT, HIGHLIGHTS, TEXT_COLOURS } from "../../lib/textColour";
 import type { ToolbarMenu } from "./EditorToolbar";
+import { say } from "../../kit/lib/words";
 
 const ALT = IS_MAC ? "⌥" : "Alt+";
 
 const STYLES: readonly (readonly [FormatKey, string, string])[] = [
-  ["paragraph", "Normal text", "0"],
-  ["h1", "Heading 1", "1"],
-  ["h2", "Heading 2", "2"],
-  ["h3", "Heading 3", "3"],
-  ["h4", "Heading 4", "4"],
-  ["h5", "Heading 5", "5"],
-  ["h6", "Heading 6", "6"],
+  ["paragraph", say("Normal text"), "0"],
+  ["h1", say("Heading 1"), "1"],
+  ["h2", say("Heading 2"), "2"],
+  ["h3", say("Heading 3"), "3"],
+  ["h4", say("Heading 4"), "4"],
+  ["h5", say("Heading 5"), "5"],
+  ["h6", say("Heading 6"), "6"],
 ];
 const SIDES: readonly (readonly [FormatKey, string, string])[] = [
-  ["left", "Left", "L"],
-  ["center", "Centre", "E"],
-  ["right", "Right", "R"],
-  ["justify", "Justify", "J"],
+  ["left", say("Left"), "L"],
+  ["center", say("Centre"), "E"],
+  ["right", say("Right"), "R"],
+  ["justify", say("Justify"), "J"],
 ];
 
 export interface MenuActions {
@@ -57,13 +58,13 @@ function itemsOf(menu: ToolbarMenu, now: FormatState, act: MenuActions): MenuIte
       const chosen = now[menu];
       return [
         {
-          label: menu === "colour" ? "Automatic" : "None",
+          label: menu === "colour" ? say("Automatic") : say("None"),
           checked: chosen === "none",
           onSelect: () => act.colour(menu, "none"),
         },
         {
           kind: "swatches",
-          label: "Colour",
+          label: say("Colour"),
           options: colours.map(({ name, hex }) => ({
             name,
             color: hex ?? HIGHLIGHT,
@@ -77,10 +78,10 @@ function itemsOf(menu: ToolbarMenu, now: FormatState, act: MenuActions): MenuIte
 }
 
 const NAMES: Record<ToolbarMenu, string> = {
-  styles: "Text style",
-  colour: "Text colour",
-  highlight: "Highlight",
-  side: "Align",
+  styles: say("Text style"),
+  colour: say("Text colour"),
+  highlight: say("Highlight"),
+  side: say("Align"),
 };
 
 export function openToolbarMenu(

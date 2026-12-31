@@ -9,36 +9,39 @@ import { useEffect, useRef, useState } from "react";
 import { entriesInProject, entriesWaiting, onWatchChanged } from "./ipc";
 import { subscribeUntilCleanup } from "./subscribe";
 import type { EntriesInProject, EntriesWaiting, WatchSorting, WorkLogPart } from "./types";
+import { say, sayAs } from "../kit/lib/words";
 
 /** What PM can do with new entries, in the words of a choice. */
 export const SORTINGS: { value: WatchSorting; label: string; detail: string }[] = [
   {
     value: "ask",
-    label: "Suggest a project and ask me",
-    detail:
+    label: say("Suggest a project and ask me"),
+    detail: say(
       "Each new entry waits in Documents, under To review, with a suggestion until you say yes.",
+    ),
   },
   {
     value: "itself",
-    label: "File them by itself",
-    detail:
+    label: say("File them by itself"),
+    detail: say(
       "Only an entry that fits no project waits under To review in Documents. You can move the others later.",
+    ),
   },
   {
     value: "off",
-    label: "Don't file them",
-    detail: "PM only tells you what is new.",
+    label: say("Don't file them"),
+    detail: say("PM only tells you what is new."),
   },
 ];
 
 /** The headings of the work log, in the order they matter for a day. */
 export const WORK_PARTS: { part: WorkLogPart; label: string }[] = [
-  { part: "waiting", label: "Waiting on you" },
-  { part: "working", label: "Working now" },
-  { part: "other", label: "Other lines" },
-  { part: "quiet", label: "Quiet" },
-  { part: "finished", label: "Finished" },
-  { part: "notes", label: "Notes" },
+  { part: "waiting", label: say("Waiting on you") },
+  { part: "working", label: say("Working now") },
+  { part: "other", label: say("Other lines") },
+  { part: "quiet", label: sayAs("nothing going on", "Quiet") },
+  { part: "finished", label: say("Finished") },
+  { part: "notes", label: say("Notes") },
 ];
 
 /** The site a link goes to, for its name. */

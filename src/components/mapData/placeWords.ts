@@ -7,7 +7,7 @@
 
 import { formatBytes, formatDateFull } from "../../lib/format";
 import type { MapDataInfo, PeopleCountry, PlaceListInfo } from "../../lib/types";
-import { plural } from "../mods/uninstallNote";
+import { appLanguage, say, sayCount } from "../../kit/lib/words";
 
 /** The list of the world's towns, by the name the backend gives it. */
 export const TOWNS = "towns";
@@ -42,7 +42,7 @@ let regionNames: Intl.DisplayNames | null = null;
 /** A country's name, or its two letters where the computer knows none. */
 export function countryName(code: string): string {
   try {
-    regionNames ??= new Intl.DisplayNames(["en"], { type: "region" });
+    regionNames ??= new Intl.DisplayNames([appLanguage()], { type: "region" });
     return regionNames.of(code) ?? code;
   } catch {
     return code;
@@ -50,11 +50,13 @@ export function countryName(code: string): string {
 }
 
 const byCountryName = (a: string, b: string) =>
-  countryName(a).localeCompare(countryName(b), "en") || a.localeCompare(b);
+  countryName(a).localeCompare(countryName(b), appLanguage()) || a.localeCompare(b);
 
 /** What a list is called wherever it is named. */
 export const listTitle = (name: string) =>
-  name === TOWNS ? "List of towns: the whole world" : `Postcode list: ${countryName(name)}`;
+  name === TOWNS
+    ? say("List of towns: the whole world")
+    : say("Postcode list: {name}", { name: countryName(name) });
 
 /** The rows, in the order they are shown: the country asked for, the ones people are in, the others that are
  *  here, asked for or `added` by the person, and the towns. A row keeps its place while its list comes in. */
@@ -103,32 +105,48 @@ export function otherCountries(
 export function rowWords({ name, people, here }: PlaceListRow): string {
   const who =
     name === TOWNS
-      ? "For an address without a postcode, and for where someone is now"
+      ? say("For an address without a postcode, and for where someone is now")
       : people === null
-        ? "PM couldn't count the people there"
+        ? say("PM couldn't count the people there")
         : people === 0
-          ? "It helps once somebody has an address there"
-          : `${plural(people, "person", "people")} with a postcode or a region there`;
+          ? say("It helps once somebody has an address there")
+          : say("{people} with a postcode or a region there", {
+              people: sayCount(people, "{n} person", "{n} people"),
+            });
   if (here) {
     const at = formatDateFull(new Date(here.at).toISOString());
-    return `${who}. ${formatBytes(here.bytes)} on this computer, downloaded ${at}.`;
+    return say("{who}. {bytes} on this computer, downloaded {at}.", {
+      who,
+      bytes: formatBytes(here.bytes),
+      at,
+    });
   }
   const about = ABOUT_BYTES[name];
   return about
-    ? `${who}. About ${formatBytes(about)} to download.`
-    : `${who}. ${formatBytes(MOST_BYTES)} to download at most, and usually far less.`;
+    ? say("{who}. About {about} to download.", { who, about: formatBytes(about) })
+    : say("{who}. {mostbytes} to download at most, and usually far less.", {
+        who,
+        mostbytes: formatBytes(MOST_BYTES),
+      });
 }
 
 /** What the lists that are ticked come to, beside the button that downloads them. */
 export function totalWords(names: readonly string[]): string {
-  if (names.length === 0) return "Tick the lists you want.";
-  const all = plural(names.length, "list", "lists");
+  if (names.length === 0) return say("Tick the lists you want.");
+  const all = sayCount(names.length, "{n} list", "{n} lists");
   const known = names.flatMap((name) => ABOUT_BYTES[name] ?? []);
-  const about = `about ${formatBytes(known.reduce((sum, bytes) => sum + bytes, 0))}`;
+  const about = say("about {size}", {
+    size: formatBytes(known.reduce((sum, bytes) => sum + bytes, 0)),
+  });
   const unknown = names.length - known.length;
-  if (unknown === 0) return `${all}, ${about}.`;
-  const most = `${formatBytes(MOST_BYTES)} at most${unknown > 1 ? " each" : ""}, and usually far less`;
+  if (unknown === 0) return say("{all}, {about}.", { all, about });
+  const most = sayCount(
+    unknown,
+    "{mostbytes} at most, and usually far less",
+    "{mostbytes} at most each, and usually far less",
+    { mostbytes: formatBytes(MOST_BYTES) },
+  );
   return known.length === 0
-    ? `${all}, ${most}.`
-    : `${all}: ${about}, and ${unknown} more of ${most}.`;
+    ? say("{all}, {about}.", { all, about: most })
+    : say("{all}: {about}, and {unknown} more of {most}.", { all, about, unknown, most });
 }

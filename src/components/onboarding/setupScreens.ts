@@ -13,13 +13,14 @@ import {
   type SettingsFeatures,
   type SettingsTab,
 } from "../settings/registry";
+import { say } from "../../kit/lib/words";
 
 export type Level = "quick" | "detailed" | "everything";
 export const LEVELS: readonly Level[] = ["quick", "detailed", "everything"];
 export const LEVEL_NAMES: Record<Level, string> = {
-  quick: "Quick",
-  detailed: "Detailed",
-  everything: "Everything",
+  quick: say("Quick"),
+  detailed: say("Detailed"),
+  everything: say("Everything"),
 };
 
 /** Setup's own questions. `much` comes before the count: it decides what there is to count. */
@@ -46,14 +47,14 @@ type Chapter = { name: string; steps: readonly (Exclude<OwnStep, "much"> | Scree
 
 const CHAPTERS: readonly Chapter[] = [
   {
-    name: "Look",
+    name: say("Look"),
     steps: [
       "look",
       {
         id: "reading",
         from: "detailed",
-        title: "Is everything easy to read?",
-        say: "A change shows at once, on this page too.",
+        title: say("Is everything easy to read?"),
+        say: say("A change shows at once, on this page too."),
         parts: [
           { tab: "look", sections: ["sec-look-type"] },
           {
@@ -65,37 +66,37 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "feel",
         from: "everything",
-        title: "How should PM feel?",
-        say: "How much it shows, how round it is and how much moves.",
+        title: say("How should PM feel?"),
+        say: say("How much it shows, how round it is and how much moves."),
         parts: [
           { tab: "look", sections: ["sec-look-level", "sec-look-motion", "sec-look-settings"] },
         ],
       },
     ],
   },
-  { name: "Your things", steps: ["add", "projects"] },
+  { name: say("Your things"), steps: ["add", "projects"] },
   {
-    name: "AI",
+    name: say("AI"),
     steps: [
       "think",
       {
         id: "models",
         from: "everything",
-        title: "Which model does which job?",
-        say: "PM works down each list until one answers.",
+        title: say("Which model does which job?"),
+        say: say("PM works down each list until one answers."),
         parts: [{ tab: "ai", sections: ["sec-ai-models"] }],
       },
       {
         id: "keys",
         from: "everything",
-        title: "Which keys may PM use?",
-        say: "Each stays in this computer’s keychain.",
+        title: say("Which keys may PM use?"),
+        say: say("Each stays in this computer’s keychain."),
         parts: [{ tab: "ai", sections: ["sec-ai-keys", "sec-ai-direct"] }],
       },
       {
         id: "local",
         from: "everything",
-        title: "What runs on this computer?",
+        title: say("What runs on this computer?"),
         parts: [
           {
             tab: "localai",
@@ -106,26 +107,26 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "local-room",
         from: "everything",
-        title: "How much of this computer may it use?",
+        title: say("How much of this computer may it use?"),
         parts: [{ tab: "localai", sections: ["sec-localai-power", "sec-localai-lifecycle"] }],
       },
       {
         id: "helpers",
         from: "detailed",
-        title: "What else should AI help with?",
-        say: "Both use your background model.",
+        title: say("What else should AI help with?"),
+        say: say("Both use your background model."),
         parts: [{ tab: "ai", sections: ["sec-ai-review", "sec-ai-memory"] }],
       },
     ],
   },
   {
-    name: "Your vault",
+    name: say("Your vault"),
     steps: [
       "vault",
       {
         id: "files",
         from: "everything",
-        title: "How should PM read your files?",
+        title: say("How should PM read your files?"),
         parts: [
           { tab: "connectors", sections: [CONNECTOR_ANCHORS.speed] },
           { tab: "search", sections: ["sec-search-files"] },
@@ -134,19 +135,19 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "data",
         from: "everything",
-        title: "Where is your data kept?",
+        title: say("Where is your data kept?"),
         parts: [{ tab: "data", sections: ["sec-data-data"] }],
       },
     ],
   },
   {
-    name: "Assistant",
+    name: say("Assistant"),
     steps: [
       {
         id: "assistant",
         from: "detailed",
-        title: "What may your assistant do?",
-        say: "You talk to it on Focus.",
+        title: say("What may your assistant do?"),
+        say: say("You talk to it on Focus."),
         column: true,
         // The plan comes up under it once the assistant is switched on.
         parts: [{ tab: "assistant", sections: ["sec-assistant-may", "sec-assistant-plan"] }],
@@ -154,7 +155,7 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "chats",
         from: "detailed",
-        title: "What may chats see and look up?",
+        title: say("What may chats see and look up?"),
         parts: [
           { tab: "assistant", sections: ["sec-assistant-chats"] },
           { tab: "search", sections: ["sec-search-web"] },
@@ -163,13 +164,13 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "reads",
         from: "everything",
-        title: "What should the assistant read?",
+        title: say("What should the assistant read?"),
         parts: [{ tab: "assistant", sections: ["sec-assistant-watching", "sec-assistant-reads"] }],
       },
       {
         id: "voice",
         from: "everything",
-        title: "How should PM write down what you say?",
+        title: say("How should PM write down what you say?"),
         parts: [
           {
             tab: "voice",
@@ -180,12 +181,12 @@ const CHAPTERS: readonly Chapter[] = [
     ],
   },
   {
-    name: "Your day",
+    name: say("Your day"),
     steps: [
       {
         id: "day",
         from: "detailed",
-        title: "Where should your day show?",
+        title: say("Where should your day show?"),
         parts: [
           {
             tab: "general",
@@ -196,14 +197,14 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "open",
         from: "detailed",
-        title: "Open PM from anywhere?",
-        say: "One key brings it up over whatever you are doing.",
+        title: say("Open PM from anywhere?"),
+        say: say("One key brings it up over whatever you are doing."),
         parts: [{ tab: "general", sections: ["sec-general-open"] }],
       },
       {
         id: "around",
         from: "everything",
-        title: "How do you find your way around?",
+        title: say("How do you find your way around?"),
         parts: [
           { tab: "general", sections: ["sec-general-nav", "sec-general-help"] },
           { tab: "accessibility", sections: ["sec-a11y-keys"] },
@@ -212,26 +213,28 @@ const CHAPTERS: readonly Chapter[] = [
     ],
   },
   {
-    name: "Safety",
+    name: say("Safety"),
     steps: [
       {
         id: "lock",
         from: "detailed",
-        title: "Who may open PM?",
+        title: say("Who may open PM?"),
         parts: [{ tab: "data", sections: ["sec-data-applock"] }],
       },
       {
         id: "record",
         from: "everything",
-        title: "What may PM record?",
-        say: "It stays on this computer.",
+        title: say("What may PM record?"),
+        say: say("It stays on this computer."),
         parts: [{ tab: "data", sections: ["sec-data-record"] }],
       },
       {
         id: "backup",
         from: "detailed",
-        title: "Where should backups go?",
-        say: "There’s no way to recover a backup without its passphrase, so keep it somewhere safe.",
+        title: say("Where should backups go?"),
+        say: say(
+          "There’s no way to recover a backup without its passphrase, so keep it somewhere safe.",
+        ),
         column: true,
         parts: [
           {
@@ -244,24 +247,25 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "apps",
         from: "everything",
-        title: "May other apps ask PM?",
+        title: say("May other apps ask PM?"),
         parts: [{ tab: "apps", sections: [MCP_SECTION_ID] }],
       },
       {
         id: "developer",
         from: "everything",
-        title: "Do you make mods?",
+        title: say("Do you make mods?"),
         parts: [{ tab: "developer", sections: ["sec-dev-mode"] }],
       },
     ],
   },
-  { name: "Finish", steps: ["done"] },
+  { name: say("Finish"), steps: ["done"] },
 ];
 
 /** Settings' sections that no screen shows, and why. */
 export const NOT_ASKED: Record<string, string> = {
   // Setup's own questions ask them.
   "sec-general-appearance": "look",
+  "sec-general-language": "much",
   [CONNECTOR_ANCHORS.google]: "add",
   [CONNECTOR_ANCHORS.microsoft]: "add",
   [CONNECTOR_ANCHORS.apple]: "add",

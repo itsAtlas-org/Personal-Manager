@@ -56,6 +56,7 @@ import { showLinkFailure } from "./lib/linkFailure";
 import { useTargetOpener } from "./lib/targets";
 import { useExternalLinks } from "./lib/useExternalLinks";
 import { useRegionLocale } from "./kit/lib/region";
+import { say } from "./kit/lib/words";
 
 // Not in the window as it usually is, so loaded when they are asked for.
 const TasksPart = lazy(() =>
@@ -110,7 +111,7 @@ function PopoverBox({ replies, alone }: { replies: PanelReplies; alone: boolean 
 /** What a line of the briefing is about opens in the main window, for the same reason as the box's. */
 function openInMain(target: string) {
   void showInMainWindow({ view: "open", target }).catch((e: unknown) =>
-    showLinkFailure(typeof e === "string" ? e : "PM couldn't open that."),
+    showLinkFailure(typeof e === "string" ? e : say("PM couldn't open that.")),
   );
 }
 
@@ -125,7 +126,7 @@ function Pieces({ parts }: Pick<Panel, "parts">) {
       {parts.has("briefing") && (
         // The body only — the drag strip above stays outside, so a throw in the briefing can never take
         // this frameless window's only way to be moved or closed.
-        <ErrorBoundary what="The briefing">
+        <ErrorBoundary what={say("The briefing")}>
           {/* Alone it fills the window. With more under it, the plain box around it has no height of its
               own to fill, so it is as tall as its words and the rest follows straight after. */}
           <div className={several ? "" : "h-full"}>
@@ -134,14 +135,14 @@ function Pieces({ parts }: Pick<Panel, "parts">) {
         </ErrorBoundary>
       )}
       {parts.has("tasks") && (
-        <ErrorBoundary what="Today's tasks">
+        <ErrorBoundary what={say("Today's tasks")}>
           <Suspense fallback={null}>
             <TasksPart />
           </Suspense>
         </ErrorBoundary>
       )}
       {parts.has("upcoming") && (
-        <ErrorBoundary what="Upcoming">
+        <ErrorBoundary what={say("Upcoming")}>
           <Suspense fallback={null}>
             <UpcomingPart onOpenMod={(view) => void showInMainWindow({ view }).catch(() => {})} />
           </Suspense>
@@ -202,10 +203,10 @@ export function PopoverRoot() {
                   onClick={() => void showMainWindow().catch(() => {})}
                   // Named by its visible words, "Open PM" (Label in Name): no aria-label. The
                   // title says what it does, as the description.
-                  title="Bring the Personal Manager window to the front"
+                  title={say("Bring the Personal Manager window to the front")}
                   className="rounded-[var(--radius-sm)] px-1.5 text-xs text-ink4 hover:bg-surface hover:text-ink"
                 >
-                  Open PM
+                  {say("Open PM")}
                 </button>
                 {/* Closing hides the window AND switches the setting off, so it doesn't come back on
                     the next launch claiming to be on top. Rust owns both halves: this root can't hide
@@ -213,8 +214,8 @@ export function PopoverRoot() {
                 <button
                   type="button"
                   onClick={() => void closeBriefingWindow().catch(() => {})}
-                  title="Close this window"
-                  aria-label="Close this window"
+                  title={say("Close this window")}
+                  aria-label={say("Close this window")}
                   className="rounded-[var(--radius-sm)] px-1.5 text-xs text-ink4 hover:bg-surface hover:text-ink"
                 >
                   <span aria-hidden="true">✕</span>
@@ -231,7 +232,7 @@ export function PopoverRoot() {
                 <div
                   className={`overflow-y-auto px-3 py-2 ${alone ? "min-h-0 flex-1" : "max-h-full shrink-0 border-t border-border"}`}
                 >
-                  <ErrorBoundary what="The Focus box">
+                  <ErrorBoundary what={say("The Focus box")}>
                     <PopoverBox replies={panel.replies} alone={alone} />
                   </ErrorBoundary>
                 </div>

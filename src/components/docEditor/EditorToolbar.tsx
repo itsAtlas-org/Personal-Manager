@@ -42,6 +42,7 @@ import {
   UndoIcon,
 } from "./icons";
 import { TableSize } from "./TableSize";
+import { say, sayAs } from "../../kit/lib/words";
 
 /** The buttons that open a menu of choices. */
 export type ToolbarMenu = "styles" | "colour" | "highlight" | "side";
@@ -61,7 +62,7 @@ interface ToolbarButton {
 }
 
 const ALT = IS_MAC ? "⌥" : "Alt+";
-const ARIA = IS_MAC ? "Meta" : "Control";
+const ARIA = IS_MAC ? say("Meta") : say("Control");
 const mod = (key: string) => ({ hint: `${MOD}${key}`, keys: `${ARIA}+${key}` });
 const modShift = (key: string) => ({
   hint: `${MOD}${SHIFT}${key}`,
@@ -86,34 +87,34 @@ const wordsBar = (colour: string | null): string =>
 
 const GROUPS: readonly (readonly ToolbarButton[])[] = [
   [
-    { key: "undo", label: "Undo", icon: <UndoIcon />, ...mod("Z") },
-    { key: "redo", label: "Redo", icon: <RedoIcon />, ...modShift("Z") },
+    { key: "undo", label: say("Undo"), icon: <UndoIcon />, ...mod("Z") },
+    { key: "redo", label: say("Redo"), icon: <RedoIcon />, ...modShift("Z") },
   ],
   [
     {
       key: "h1",
-      label: "Large heading",
+      label: say("Large heading"),
       icon: letter("H1", "font-semibold"),
       toggle: true,
       ...modAlt("1"),
     },
     {
       key: "h2",
-      label: "Medium heading",
+      label: say("Medium heading"),
       icon: letter("H2", "font-semibold"),
       toggle: true,
       ...modAlt("2"),
     },
     {
       key: "h3",
-      label: "Small heading",
+      label: say("Small heading"),
       icon: letter("H3", "font-semibold"),
       toggle: true,
       ...modAlt("3"),
     },
     {
       key: "styles",
-      label: "More text styles",
+      label: say("More text styles"),
       icon: ({ pressed }) => {
         const level = (["h4", "h5", "h6"] as const).find((k) => pressed[k]);
         return letter(level ? `${level.toUpperCase()} ▾` : "▾", "font-semibold");
@@ -121,50 +122,62 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
     },
   ],
   [
-    { key: "bold", label: "Bold", icon: letter("B", "font-bold"), toggle: true, ...mod("B") },
+    { key: "bold", label: say("Bold"), icon: letter("B", "font-bold"), toggle: true, ...mod("B") },
     {
       key: "italic",
-      label: "Italic",
+      label: say("Italic"),
       icon: letter("I", "font-serif italic"),
       toggle: true,
       ...mod("I"),
     },
     {
       key: "underline",
-      label: "Underline",
+      label: say("Underline"),
       icon: letter("U", "underline underline-offset-2"),
       toggle: true,
       ...mod("U"),
     },
     {
       key: "strike",
-      label: "Strikethrough",
+      label: say("Strikethrough"),
       icon: letter("S", "line-through"),
       toggle: true,
       ...modShift("X"),
     },
     {
       key: "colour",
-      label: "Text colour",
+      label: say("Text colour"),
       icon: ({ colour }) => <TextColourIcon colour={wordsBar(colour)} />,
     },
     {
       key: "highlight",
-      label: "Highlight",
+      label: say("Highlight"),
       icon: ({ highlight }) => (
         <HighlightIcon colour={highlight === "none" ? "currentColor" : (highlight ?? HIGHLIGHT)} />
       ),
     },
-    { key: "sub", label: "Subscript", icon: small("x", "2", "sub"), toggle: true, ...mod(",") },
-    { key: "sup", label: "Superscript", icon: small("x", "2", "sup"), toggle: true, ...mod(".") },
-    { key: "code", label: "Code", icon: <CodeIcon />, toggle: true, ...mod("E") },
-    { key: "link", label: "Link", icon: <LinkIcon />, ...mod("K") },
-    { key: "clear", label: "Clear formatting", icon: <ClearFormatIcon />, ...mod("\\") },
+    {
+      key: "sub",
+      label: say("Subscript"),
+      icon: small("x", "2", "sub"),
+      toggle: true,
+      ...mod(","),
+    },
+    {
+      key: "sup",
+      label: say("Superscript"),
+      icon: small("x", "2", "sup"),
+      toggle: true,
+      ...mod("."),
+    },
+    { key: "code", label: say("Code"), icon: <CodeIcon />, toggle: true, ...mod("E") },
+    { key: "link", label: sayAs("a web address", "Link"), icon: <LinkIcon />, ...mod("K") },
+    { key: "clear", label: say("Clear formatting"), icon: <ClearFormatIcon />, ...mod("\\") },
   ],
   [
     {
       key: "side",
-      label: "Align",
+      label: say("Align"),
       icon: ({ pressed }) => (
         <SideIcon
           side={(["center", "right", "justify"] as const).find((k) => pressed[k]) ?? "left"}
@@ -173,35 +186,35 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
     },
     {
       key: "bullet",
-      label: "Bulleted list",
+      label: say("Bulleted list"),
       icon: <BulletIcon />,
       toggle: true,
       ...modShift("8"),
     },
     {
       key: "number",
-      label: "Numbered list",
+      label: say("Numbered list"),
       icon: <NumberIcon />,
       toggle: true,
       ...modShift("7"),
     },
     {
       key: "checkbox",
-      label: "Checklist",
+      label: say("Checklist"),
       icon: <CheckboxIcon />,
       toggle: true,
       ...modShift("9"),
     },
-    { key: "outdent", label: "Move item out", icon: <OutdentIcon />, ...mod("[") },
-    { key: "indent", label: "Move item in", icon: <IndentIcon />, ...mod("]") },
+    { key: "outdent", label: say("Move item out"), icon: <OutdentIcon />, ...mod("[") },
+    { key: "indent", label: say("Move item in"), icon: <IndentIcon />, ...mod("]") },
   ],
   [
-    { key: "quote", label: "Quote", icon: <QuoteIcon />, toggle: true },
-    { key: "codeBlock", label: "Code block", icon: <CodeBlockIcon />, toggle: true },
-    { key: "table", label: "Table", icon: <TableIcon /> },
-    { key: "rule", label: "Line across", icon: <RuleIcon /> },
+    { key: "quote", label: say("Quote"), icon: <QuoteIcon />, toggle: true },
+    { key: "codeBlock", label: say("Code block"), icon: <CodeBlockIcon />, toggle: true },
+    { key: "table", label: say("Table"), icon: <TableIcon /> },
+    { key: "rule", label: say("Line across"), icon: <RuleIcon /> },
   ],
-  [{ key: "find", label: "Find and replace", icon: <FindIcon />, ...mod("F") }],
+  [{ key: "find", label: say("Find and replace"), icon: <FindIcon />, ...mod("F") }],
 ];
 /** A menu can be opened where this can be done. */
 const CAN: Record<ToolbarMenu, FormatKey> = {
@@ -268,7 +281,7 @@ export function EditorToolbar(props: Props) {
   return (
     <div
       role="toolbar"
-      aria-label="Formatting"
+      aria-label={say("Formatting")}
       data-help="document-editor-format"
       className="flex flex-wrap items-center gap-y-1"
       onKeyDown={onKeyDown}
@@ -302,7 +315,7 @@ export function EditorToolbar(props: Props) {
               : isTable || isFind
                 ? false
                 : !now.enabled[CAN[b.key as ToolbarMenu] ?? (b.key as FormatKey)];
-            const label = isTable && now.inTable ? "Table: rows and columns" : b.label;
+            const label = isTable && now.inTable ? say("Table: rows and columns") : b.label;
             const button = (
               <Tooltip key={b.key} label={b.hint ? `${label} · ${b.hint}` : label}>
                 <IconButton
@@ -356,7 +369,7 @@ export function EditorToolbar(props: Props) {
                 withinDialog
                 rootClassName="flex"
                 panelClassName="min-w-0 p-2"
-                ariaLabel="Add a table"
+                ariaLabel={say("Add a table")}
                 trigger={() => button}
               >
                 <TableSize

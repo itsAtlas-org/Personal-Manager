@@ -6,6 +6,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Button, Callout, Explain } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 export function SignInSetup({
   company,
@@ -36,8 +37,10 @@ export function SignInSetup({
   const [showSteps, setShowSteps] = useState(false);
   const heading = (
     <span className="flex items-center gap-1">
-      <h4 className="text-sm font-semibold text-ink">{company} sign-in (one-time setup)</h4>
-      <Explain title={`What is the ${company} sign-in?`}>{about}</Explain>
+      <h4 className="text-sm font-semibold text-ink">
+        {say("{company} sign-in (one-time setup)", { company })}
+      </h4>
+      <Explain title={say("What is the {company} sign-in?", { company })}>{about}</Explain>
     </span>
   );
   const problem = error && (
@@ -52,7 +55,7 @@ export function SignInSetup({
           {heading}
           <span className="flex items-center gap-3">
             <span className="text-xs text-st-quick">
-              <span aria-hidden>✓</span> Set up
+              {sayWith("<span>✓</span> Set up", { span: (c) => <span aria-hidden>{c}</span> })}
             </span>
             <Button variant="tertiary" size="sm" onClick={onClear} disabled={busy}>
               {clearLabel}
@@ -73,7 +76,7 @@ export function SignInSetup({
         aria-expanded={showSteps}
         onClick={() => setShowSteps((s) => !s)}
       >
-        {showSteps ? "Hide the steps" : "How do I create this?"}
+        {showSteps ? say("Hide the steps") : say("How do I create this?")}
       </Button>
       {showSteps && <div className="mt-3">{steps}</div>}
       <div className="conn-fields">{children}</div>

@@ -81,6 +81,7 @@ import {
   labelsAddedTooFor,
   labelsBelow,
   namedUnder,
+  PEOPLE_LISTS,
 } from "../../lib/peopleLabels";
 import { duplicatesButtonLabel, mergedNotice } from "../../lib/peopleMerge";
 import {
@@ -138,6 +139,7 @@ import { useLabelFolds } from "./useLabelFolds";
 import { useLabelPlaces } from "./useLabelPlaces";
 import { usePeopleData } from "./usePeopleData";
 import { usePeopleDupes } from "./usePeopleDupes";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** How long typing must pause before the search runs. */
 const SEARCH_DELAY_MS = 200;
@@ -191,11 +193,11 @@ interface Props {
 }
 
 const EMPTY_WORDS: Record<string, string> = {
-  Starred: "Nobody is starred yet.",
-  Unlabelled: "Everyone has a label.",
-  Trash: "Trash is empty.",
-  Label: "Nobody has this label yet.",
-  LabelAndBelow: "Nobody has this label or one under it yet.",
+  Starred: say("Nobody is starred yet."),
+  Unlabelled: say("Everyone has a label."),
+  Trash: say("Trash is empty."),
+  Label: say("Nobody has this label yet."),
+  LabelAndBelow: say("Nobody has this label or one under it yet."),
 };
 
 export function PeopleView({
@@ -529,7 +531,8 @@ export function PeopleView({
       labelId,
       on,
     );
-    if (ok && too.length > 0) setNote(`Also added to ${listed(too.map((l) => l.name))}.`);
+    if (ok && too.length > 0)
+      setNote(say("Also added to {listed}.", { listed: listed(too.map((l) => l.name)) }));
   }
 
   // --- labels under labels ------------------------------------------------------------------------------
@@ -573,8 +576,8 @@ export function PeopleView({
     if (activeId !== null && ids.includes(activeId)) setActiveId(null);
     undo.push(
       ids.length === 1
-        ? `Moved ${targets[0].display_name} to Trash.`
-        : `Moved ${ids.length} people to Trash.`,
+        ? say("Moved {displayName} to Trash.", { displayName: targets[0].display_name })
+        : say("Moved {n} people to Trash.", { n: ids.length }),
       async () => {
         try {
           await restorePeople(ids);
@@ -628,7 +631,11 @@ export function PeopleView({
       return;
     }
     setChecked(new Set());
-    setNote(n === 1 ? "1 person came back from Trash." : `${n} people came back from Trash.`);
+    setNote(
+      n === 1
+        ? say("1 person came back from Trash.")
+        : say("{n} people came back from Trash.", { n }),
+    );
   }
 
   async function confirmDeleteNow() {
@@ -652,7 +659,7 @@ export function PeopleView({
     const existing = data.labels.find((l) => foldName(l.name) === whole);
     // A label made from the filter list has nobody to go on, so one that already exists is a
     // mistake to say, not a label to quietly reuse.
-    if (ids.length === 0 && existing) throw "You already have a label with that name.";
+    if (ids.length === 0 && existing) throw say("You already have a label with that name.");
     try {
       const id = existing?.id ?? (await (under ? createLabel(name, under.id) : createLabel(name)));
       if (ids.length > 0) await labelPeople(ids, id);
@@ -696,7 +703,7 @@ export function PeopleView({
   /** The same in words, under the name box. */
   function goesUnderWords(name: string, renamed?: PersonLabel): string | null {
     const parent = goesUnder(name, renamed);
-    return parent && `It goes under ${parent.name}.`;
+    return parent && say("It goes under {name}.", { name: parent.name });
   }
 
   /** The same for a new label, with the labels its people are added to with it. */
@@ -704,7 +711,9 @@ export function PeopleView({
     const too = ids.length > 0 ? labelsAddedTooFor(data.labels, name).map((l) => l.name) : [];
     const also =
       too.length > 0 &&
-      `${ids.length === 1 ? "They are" : "They are all"} added to ${listed(too)} too.`;
+      sayCount(ids.length, "They are added to {too} too.", "They are all added to {too} too.", {
+        too: listed(too),
+      });
     return [goesUnderWords(name), also].filter(Boolean).join(" ") || null;
   }
 
@@ -757,7 +766,7 @@ export function PeopleView({
       // The filter it was showing is gone with it.
       if (typeof filter === "object" && "Label" in filter && filter.Label === label.id)
         chooseFilter("All");
-      const deleted = `Deleted the label ${label.name}.`;
+      const deleted = say("Deleted the label {name}.", { name: label.name });
       if (!token) {
         setNote(deleted);
         return;
@@ -858,7 +867,7 @@ export function PeopleView({
   async function mergeIdentical(pairs: [number, number][]) {
     const done = await mergeIdenticalPairs(pairs);
     if (done.merged === 0) {
-      setNote("Those pairs have changed since PM looked, so nothing was merged.");
+      setNote(say("Those pairs have changed since PM looked, so nothing was merged."));
       dupes.reload();
       return;
     }
@@ -923,12 +932,12 @@ export function PeopleView({
   // --- Copy as table -----------------------------------------------------------------------------------------
   function copiedTable(people: number) {
     setProblem(null);
-    setNote(`Copied ${peopleCount(people)} as a table.`);
+    setNote(say("Copied {people} as a table.", { people: peopleCount(people) }));
   }
 
   function tableNotCopied() {
     setNote(null);
-    setProblem("PM couldn't copy the table. Nothing was copied.");
+    setProblem(say("PM couldn't copy the table. Nothing was copied."));
   }
 
   // --- selecting ---------------------------------------------------------------------------------------------
@@ -1017,7 +1026,10 @@ export function PeopleView({
           askDeleteNow: () =>
             setDeleting({
               ids,
-              name: targets.length === 1 ? targets[0].display_name : `${ids.length} people`,
+              name:
+                targets.length === 1
+                  ? targets[0].display_name
+                  : say("{n} people", { n: ids.length }),
             }),
           merge: () => {
             if (targets.length === 2) setMerging({ a: targets[0].id, b: targets[1].id });
@@ -1059,8 +1071,8 @@ export function PeopleView({
   const filterName = relationFilter
     ? relationFilterName(relationFilter)
     : typeof filter === "object"
-      ? (shownLabel?.name ?? "Label")
-      : filter;
+      ? (shownLabel?.name ?? say("Label"))
+      : PEOPLE_LISTS[filter];
   const sources = importSources({
     googleLinked: contacts.accounts.some((a) => a.provider === "google"),
     appleLinked: contacts.accounts.some((a) => a.provider === "icloud"),
@@ -1074,13 +1086,15 @@ export function PeopleView({
     contacts.loaded &&
     contacts.accounts.length === 0;
   const emptyWords = searching
-    ? `Nobody matches “${query.trim()}”.`
+    ? say("Nobody matches “{query}”.", { query: query.trim() })
     : filter === "All"
       ? offersLink
-        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google, Apple or Outlook Contacts in Settings."
-        : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
+        ? say(
+            "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google, Apple or Outlook Contacts in Settings.",
+          )
+        : say("Nobody here yet. Add someone, or import a vCard file from your phone or iCloud.")
       : relationFilter
-        ? "Nobody is that to you now."
+        ? say("Nobody is that to you now.")
         : EMPTY_WORDS[
             typeof filter !== "object" ? filter : shownHasBelow ? "LabelAndBelow" : "Label"
           ];
@@ -1096,16 +1110,16 @@ export function PeopleView({
       )}
       {(problem || (data.failed && !data.loading)) && (
         <Callout tone="danger" variant="strip" size="sm">
-          <span>{problem ?? "PM couldn't read your people just now."}</span>{" "}
+          <span>{problem ?? say("PM couldn't read your people just now.")}</span>{" "}
           {problem ? (
             // A failed write isn't repeated for you: the list is already re-read, so the
             // message only needs to go away.
             <Button variant="tertiary" size="xs" onClick={() => setProblem(null)}>
-              Dismiss
+              {say("Dismiss")}
             </Button>
           ) : (
             <Button variant="tertiary" size="xs" onClick={reload}>
-              Try again
+              {say("Try again")}
             </Button>
           )}
         </Callout>
@@ -1117,11 +1131,13 @@ export function PeopleView({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
         <div>
-          <h1 className="pm-h1 pm-people-title">People</h1>
+          <h1 className="pm-h1 pm-people-title">{say("People")}</h1>
           <p className="text-xs text-ink3">
             {data.loading
-              ? "Reading your people…"
-              : `${rows.length} ${rows.length === 1 ? "person" : "people"}${searching ? " found" : ""}`}
+              ? say("Reading your people…")
+              : searching
+                ? sayCount(rows.length, "{n} person found", "{n} people found")
+                : sayCount(rows.length, "{n} person", "{n} people")}
           </p>
         </div>
         <div className="flex w-full max-w-2xl flex-wrap items-center gap-2">
@@ -1129,8 +1145,8 @@ export function PeopleView({
             <Input
               ref={searchBox}
               type="search"
-              aria-label="Search people"
-              placeholder="Search names, emails, companies, phone numbers"
+              aria-label={say("Search people")}
+              placeholder={say("Search names, emails, companies, phone numbers")}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
             />
@@ -1142,13 +1158,13 @@ export function PeopleView({
             data-help="people-editor"
             onClick={() => setEditor({ person: null })}
           >
-            + Add person
+            {say("+ Add person")}
           </Button>
           {/* Inline, not portalled: the panel follows the button in the tab order, so the keyboard
               reaches it with Tab. Right-aligned, so it never runs off the window's edge. */}
           <Popover
             align="right"
-            ariaLabel="Import people"
+            ariaLabel={say("Import people")}
             rootClassName="shrink-0"
             onOpenChange={(open) => {
               if (open) readSetUp();
@@ -1163,7 +1179,7 @@ export function PeopleView({
                 aria-expanded={open}
                 onClick={toggle}
               >
-                Import…
+                {say("Import…")}
               </Button>
             )}
           >
@@ -1253,7 +1269,7 @@ export function PeopleView({
             that came and went with the first of them would move the whole page. */}
         <aside
           ref={railRef}
-          aria-label="Lists and labels"
+          aria-label={say("Lists and labels")}
           className="pm-people-pane flex w-56 shrink-0 flex-col overflow-y-auto border-r border-border"
         >
           <FilterRail
@@ -1275,7 +1291,7 @@ export function PeopleView({
         </aside>
 
         <section
-          aria-label={searching ? "Search results" : filterName}
+          aria-label={searching ? say("Search results") : filterName}
           className="pm-people-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
@@ -1286,8 +1302,8 @@ export function PeopleView({
                 <input
                   type="checkbox"
                   data-help="people-list"
-                  aria-label={`Select all ${rows.length}`}
-                  title={`Select all ${rows.length}`}
+                  aria-label={say("Select all {n}", { n: rows.length })}
+                  title={say("Select all {n}", { n: rows.length })}
                   checked={allTicked}
                   ref={(el) => {
                     if (el) el.indeterminate = selected.length > 0 && !allTicked;
@@ -1308,7 +1324,7 @@ export function PeopleView({
                   <LabelChipName label={shownLabel} names={chips} />
                 ) : (
                   <span className="min-w-0 truncate">
-                    {searching ? `Results for “${query.trim()}”` : filterName}
+                    {searching ? say("Results for “{query}”", { query: query.trim() }) : filterName}
                   </span>
                 )}
               </h2>
@@ -1326,11 +1342,11 @@ export function PeopleView({
                     onChange={(e) => chooseStarredFirst(e.target.checked)}
                     className="h-4 w-4 accent-[var(--accent)]"
                   />
-                  Starred first
+                  {say("Starred first")}
                 </label>
               )}
               <label className="flex items-center gap-2 text-xs text-ink3">
-                Sort by
+                {say("Sort by")}
                 <Select
                   compact
                   data-help="people-list"
@@ -1353,7 +1369,7 @@ export function PeopleView({
               data-help="people-trash"
               className="border-b border-border px-4 py-2 text-xs text-ink3"
             >
-              People in Trash are deleted for good after 30 days.
+              {say("People in Trash are deleted for good after 30 days.")}
             </p>
           )}
           {!showDupes && notices}
@@ -1378,7 +1394,7 @@ export function PeopleView({
                     size="xs"
                     onClick={() => onOpenContactsSettings(contactsAnchor(s.provider))}
                   >
-                    Open Contacts in Settings
+                    {say("Open Contacts in Settings")}
                   </Button>
                 )}
               </Callout>
@@ -1401,7 +1417,7 @@ export function PeopleView({
               {inTrash ? (
                 <>
                   <Button variant="secondary" size="xs" onClick={() => void fromTrash(selected)}>
-                    Restore
+                    {say("Restore")}
                   </Button>
                   <Button
                     variant="danger"
@@ -1412,11 +1428,11 @@ export function PeopleView({
                         name:
                           selected.length === 1
                             ? selected[0].display_name
-                            : `${selected.length} people`,
+                            : say("{n} people", { n: selected.length }),
                       })
                     }
                   >
-                    Delete now…
+                    {say("Delete now…")}
                   </Button>
                 </>
               ) : (
@@ -1426,7 +1442,7 @@ export function PeopleView({
                     size="xs"
                     onClick={() => star(selected, !selected.every((r) => r.starred))}
                   >
-                    {selected.every((r) => r.starred) ? "Unstar" : "Star"}
+                    {selected.every((r) => r.starred) ? say("Unstar") : say("Star")}
                   </Button>
                   <LabelPicker
                     escapeClipping
@@ -1444,7 +1460,7 @@ export function PeopleView({
                   {/* You have no relation to yourself. */}
                   {selected.some((r) => !r.is_me) && (
                     <RelationPicker
-                      buttonLabel="Relation"
+                      buttonLabel={say("Relation")}
                       targets={selected.filter((r) => !r.is_me).map((r) => r.relations ?? [])}
                       onToggle={(value, on) =>
                         void run(() =>
@@ -1464,7 +1480,7 @@ export function PeopleView({
                       data-help="people-merge"
                       onClick={() => setMerging({ a: selected[0].id, b: selected[1].id })}
                     >
-                      Merge…
+                      {say("Merge…")}
                     </Button>
                   )}
                   <ExportMenu
@@ -1476,7 +1492,7 @@ export function PeopleView({
                     onFailed={tableNotCopied}
                   />
                   <Button variant="danger" size="xs" onClick={() => void askTrash(selected)}>
-                    Move to Trash
+                    {say("Move to Trash")}
                   </Button>
                 </>
               )}
@@ -1488,7 +1504,7 @@ export function PeopleView({
               <div
                 className="flex flex-col gap-3 p-4"
                 role="status"
-                aria-label="Reading your people"
+                aria-label={say("Reading your people")}
               >
                 {[0, 1, 2, 3, 4].map((i) => (
                   <Skeleton key={i} className="h-9" />
@@ -1601,8 +1617,12 @@ export function PeopleView({
       {places.dialogs}
       <ConfirmDialog
         open={dropping !== null}
-        title={dropping ? `Delete the label ${dropping.name}?` : "Delete the label?"}
-        confirmLabel="Delete label"
+        title={
+          dropping
+            ? say("Delete the label {name}?", { name: dropping.name })
+            : say("Delete the label?")
+        }
+        confirmLabel={say("Delete label")}
         danger
         busy={dropBusy}
         confirmDisabled={dropAccounts === null || dropPreview === null}
@@ -1614,13 +1634,12 @@ export function PeopleView({
         <p className="mt-2 text-sm text-ink2">
           {/* Those on the label itself: whoever is only on one under it loses nothing. */}
           {!dropping?.own
-            ? "Nobody is deleted with it"
-            : `Nobody is deleted with it: the ${
-                dropping.own === 1
-                  ? "1 person who has it loses the label and stays"
-                  : `${dropping.own} people who have it lose the label and stay`
-              } in PM`}
-          , and you can undo this right after.
+            ? say("Nobody is deleted with it, and you can undo this right after.")
+            : sayCount(
+                dropping.own,
+                "Nobody is deleted with it: the 1 person who has it loses the label and stays in PM, and you can undo this right after.",
+                "Nobody is deleted with it: the {n} people who have it lose the label and stay in PM, and you can undo this right after.",
+              )}
         </p>
         {movesUp.length > 0 && <p className="mt-2 text-sm text-ink2">{movesUp.join(" ")}</p>}
         {/* It goes from an account that is sending; from one that isn't it can't, so it stays there. */}
@@ -1681,8 +1700,10 @@ export function PeopleView({
         <EntryDialog
           title={
             logging.entry
-              ? `Change this ${kindNoun(logging.entry.kind)}`
-              : `Log something with ${logging.person.display_name}`
+              ? say("Change this {kind}", { kind: kindNoun(logging.entry.kind) })
+              : say("Log something with {displayName}", {
+                  displayName: logging.person.display_name,
+                })
           }
           initial={
             logging.entry
@@ -1700,8 +1721,8 @@ export function PeopleView({
       )}
       <ConfirmDialog
         open={deletingEntry !== null}
-        title="Delete this entry?"
-        confirmLabel="Delete entry"
+        title={say("Delete this entry?")}
+        confirmLabel={say("Delete entry")}
         danger
         busy={entryBusy}
         initialFocus="cancel"
@@ -1710,7 +1731,7 @@ export function PeopleView({
         onClose={() => setDeletingEntry(null)}
       >
         <p className="mt-2 text-sm text-ink2">
-          It is taken off the timeline of everyone it names. This can't be undone.
+          {say("It is taken off the timeline of everyone it names. This can't be undone.")}
         </p>
       </ConfirmDialog>
       {editor && (
@@ -1730,11 +1751,13 @@ export function PeopleView({
         title={
           trashing
             ? trashing.targets.length === 1
-              ? `Move ${trashing.targets[0].display_name} to Trash?`
-              : `Move ${trashing.targets.length} people to Trash?`
-            : "Move to Trash?"
+              ? say("Move {displayName} to Trash?", {
+                  displayName: trashing.targets[0].display_name,
+                })
+              : say("Move {n} people to Trash?", { n: trashing.targets.length })
+            : say("Move to Trash?")
         }
-        confirmLabel="Move to Trash"
+        confirmLabel={say("Move to Trash")}
         danger
         initialFocus="cancel"
         helpId="people-trash"
@@ -1751,9 +1774,12 @@ export function PeopleView({
         onClose={() => setTrashing(null)}
       >
         <p>
-          They wait in Trash for 30 days, and you can undo this right after. Unless you tick{" "}
-          {trashAccounts.length > 1 ? "a box" : "the box"} below, their{" "}
-          {providerNames(trashAccounts.map((s) => s.provider))} contacts are left alone.
+          {sayCount(
+            trashAccounts.length,
+            "They wait in Trash for 30 days, and you can undo this right after. Unless you tick the box below, their {providerNames} contacts are left alone.",
+            "They wait in Trash for 30 days, and you can undo this right after. Unless you tick a box below, their {providerNames} contacts are left alone.",
+            { providerNames: providerNames(trashAccounts.map((s) => s.provider)) },
+          )}
         </p>
         {trashAccounts.map((s) => (
           <DeleteThereTick
@@ -1774,8 +1800,12 @@ export function PeopleView({
       </ConfirmDialog>
       <ConfirmDialog
         open={deleting !== null}
-        title={deleting ? `Delete ${deleting.name} for good?` : "Delete for good?"}
-        confirmLabel="Delete for good"
+        title={
+          deleting
+            ? say("Delete {name} for good?", { name: deleting.name })
+            : say("Delete for good?")
+        }
+        confirmLabel={say("Delete for good")}
         danger
         busy={deleteBusy}
         initialFocus="cancel"
@@ -1784,7 +1814,7 @@ export function PeopleView({
         onClose={() => setDeleting(null)}
       >
         <p className="mt-2 text-sm text-ink2">
-          Their details and labels are deleted too. This can't be undone.
+          {say("Their details and labels are deleted too. This can't be undone.")}
         </p>
       </ConfirmDialog>
       <UndoStrip notices={undo.notices} onUndo={undo.undo} onDismiss={dismissNotice} />

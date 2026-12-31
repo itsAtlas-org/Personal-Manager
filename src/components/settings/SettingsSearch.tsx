@@ -7,6 +7,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../ui";
 import { searchSettings, type SettingsFeatures, type SettingsHit } from "./registry";
+import { say, sayCount } from "../../kit/lib/words";
 
 interface Props {
   features: SettingsFeatures;
@@ -61,12 +62,12 @@ export function SettingsSearch({ features, onPick, children }: Props) {
         <input
           type="text"
           role="combobox"
-          aria-label="Find a setting"
+          aria-label={say("Find a setting")}
           aria-expanded={hits.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={hits.length > 0 ? optionId(chosen) : undefined}
-          placeholder="Find a setting"
+          placeholder={say("Find a setting")}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -80,18 +81,18 @@ export function SettingsSearch({ features, onPick, children }: Props) {
       </div>
       <p className="sr-only" role="status">
         {searching && hits.length > 0
-          ? `${hits.length} ${hits.length === 1 ? "setting" : "settings"} found`
+          ? sayCount(hits.length, "{n} setting found", "{n} settings found")
           : ""}
       </p>
       {searching && hits.length === 0 && (
         <p className="px-4 text-sm text-ink3" role="status">
-          No setting matches “{query.trim()}”.
+          {say("No setting matches “{query}”.", { query: query.trim() })}
         </p>
       )}
       <ul
         id={listId}
         role="listbox"
-        aria-label="Matching settings"
+        aria-label={say("Matching settings")}
         hidden={hits.length === 0}
         className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3"
       >

@@ -36,6 +36,7 @@ import {
 } from "./connectors/ServiceParts";
 import { Callout } from "./ui";
 import { useContactsAsks } from "./useContactsAsks";
+import { say, sayCount } from "../kit/lib/words";
 
 const HELP = "settings-outlook-contacts";
 
@@ -74,7 +75,7 @@ export function OutlookContactsConnection({
     setLinkingMode(mode);
     return run(`link:${email ?? "new"}`, async () => {
       const account = await linkOutlookContacts(mode, email);
-      setNote(`Linked ${account.email}. PM is reading its contacts now.`);
+      setNote(say("Linked {email}. PM is reading its contacts now.", { email: account.email }));
       contacts.reloadSettling();
     });
   };
@@ -96,9 +97,12 @@ export function OutlookContactsConnection({
       const { people } = await forgetOutlookContactsLinks(email);
       // A person can hold several links, and a deleted contact's is one too: links, never people.
       setNote(
-        `PM forgot ${people} ${
-          people === 1 ? "link" : "links"
-        } to Outlook contacts for ${email}. Nobody was deleted.`,
+        sayCount(
+          people,
+          "PM forgot {n} link to Outlook contacts for {email}. Nobody was deleted.",
+          "PM forgot {n} links to Outlook contacts for {email}. Nobody was deleted.",
+          { email },
+        ),
       );
       contacts.reload();
     });
@@ -125,9 +129,9 @@ export function OutlookContactsConnection({
           attention:
             [
               accounts.some((a) => needsReconnect(a, statusOf(a)))
-                ? "Contacts needs you to reconnect"
+                ? say("Contacts needs you to reconnect")
                 : null,
-              error || statuses.some((s) => s.error) ? "Contacts has an error" : null,
+              error || statuses.some((s) => s.error) ? say("Contacts has an error") : null,
               ...contactsWaiting(linked, statuses),
             ]
               .filter(Boolean)
@@ -173,25 +177,26 @@ export function OutlookContactsConnection({
     >
       <ServiceParts
         service="contacts"
-        title="Outlook Contacts"
+        title={say("Outlook Contacts")}
         about={{
-          title: "What does Outlook Contacts do?",
+          title: say("What does Outlook Contacts do?"),
           body: (
             <>
               <p>{OUTLOOK_BLURB}</p>
               <p>
-                Contacts in folders you made come in too, but the folders themselves don&rsquo;t.
-                Categories can come in as labels.
+                {say(
+                  "Contacts in folders you made come in too, but the folders themselves don’t. Categories can come in as labels.",
+                )}
               </p>
               <p>
-                To take PM off Microsoft&rsquo;s own list of apps, go to{" "}
+                {say("To take PM off Microsoft’s own list of apps, go to")}{" "}
                 <a
                   href={MICROSOFT_APPS_URL}
                   target="_blank"
                   rel="noreferrer"
                   className="underline hover:text-ink2"
                 >
-                  account.live.com
+                  {say("account.live.com")}
                 </a>
                 .
               </p>
@@ -201,15 +206,15 @@ export function OutlookContactsConnection({
         parts={parts}
         add={(account) =>
           !configured ? (
-            <SignInFirst company="Microsoft" to="link your contacts" />
+            <SignInFirst company="Microsoft" to={say("link your contacts")} />
           ) : (
             <AddByBrowser
               account={account}
               company="Microsoft"
               label={
                 accounts.length === 0 || account !== null
-                  ? "Link a Microsoft account"
-                  : "Link another account"
+                  ? say("Link a Microsoft account")
+                  : say("Link another account")
               }
               waiting={busy === `link:${account ?? "new"}`}
               disabled={anyBusy}
@@ -218,7 +223,7 @@ export function OutlookContactsConnection({
               <ContactsModeChoice
                 name="outlook-contacts-new-mode"
                 provider="microsoft"
-                legend="How should PM use these contacts?"
+                legend={say("How should PM use these contacts?")}
                 current={newMode}
                 onSelect={setNewMode}
                 disabled={anyBusy}

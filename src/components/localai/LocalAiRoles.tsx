@@ -27,6 +27,7 @@ import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import type { RoleTest, RoleTests } from "./useRoleTests";
 import { Button, Callout, SectionInfo, SectionLabel, Select } from "../ui";
+import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 /**
  * "Assign roles" — which local model answers chat, which does the unattended work, and proof that
@@ -130,15 +131,17 @@ export function LocalAiRoles({
       {error && <Callout className="mt-2">{error}</Callout>}
       {!configured ? (
         <p className="mt-2 text-xs text-ink4">
-          Connect your model server first, under <SectionLink to="sec-localai-endpoint" />. Then
-          choose which model answers chat and which does background work.
+          {sayWith(
+            "Connect your model server first, under <sectionlink/>. Then choose which model answers chat and which does background work.",
+            { sectionlink: <SectionLink to="sec-localai-endpoint" /> },
+          )}
         </p>
       ) : (
         <div className="mt-3 space-y-4">
           <RoleRow
             role="chat"
-            label="Chat"
-            hint="Answers your chats."
+            label={say("Chat")}
+            hint={say("Answers your chats.")}
             model={config?.chat_model ?? ""}
             routing={config?.chat_routing ?? "cloud"}
             effective={status ? (powerOf(status).chat.effective ?? null) : null}
@@ -158,8 +161,8 @@ export function LocalAiRoles({
           />
           <RoleRow
             role="background"
-            label="Background work"
-            hint="Sorting proposals, titles, summaries, and learning."
+            label={say("Background work")}
+            hint={say("Sorting proposals, titles, summaries, and learning.")}
             model={config?.background_model ?? ""}
             routing={config?.background_routing ?? "cloud"}
             effective={status ? (powerOf(status).background.effective ?? null) : null}
@@ -185,8 +188,8 @@ export function LocalAiRoles({
           {routes.assistantOwn ? (
             <RoleRow
               role="assistant"
-              label="Assistant"
-              hint="Reads PM to answer you in Focus."
+              label={say("Assistant")}
+              hint={say("Reads PM to answer you in Focus.")}
               model={config?.assistant_model ?? ""}
               routing={config?.assistant_routing ?? "cloud"}
               // The power route covers Chat and Background: the battery never moves the assistant.
@@ -211,17 +214,21 @@ export function LocalAiRoles({
           ) : (
             routes.assistant && (
               <p className="text-xs text-ink3">
-                The assistant uses the same models as Background. You can give it its own in{" "}
+                {say(
+                  "The assistant uses the same models as Background. You can give it its own in",
+                )}{" "}
                 {onOpenAiModels ? (
                   <button
                     type="button"
                     onClick={onOpenAiModels}
                     className="text-accent-text hover:brightness-110"
                   >
-                    AI &amp; Models <span aria-hidden="true">→</span>
+                    {sayWith("AI & Models <span>→</span>", {
+                      span: (c) => <span aria-hidden="true">{c}</span>,
+                    })}
                   </button>
                 ) : (
-                  "AI & Models"
+                  say("AI & Models")
                 )}
                 .
               </p>
@@ -237,9 +244,9 @@ export function LocalAiRoles({
             // it — the cloud for a keyed Cloud or fall-back job, nowhere for a Local only one or a
             // keyless one — and the line under each job already says which.
             <p className="text-xs text-ink4">
-              This server isn't serving any models yet, so there is nothing to assign yet — the
-              lines under each job say where it goes meanwhile. Download a model into it and it will
-              appear here within about half a minute.
+              {say(
+                "This server isn't serving any models yet, so there is nothing to assign yet — the lines under each job say where it goes meanwhile. Download a model into it and it will appear here within about half a minute.",
+              )}
             </p>
           )}
           {/* Arithmetic, not a hedge. This used to be one unconditional paragraph fired at every
@@ -272,10 +279,9 @@ export function LocalAiRoles({
               yet" was the permanent state of every new setup and it said so nowhere. */}
           {anyLocalRoleWithModel && !allCloud && status != null && status.served_window == null && (
             <p className="text-xs text-ink4">
-              PM hasn't read your server's context window yet — that number is only visible while a
-              model is loaded. Load one, or send a local message, and PM picks it up within about
-              half a minute. It's worth knowing before you rely on it: a small window makes PM's
-              background work send less per call.
+              {say(
+                "PM hasn't read your server's context window yet — that number is only visible while a model is loaded. Load one, or send a local message, and PM picks it up within about half a minute. It's worth knowing before you rely on it: a small window makes PM's background work send less per call.",
+              )}
             </p>
           )}
           {!allCloud && status?.served_window != null && status.window_source === "models_meta" && (
@@ -285,12 +291,13 @@ export function LocalAiRoles({
             // while a server served 4096 (#792). PM sizes to its own floor regardless, so showing
             // it alone would have the panel contradict PM's behaviour without saying so.
             <p className="text-xs text-ink4">
-              Your server says this model can go up to{" "}
-              <span className="text-ink2">{formatNumber(status.served_window)} tokens</span> — but
-              that is the model's own limit, not what your server actually loaded it with, and the
-              two are often far apart. Until PM can confirm the real one it sizes its work
-              cautiously, so background work may be doing less than your server could take. One
-              local reply is enough for PM to read the real number.
+              {sayWith(
+                "Your server says this model can go up to <span>{servedWindow} tokens</span> — but that is the model's own limit, not what your server actually loaded it with, and the two are often far apart. Until PM can confirm the real one it sizes its work cautiously, so background work may be doing less than your server could take. One local reply is enough for PM to read the real number.",
+                {
+                  span: (c) => <span className="text-ink2">{c}</span>,
+                  servedWindow: formatNumber(status.served_window),
+                },
+              )}
             </p>
           )}
           {!allCloud &&
@@ -298,31 +305,33 @@ export function LocalAiRoles({
             status.window_source !== "models_meta" &&
             status.served_window < COMFORTABLE_WINDOW && (
               <p className="text-xs text-ink4">
-                {status.served_window_proven ? (
-                  <>
-                    Your server is serving{" "}
-                    <span className="text-ink2">{formatNumber(status.served_window)} tokens</span>{" "}
-                    of context.
-                  </>
-                ) : (
-                  // The SUBJECT matters. An unproven floor is PM's own number, and the old
-                  // sentence put it in the server's mouth — "your server is serving 4,096 (PM's
-                  // floor)" reads as a reading of the user's machine when it is an admission
-                  // about PM.
-                  <>
-                    PM is sizing its work for{" "}
-                    <span className="text-ink2">{formatNumber(status.served_window)} tokens</span>{" "}
-                    because it hasn't been able to read your server's real window.
-                  </>
+                {/* The SUBJECT matters. An unproven floor is PM's own number, and the old sentence
+                    put it in the server's mouth — "your server is serving 4,096 (PM's floor)" reads
+                    as a reading of the user's machine when it is an admission about PM. */}
+                {status.served_window_proven
+                  ? sayWith("Your server is serving <b>{tokens} tokens</b> of context.", {
+                      b: (c) => <span className="text-ink2">{c}</span>,
+                      tokens: formatNumber(status.served_window),
+                    })
+                  : sayWith(
+                      "PM is sizing its work for <b>{tokens} tokens</b> because it hasn't been able to read your server's real window.",
+                      {
+                        b: (c) => <span className="text-ink2">{c}</span>,
+                        tokens: formatNumber(status.served_window),
+                      },
+                    )}{" "}
+                {sayWith(
+                  "PM's background work — sorting proposals, summaries, learning — sends more than that in one go, so it will send smaller batches to fit. Raising it makes that work better: Ollama uses <b>OLLAMA_CONTEXT_LENGTH</b>, llama-server uses <b>--ctx-size</b>, and LM Studio has a context-length slider on the model — the steps for your server are under {section}, in “{tuningtitle}”.",
+                  {
+                    b: (c) => <span className="text-ink2">{c}</span>,
+                    section: <SectionLink to="sec-localai-endpoint" />,
+                    tuningtitle: TUNING_TITLE,
+                  },
                 )}{" "}
-                PM's background work — sorting proposals, summaries, learning — sends more than that
-                in one go, so it will send smaller batches to fit. Raising it makes that work
-                better: Ollama uses <span className="text-ink2">OLLAMA_CONTEXT_LENGTH</span>,
-                llama-server uses <span className="text-ink2">--ctx-size</span>, and LM Studio has a
-                context-length slider on the model — the steps for your server are under{" "}
-                <SectionLink to="sec-localai-endpoint" />, in “{TUNING_TITLE}”. Ollama picks its
-                default from your graphics card's memory, so{" "}
-                <span className="text-ink2">ollama ps</span> is the way to see what it chose.
+                {sayWith(
+                  "Ollama picks its default from your graphics card's memory, so <b>ollama ps</b> is the way to see what it chose.",
+                  { b: (c) => <span className="text-ink2">{c}</span> },
+                )}
               </p>
             )}
           {served.some((m) => m.embedding) && (
@@ -330,22 +339,25 @@ export function LocalAiRoles({
             // "this one is listed but you can't pick it" is exactly a gating hint (same call as
             // the "already downloaded" list above).
             <p className="text-xs text-ink4">
-              Embedding and reranking models are listed but can't be chosen — they turn text into
-              numbers for search, and can't hold a conversation. PM uses its own for search.
+              {say(
+                "Embedding and reranking models are listed but can't be chosen — they turn text into numbers for search, and can't hold a conversation. PM uses its own for search.",
+              )}
             </p>
           )}
         </div>
       )}
       <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
-      <SectionInfo title={`How ${row} is used`}>
+      <SectionInfo title={say("How {row} is used", { row })}>
         <p>
-          {Row} answers a job only where it is a row in that job&apos;s list in AI &amp; Models, and
-          sits wherever you put it. When it is the first row{" "}
-          {anyCloud ? "it is tried first" : "it tries local first"} and hands off to the next row{" "}
-          {WHEN_SERVER_CANT}. It never switches to chase quality. As the only row it fails if
-          it&apos;s unreachable. The On battery section is separate: it can move a job whose first
-          row is {row} onto the cloud row after it while your battery is low, and it asks you before
-          it first does. A job that is only {row} is never moved.
+          {anyCloud
+            ? say(
+                "{Row} answers a job only where it is a row in that job's list in AI & Models, and sits wherever you put it. When it is the first row it is tried first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while your battery is low, and it asks you before it first does. A job that is only {row} is never moved.",
+                { Row, whenservercant: WHEN_SERVER_CANT, row },
+              )
+            : say(
+                "{Row} answers a job only where it is a row in that job's list in AI & Models, and sits wherever you put it. When it is the first row it tries local first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while your battery is low, and it asks you before it first does. A job that is only {row} is never moved.",
+                { Row, whenservercant: WHEN_SERVER_CANT, row },
+              )}
         </p>
       </SectionInfo>
     </div>
@@ -359,18 +371,19 @@ export function LocalAiRoles({
  *  longer than the window the server gives the model. Said "only if your server fails" before, which
  *  a long chat on a healthy server disproved. The section's own "How routing & fallback work" fold
  *  says it with these words too, so the two can't drift. */
-const WHEN_SERVER_CANT =
-  "when your server can't — it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window it gives the model";
+const WHEN_SERVER_CANT = say(
+  "when your server can't — it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window it gives the model",
+);
 
 /** When a list that asks the cloud first reaches this computer: after a failure that was not
  *  charged, or a daily limit (this computer is free, so it may answer after one by itself). */
-const WHEN_CLOUD_CANT = "when the model above it can't answer";
+const WHEN_CLOUD_CANT = say("when the model above it can't answer");
 
 /** The model Select's name, per role. */
 const ROLE_NAMES: Record<ListRole, { model: string }> = {
-  chat: { model: "Chat model" },
-  background: { model: "Background work model" },
-  assistant: { model: "Assistant model" },
+  chat: { model: say("Chat model") },
+  background: { model: say("Background work model") },
+  assistant: { model: say("Assistant model") },
 };
 
 /**
@@ -400,22 +413,32 @@ function effectiveLine(
   const placed = inCloud ? inCloudName(model) : `${model} ${where}`;
   switch (effective) {
     case "cloud":
-      return "Uses your cloud model.";
+      return say("Uses your cloud model.");
     case "local_only":
-      return inCloud ? `Runs on ${placed}.` : `Runs on ${placed}, and never uses the cloud.`;
+      return inCloud
+        ? say("Runs on {placed}.", { placed })
+        : say("Runs on {placed}, and never uses the cloud.", { placed });
     case "local_then_cloud":
-      return `Runs on ${placed}; your cloud model answers ${WHEN_SERVER_CANT}.`;
+      return say("Runs on {placed}; your cloud model answers {whenservercant}.", {
+        placed,
+        whenservercant: WHEN_SERVER_CANT,
+      });
     case "cloud_then_local":
       // The list asks the cloud first: this computer is behind it, never "local first".
-      return `Asks your cloud model first; ${placed} answers ${WHEN_CLOUD_CANT}.`;
+      return say("Asks your cloud model first; {placed} answers {whencloudcant}.", {
+        placed,
+        whencloudcant: WHEN_CLOUD_CANT,
+      });
     case "cloud_for_power":
-      return `On battery, so this is on your cloud model for now; ${model} is waiting.`;
+      return say("On battery, so this is on your cloud model for now; {model} is waiting.", {
+        model,
+      });
     case "nothing":
       return routing === "cloud"
-        ? "There's no cloud key, so this job has nothing to answer with."
-        : "No local model chosen, so this job has nothing to answer with.";
+        ? say("There's no cloud key, so this job has nothing to answer with.")
+        : say("No local model chosen, so this job has nothing to answer with.");
     case "unknown":
-      return "PM can't read your saved keys right now, so it can't say where this goes.";
+      return say("PM can't read your saved keys right now, so it can't say where this goes.");
   }
 }
 
@@ -501,13 +524,17 @@ function RoleRow({
         >
           {/* Not "use cloud": with no model the role goes wherever its routing and keys send it,
               which can be nowhere at all. The line under the row says which. */}
-          <option value="">— no local model —</option>
+          <option value="">{say("— no local model —")}</option>
           {options.map((m) => (
             // Shown, not hidden: a model you can see in Ollama but not in PM reads as a PM bug,
             // whereas one shown with its reason reads as an explanation — and it makes a
             // mis-classification visible instead of a model that silently vanished.
             <option key={m.id} value={m.id} disabled={m.embedding}>
-              {m.embedding ? `${m.id} — embedding model` : m.cloud ? inCloudName(m.id) : m.id}
+              {m.embedding
+                ? say("{id} — embedding model", { id: m.id })
+                : m.cloud
+                  ? inCloudName(m.id)
+                  : m.id}
             </option>
           ))}
         </Select>
@@ -523,10 +550,10 @@ function RoleRow({
             title={
               measuring
                 ? MEASURING
-                : "Send one short message to this model and show you what comes back"
+                : say("Send one short message to this model and show you what comes back")
             }
           >
-            {testing ? "Testing…" : "Test it"}
+            {testing ? say("Testing…") : say("Test it")}
           </Button>
         )}
       </div>
@@ -536,9 +563,18 @@ function RoleRow({
           actually happens with these settings, keys and server as they are. */}
       {(routeLine != null || notServed) && (
         <p className="mt-1 text-xs text-ink3">
-          {routeLine}
-          {routeLine != null && notServed && " "}
-          {notServed && `Your server isn't serving ${model} right now.`}
+          {notServed ? (
+            say("{routeLine}{x}Your server isn't serving {model} right now.", {
+              routeLine,
+              x: routeLine != null && notServed && " ",
+              model,
+            })
+          ) : (
+            <>
+              {routeLine}
+              {routeLine != null && notServed && " "}
+            </>
+          )}
         </p>
       )}
       {/* Unfolded: where this computer sits is a status, and its one home is the list. */}
@@ -561,14 +597,16 @@ function RoleRow({
           an explanation of the wait, not a refusal. */}
       {busy && !testing && (
         <p className="mt-1 text-[0.6875rem] text-ink4">
-          This model is answering something right now, so a test would wait its turn.
+          {say("This model is answering something right now, so a test would wait its turn.")}
         </p>
       )}
       {testing && (
         <p className="mt-1 text-[0.6875rem] text-ink4">
-          Waiting for a reply.
-          {!inCloud &&
-            " If the model isn\u2019t loaded yet this includes loading it, which can take a while the first time."}
+          {!inCloud
+            ? say(
+                "Waiting for a reply. If the model isn’t loaded yet this includes loading it, which can take a while the first time.",
+              )
+            : say("Waiting for a reply.")}
         </p>
       )}
       {test?.error && <p className="mt-1 text-[0.6875rem] text-st-due">{test.error}</p>}
@@ -588,14 +626,14 @@ function TestOutcome({ result }: { result: LocalTestResult }) {
   if (!result.ok) {
     return (
       <p className="mt-1 text-[0.6875rem] text-st-due">
-        {result.message ?? "The test didn't get a usable reply."}
+        {result.message ?? say("The test didn't get a usable reply.")}
       </p>
     );
   }
   return (
     <>
       <p className="mt-1 text-[0.6875rem] text-st-quick">
-        Answered in {seconds}s
+        {say("Answered in {seconds}s", { seconds })}
         {result.reply ? (
           <>
             {" — "}
@@ -605,16 +643,20 @@ function TestOutcome({ result }: { result: LocalTestResult }) {
       </p>
       {result.loaded_for_test === true && (
         <p className="mt-1 text-[0.6875rem] text-ink4">
-          PM loaded the model for this, so your release setting applies to it.
+          {say("PM loaded the model for this, so your release setting applies to it.")}
           {result.was_holding.length > 0 && (
             // PM cannot stop a server making room, and pretending otherwise would be worse than
             // saying what was there: someone reading a pass deserves to know why their next message
             // might take a few seconds.
             <>
               {" "}
-              Your server was already holding{" "}
-              <span className="text-ink3">{result.was_holding.join(", ")}</span> — if it needed the
-              room, it may have unloaded that to fit this in.
+              {sayWith(
+                "Your server was already holding <span>{join}</span> — if it needed the room, it may have unloaded that to fit this in.",
+                {
+                  span: (c) => <span className="text-ink3">{c}</span>,
+                  join: sayCommas(result.was_holding),
+                },
+              )}
             </>
           )}
         </p>
@@ -623,8 +665,9 @@ function TestOutcome({ result }: { result: LocalTestResult }) {
         // The honest consequence of not being able to ask. PM only unloads what it can prove it
         // loaded, so a load it could not observe is one it will never hand back.
         <p className="mt-1 text-[0.6875rem] text-ink4">
-          PM couldn&rsquo;t check what your server already had loaded. If the test loaded this
-          model, PM won&rsquo;t hand that memory back on its own — your server decides.
+          {say(
+            "PM couldn’t check what your server already had loaded. If the test loaded this model, PM won’t hand that memory back on its own — your server decides.",
+          )}
         </p>
       )}
     </>
@@ -656,13 +699,14 @@ function CoResidencyLine({
   if (verdict === "fits") return null;
 
   const budget = fit.vram ? fit.vram_budget_gb : fit.ram_budget_gb;
-  const where = fit.vram ? "on your graphics card" : "in memory";
+  const where = fit.vram ? say("on your graphics card") : say("in memory");
 
   if (verdict === "unknown") {
     return (
       <p className="text-xs text-ink4">
-        Chat and background work use different models, and PM couldn't size one of them — so it
-        can't say whether your server will keep both loaded or swap between them.
+        {say(
+          "Chat and background work use different models, and PM couldn't size one of them — so it can't say whether your server will keep both loaded or swap between them.",
+        )}
       </p>
     );
   }
@@ -671,10 +715,10 @@ function CoResidencyLine({
   const useForBoth = chatModel && (
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="tertiary" size="sm" onClick={() => onUseForBoth(chatModel)}>
-        Use {chatModel} for both
+        {say("Use {chatModel} for both", { chatModel })}
       </Button>
       <span className="text-xs text-ink4">
-        Same model for both jobs: it loads once and never has to swap.
+        {say("Same model for both jobs: it loads once and never has to swap.")}
       </span>
     </div>
   );
@@ -683,11 +727,15 @@ function CoResidencyLine({
     return (
       <>
         <p className="text-xs text-ink4">
-          Chat and background work use different models. Together they come to about{" "}
-          <span className="text-ink2">{formatGib(fit.combined_gb)}</span> against roughly{" "}
-          <span className="text-ink2">{formatGib(budget)}</span> {where} — close enough that PM
-          can't call it, since its memory estimate is only good to about 15%. If your server does
-          start swapping between them you'll see replies pause for a few seconds now and then.
+          {sayWith(
+            "Chat and background work use different models. Together they come to about <b>{combinedGb}</b> against roughly <b>{budget}</b> {where} — close enough that PM can't call it, since its memory estimate is only good to about 15%. If your server does start swapping between them you'll see replies pause for a few seconds now and then.",
+            {
+              b: (c) => <span className="text-ink2">{c}</span>,
+              combinedGb: formatGib(fit.combined_gb),
+              budget: formatGib(budget),
+              where,
+            },
+          )}
         </p>
         {useForBoth}
       </>
@@ -698,12 +746,16 @@ function CoResidencyLine({
       {/* `text-st-due` is the attention token. This is the one state worth pulling a user's eye
           to, which is exactly why the other three must not. */}
       <p className="text-xs text-st-due">
-        Chat and background work use different models, and they won't both stay loaded — together
-        they need about <span className="font-medium">{formatGib(fit.combined_gb)}</span>, and there
-        is about <span className="font-medium">{formatGib(budget)}</span> {where}. Nothing breaks:
-        your server unloads one to make room for the other. But every switch between chatting and
-        background work then costs a few seconds while a model reloads, and background work runs
-        often. Putting the same model on both roles avoids it entirely.
+        {sayWith(
+          "Chat and background work use different models, and they won't both stay loaded — together they need about <span>{combinedGb}</span>, and there is about <span2>{budget}</span2> {where}. Nothing breaks: your server unloads one to make room for the other. But every switch between chatting and background work then costs a few seconds while a model reloads, and background work runs often. Putting the same model on both roles avoids it entirely.",
+          {
+            span: (c) => <span className="font-medium">{c}</span>,
+            combinedGb: formatGib(fit.combined_gb),
+            span2: (c) => <span className="font-medium">{c}</span>,
+            budget: formatGib(budget),
+            where,
+          },
+        )}
       </p>
       {useForBoth}
     </>

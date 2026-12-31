@@ -6,13 +6,14 @@
 // list imports it back.
 
 import type { Milestone, MilestoneStatus } from "../../lib/types";
+import { say } from "./plainWords";
 
 /** Display order + labels for the progress control, coarsest-first (mirrors `milestones::STATUSES`). */
 export const MILESTONE_STATUSES: readonly { value: MilestoneStatus; label: string }[] = [
-  { value: "not_started", label: "Not started" },
-  { value: "in_progress", label: "In progress" },
-  { value: "almost_done", label: "Almost done" },
-  { value: "done", label: "Done" },
+  { value: "not_started", label: say("Not started") },
+  { value: "in_progress", label: say("In progress") },
+  { value: "almost_done", label: say("Almost done") },
+  { value: "done", label: say("Done") },
 ];
 
 /** A milestone's effective status: its stored value, or — for a row predating the status column —

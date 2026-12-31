@@ -15,6 +15,7 @@ import type { DirectProvidersState, ListRole, RouteView } from "../../lib/types"
 import type { UseRoutes } from "../../lib/useRoutes";
 import { Button, ConfirmDialog } from "../ui";
 import { RoleRoute } from "./RoleRoute";
+import { say, sayCommas } from "../../kit/lib/words";
 
 /**
  * The assistant's models, under Chat's and Background's. It uses Background's list until the person gives
@@ -105,7 +106,7 @@ export function AssistantModels({
           >
             {sectionName("assistant")}
           </h2>
-          <p className="mt-1 text-xs text-ink3">The same as Background.</p>
+          <p className="mt-1 text-xs text-ink3">{say("The same as Background.")}</p>
         </section>
       )}
       {where}
@@ -116,19 +117,21 @@ export function AssistantModels({
         disabled={busy}
         onClick={() => (own && leavesLocal ? setAsking(true) : void choose(!own))}
       >
-        {own ? "Use the same as Background" : "Choose the assistant's own models"}
+        {own ? say("Use the same as Background") : say("Choose the assistant's own models")}
       </Button>
       <ConfirmDialog
         open={asking}
-        title="Let the assistant use the cloud?"
-        confirmLabel="Use the same as Background"
+        title={say("Let the assistant use the cloud?")}
+        confirmLabel={say("Use the same as Background")}
         initialFocus="cancel"
         onConfirm={() => void choose(false)}
         onClose={() => setAsking(false)}
       >
         <p>
-          The assistant keeps to your local model now. Background&apos;s list also uses{" "}
-          {companies.join(", ")}, so what the assistant reads could go there.
+          {say(
+            "The assistant keeps to your local model now. Background's list also uses {join}, so what the assistant reads could go there.",
+            { join: sayCommas(companies) },
+          )}
         </p>
       </ConfirmDialog>
     </div>

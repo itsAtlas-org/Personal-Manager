@@ -37,6 +37,8 @@ import {
   Textarea,
   useFieldA11y,
 } from "./ui";
+import { say } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 const SCOPE_GLOBAL = "global";
 const SCOPE_PROJECT = "project";
@@ -159,19 +161,21 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1">
-            <h2 className="pm-h2">Preferences</h2>
-            <Explain title="What are preferences?">
-              <p>Short notes on how you like things done.</p>
+            <h2 className="pm-h2">{say("Preferences")}</h2>
+            <Explain title={say("What are preferences?")}>
+              <p>{say("Short notes on how you like things done.")}</p>
               <p>
-                PM uses the ones that fit when you chat, when it sorts files and in your briefing.
+                {say(
+                  "PM uses the ones that fit when you chat, when it sorts files and in your briefing.",
+                )}
               </p>
-              <p>A suggested one is not used until you keep it.</p>
+              <p>{say("A suggested one is not used until you keep it.")}</p>
             </Explain>
           </div>
-          <p className="mt-0.5 text-sm text-ink3">How you like things done.</p>
+          <p className="mt-0.5 text-sm text-ink3">{say("How you like things done.")}</p>
         </div>
         <Button variant="secondary" onClick={openAdd} disabled={busy}>
-          Add
+          {say("Add")}
         </Button>
       </div>
 
@@ -184,11 +188,12 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
       {prefs.length === 0 ? (
         <div className="mt-4 flex flex-col items-start gap-2">
           <p className="text-sm text-ink3">
-            Nothing yet. Tell PM how you work, for example “file invoices under Finances” or “keep
-            replies short during work hours”.
+            {say(
+              "Nothing yet. Tell PM how you work, for example “file invoices under Finances” or “keep replies short during work hours”.",
+            )}
           </p>
           <Button variant="tertiary" onClick={openAdd} disabled={busy}>
-            Add your first preference
+            {say("Add your first preference")}
           </Button>
         </div>
       ) : (
@@ -197,7 +202,7 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
 
       {ended.length > 0 && (
         <div className="mt-4" data-help="teach-pref-ended">
-          <Collapsible title={`Ended (${ended.length})`} defaultOpen={false}>
+          <Collapsible title={say("Ended ({n})", { n: ended.length })} defaultOpen={false}>
             <ul className="mt-2 flex flex-col gap-2">{ended.map(row)}</ul>
           </Collapsible>
         </div>
@@ -216,9 +221,9 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
 
       <ConfirmDialog
         open={deleting != null}
-        title="Delete this preference?"
+        title={say("Delete this preference?")}
         danger
-        confirmLabel="Delete"
+        confirmLabel={say("Delete")}
         busy={busy}
         onConfirm={() => {
           const id = deleting?.id;
@@ -268,48 +273,71 @@ function PreferenceRow({
             {/* An ended one always says the year: "until 12-01" could be any January. */}
             {pref.ends_on && (
               <span className="text-ink3">
-                until{" "}
-                {pref.ended
-                  ? formatDateFull(`${pref.ends_on}T12:00:00`)
-                  : formatDateOnly(pref.ends_on)}
+                {say("until {x}", {
+                  x: pref.ended
+                    ? formatDateFull(`${pref.ends_on}T12:00:00`)
+                    : formatDateOnly(pref.ends_on),
+                })}
               </span>
             )}
             {unconfirmed && (
               <span
                 className="rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink3"
                 title={
-                  (fromChat
-                    ? "PM noticed you said this in chat"
-                    : fromImported
-                      ? "Imported from another AI's memory"
-                      : "PM carried this over from your earlier profile") +
-                  (pref.ended
-                    ? ". It has ended; edit it to use it again."
-                    : " — keep it if it's right.")
+                  pref.ended
+                    ? fromChat
+                      ? say(
+                          "PM noticed you said this in chat. It has ended; edit it to use it again.",
+                        )
+                      : fromImported
+                        ? say(
+                            "Imported from another AI's memory. It has ended; edit it to use it again.",
+                          )
+                        : say(
+                            "PM carried this over from your earlier profile. It has ended; edit it to use it again.",
+                          )
+                    : fromChat
+                      ? say("PM noticed you said this in chat — keep it if it's right.")
+                      : fromImported
+                        ? say("Imported from another AI's memory — keep it if it's right.")
+                        : say(
+                            "PM carried this over from your earlier profile — keep it if it's right.",
+                          )
                 }
               >
-                {fromChat ? "Suggested from chat" : fromImported ? "Imported" : "Suggested"}
+                {fromChat
+                  ? say("Suggested from chat")
+                  : fromImported
+                    ? say("Imported")
+                    : say("Suggested")}
               </span>
             )}
             {showPower && (
               <span
                 className="font-num text-ink3"
                 title={
-                  `Where it came from, how sure PM is of it, and its row id.\n\n` +
-                  `${Math.round(pref.confidence * 100)}% is the confidence. A preference you typed ` +
-                  `in — or one you've since Kept — sits at 100% and is used in prompts` +
-                  `${pref.ends_on ? " until it ends" : ""}. One PM ` +
-                  `distilled from a chat or an AI-memory import starts at 60% and is withheld from ` +
-                  `prompts until you Keep it.`
+                  pref.ends_on
+                    ? say(
+                        "Where it came from, how sure PM is of it, and its row id.\n\n{round}% is the confidence. A preference you typed in — or one you've since Kept — sits at 100% and is used in prompts until it ends. One PM distilled from a chat or an AI-memory import starts at 60% and is withheld from prompts until you Keep it.",
+                        { round: Math.round(pref.confidence * 100) },
+                      )
+                    : say(
+                        "Where it came from, how sure PM is of it, and its row id.\n\n{round}% is the confidence. A preference you typed in — or one you've since Kept — sits at 100% and is used in prompts. One PM distilled from a chat or an AI-memory import starts at 60% and is withheld from prompts until you Keep it.",
+                        { round: Math.round(pref.confidence * 100) },
+                      )
                 }
               >
-                {pref.source} · {Math.round(pref.confidence * 100)}% · id {pref.id}
+                {say("{source} · {round}% · id {id}", {
+                  source: pref.source,
+                  round: Math.round(pref.confidence * 100),
+                  id: pref.id,
+                })}
               </span>
             )}
           </div>
           {devMode && (
             <DevRaw
-              label="preference"
+              label={say("preference")}
               fields={[
                 ["id", pref.id],
                 ["scope", pref.scope],
@@ -326,14 +354,14 @@ function PreferenceRow({
           {/* Keeping an ended one wouldn't bring it back; Edit does, and confirms it. */}
           {unconfirmed && !pref.ended && (
             <Button variant="secondary" onClick={onConfirm} disabled={busy}>
-              ✓ Keep
+              {say("✓ Keep")}
             </Button>
           )}
           <Button variant="tertiary" onClick={onEdit} disabled={busy}>
-            Edit
+            {say("Edit")}
           </Button>
           <Button variant="tertiary" onClick={onDelete} disabled={busy}>
-            Delete
+            {say("Delete")}
           </Button>
         </div>
       </Card>
@@ -345,11 +373,15 @@ function PreferenceRow({
 function ScopeChip({ pref }: { pref: Preference }) {
   let label: string;
   if (pref.scope === SCOPE_PROJECT) {
-    label = pref.project_name ? `Project: ${pref.project_name}` : "A project";
+    label = pref.project_name
+      ? say("Project: {projectName}", { projectName: projectName(pref.project_name) })
+      : say("A project");
   } else if (pref.scope === SCOPE_CONTEXT) {
-    label = pref.condition ? `When ${pref.condition}` : "Situational";
+    label = pref.condition
+      ? say("When {condition}", { condition: pref.condition })
+      : say("Situational");
   } else {
-    label = "Everywhere";
+    label = say("Everywhere");
   }
   return (
     <span
@@ -399,10 +431,10 @@ function PreferenceModal({
   // parse failure its `error` — which is what gives that failure a `role="alert"`. Until now a
   // mis-parse rendered silently, so a blind user pressed "Fill in", nothing was announced, and the
   // fields below simply did not change.
-  const parseHint = "PM turns it into the fields below — check them before saving.";
+  const parseHint = say("PM turns it into the fields below — check them before saving.");
   const noProjectsHint =
     projects.length === 0
-      ? "No projects yet — file some documents first, or pick a different scope."
+      ? say("No projects yet — file some documents first, or pick a different scope.")
       : null;
   const sentenceField = useFieldA11y({ description: parseHint, error: parseError });
   const scopeField = useFieldA11y();
@@ -446,14 +478,14 @@ function PreferenceModal({
       open
       onClose={busy ? () => {} : onCancel}
       widthClassName="max-w-lg"
-      title={isEdit ? "Edit preference" : "Add a preference"}
+      title={isEdit ? say("Edit preference") : say("Add a preference")}
       footer={
         <>
           <Button variant="tertiary" onClick={onCancel} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => onSave(form)} disabled={busy || incomplete}>
-            {busy ? "Saving…" : isEdit ? "Save" : "Add preference"}
+            {busy ? say("Saving…") : isEdit ? say("Save") : say("Add preference")}
           </Button>
         </>
       }
@@ -462,7 +494,7 @@ function PreferenceModal({
         <>
           <div className="mt-4" data-help="teach-pref-nl">
             <label {...sentenceField.labelProps} className="block text-xs text-ink3">
-              In your own words
+              {say("In your own words")}
             </label>
             <div className="mt-1 flex gap-2">
               <Input
@@ -475,7 +507,7 @@ function PreferenceModal({
                     void parse();
                   }
                 }}
-                placeholder="e.g. file invoices under Finances"
+                placeholder={say("e.g. file invoices under Finances")}
                 className="flex-1"
                 disabled={parsing}
               />
@@ -484,7 +516,7 @@ function PreferenceModal({
                 onClick={() => void parse()}
                 disabled={parsing || !sentence.trim()}
               >
-                {parsing ? "Reading…" : "Fill in"}
+                {parsing ? say("Reading…") : say("Fill in")}
               </Button>
             </div>
             {parseError && (
@@ -503,7 +535,7 @@ function PreferenceModal({
       <div className="flex flex-col gap-3">
         <div>
           <label {...scopeField.labelProps} className="block text-xs text-ink3">
-            Applies
+            {say("Applies")}
           </label>
           <Select
             {...scopeField.controlProps}
@@ -511,16 +543,16 @@ function PreferenceModal({
             value={form.scope}
             onChange={(e) => set({ scope: e.target.value })}
           >
-            <option value={SCOPE_GLOBAL}>Everywhere</option>
-            <option value={SCOPE_PROJECT}>To one project</option>
-            <option value={SCOPE_CONTEXT}>In a situation</option>
+            <option value={SCOPE_GLOBAL}>{say("Everywhere")}</option>
+            <option value={SCOPE_PROJECT}>{say("To one project")}</option>
+            <option value={SCOPE_CONTEXT}>{say("In a situation")}</option>
           </Select>
         </div>
 
         {form.scope === SCOPE_PROJECT && (
           <div>
             <label {...projectField.labelProps} className="block text-xs text-ink3">
-              Project
+              {say("Project")}
             </label>
             <Select
               {...projectField.controlProps}
@@ -528,10 +560,10 @@ function PreferenceModal({
               value={form.entityId ?? ""}
               onChange={(e) => set({ entityId: e.target.value ? Number(e.target.value) : null })}
             >
-              <option value="">Choose a project…</option>
+              <option value="">{say("Choose a project…")}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.canonical_name}
+                  {projectName(p.canonical_name)}
                 </option>
               ))}
             </Select>
@@ -546,21 +578,21 @@ function PreferenceModal({
         {form.scope === SCOPE_CONTEXT && (
           <div>
             <label {...conditionField.labelProps} className="block text-xs text-ink3">
-              When
+              {say("When")}
             </label>
             <Input
               {...conditionField.controlProps}
               className="mt-1 w-full"
               value={form.condition}
               onChange={(e) => set({ condition: e.target.value })}
-              placeholder="during work hours"
+              placeholder={say("during work hours")}
             />
           </div>
         )}
 
         <div>
           <label {...valueField.labelProps} className="block text-xs text-ink3">
-            Preference
+            {say("Preference")}
           </label>
           <Textarea
             {...valueField.controlProps}
@@ -568,17 +600,17 @@ function PreferenceModal({
             rows={2}
             value={form.value}
             onChange={(e) => set({ value: e.target.value })}
-            placeholder="keep replies short and to the point"
+            placeholder={say("keep replies short and to the point")}
           />
         </div>
 
         <div data-help="teach-pref-ends">
           <label htmlFor={endsId} className="block text-xs text-ink3">
-            Ends on (optional)
+            {say("Ends on (optional)")}
           </label>
           <DateField
             id={endsId}
-            ariaLabel="Ends on (optional)"
+            ariaLabel={say("Ends on (optional)")}
             value={form.endsOn}
             onCommit={(endsOn) => set({ endsOn })}
             onReject={() => setBadDate(true)}
@@ -591,13 +623,13 @@ function PreferenceModal({
           {badDate && (
             <p id={badDateId} role="alert" className="mt-1 text-xs text-st-due">
               {form.endsOn
-                ? "That isn’t a date. Type it as dd-mm-yyyy, pick one, or clear it."
-                : "That isn’t a date, so none is set."}
+                ? say("That isn’t a date. Type it as dd-mm-yyyy, pick one, or clear it.")
+                : say("That isn’t a date, so none is set.")}
             </p>
           )}
           {passed && (
             <p id={passedId} className="mt-1 text-xs text-ink3">
-              That day has passed, so PM won’t use this.
+              {say("That day has passed, so PM won’t use this.")}
             </p>
           )}
         </div>

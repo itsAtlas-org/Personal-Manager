@@ -29,6 +29,7 @@ import { ZoneSearchList } from "../ZoneSearchList";
 import { MentionInput } from "./MentionInput";
 import { RecurrenceSelect, type Standing } from "./RecurrenceSelect";
 import type { RepeatState } from "./useRepeat";
+import { say, sayAs } from "../../../kit/lib/words";
 
 export type Timed = Extract<TimeDraft, { kind: "timed" }>;
 
@@ -36,30 +37,32 @@ type Half = "start" | "end";
 
 /** Each half's date field under When, by the event's kind: its name, on screen and in a refusal. */
 const DATE_FIELD = {
-  timed: { start: "Start date", end: "End date" },
-  all_day: { start: "First day", end: "Last day" },
+  timed: { start: say("Start date"), end: say("End date") },
+  all_day: { start: say("First day"), end: say("Last day") },
 } as const;
 
 /** The one date field of an event that is one whole day (a birthday, C20). */
-const ONE_DAY = { start: "Date", end: "Date" } as const;
+const ONE_DAY = { start: say("Date"), end: say("Date") } as const;
 
 const SHOW_AS: { value: ShowAs; label: string }[] = [
-  { value: "busy", label: "Busy" },
-  { value: "free", label: "Free" },
+  { value: "busy", label: say("Busy") },
+  { value: "free", label: sayAs("not busy", "Free") },
 ];
 
 const VISIBILITY: { value: EventVisibility; label: string }[] = [
-  { value: "default", label: "Calendar default" },
-  { value: "public", label: "Public" },
-  { value: "private", label: "Private" },
+  { value: "default", label: say("Calendar default") },
+  { value: "public", label: say("Public") },
+  { value: "private", label: say("Private") },
 ];
 
-export const NO_ZONE =
-  "PM couldn't tell which time zone this computer is in, so it can't change times. Set the time zone in your system settings.";
+export const NO_ZONE = say(
+  "PM couldn't tell which time zone this computer is in, so it can't change times. Set the time zone in your system settings.",
+);
 /** A new event's line (the full editor's and quick create's): there nothing can be saved, which it
  *  has to say. */
-export const NO_ZONE_CREATE =
-  "PM couldn't tell which time zone this computer is in, so it can't save a new event. Set the time zone in your system settings.";
+export const NO_ZONE_CREATE = say(
+  "PM couldn't tell which time zone this computer is in, so it can't save a new event. Set the time zone in your system settings.",
+);
 
 /** `date` (`YYYY-MM-DD`) moved by `days`. */
 function addDays(date: string, days: number): string {
@@ -84,7 +87,7 @@ export function ShowAsControl({
 }) {
   return (
     <SegmentedControl
-      ariaLabel="Shows as"
+      ariaLabel={say("Shows as")}
       options={SHOW_AS}
       value={value}
       disabled={disabled}
@@ -113,7 +116,7 @@ export function VisibilitySelect({
 }) {
   return (
     <label className="flex items-center gap-2 text-sm text-ink2">
-      Visibility
+      {say("Visibility")}
       <Select
         compact
         value={value}
@@ -125,7 +128,7 @@ export function VisibilitySelect({
             {v.label}
           </option>
         ))}
-        {confidential && <option value="confidential">Confidential</option>}
+        {confidential && <option value="confidential">{say("Confidential")}</option>}
       </Select>
     </label>
   );
@@ -203,7 +206,7 @@ export function ZonePanel({
     >
       <ZoneSearchList autoFocus onPick={onPick} />
       <Button variant="tertiary" size="xs" onClick={onKeep}>
-        Keep the zone
+        {say("Keep the zone")}
       </Button>
     </div>
   );
@@ -279,18 +282,18 @@ export function WhenFields({
   return (
     // Never wider than the editor: a fieldset is as wide as its widest content unless told otherwise.
     <fieldset className="flex min-w-0 flex-col gap-2" disabled={disabled}>
-      <legend className="text-sm text-ink2">When</legend>
+      <legend className="text-sm text-ink2">{say("When")}</legend>
       {!single && (
         // As wide as the switch and its words, no wider: a label passes a click anywhere in it to
         // the switch, and stretched across the editor it switched All day from empty space.
         <label className="flex w-fit items-center gap-2 text-xs text-ink3">
           <Toggle
-            ariaLabel="All day"
+            ariaLabel={say("All day")}
             checked={t.kind === "all_day"}
             disabled={disabled || !canSwitchKind}
             onChange={onSwitchKind}
           />
-          All day
+          {say("All day")}
         </label>
       )}
       {single ? (
@@ -315,7 +318,7 @@ export function WhenFields({
               })
             }
           />
-          <span>to</span>
+          <span>{sayAs("between two times", "to")}</span>
           <DateField
             {...dateProps("end")}
             value={t.last_day}
@@ -326,14 +329,14 @@ export function WhenFields({
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-            <span className="w-10">Starts</span>
+            <span className="w-10">{say("Starts")}</span>
             <DateField
               {...dateProps("start")}
               value={t.start_date}
               onCommit={(d) => onChange(moveStart(t, d, t.start_time))}
             />
             <TimeField
-              ariaLabel="Start time"
+              ariaLabel={say("Start time")}
               compact
               value={t.start_time}
               held={held?.start_time}
@@ -342,7 +345,7 @@ export function WhenFields({
             />
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-            <span className="w-10">Ends</span>
+            <span className="w-10">{say("Ends")}</span>
             <DateField
               {...dateProps("end")}
               value={t.end_date}
@@ -350,7 +353,7 @@ export function WhenFields({
               onCommit={(end_date) => onChange(moveEndDate(t, end_date))}
             />
             <TimeField
-              ariaLabel="End time"
+              ariaLabel={say("End time")}
               compact
               value={t.end_time}
               choices={endChoices}
@@ -361,24 +364,27 @@ export function WhenFields({
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
             {t.start_zone === t.end_zone ? (
               <>
-                <span>Times in {t.start_zone}</span>
+                <span>{say("Times in {startZone}", { startZone: t.start_zone })}</span>
                 <Button variant="tertiary" size="xs" onClick={() => onPickZone("both")}>
-                  Change time zone
+                  {say("Change time zone")}
                 </Button>
                 <Button variant="tertiary" size="xs" onClick={() => onPickZone("end")}>
-                  End in another zone
+                  {say("End in another zone")}
                 </Button>
               </>
             ) : (
               <>
                 <span>
-                  Starts in {t.start_zone}, ends in {t.end_zone}
+                  {say("Starts in {startZone}, ends in {endZone}", {
+                    startZone: t.start_zone,
+                    endZone: t.end_zone,
+                  })}
                 </span>
                 <Button variant="tertiary" size="xs" onClick={() => onPickZone("start")}>
-                  Start zone
+                  {say("Start zone")}
                 </Button>
                 <Button variant="tertiary" size="xs" onClick={() => onPickZone("end")}>
-                  End zone
+                  {say("End zone")}
                 </Button>
               </>
             )}
@@ -450,7 +456,7 @@ export function RepeatRow({
   const zone = repeatsIn !== undefined ? repeatsIn : time.kind === "timed" ? time.start_zone : null;
   const note =
     value.kind !== "once" && zone !== null && deviceZone !== null && zone !== deviceZone
-      ? `Repeats in ${cityOf(zone)} time.`
+      ? say("Repeats in {zone} time.", { zone: cityOf(zone) })
       : null;
   return (
     <div className="flex flex-col items-start gap-1">

@@ -22,6 +22,7 @@ import { formatClock, formatDateTime, shortModel } from "../../lib/format";
 import type { ComparedPlan, DayPlanState, RouteRow } from "../../lib/types";
 import { DayPlan } from "../DayPlan";
 import { Button, Callout, Card, Input, SectionLabel, Select, Skeleton } from "../ui";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** The hours a day can begin at. */
 const HOURS = Array.from({ length: 12 }, (_, h) => h);
@@ -29,7 +30,8 @@ const HOURS = Array.from({ length: 12 }, (_, h) => h);
 const hourLabel = (h: number) => formatClock(new Date(2026, 0, 1, h));
 
 /** "$0.03", and "less than $0.01" where cents would say nothing. */
-const dollars = (usd: number) => (usd > 0 && usd < 0.01 ? "less than $0.01" : `$${usd.toFixed(2)}`);
+const dollars = (usd: number) =>
+  usd > 0 && usd < 0.01 ? say("less than $0.01") : `$${usd.toFixed(2)}`;
 
 export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
   const { devMode } = useDevMode();
@@ -76,12 +78,12 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
           now &&
           !first && (
             <Button variant="tertiary" disabled={busy || !now.estimate} onClick={() => void plan()}>
-              {busy ? "Planning…" : "Plan again"}
+              {busy ? say("Planning…") : say("Plan again")}
             </Button>
           )
         }
       >
-        Daily plan
+        {say("Daily plan")}
       </SectionLabel>
       {failed && (
         <Callout size="md" className="mt-3">
@@ -99,17 +101,16 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
           ) : (
             <div className="grid justify-items-start gap-3 text-sm text-ink2">
               <p>
-                The assistant looks over everything in PM and plans your day: what to do first, what
-                you may have missed, and what only you can answer. The first time it goes through
-                each project, so that takes longer. After that it makes a new plan every day by
-                itself, and it shows on the Focus tab in place of the briefing.
+                {say(
+                  "The assistant looks over everything in PM and plans your day: what to do first, what you may have missed, and what only you can answer. The first time it goes through each project, so that takes longer. After that it makes a new plan every day by itself, and it shows on the Focus tab in place of the briefing.",
+                )}
               </p>
               <Button
                 variant="primary"
                 disabled={busy || !now.estimate}
                 onClick={() => void plan()}
               >
-                {busy ? "Planning…" : "Plan my day"}
+                {busy ? say("Planning…") : say("Plan my day")}
               </Button>
             </div>
           )}
@@ -118,7 +119,7 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
               {takes(now)}{" "}
               {onOpenModels && !now.estimate && (
                 <button type="button" className="underline" onClick={onOpenModels}>
-                  Choose a model
+                  {say("Choose a model")}
                 </button>
               )}
             </p>
@@ -133,28 +134,35 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
 
 /** When it was made, by what, and what it cost. */
 function about(plan: NonNullable<DayPlanState["plan"]>): string {
-  const when = `${plan.current ? "Planned" : "An earlier plan, from"} ${formatDateTime(plan.made_at)}`;
+  const words = { when: formatDateTime(plan.made_at), model: shortModel(plan.model) };
+  const made = plan.current
+    ? say("Planned {when} by {model}", words)
+    : say("An earlier plan, from {when} by {model}", words);
   const looked = plan.checked_at
-    ? ` PM looked again ${formatDateTime(plan.checked_at)}, and nothing has changed since.`
+    ? ` ${say("PM looked again {checkedAt}, and nothing has changed since.", { checkedAt: formatDateTime(plan.checked_at) })}`
     : "";
-  return `${when} by ${shortModel(plan.model)}${cost(plan)}.${looked}`;
+  return say("{made}{cost}.{looked}", { made, cost: cost(plan), looked });
 }
 
 function cost({ local, cost_usd }: { local: boolean; cost_usd: number | null }): string {
-  if (local) return ", on your own server";
-  return cost_usd === null ? ", at a price PM doesn't know" : `, for ${dollars(cost_usd)}`;
+  if (local) return say(", on your own server");
+  return cost_usd === null
+    ? say(", at a price PM doesn't know")
+    : say(", for {costUsd}", { costUsd: dollars(cost_usd) });
 }
 
 /** What the next plan is likely to take. */
 function takes({ estimate, plan }: DayPlanState): string {
-  if (!estimate) return "No AI model is set up for it yet.";
+  if (!estimate) return say("No AI model is set up for it yet.");
   const { model, local, usd, requests } = estimate;
-  const by = `${plan ? "The next plan" : "The first plan"} is written by ${shortModel(model)}`;
-  const asks = requests === 1 ? "one request" : `${requests} requests`;
-  if (local) return `${by}, in ${asks} to your own server, which cost nothing.`;
+  const by = plan
+    ? say("The next plan is written by {model}", { model: shortModel(model) })
+    : say("The first plan is written by {model}", { model: shortModel(model) });
+  const asks = sayCount(requests, "one request", "{n} requests");
+  if (local) return say("{by}, in {asks} to your own server, which cost nothing.", { by, asks });
   return usd === null
-    ? `${by}, in ${asks}. PM doesn't know its price.`
-    : `${by}, in ${asks}, for about ${dollars(usd)}.`;
+    ? say("{by}, in {asks}. PM doesn't know its price.", { by, asks })
+    : say("{by}, in {asks}, for about {usd}.", { by, asks, usd: dollars(usd) });
 }
 
 function Choices({
@@ -181,7 +189,7 @@ function Choices({
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
       <label className="flex items-center gap-2">
-        Ready from
+        {say("Ready from")}
         <Select
           value={now.hour}
           disabled={disabled}
@@ -195,12 +203,12 @@ function Choices({
         </Select>
       </label>
       <label className="flex items-center gap-2">
-        <span className="shrink-0">At most, in dollars a month</span>
+        <span className="shrink-0">{say("At most, in dollars a month")}</span>
         <Input
           data-dictation="off"
           style={{ width: "6rem" }}
           inputMode="decimal"
-          placeholder="No limit"
+          placeholder={say("No limit")}
           value={text}
           disabled={disabled}
           aria-invalid={wrong || undefined}
@@ -210,17 +218,19 @@ function Choices({
         />
       </label>
       <span className="text-xs text-ink3">
-        {now.unpriced > 0 ? "At least " : ""}
-        {dollars(now.spent_usd)} this month
+        {now.unpriced > 0
+          ? say("At least {spentUsd} this month", { spentUsd: dollars(now.spent_usd) })
+          : say("{spentUsd} this month", { spentUsd: dollars(now.spent_usd) })}
       </span>
       {wrong && (
         <p role="alert" className="w-full text-xs text-ink2">
-          Enter an amount above 0, or leave it empty for no limit.
+          {say("Enter an amount above 0, or leave it empty for no limit.")}
         </p>
       )}
       <p className="w-full text-xs text-ink3">
-        PM makes the plan at this time if it is running, and otherwise when you start it. When
-        nothing has changed since the last one, it asks no model.
+        {say(
+          "PM makes the plan at this time if it is running, and otherwise when you start it. When nothing has changed since the last one, it asks no model.",
+        )}
       </p>
     </div>
   );
@@ -263,14 +273,14 @@ function Compare() {
   if (rows.length === 0)
     return (
       <p className="mt-4 text-xs text-ink3" data-testid="compare-plans">
-        Developer mode: put a second model on the assistant's list to compare the two.
+        {say("Developer mode: put a second model on the assistant's list to compare the two.")}
       </p>
     );
   return (
     <div className="mt-4" data-testid="compare-plans">
       <div className="flex flex-wrap items-center gap-3 text-sm text-ink2">
         <label className="flex items-center gap-2">
-          Developer mode: compare with
+          {say("Developer mode: compare with")}
           <Select value={at} disabled={busy} onChange={(e) => setAt(Number(e.target.value))}>
             {rows.map((r, i) => (
               <option key={r.key} value={i}>
@@ -280,9 +290,11 @@ function Compare() {
           </Select>
         </label>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void compare()}>
-          {busy ? "Asking both…" : "Compare"}
+          {busy ? say("Asking both…") : say("Compare")}
         </Button>
-        <span className="text-xs text-ink3">Asks both models, and keeps neither answer.</span>
+        <span className="text-xs text-ink3">
+          {say("Asks both models, and keeps neither answer.")}
+        </span>
       </div>
       {error && (
         <Callout size="md" className="mt-3">
@@ -295,7 +307,7 @@ function Compare() {
             <Card key={i} className="min-w-0 p-4">
               <h3 className="font-head text-sm font-semibold text-ink">{shortModel(p.model)}</h3>
               <p className="mb-2 text-xs text-ink3">
-                {Math.round(p.seconds)} seconds{cost(p)}
+                {say("{seconds} seconds{p}", { seconds: Math.round(p.seconds), p: cost(p) })}
               </p>
               {p.lists ? <DayPlan plan={p.lists} /> : <Callout>{p.error}</Callout>}
             </Card>

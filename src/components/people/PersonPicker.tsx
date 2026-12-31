@@ -11,6 +11,7 @@ import { searchPeople } from "../../lib/ipc";
 import { errorWords, secondaryLine } from "../../lib/people";
 import type { PersonRow } from "../../lib/types";
 import { Callout, Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const SEARCH_DELAY_MS = 200;
 const RESULTS_MAX = 6;
@@ -25,7 +26,12 @@ interface Props {
   label?: string;
 }
 
-export function PersonPicker({ exclude, onPick, leaveOutYou, label = "Search people" }: Props) {
+export function PersonPicker({
+  exclude,
+  onPick,
+  leaveOutYou,
+  label = say("Search people"),
+}: Props) {
   const inputId = useId();
   const [typed, setTyped] = useState("");
   const [found, setFound] = useState<PersonRow[]>([]);
@@ -69,7 +75,7 @@ export function PersonPicker({ exclude, onPick, leaveOutYou, label = "Search peo
         autoComplete="off"
         // It only exists because "Someone else…" was just pressed: take the typing from there.
         autoFocus
-        placeholder="A name, email, company or phone number"
+        placeholder={say("A name, email, company or phone number")}
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
       />
@@ -79,10 +85,10 @@ export function PersonPicker({ exclude, onPick, leaveOutYou, label = "Search peo
         </Callout>
       )}
       {typed.trim() !== "" && found.length === 0 && !problem && (
-        <p className="text-xs text-ink3">Nobody else matches.</p>
+        <p className="text-xs text-ink3">{say("Nobody else matches.")}</p>
       )}
       {found.length > 0 && (
-        <ul aria-label="People found" className="m-0 flex list-none flex-col gap-0.5 p-0">
+        <ul aria-label={say("People found")} className="m-0 flex list-none flex-col gap-0.5 p-0">
           {found.map((r) => (
             <li key={r.id}>
               <button

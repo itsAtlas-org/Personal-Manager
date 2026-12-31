@@ -21,6 +21,7 @@
 // zone. Display logic reads `effective_deadline`, never a task's stored `deadline`.
 
 import type { RunwayWindow } from "./calendarPrefs";
+import { milestoneName } from "./milestoneName";
 import {
   addDays,
   compareEventsForDay,
@@ -43,6 +44,7 @@ import {
 import { formatDateLocal, pad2 } from "./format";
 import { compareTasks, isOpen } from "./tasks";
 import type { CalendarEvent, Milestone, Task, TaskLane, TaskStack } from "./types";
+import { say, sayAs } from "../kit/lib/words";
 
 // --- columns ---------------------------------------------------------------------------------------
 
@@ -93,7 +95,7 @@ function dayWords(d: Date, today: Date): string {
 }
 
 function spanWords(start: Date, end: Date | null, today: Date): string {
-  if (end === null) return `from ${formatDateLocal(start)}`;
+  if (end === null) return sayAs("a day onwards", "from {date}", { date: formatDateLocal(start) });
   if (dayKey(start) === dayKey(end)) return dayWords(start, today);
   return `${dayWords(start, today)} – ${dayWords(end, today)}`;
 }
@@ -137,16 +139,21 @@ export function buildColumns(today: Date, windows: readonly RunwayWindow[]): Run
   const toDay = (i: number) => addDays(t, i);
 
   const defaults: { id: string; label: string; start: number; end: number }[] = [
-    { id: "today", label: "Today", start: 0, end: 0 },
-    { id: "tomorrow", label: "Tomorrow", start: 1, end: 1 },
-    { id: "rest", label: "Rest of this week", start: 2, end: toIndex(addDays(monday, 6)) },
+    { id: "today", label: say("Today"), start: 0, end: 0 },
+    { id: "tomorrow", label: say("Tomorrow"), start: 1, end: 1 },
+    { id: "rest", label: say("Rest of this week"), start: 2, end: toIndex(addDays(monday, 6)) },
     {
       id: "next",
-      label: "Next week",
+      label: say("Next week"),
       start: toIndex(addDays(monday, 7)),
       end: toIndex(addDays(monday, 13)),
     },
-    { id: LATER_COLUMN_ID, label: "Later", start: toIndex(addDays(monday, 14)), end: Infinity },
+    {
+      id: LATER_COLUMN_ID,
+      label: say("Later"),
+      start: toIndex(addDays(monday, 14)),
+      end: Infinity,
+    },
   ];
 
   // Windows still running or to come, from today at the earliest.
@@ -203,8 +210,8 @@ export function buildColumns(today: Date, windows: readonly RunwayWindow[]): Run
 
   const past: RunwayColumn = {
     id: PAST_COLUMN_ID,
-    label: "Before today",
-    sub: `last ${PAST_DAYS} days`,
+    label: say("Before today"),
+    sub: say("last {pastdays} days", { pastdays: PAST_DAYS }),
     start: null,
     end: dayKey(addDays(t, -1)),
     kind: "past",
@@ -931,7 +938,7 @@ export function taskOverlayEvents(
       on = start < tk ? tk : start;
     } else if (due) {
       on = due;
-      summary = `Due: ${t.title}`;
+      summary = say("Due: {title}", { title: t.title });
     } else {
       continue;
     }
@@ -970,7 +977,7 @@ export function milestoneOverlayEvents(milestones: readonly Milestone[]): Calend
       // distinguishable on the all-day row (a milestone always belongs to exactly one project).
       // The check mark is only the colour-independent cue that it is met. Nothing reads it back:
       // `done` is what the logic uses, so a label that itself begins with a check mark means nothing.
-      summary: `${done ? MILESTONE_MET_MARK : ""}${m.label} · ${m.project_name}`,
+      summary: `${done ? MILESTONE_MET_MARK : ""}${milestoneName(m.label)} · ${m.project_name}`,
       description: null,
       location: null,
       start: m.due_date.slice(0, 10),

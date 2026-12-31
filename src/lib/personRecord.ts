@@ -13,6 +13,7 @@ import { formatDate, formatDateOnly } from "./format";
 import { formatPartial } from "./partialDate";
 import { isSocial } from "./social";
 import type { Person, PersonDetail, PersonDetailKind, PersonOrder, PersonSource } from "./types";
+import { say, sayAs } from "../kit/lib/words";
 
 // --- sections ----------------------------------------------------------------------------------------
 
@@ -48,17 +49,17 @@ export const SECTION_KINDS: Record<SectionId, readonly PersonDetailKind[]> = {
 };
 
 export const SECTION_TITLES: Record<SectionId, string> = {
-  name: "Names",
-  you: "Relation to you",
-  contact: "Contact",
-  social: "Social",
-  work: "Work and school",
-  dates: "Dates",
-  met: "Where you met",
-  now: "Where they are now",
-  relations: "Their relations",
-  custom: "Custom fields",
-  notes: "Notes",
+  name: say("Names"),
+  you: say("Relation to you"),
+  contact: sayAs("ways to reach a person", "Contact"),
+  social: say("Social"),
+  work: say("Work and school"),
+  dates: say("Dates"),
+  met: say("Where you met"),
+  now: say("Where they are now"),
+  relations: say("Their relations"),
+  custom: say("Custom fields"),
+  notes: say("Notes"),
 };
 
 // --- the person's own order ----------------------------------------------------------------------------
@@ -144,8 +145,8 @@ export function movePast<T>(
 
 /** A section's title on this record: yours does not speak of you as somebody else. */
 export function sectionTitle(id: SectionId, isMe: boolean | undefined): string {
-  if (isMe && id === "now") return "Where you are now";
-  if (isMe && id === "relations") return "Your relations";
+  if (isMe && id === "now") return say("Where you are now");
+  if (isMe && id === "relations") return say("Your relations");
   return SECTION_TITLES[id];
 }
 
@@ -245,15 +246,15 @@ export function mailTarget(email: string): string | null {
 export function copiedWords(kind: PersonDetailKind): string {
   switch (kind) {
     case "email":
-      return "Email address copied";
+      return say("Email address copied");
     case "phone":
-      return "Phone number copied";
+      return say("Phone number copied");
     case "address":
-      return "Address copied";
+      return say("Address copied");
     case "web":
-      return "Link copied";
+      return say("Link copied");
     default:
-      return "Copied";
+      return say("Copied");
   }
 }
 
@@ -265,37 +266,40 @@ export function agoText(day: Date, today: Date): string | null {
   const b = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
   const days = Math.round((b - a) / 86_400_000);
   if (days < 0) return null;
-  if (days === 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 14) return `${days} days ago`;
+  if (days === 0) return say("today");
+  if (days === 1) return say("yesterday");
+  if (days < 14) return say("{days} days ago", { days });
   // 61, not 60: day 60 is the first whole month by the divisor below, and "1 months" is wrong.
-  if (days < 61) return `${Math.floor(days / 7)} weeks ago`;
-  if (days < 365) return `${Math.floor(days / 30.44)} months ago`;
+  if (days < 61) return say("{floor} weeks ago", { floor: Math.floor(days / 7) });
+  if (days < 365) return say("{floor} months ago", { floor: Math.floor(days / 30.44) });
   const years = Math.floor(days / 365.25);
-  return years <= 1 ? "a year ago" : `${years} years ago`;
+  return years <= 1 ? say("a year ago") : say("{years} years ago", { years });
 }
 
 /** "Last met 12-11 (2 weeks ago)", or "Not met yet" with no meeting on record. */
 export function lastMetLine(lastMet: string | null | undefined, today: Date): string {
-  if (!lastMet) return "Not met yet";
+  if (!lastMet) return say("Not met yet");
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(lastMet);
-  if (!m) return `Last met ${formatDate(lastMet)}`;
+  if (!m) return say("Last met {lastMet}", { lastMet: formatDate(lastMet) });
   const day = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   const ago = agoText(day, today);
-  return `Last met ${formatDateOnly(lastMet)}${ago ? ` (${ago})` : ""}`;
+  return say("Last met {lastMet}{x}", {
+    lastMet: formatDateOnly(lastMet),
+    x: ago ? ` (${ago})` : "",
+  });
 }
 
 /** A dated detail's span: "03-2019 to now", "2008 to 2012", "since 03-2026" (a place), or "" with
  *  neither date. `current` stands in for a missing end ("to now"). */
 export function rangeText(d: Pick<PersonDetail, "kind" | "from_date" | "to_date" | "is_current">) {
   const from = d.from_date ? formatPartial(d.from_date) : "";
-  const to = d.to_date ? formatPartial(d.to_date) : d.is_current ? "now" : "";
-  if (d.kind === "location") return from ? `since ${from}` : "";
+  const to = d.to_date ? formatPartial(d.to_date) : d.is_current ? say("now") : "";
+  if (d.kind === "location") return from ? say("since {date}", { date: from }) : "";
   // A job with no start that is still going is "current", not "until now".
-  if (!from && !d.to_date && d.is_current) return "current";
-  if (from && to) return `${from} to ${to}`;
-  if (from) return `from ${from}`;
-  if (to) return `until ${to}`;
+  if (!from && !d.to_date && d.is_current) return say("current");
+  if (from && to) return say("{from} to {to}", { from, to });
+  if (from) return sayAs("a day onwards", "from {date}", { date: from });
+  if (to) return say("until {date}", { date: to });
   return "";
 }
 
@@ -308,6 +312,6 @@ export function sourceLine(source: Pick<PersonSource, "provider" | "created_at">
     ? formatDate(source.created_at)
     : `${String(at.getDate()).padStart(2, "0")}-${String(at.getMonth() + 1).padStart(2, "0")}-${at.getFullYear()}`;
   return source.provider === "vcard"
-    ? `Imported from a file on ${on}`
-    : `Linked from another address book on ${on}`;
+    ? say("Imported from a file on {on}", { on })
+    : say("Linked from another address book on {on}", { on });
 }

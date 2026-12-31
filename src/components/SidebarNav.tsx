@@ -37,6 +37,7 @@ import {
 import { AttentionDot } from "./AttentionDot";
 import { cn, NavItem, VisuallyHidden } from "./ui";
 import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, useNavDrag } from "./useNavDrag";
+import { say } from "../kit/lib/words";
 
 /** How long the held tab's bar takes to fill: from the hint to the pick-up, so it is full exactly
  *  when the tab lifts. */
@@ -95,7 +96,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
     const entry = resolved.shown.find((x) => x.id === row?.dataset.navId);
     openContextMenu(
       e,
-      entry ? `${entry.label} tab` : "Sidebar tabs",
+      entry ? say("{label} tab", { label: entry.label }) : say("Sidebar tabs"),
       // The placement as it is stored: read again after a tick, which has just changed it.
       () =>
         navMenuItems(entry?.id ?? null, entries, readNavPlacement(ctx.depth), ctx, apply, blocked),
@@ -129,11 +130,11 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
               ) : entry.id === "people" ? (
                 <CountBadge count={peopleCount} />
               ) : entry.id === "focus" && lookedUp ? (
-                <AttentionDot label="Something PM looked up is waiting in Focus" />
+                <AttentionDot label={say("Something PM looked up is waiting in Focus")} />
               ) : entry.source === "mod" ? (
                 // A mod chose its own tab's name, so PM marks the row: a mod can't pass its tab
                 // off as one of PM's by calling it "Settings".
-                <span className="text-xs text-ink3">mod</span>
+                <span className="text-xs text-ink3">{say("mod")}</span>
               ) : undefined
             }
             // Held: from a moment in, a bar under the tab fills until the second is up, so the hold
@@ -179,11 +180,11 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
               onClick={onNew}
               data-help="sidebar-new-chat"
               data-nav-nodrag=""
-              title="New conversation"
-              aria-label="New conversation"
+              title={say("New conversation")}
+              aria-label={say("New conversation")}
               className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
             >
-              +<span className="hidden @[7.5rem]:inline"> New</span>
+              +<span className="hidden @[7.5rem]:inline"> {say("New")}</span>
             </button>
           </div>
         );

@@ -18,6 +18,7 @@ import { upcomingRows, useUpcomingOverlays } from "../../lib/upcoming";
 import type { ModView } from "../../lib/nav";
 import { FocusUpcoming } from "../FocusUpcoming";
 import { Button } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const open = (kind: string, what: string | number) =>
   openTarget(`${TARGET_PREFIX}${kind}/${encodeURIComponent(what)}`);
@@ -69,13 +70,15 @@ export function UpcomingPart({ onOpenMod }: { onOpenMod: (view: ModView) => void
   if (upcomingRows(read.events, overlays.events, overlays.today).length === 0)
     return (
       <section className="pm-sec">
-        <h2 className="pm-h2">Upcoming</h2>
+        <h2 className="pm-h2">{say("Upcoming")}</h2>
         <p className="mt-1 text-sm text-ink3">
-          {connect ? "Connect a calendar to see what is coming up." : "Nothing is coming up."}
+          {connect
+            ? say("Connect a calendar to see what is coming up.")
+            : say("Nothing is coming up.")}
         </p>
         {connect && (
           <Button variant="secondary" size="sm" className="mt-2" onClick={connect}>
-            Connect a calendar
+            {say("Connect a calendar")}
           </Button>
         )}
       </section>

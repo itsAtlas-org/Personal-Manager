@@ -33,6 +33,7 @@ import {
 } from "../../lib/peopleMerge";
 import type { DupeCard, DupePair, DupesReport } from "../../lib/types";
 import { Button, Callout, ConfirmDialog } from "../ui";
+import { say, sayCount } from "../../kit/lib/words";
 
 interface Props {
   report: DupesReport | null;
@@ -80,7 +81,10 @@ function PairCard({
     <li>
       <div
         role="group"
-        aria-label={`${a.display_name} and ${b.display_name}`}
+        aria-label={say("{displayName} and {displayName2}", {
+          displayName: a.display_name,
+          displayName2: b.display_name,
+        })}
         className="rounded-lg border border-border p-3"
       >
         <p className="text-xs text-ink3">
@@ -91,7 +95,7 @@ function PairCard({
           <thead>
             <tr>
               <th scope="col" className="w-24 pb-1 text-left font-normal text-ink3">
-                <span className="sr-only">Detail</span>
+                <span className="sr-only">{say("Detail")}</span>
               </th>
               <th scope="col" className="pb-1 text-left text-sm font-medium text-ink">
                 {a.display_name}
@@ -117,13 +121,13 @@ function PairCard({
         </table>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="secondary" size="xs" disabled={busy} onClick={onMerge}>
-            Merge…
+            {say("Merge…")}
           </Button>
           <Button variant="tertiary" size="xs" disabled={busy} onClick={onDistinct}>
-            Not the same person
+            {say("Not the same person")}
           </Button>
           <Button variant="tertiary" size="xs" disabled={busy} onClick={onLater}>
-            Decide later
+            {say("Decide later")}
           </Button>
         </div>
       </div>
@@ -224,21 +228,23 @@ export function DuplicatePeoplePanel({
 
   return (
     <section
-      aria-label="Possible duplicates"
+      aria-label={say("Possible duplicates")}
       data-help="people-duplicates"
       className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 ref={headingRef} tabIndex={-1} className="pm-h2 outline-none">
-            Possible duplicates
+            {say("Possible duplicates")}
           </h2>
           <p className="mt-1 text-xs text-ink3">
-            PM shows you each pair and why it looks like one person. It never merges on its own.
+            {say(
+              "PM shows you each pair and why it looks like one person. It never merges on its own.",
+            )}
           </p>
         </div>
         <Button variant="tertiary" size="xs" onClick={onClose}>
-          Close
+          {say("Close")}
         </Button>
       </div>
 
@@ -254,12 +260,16 @@ export function DuplicatePeoplePanel({
       )}
 
       {report === null ? (
-        <p className="mt-4 text-sm text-ink3">Looking for duplicates…</p>
+        <p className="mt-4 text-sm text-ink3">{say("Looking for duplicates…")}</p>
       ) : report.pairs.length === 0 ? (
         <p className="mt-4 text-sm text-ink3">
           {report.skipped.length === 0 && !report.cut_short
-            ? `No duplicates found among your ${report.scanned} ${report.scanned === 1 ? "person" : "people"}.`
-            : "No duplicates found in what PM compared."}
+            ? sayCount(
+                report.scanned,
+                "No duplicates found among your {n} person.",
+                "No duplicates found among your {n} people.",
+              )
+            : say("No duplicates found in what PM compared.")}
         </p>
       ) : (
         <>
@@ -267,7 +277,7 @@ export function DuplicatePeoplePanel({
             <div className="mt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-medium text-ink">
-                  Nothing differs ({identical.length})
+                  {say("Nothing differs ({n})", { n: identical.length })}
                 </h3>
                 <Button
                   variant="primary"
@@ -288,7 +298,7 @@ export function DuplicatePeoplePanel({
               </p>
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs text-ink3 hover:text-ink">
-                  Look at them one by one
+                  {say("Look at them one by one")}
                 </summary>
                 {pairCards(identical)}
               </details>
@@ -297,10 +307,12 @@ export function DuplicatePeoplePanel({
           {rest.length > 0 && (
             <div className="mt-5" ref={waitingRef}>
               <h3 className="text-sm font-medium text-ink">
-                Look at these yourself ({waiting.length})
+                {say("Look at these yourself ({n})", { n: waiting.length })}
               </h3>
               {waiting.length === 0 ? (
-                <p className="mt-1 text-xs text-ink3">You've decided to look at these later.</p>
+                <p className="mt-1 text-xs text-ink3">
+                  {say("You've decided to look at these later.")}
+                </p>
               ) : (
                 pairCards(waiting)
               )}
@@ -318,14 +330,14 @@ export function DuplicatePeoplePanel({
             disabled={busy}
             onClick={() => void showAgain()}
           >
-            Show them again
+            {say("Show them again")}
           </button>
         </p>
       )}
 
       <ConfirmDialog
         open={confirming}
-        title={`Merge these ${identical.length}?`}
+        title={say("Merge these {n}?", { n: identical.length })}
         confirmLabel={mergeTheseLabel(identical.length)}
         busy={busy}
         helpId="people-merge"
@@ -333,13 +345,14 @@ export function DuplicatePeoplePanel({
         onClose={() => setConfirming(false)}
       >
         <p className="mt-2 text-sm text-ink2">
-          {nothingDiffersLine(
-            identical.length,
-            rest.length,
-            report?.google_links ?? 0,
-            report?.icloud_links ?? 0,
-          )}{" "}
-          You can undo this for 30 seconds afterwards.
+          {say("{n} You can undo this for 30 seconds afterwards.", {
+            n: nothingDiffersLine(
+              identical.length,
+              rest.length,
+              report?.google_links ?? 0,
+              report?.icloud_links ?? 0,
+            ),
+          })}
         </p>
       </ConfirmDialog>
     </section>

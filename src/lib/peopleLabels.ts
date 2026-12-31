@@ -5,8 +5,17 @@
 // label, and where one may go. A label's place is its `parent_id` alone; a "/" in a name says nothing by
 // itself. The rules themselves are the backend's (`people/labels.rs`). Pure.
 
+import { say } from "../kit/lib/words";
 import { foldName } from "./people";
-import type { PersonLabel, PersonLabelRef } from "./types";
+import type { PeopleFilter, PersonLabel, PersonLabelRef } from "./types";
+
+/** The lists above and below the labels, as they are called on the page. */
+export const PEOPLE_LISTS: Record<Extract<PeopleFilter, string>, string> = {
+  All: say("All"),
+  Starred: say("Starred"),
+  Unlabelled: say("Unlabelled"),
+  Trash: say("Trash"),
+};
 
 /** A label in the order the page lists them: under its parent, and by its own name among its siblings. */
 export interface LabelRow {

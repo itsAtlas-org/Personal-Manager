@@ -209,17 +209,22 @@ pub fn messages(
         }
         user.push('\n');
     }
-    vec![
+    let language = crate::app_language::current();
+    language.asked_for(vec![
         ChatMessage {
             role: "system".into(),
             content: system,
         },
         openrouter::background_user_message(
             &user,
-            "Reply with only the JSON object {\"places\": [{\"entry\": number, \"why\": string, \
-             \"project\": number}]}, one item per entry, with 0 for a project when none clearly fits.",
+            &language.reason_within(
+                "Reply with only the JSON object {\"places\": [{\"entry\": number, \"why\": \
+                 string, \"project\": number}]}, one item per entry, with 0 for a project when \
+                 none clearly fits.",
+                "why",
+            ),
         ),
-    ]
+    ])
 }
 
 /// The reply [`messages`] asks for.

@@ -10,13 +10,15 @@ import type { EntriesWaiting, EntryDecision, EntryFiling, WorkName } from "../li
 import { formatDate } from "../lib/format";
 import { siteOf } from "../lib/entryFiling";
 import { Button, Callout, Card, Select } from "./ui";
+import { say, sayAs } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 /** The link of an entry, named by the site it goes to. */
 export function EntryLink({ link }: { link: string | null }) {
   if (!link) return null;
   return (
     <a href={link} target="_blank" rel="noreferrer" className="underline hover:text-ink">
-      Open {siteOf(link)}
+      {say("Open {link}", { link: siteOf(link) })}
     </a>
   );
 }
@@ -52,7 +54,7 @@ export function EntriesToFile({ waiting }: { waiting: EntriesWaiting }) {
     <section aria-labelledby="review-watched" className="mb-8" data-help="review-watched">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="review-watched" className="pm-h2">
-          From documents you watch
+          {say("From documents you watch")}
         </h2>
         {ready.length > 1 && (
           <Button
@@ -60,7 +62,9 @@ export function EntriesToFile({ waiting }: { waiting: EntriesWaiting }) {
             disabled={busy}
             onClick={() => file(ready.map((e) => ({ entry: e.id, project: projectOf(e) })))}
           >
-            {ready.length === entries.length ? "File all" : `File ${ready.length} with a project`}
+            {ready.length === entries.length
+              ? say("File all")
+              : say("File {n} with a project", { n: ready.length })}
           </Button>
         )}
       </div>
@@ -80,21 +84,26 @@ export function EntriesToFile({ waiting }: { waiting: EntriesWaiting }) {
             <Card className="p-4 [overflow-wrap:anywhere]">
               <h3 className="text-sm font-semibold text-ink">{e.title}</h3>
               {e.says && <p className="mt-1 text-sm text-ink2">{e.says}</p>}
-              {e.why && <p className="mt-1 text-xs text-ink3">Why for me: {e.why}</p>}
+              {e.why && (
+                <p className="mt-1 text-xs text-ink3">{say("Why for me: {why}", { why: e.why })}</p>
+              )}
               <p className="mt-1 text-xs text-ink3">
-                {[e.place, e.found_at && `found ${formatDate(e.found_at)}`]
+                {[e.place, e.found_at && say("found {date}", { date: formatDate(e.found_at) })]
                   .filter(Boolean)
                   .join(" · ")}{" "}
                 <EntryLink link={e.link} />
               </p>
               <p className="mt-2 text-xs text-ink3">
                 {e.project
-                  ? `PM suggests ${e.project}${e.reason ? `: ${e.reason}` : "."}`
-                  : "PM has no suggestion for this one."}
+                  ? say("PM suggests {project}{x}", {
+                      project: projectName(e.project),
+                      x: e.reason ? `: ${e.reason}` : ".",
+                    })
+                  : say("PM has no suggestion for this one.")}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <ProjectSelect
-                  label={`Project for ${e.title}`}
+                  label={say("Project for {title}", { title: e.title })}
                   value={projectOf(e)}
                   projects={projects}
                   disabled={busy}
@@ -106,16 +115,18 @@ export function EntriesToFile({ waiting }: { waiting: EntriesWaiting }) {
                   disabled={busy || !projectOf(e)}
                   onClick={() => file([{ entry: e.id, project: projectOf(e) }])}
                 >
-                  File
+                  {sayAs("put it in a project", "File")}
                 </Button>
                 <Button
                   size="sm"
                   variant="tertiary"
                   disabled={busy}
-                  title="File it in no project. It stays in the document and in the Watching list."
+                  title={say(
+                    "File it in no project. It stays in the document and in the Watching list.",
+                  )}
                   onClick={() => file([{ entry: e.id, project: null }])}
                 >
-                  Leave out
+                  {say("Leave out")}
                 </Button>
               </div>
             </Card>
@@ -148,10 +159,10 @@ function ProjectSelect({
       onChange={(e) => onChange(e.target.value)}
       className="max-w-full"
     >
-      <option value="">Choose a project</option>
+      <option value="">{say("Choose a project")}</option>
       {projects.map((p) => (
         <option key={p} value={p}>
-          {p}
+          {projectName(p)}
         </option>
       ))}
     </Select>
@@ -176,10 +187,13 @@ function NameRow({
   return (
     <li>
       <Card className="p-4 [overflow-wrap:anywhere]">
-        <h3 className="text-sm font-semibold text-ink">Which project is “{name.name}”?</h3>
+        <h3 className="text-sm font-semibold text-ink">
+          {say("Which project is “{name}”?", { name: name.name })}
+        </h3>
         <p className="mt-1 text-xs text-ink3">
-          The work log uses this name. Say it once, and what it says about it is on that
-          project&apos;s page from then on.
+          {say(
+            "The work log uses this name. Say it once, and what it says about it is on that project's page from then on.",
+          )}
         </p>
         <ul className="mt-2 list-disc pl-5 text-sm text-ink2">
           {name.lines.slice(0, LINES).map((line, i) => (
@@ -188,7 +202,7 @@ function NameRow({
         </ul>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <ProjectSelect
-            label={`Project for ${name.name}`}
+            label={say("Project for {name}", { name: name.name })}
             value={projects.includes(project) ? project : ""}
             projects={projects}
             disabled={busy}
@@ -200,10 +214,10 @@ function NameRow({
             disabled={busy || !projects.includes(project)}
             onClick={() => onSay(project)}
           >
-            Save
+            {say("Save")}
           </Button>
           <Button size="sm" variant="tertiary" disabled={busy} onClick={() => onSay(null)}>
-            None of them
+            {say("None of them")}
           </Button>
         </div>
       </Card>

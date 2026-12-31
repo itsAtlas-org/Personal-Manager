@@ -21,13 +21,14 @@ import { useMeetingPill } from "./lib/meetingPill";
 import { clock, showMeeting, useFollowMeeting, useMeeting } from "./lib/recording";
 import type { Meeting } from "./lib/types";
 import { ThemeProvider } from "./theme";
+import { say } from "./kit/lib/words";
 
 export function PillRoot() {
   useFollowMeeting();
   const meeting = useMeeting();
   return (
     <ThemeProvider>
-      <ErrorBoundary what="The recording">
+      <ErrorBoundary what={say("The recording")}>
         {/* Rust takes the window away a moment after the recording ends. */}
         {meeting?.stage === "recording" && <Pill meeting={meeting} />}
       </ErrorBoundary>
@@ -46,10 +47,10 @@ function Pill({ meeting }: { meeting: Meeting }) {
       onContextMenu={(e) => e.preventDefault()}
       className="pm-pill group relative flex h-full cursor-default select-none flex-col overflow-hidden rounded-[24px] border border-border2 bg-panel text-ink"
     >
-      <VisuallyHidden role="status">PM is recording a meeting</VisuallyHidden>
+      <VisuallyHidden role="status">{say("PM is recording a meeting")}</VisuallyHidden>
       <span
         aria-hidden
-        title="Drag to move this"
+        title={say("Drag to move this")}
         className="absolute left-0 top-0 grid h-[46px] w-[18px] cursor-grab place-items-center pl-[4px] text-ink3 opacity-0 group-hover:opacity-100"
       >
         <GripIcon />
@@ -61,7 +62,7 @@ function Pill({ meeting }: { meeting: Meeting }) {
         />
         <button
           type="button"
-          title="Open Meetings in PM"
+          title={say("Open Meetings in PM")}
           onClick={() => void showInMainWindow({ view: "meetings" }).catch(() => {})}
           className="shrink-0 font-num text-[14px] font-medium hover:underline"
         >
@@ -79,7 +80,7 @@ function Pill({ meeting }: { meeting: Meeting }) {
         )}
         <span className="flex shrink-0 items-center gap-[4px]">
           <IconButton
-            label={words ? "Hide the words" : "Show the words"}
+            label={words ? say("Hide the words") : say("Show the words")}
             aria-pressed={words}
             variant={words ? "pressed" : "ghost"}
             disabled={!pill}
@@ -98,10 +99,10 @@ function Pill({ meeting }: { meeting: Meeting }) {
                 .catch(() => setStopping(false));
             }}
           >
-            Stop
+            {say("Stop")}
           </Button>
           <IconButton
-            label="Hide this pill. PM goes on recording"
+            label={say("Hide this pill. PM goes on recording")}
             disabled={!pill}
             onClick={() => choose({ on: false })}
           >
@@ -145,7 +146,9 @@ function Words({ meeting }: { meeting: Meeting }) {
   const none = meeting.words.length === 0 && meeting.saying.length === 0;
   return (
     <div className="pm-pill-words flex min-h-0 flex-1 flex-col justify-end gap-[6px] overflow-hidden px-[16px] pb-[14px] [overflow-wrap:anywhere]">
-      {none && <p className="mb-auto text-ink3">The words appear here as they are said.</p>}
+      {none && (
+        <p className="mb-auto text-ink3">{say("The words appear here as they are said.")}</p>
+      )}
       <MeetingLines meeting={meeting} className="shrink-0" />
     </div>
   );

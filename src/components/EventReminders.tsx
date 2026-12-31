@@ -20,6 +20,7 @@ import { subscribeUntilCleanup } from "../lib/subscribe";
 import type { DueEventReminder } from "../lib/types";
 import { NamedTitle } from "./calendar/parts/NamedTitle";
 import { Button, Callout, Card } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** How often it looks again, for a day that turned with Focus open and an event that ended. */
 const LOOK_MS = 60_000;
@@ -65,7 +66,7 @@ export function EventReminders({ onOpenPerson }: { onOpenPerson?: (uid: string) 
 
   if (due.length === 0 && !error) return null;
   return (
-    <section aria-label="Reminders" className="mb-4 w-full" data-help="event-reminders">
+    <section aria-label={say("Reminders")} className="mb-4 w-full" data-help="event-reminders">
       {error && <Callout className="mb-2">{error}</Callout>}
       {due.length > 0 && (
         <Card className="px-4 py-1">
@@ -85,10 +86,10 @@ export function EventReminders({ onOpenPerson }: { onOpenPerson?: (uid: string) 
                 <Button
                   variant="tertiary"
                   size="sm"
-                  aria-label={`Got it: ${d.title}`}
+                  aria-label={say("Got it: {title}", { title: d.title })}
                   onClick={() => void gotIt(d.event_id)}
                 >
-                  Got it
+                  {say("Got it")}
                 </Button>
               </li>
             ))}

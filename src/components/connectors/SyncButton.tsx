@@ -8,6 +8,7 @@ import { enqueueSync, syncPhase, useSyncQueue, type SyncItem } from "../../lib/s
 import type { MailAccount } from "../../lib/types";
 import { Button, cn } from "../ui";
 import { mailSync } from "./tiles";
+import { say } from "../../kit/lib/words";
 
 /** The sign for a sync, turning while one runs. */
 export const SyncGlyph = ({ turning = false }: { turning?: boolean }) => (
@@ -48,7 +49,11 @@ export function SyncButton({
       disabled={disabled || syncing || phase !== null}
       onClick={() => enqueueSync([item])}
     >
-      {syncing || phase === "running" ? "Syncing…" : phase === "waiting" ? "Queued" : "Sync now"}
+      {syncing || phase === "running"
+        ? say("Syncing…")
+        : phase === "waiting"
+          ? say("Queued")
+          : say("Sync now")}
     </Button>
   );
 }

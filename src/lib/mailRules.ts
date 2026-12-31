@@ -13,6 +13,7 @@ import type {
   MailRuleWords,
   MailTag,
 } from "./types";
+import { say, sayAs, sayCommas, sayEither } from "../kit/lib/words";
 
 /** Where a rule leaves the mail. */
 export type RulePlace = "inbox" | "archive" | "folder";
@@ -59,11 +60,12 @@ export const emptyRule = (sourceId: string): RuleForm => ({
 
 /** Why a rule can only run in PM, or null when its account's provider can run it. As Rust's `only_in_pm`. */
 export function onlyInPm(form: RuleForm, account: MailAccount | undefined): string | null {
-  if (!account || account.provider === "icloud") return "iCloud doesn’t let PM make rules there.";
-  if (account.provider === "server") return "PM can’t make rules on this mail’s server.";
-  if (form.tag !== null) return "Tags are PM’s own.";
+  if (!account || account.provider === "icloud")
+    return say("iCloud doesn’t let PM make rules there.");
+  if (account.provider === "server") return say("PM can’t make rules on this mail’s server.");
+  if (form.tag !== null) return say("Tags are PM’s own.");
   if (account.provider === "gmail" && form.newsletters)
-    return "Gmail’s own rules don’t know newsletters.";
+    return say("Gmail’s own rules don’t know newsletters.");
   return null;
 }
 
@@ -208,21 +210,21 @@ export function draftOf(
   };
 }
 
-const either = (all: readonly string[]) =>
-  all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} or ${all[all.length - 1]}`;
+const either = sayEither;
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Which mail, in words: "From Corner Shop, with receipt or invoice in the subject". */
 export function whichWords(when: MailRuleWhen): string {
   const parts = [
-    when.newsletters && "newsletters",
-    when.from.length > 0 && `from ${either(when.from)}`,
-    when.to.length > 0 && `to ${either(when.to)}`,
-    when.subject.length > 0 && `with ${either(when.subject)} in the subject`,
-    when.files && "with files",
+    when.newsletters && say("newsletters"),
+    when.from.length > 0 && sayAs("a sender", "from {who}", { who: either(when.from) }),
+    when.to.length > 0 && sayAs("a recipient", "to {who}", { who: either(when.to) }),
+    when.subject.length > 0 &&
+      say("with {subject} in the subject", { subject: either(when.subject) }),
+    when.files && say("with files"),
   ].filter((p): p is string => typeof p === "string");
-  return capital(parts.join(", "));
+  return capital(sayCommas(parts));
 }
 
 /** What happens to it: "Goes to Receipts, marked as read". */
@@ -234,13 +236,18 @@ export function whatWords(
   const folder = account?.folders.find((f) => f.id === rule.does.folder);
   const tag = tags.find((t) => t.id === rule.does.tag);
   const parts = [
-    folder && (folder.id === archiveOf(account)?.id ? "archived" : `goes to ${folder.name}`),
-    rule.does.read && "marked as read",
-    tag && `tagged ${tag.name}`,
+    folder &&
+      (folder.id === archiveOf(account)?.id
+        ? say("archived")
+        : say("goes to {name}", { name: folder.name })),
+    rule.does.read && say("marked as read"),
+    tag && say("tagged {name}", { name: tag.name }),
   ].filter((p): p is string => typeof p === "string");
-  return capital(parts.join(", "));
+  return capital(sayCommas(parts));
 }
 
 /** Where a rule runs: "Runs in Gmail". */
 export const whereWords = (there: boolean, account: MailAccount | undefined) =>
-  there && account ? `Runs in ${MAIL_PROVIDER[account.provider]}` : "Runs in PM";
+  there && account
+    ? say("Runs in {provider}", { provider: MAIL_PROVIDER[account.provider] })
+    : say("Runs in PM");

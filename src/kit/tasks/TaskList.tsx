@@ -47,6 +47,7 @@ import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { DeadlineChip, MadeByChip, ProjectChip, StackChip, TaskStatusButton } from "./TaskBits";
 import { taskRowMenuItems } from "./taskMenu";
+import { say } from "../lib/words";
 
 export interface TaskListProps {
   /** One project's tasks; undefined lists every task. */
@@ -187,10 +188,10 @@ export function TaskList({
       {tasks !== null && open.length === 0 && (
         <p className="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-2 text-xs text-ink4">
           {parked.length + done.length > 0
-            ? "Nothing open right now. Add the next thing to do below."
+            ? say("Nothing open right now. Add the next thing to do below.")
             : project
-              ? "No tasks for this project yet. Add one below."
-              : "No tasks yet. Add one below, or from a project."}
+              ? say("No tasks for this project yet. Add one below.")
+              : say("No tasks yet. Add one below, or from a project.")}
         </p>
       )}
       {onSortChange && tasks !== null && open.length + parked.length > 1 && (
@@ -211,14 +212,23 @@ export function TaskList({
       />
       {error && <Callout as="p">{error}</Callout>}
       {parked.length > 0 && (
-        <Collapsible title="Parked" meta={parked.length} defaultOpen={false} className="mt-1">
+        <Collapsible
+          title={say("Parked")}
+          meta={parked.length}
+          defaultOpen={false}
+          className="mt-1"
+        >
           <div className={cn("flex flex-col pt-1", compact ? "gap-1" : "gap-1.5")}>
             {parked.map((t, i) => row(t, i, parked, false))}
           </div>
         </Collapsible>
       )}
       {done.length > 0 && (
-        <Collapsible title={`Done (${done.length})`} defaultOpen={false} className="mt-1">
+        <Collapsible
+          title={say("Done ({n})", { n: done.length })}
+          defaultOpen={false}
+          className="mt-1"
+        >
           <div className={cn("flex flex-col pt-1", compact ? "gap-1" : "gap-1.5")}>
             {done.map((t, i) => row(t, i, done, false))}
           </div>
@@ -234,26 +244,26 @@ function SortPicker({ sort, onChange }: { sort: TaskSort; onChange: (sort: TaskS
   const reverseLabel =
     sort.by === "alpha"
       ? sort.desc
-        ? "Z to A"
-        : "A to Z"
+        ? say("Z to A")
+        : say("A to Z")
       : sort.by === "manual"
         ? sort.desc
-          ? "Bottom first"
-          : "Top first"
+          ? say("Bottom first")
+          : say("Top first")
         : sort.by === "added"
           ? sort.desc
-            ? "Newest first"
-            : "Oldest first"
+            ? say("Newest first")
+            : say("Oldest first")
           : sort.desc
-            ? "Latest first"
-            : "Soonest first";
+            ? say("Latest first")
+            : say("Soonest first");
   return (
     <div className="flex items-center justify-end gap-1">
       <Select
         compact
         value={sort.by}
-        aria-label="Sort tasks by"
-        title="Sort tasks by"
+        aria-label={say("Sort tasks by")}
+        title={say("Sort tasks by")}
         onPointerDown={(e) => e.stopPropagation()}
         onChange={(e) => onChange({ by: e.target.value as TaskSortKey, desc: sort.desc })}
         className="min-w-0 max-w-[9rem] shrink text-[0.625rem]"
@@ -268,8 +278,10 @@ function SortPicker({ sort, onChange }: { sort: TaskSort; onChange: (sort: TaskS
         variant="tertiary"
         size="xs"
         aria-pressed={sort.desc}
-        aria-label={`Reverse the order (now ${reverseLabel.toLowerCase()})`}
-        title={`${reverseLabel}. Click to reverse.`}
+        aria-label={say("Reverse the order (now {reverseLabel})", {
+          reverseLabel: reverseLabel.toLowerCase(),
+        })}
+        title={say("{reverseLabel}. Click to reverse.", { reverseLabel })}
         onClick={() => onChange({ by: sort.by, desc: !sort.desc })}
       >
         {sort.desc ? "↑" : "↓"}
@@ -294,7 +306,7 @@ function TaskSummary({
 }) {
   if (!loaded) return null;
   if (open.length + parked.length + done.length === 0)
-    return <p className="text-xs text-ink3">No tasks yet.</p>;
+    return <p className="text-xs text-ink3">{say("No tasks yet.")}</p>;
   const line = (t: Task, note?: string) => {
     const due = deadlineInfo(t.effective_deadline, deadlineKindOf(t), today, t.status === "done");
     return (
@@ -355,7 +367,7 @@ function TaskRow({
     if (!wantsAppMenu(e)) return;
     openContextMenu(
       e,
-      `Task ${t.title}`,
+      say("Task {title}", { title: t.title }),
       taskRowMenuItems(t, { onCycle, onEdit, onMove, isFirst, isLast, onRemove }),
       { withFallback: true },
     );
@@ -379,7 +391,7 @@ function TaskRow({
           <button
             type="button"
             aria-expanded={whyOpen}
-            title={whyOpen ? "Hide the note" : "Show why"}
+            title={whyOpen ? say("Hide the note") : say("Show why")}
             onClick={() => setWhyOpen(!whyOpen)}
             className={cn(titleCls, "hover:text-ink")}
           >
@@ -399,7 +411,7 @@ function TaskRow({
         >
           <DeadlineChip task={t} today={today} />
           {t.status === "doing" && (
-            <span className="shrink-0 text-[0.6875rem] text-accent-text">doing</span>
+            <span className="shrink-0 text-[0.6875rem] text-accent-text">{say("doing")}</span>
           )}
           {showProject && t.project_name && <ProjectChip project={t.project_name} />}
           {stack && <StackChip stack={stack} />}
@@ -407,7 +419,7 @@ function TaskRow({
           {!compact && t.milestone_label && t.deadline_from !== "milestone" && (
             <span
               className="max-w-[9rem] shrink-0 truncate text-[0.6875rem] text-ink4"
-              title="Linked milestone"
+              title={say("Linked milestone")}
             >
               ◆ {t.milestone_label}
             </span>
@@ -415,7 +427,7 @@ function TaskRow({
           {!compact && t.event_title && t.deadline_from !== "event" && (
             <span
               className="max-w-[9rem] shrink-0 truncate text-[0.6875rem] text-ink4"
-              title="Linked event"
+              title={say("Linked event")}
             >
               📅 {t.event_title}
             </span>
@@ -435,8 +447,8 @@ function TaskRow({
               size="xs"
               onClick={() => onMove(-1)}
               disabled={isFirst}
-              title="Move up"
-              aria-label={`Move ${t.title} up`}
+              title={say("Move up")}
+              aria-label={say("Move {title} up", { title: t.title })}
             >
               ↑
             </Button>
@@ -445,8 +457,8 @@ function TaskRow({
               size="xs"
               onClick={() => onMove(1)}
               disabled={isLast}
-              title="Move down"
-              aria-label={`Move ${t.title} down`}
+              title={say("Move down")}
+              aria-label={say("Move {title} down", { title: t.title })}
             >
               ↓
             </Button>
@@ -456,8 +468,8 @@ function TaskRow({
           variant="tertiary"
           size="xs"
           onClick={onEdit}
-          title="Edit task"
-          aria-label={`Edit ${t.title}`}
+          title={say("Edit task")}
+          aria-label={say("Edit {title}", { title: t.title })}
         >
           ✎
         </Button>
@@ -505,20 +517,20 @@ function AddTaskRow({
     <div className="flex flex-wrap items-center gap-1.5">
       <Input
         value={title}
-        aria-label="New task"
+        aria-label={say("New task")}
         maxLength={500}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") void add();
         }}
-        placeholder="New task"
+        placeholder={say("New task")}
         className={cn("min-w-0 flex-1 basis-28 text-xs", compact ? "h-6" : "h-7")}
       />
       <DateField
         value={date}
         onCommit={setDate}
-        ariaLabel="New task deadline"
-        title="Deadline (optional)"
+        ariaLabel={say("New task deadline")}
+        title={say("Deadline (optional)")}
         wrapperClassName="min-w-0 flex-1 basis-24"
         className={cn("px-1.5 text-xs", compact ? "h-6" : "h-7")}
       />
@@ -534,15 +546,15 @@ function AddTaskRow({
           onClick={() => void add()}
           disabled={busy || !title.trim()}
         >
-          Add
+          {say("Add")}
         </Button>
         <Button
           variant="tertiary"
           size="xs"
           onClick={() => onMore(defaults())}
-          title="Add with links, a plan and more"
+          title={say("Add with links, a plan and more")}
         >
-          More…
+          {say("More…")}
         </Button>
       </div>
     </div>

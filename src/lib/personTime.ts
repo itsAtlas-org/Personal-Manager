@@ -14,6 +14,7 @@ import type { ZoneHint } from "./types";
 import { wallTimeOf } from "./wallTime";
 import { cityOf } from "./zoneLabel";
 import { ZONE_COUNTRY } from "./zoneCountry";
+import { say, sayCount } from "../kit/lib/words";
 
 const MINUTE = 60_000;
 
@@ -361,17 +362,23 @@ export function timeThere(theirs: string, mine: string, at: Date): TimeThere | n
   };
 }
 
-const counted = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
-
 /** "3 hours ahead", "4 hours 30 minutes behind", "Same time as you". */
 export function differenceWords(minutes: number): string {
-  if (minutes === 0) return "Same time as you";
+  if (minutes === 0) return say("Same time as you");
+  const span = spanWords(minutes);
+  return minutes > 0 ? say("{span} ahead", { span }) : say("{span} behind", { span });
+}
+
+/** The size of a difference, either way: "3 hours 30 minutes". */
+export function spanWords(minutes: number): string {
   const size = Math.abs(minutes);
   const [h, m] = [Math.floor(size / 60), size % 60];
-  const span = [h ? counted(h, "hour") : "", m ? counted(m, "minute") : ""]
+  return [
+    h ? sayCount(h, "{n} hour", "{n} hours") : "",
+    m ? sayCount(m, "{n} minute", "{n} minutes") : "",
+  ]
     .filter(Boolean)
     .join(" ");
-  return `${span} ${minutes > 0 ? "ahead" : "behind"}`;
 }
 
 /** The list's short form: "+3 h", "−4 h 30", "+45 min". The minus is a real one. */
@@ -379,7 +386,7 @@ export function shortDifference(minutes: number): string {
   const sign = minutes < 0 ? "−" : "+";
   const size = Math.abs(minutes);
   const [h, m] = [Math.floor(size / 60), size % 60];
-  if (h === 0) return `${sign}${m} min`;
+  if (h === 0) return say("{sign}{m} min", { sign, m });
   return `${sign}${h} h${m ? ` ${m}` : ""}`;
 }
 
@@ -387,17 +394,21 @@ export function shortDifference(minutes: number): string {
  *  edges of the date line. */
 function dayWords(days: number): string {
   if (days === 0) return "";
-  const word = Math.abs(days) === 1 ? "" : days > 0 ? "the day after " : "the day before ";
-  return ` ${word}${days > 0 ? "tomorrow" : "yesterday"}`;
+  if (Math.abs(days) === 1) return ` ${days > 0 ? say("tomorrow") : say("yesterday")}`;
+  return ` ${days > 0 ? say("the day after tomorrow") : say("the day before yesterday")}`;
 }
 
 /** "3 hours ahead · 18:40 there", with "tomorrow" or "yesterday" where their date differs. */
 export function thereLine(t: TimeThere): string {
-  return `${differenceWords(t.minutes)} · ${t.clock} there${dayWords(t.days)}`;
+  return say("{minutes} · {clock} there{days}", {
+    minutes: differenceWords(t.minutes),
+    clock: t.clock,
+    days: dayWords(t.days),
+  });
 }
 
 export const SOURCE_WORDS: Readonly<Record<ZoneHint["source"], string>> = {
-  now: "from where they are now",
-  home: "from their home address",
-  address: "from their address",
+  now: say("from where they are now"),
+  home: say("from their home address"),
+  address: say("from their address"),
 };

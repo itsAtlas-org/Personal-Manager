@@ -8,6 +8,7 @@
 
 import type { DateFields } from "../../lib/partialDate";
 import { Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   /** What the group is called: "Birthday", "Work 1 from". Each field's name starts with it. */
@@ -19,9 +20,9 @@ interface Props {
 }
 
 const FIELD: { key: keyof DateFields; word: string; hint: string; width: string; max: number }[] = [
-  { key: "day", word: "day", hint: "DD", width: "w-14", max: 2 },
-  { key: "month", word: "month", hint: "MM", width: "w-14", max: 2 },
-  { key: "year", word: "year", hint: "YYYY", width: "w-20", max: 4 },
+  { key: "day", word: say("day"), hint: say("DD"), width: "w-14", max: 2 },
+  { key: "month", word: say("month"), hint: say("MM"), width: "w-14", max: 2 },
+  { key: "year", word: say("year"), hint: say("YYYY"), width: "w-20", max: 4 },
 ];
 
 export function PartialDateFields({ name, fields, onChange, error }: Props) {

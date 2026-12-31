@@ -7,6 +7,7 @@
 import { SOURCES } from "../news/sources";
 import type { SourceId } from "../news/types";
 import { OutLink, QUIET_LINK } from "./OutLink";
+import { say } from "../../../../src/kit/lib/words";
 
 export function Credits({
   shown,
@@ -21,8 +22,9 @@ export function Credits({
     <footer className="mt-8 space-y-2 border-t border-rule pt-4 text-xs leading-relaxed text-ink3">
       {excerpts && (
         <p>
-          The text under a headline is the publisher's own: its summary, or the start of the story.
-          It is shortened where it ends in “…”.
+          {say(
+            "The text under a headline is the publisher's own: its summary, or the start of the story. It is shortened where it ends in “…”.",
+          )}
         </p>
       )}
       <ul className="space-y-1">

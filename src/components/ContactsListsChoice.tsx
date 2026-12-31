@@ -16,6 +16,7 @@ import {
 } from "../lib/contactsWords";
 import type { ContactsAccount, ContactsListsMode } from "../lib/types";
 import { Button, Explain, RadioChoice } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function ContactsListsChoice({
   account: a,
@@ -46,7 +47,11 @@ export function ContactsListsChoice({
     <fieldset className="conn-group">
       <legend className="flex items-center gap-1 text-sm text-ink2">
         {listsTitle(a.provider)}
-        <Explain title={`What can PM do with my ${listsTitle(a.provider).toLowerCase()}?`}>
+        <Explain
+          title={say("What can PM do with my {provider}?", {
+            provider: listsTitle(a.provider).toLowerCase(),
+          })}
+        >
           <p>{listsIntro(a.provider)}</p>
           {values.map((value) => {
             const said = wordsOf(value);
@@ -60,11 +65,11 @@ export function ContactsListsChoice({
       </legend>
       {!live && (
         <p className="text-xs text-ink3">
-          Your choice applies the next time PM copies your contacts.
+          {say("Your choice applies the next time PM copies your contacts.")}
         </p>
       )}
       {live && paused && (
-        <p className="text-xs text-ink3">A new choice takes effect when Sync is on.</p>
+        <p className="text-xs text-ink3">{say("A new choice takes effect when Sync is on.")}</p>
       )}
       <div className="conn-choices">
         {values.map((value) => (
@@ -100,7 +105,7 @@ export function ContactsListsChoice({
               if (!cantCopy) onChoose("once");
             }}
           >
-            {copied ? "Copy again" : "Copy now"}
+            {copied ? say("Copy again") : say("Copy now")}
           </Button>
         </div>
       )}

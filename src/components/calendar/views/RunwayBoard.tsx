@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { deadlineInfo, STACK_KIND_LABEL, TONE_CLASS } from "../../../lib/tasks";
+import { milestoneName } from "../../../lib/milestoneName";
 import {
   cardCount,
   dropPlan,
@@ -68,13 +69,14 @@ import {
   type RunwayDragItem,
   type RunwayDropAt,
 } from "./useRunwayDrag";
+import { say } from "../../../kit/lib/words";
 
 /** Below this width the columns stack into one. */
 const NARROW_PX = 720;
 
 const LANES: { lane: TaskLane; label: string }[] = [
-  { lane: "foreground", label: "Foreground" },
-  { lane: "background", label: "Background" },
+  { lane: "foreground", label: say("Foreground") },
+  { lane: "background", label: say("Background") },
 ];
 
 /** The task open in the editor from a card's ✎. A new task is CalendarView's (the top bar's + New
@@ -148,7 +150,7 @@ export function RunwayBoard(props: RunwayProps) {
         replan(
           moved,
           (t) => dropPlan({ kind: "parked" }, t),
-          "Parked",
+          say("Parked"),
           orderAfterDrop(model.parked, item.taskIds, at.index),
         );
         return;
@@ -174,11 +176,11 @@ export function RunwayBoard(props: RunwayProps) {
       const first = taskById.get(item.taskIds[0]);
       announce(
         item.taskIds.length > 1
-          ? `Moving ${item.taskIds.length} tasks`
-          : `Moving ${first?.title ?? "the task"}`,
+          ? say("Moving {n} tasks", { n: item.taskIds.length })
+          : say("Moving {x}", { x: first?.title ?? say("the task") }),
       );
     },
-    onAbandon: () => announce("Put back."),
+    onAbandon: () => announce(say("Put back.")),
   });
 
   const ctx: CardCtx = {
@@ -280,17 +282,22 @@ function ColumnView({
         <button
           type="button"
           aria-expanded={false}
-          aria-label={`Show ${c.label}${count > 0 ? `, ${count}` : ""}`}
+          aria-label={say("Show {label}{x}", { label: c.label, x: count > 0 ? `, ${count}` : "" })}
           title={`${c.label} · ${c.sub}`}
           onClick={onToggle}
           className={cn(
             "flex flex-1 items-center gap-2 px-2 py-2 text-xs hover:bg-surface",
             c.today ? "text-accent-text" : "text-ink3",
           )}
-          style={narrow ? undefined : { writingMode: "vertical-rl" }}
         >
-          <span className="font-head">{c.label}</span>
-          {count > 0 && <span className="font-num text-ink3">{count}</span>}
+          {/* Not on the button itself: WebKit on Linux keeps a button's own text flat. */}
+          <span
+            className="flex flex-1 items-center gap-2"
+            style={narrow ? undefined : { writingMode: "vertical-rl" }}
+          >
+            <span className="font-head">{c.label}</span>
+            {count > 0 && <span className="font-num text-ink3">{count}</span>}
+          </span>
         </button>
       </section>
     );
@@ -319,8 +326,8 @@ function ColumnView({
             variant="tertiary"
             size="xs"
             onClick={onEditWindow}
-            aria-label={`Edit the window ${c.label}`}
-            title="Rename, change its days or delete it"
+            aria-label={say("Edit the window {label}", { label: c.label })}
+            title={say("Rename, change its days or delete it")}
           >
             ✎
           </Button>
@@ -329,8 +336,8 @@ function ColumnView({
           variant="tertiary"
           size="xs"
           aria-expanded
-          aria-label={`Fold ${c.label}`}
-          title="Fold this column"
+          aria-label={say("Fold {label}", { label: c.label })}
+          title={say("Fold this column")}
           onClick={onToggle}
         >
           ‹
@@ -457,7 +464,7 @@ function CardList({
   }
   if (over >= i && over >= 0 && (!grid || staying === 0)) out.push(<GhostLine key="ghost" />);
   if (cards.length === 0 && over < 0) {
-    return <p className="text-xs text-ink3">empty</p>;
+    return <p className="text-xs text-ink3">{say("empty")}</p>;
   }
   return (
     <ul
@@ -552,7 +559,7 @@ function TaskCardView({
       data-runway-key={key}
       data-runway-mark={mark ?? undefined}
       onPointerDown={(e) => ctx.drag.press(e, { key, taskIds: [t.id] })}
-      onContextMenu={onCardMenu(`Task ${t.title}`, (anchor) =>
+      onContextMenu={onCardMenu(say("Task {title}", { title: t.title }), (anchor) =>
         taskCardItems(t, column, laneCards, ctx, anchor),
       )}
       className={cn(
@@ -567,7 +574,7 @@ function TaskCardView({
           <button
             type="button"
             aria-expanded={whyOpen}
-            title={whyOpen ? "Hide the note" : "Show why"}
+            title={whyOpen ? say("Hide the note") : say("Show why")}
             onClick={() => setWhyOpen(!whyOpen)}
             className={cn(titleCls, "hover:text-accent-text")}
           >
@@ -588,7 +595,9 @@ function TaskCardView({
             <span className="shrink-0 font-num text-[0.6875rem] text-st-look">{rolled}</span>
           )}
           {t.status === "doing" && (
-            <span className="shrink-0 font-num text-[0.6875rem] text-accent-text">doing</span>
+            <span className="shrink-0 font-num text-[0.6875rem] text-accent-text">
+              {say("doing")}
+            </span>
           )}
           {t.project_name && <ProjectChip project={t.project_name} onOpen={ctx.onOpenProject} />}
           {stack && <StackChip stack={stack} />}
@@ -598,7 +607,7 @@ function TaskCardView({
               type="button"
               className="shrink-0 truncate font-num text-[0.6875rem] text-ink3 hover:text-ink"
               title={drawnTitle(ev)}
-              aria-label={`Open the event ${drawnTitle(ev)}`}
+              aria-label={say("Open the event {ev}", { ev: drawnTitle(ev) })}
               onClick={(e) => ctx.onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
             >
               📅 {eventWhen(ev)}
@@ -612,8 +621,8 @@ function TaskCardView({
           variant="tertiary"
           size="xs"
           onClick={() => ctx.edit(t)}
-          title="Edit task"
-          aria-label={`Edit ${t.title}`}
+          title={say("Edit task")}
+          aria-label={say("Edit {title}", { title: t.title })}
         >
           ✎
         </Button>
@@ -644,18 +653,20 @@ function MilestoneCardView({
   const met = milestoneDone(m);
   // Its deadline, toned like a task's, wherever it sits (a met one reads plain).
   const info = milestoneDue(m, ctx.today);
-  const words = `◆ ${m.label} · ${m.project_name}`;
+  const words = `◆ ${milestoneName(m.label)} · ${m.project_name}`;
   return (
     <li
       data-runway-card={zone}
       data-runway-key={`milestone:${m.id}`}
-      onContextMenu={onCardMenu(`Milestone ${m.label}`, () => milestoneCardItems(m, ctx))}
+      onContextMenu={onCardMenu(say("Milestone {label}", { label: milestoneName(m.label) }), () =>
+        milestoneCardItems(m, ctx),
+      )}
       className="flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-dashed border-border px-1.5 py-1"
     >
       <button
         type="button"
         onClick={() => ctx.onOpenProject?.(m.project_name)}
-        title={`Open ${m.project_name}`}
+        title={say("Open {projectName}", { projectName: m.project_name })}
         className={cn(
           "min-w-0 flex-1 break-words text-left text-xs text-ink2 hover:text-ink",
           met && "line-through opacity-60",
@@ -699,7 +710,7 @@ function StackCardView({
       data-runway-card={zone}
       data-runway-key={key}
       onPointerDown={open ? undefined : (e) => ctx.drag.press(e, item)}
-      onContextMenu={onCardMenu(`Stack ${title}`, () =>
+      onContextMenu={onCardMenu(say("Stack {title}", { title }), () =>
         stackCardItems(card.tasks, column, laneCards, ctx, open, setOpen),
       )}
       className={cn(
@@ -713,22 +724,25 @@ function StackCardView({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          title={open ? "Close the stack" : "Open the stack"}
+          title={open ? say("Close the stack") : say("Open the stack")}
           className="flex min-w-0 flex-1 flex-col items-start gap-0.5 py-0.5 text-left"
         >
           <span className="break-words text-xs text-ink">
             ≡ {title}
-            <span className="font-num text-[0.6875rem] text-ink3"> · {card.left} left</span>
+            <span className="font-num text-[0.6875rem] text-ink3">
+              {" "}
+              {say("· {left} left", { left: card.left })}
+            </span>
           </span>
           {nextTask && showMeta && (
             <span className="w-full truncate text-[0.6875rem] text-ink3">
-              Next: {nextTask.title}
+              {say("Next: {title}", { title: nextTask.title })}
             </span>
           )}
         </button>
         {soonest && <DeadlineChip task={soonest} today={ctx.today} className="pt-1" />}
         <MoveMenu
-          name={`the stack ${title}`}
+          name={say("the stack {title}", { title })}
           tasks={card.tasks}
           columns={ctx.columns}
           here={column?.id ?? null}
@@ -743,7 +757,7 @@ function StackCardView({
             <p className="whitespace-pre-wrap break-words text-xs text-ink3">{card.stack.note}</p>
           )}
           {/* The whole stack, each task saying where it is planned. */}
-          <ul className="flex flex-col gap-1" aria-label={`The stack ${title}`}>
+          <ul className="flex flex-col gap-1" aria-label={say("The stack {title}", { title })}>
             {card.chain.map((m) => {
               const col =
                 m.columnId === null ? null : (ctx.columns.find((c) => c.id === m.columnId) ?? null);
@@ -783,7 +797,7 @@ function ParkedShelf({ cards, ctx }: { cards: RunwayTaskCard[]; ctx: CardCtx }) 
   const over = ctx.drag.over?.zone === "parked" ? ctx.drag.over.index : -1;
   return (
     <section
-      aria-label="Parked"
+      aria-label={say("Parked")}
       data-runway-zone="parked"
       data-runway-parked=""
       data-runway-grid=""
@@ -792,9 +806,11 @@ function ParkedShelf({ cards, ctx }: { cards: RunwayTaskCard[]; ctx: CardCtx }) 
         over >= 0 && "bg-surface",
       )}
     >
-      <SectionLabel as="h3">Parked</SectionLabel>
+      <SectionLabel as="h3">{say("Parked")}</SectionLabel>
       {cards.length === 0 && over < 0 ? (
-        <p className="text-xs text-ink3">Nothing parked. Drop a task here to set it aside.</p>
+        <p className="text-xs text-ink3">
+          {say("Nothing parked. Drop a task here to set it aside.")}
+        </p>
       ) : (
         <CardList cards={cards} zone="parked" column={null} over={over} ctx={ctx} grid />
       )}

@@ -9,9 +9,8 @@ import { Button, Collapsible, VisuallyHidden } from "../../../../src/kit";
 import {
   KINDS,
   KIND_WORDS,
-  count,
   countryName,
-  placeWords,
+  countPlaces,
   unplaced,
   whoseWords,
   type Kind,
@@ -22,6 +21,7 @@ import { PinIcon } from "./icons";
 import { Passing, useWished, type Wish } from "./keyboard";
 import { PlaceList } from "./PlaceList";
 import { Switch } from "./Switch";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 /** A place that was asked for and has no pin, for the list to open on. */
 export interface Unplaced {
@@ -48,7 +48,6 @@ function Group({
   onOpenPerson: (spot: Spot) => void;
 }) {
   const id = useId();
-  const [one, more] = placeWords(spots);
   /** The last press that asked for one of them. */
   const [press, setPress] = useState(asked?.press);
   if (asked && asked.press !== press) setPress(asked.press);
@@ -58,17 +57,22 @@ function Group({
     <div className="mt-2 text-sm text-ink2">
       <p id={id}>
         {country === null
-          ? `PM couldn't place ${count(spots.length, one, more)}.`
-          : `${countryName(country)}: ${count(spots.length, `${one} needs`, `${more} need`)} its postcode list.`}
+          ? say("PM couldn't place {places}.", { places: countPlaces(spots) })
+          : sayCount(
+              spots.length,
+              "{country}: {places} needs its postcode list.",
+              "{country}: {places} need its postcode list.",
+              { country: countryName(country), places: countPlaces(spots) },
+            )}
       </p>
       {country !== null && (
         <Button
           size="xs"
           className="mt-1"
-          aria-label={`Get the list for ${countryName(country)}`}
+          aria-label={say("Get the list for {country}", { country: countryName(country) })}
           onClick={() => onOpenCountry(country)}
         >
-          Get the list
+          {say("Get the list")}
         </Button>
       )}
       <Collapsible
@@ -76,7 +80,7 @@ function Group({
         key={press}
         title={
           <>
-            Who they are
+            {say("Who they are")}
             {country !== null && <VisuallyHidden>, {countryName(country)}</VisuallyHidden>}
           </>
         }
@@ -85,7 +89,7 @@ function Group({
       >
         {/* The fold cuts off what reaches past it, and the ring round a row does. */}
         <div className="p-1">
-          <p className="mb-1 text-xs">Pick one to open it in People.</p>
+          <p className="mb-1 text-xs">{say("Pick one to open it in People.")}</p>
           <PlaceList
             spots={listed}
             chosen={asked?.spot.n}
@@ -117,13 +121,13 @@ function NotPlaced({
   if (groups.length === 0) return null;
   return (
     <div className="border-t border-border2 pt-3">
-      <h3 className="pm-h3 text-sm text-ink">Not on the map</h3>
+      <h3 className="pm-h3 text-sm text-ink">{say("Not on the map")}</h3>
       {groups.some(({ country }) => country !== null) && (
-        <Collapsible title="What is a postcode list?" defaultOpen={false} className="mt-1">
+        <Collapsible title={say("What is a postcode list?")} defaultOpen={false} className="mt-1">
           <p className="p-1 text-xs text-ink2">
-            A postcode list is a small list, not the map. With it PM works out on this computer
-            where an address is. It's downloaded once, and pins need it also while the map is
-            streamed.
+            {say(
+              "A postcode list is a small list, not the map. With it PM works out on this computer where an address is. It's downloaded once, and pins need it also while the map is streamed.",
+            )}
           </p>
         </Collapsible>
       )}
@@ -189,15 +193,15 @@ export function PeoplePanel({
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={id} className="pm-h2 font-head text-lg text-ink">
-          People
+          {say("People")}
         </h2>
         <Button size="xs" onClick={onHide}>
-          Hide list
+          {say("Hide list")}
         </Button>
       </div>
       <div
         role="group"
-        aria-label="Show"
+        aria-label={say("Show")}
         className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-x-2 gap-y-1"
       >
         {KINDS.map((kind) => (
@@ -214,7 +218,9 @@ export function PeoplePanel({
       {placed.length > 0 && (
         <Passing engine={engine}>
           <div>
-            <p className="mb-1 text-xs text-ink2">{whoseWords(placed)} on the map</p>
+            <p className="mb-1 text-xs text-ink2">
+              {say("{placed} on the map", { placed: whoseWords(placed) })}
+            </p>
             <PlaceList spots={placed} chosen={chosen} onPick={onPick} />
           </div>
         </Passing>

@@ -26,6 +26,7 @@ import {
   type WorkerReply,
   type WorkerRequest,
 } from "./workerProtocol";
+import { say } from "../../../src/kit/lib/plainWords";
 
 /** What a `semantic` job is asked for: at least one of the two layouts. */
 export interface SemanticJobOptions {
@@ -85,8 +86,8 @@ export interface WorkerLike {
 }
 
 /** What a failed job says: one sentence of ours, never the worker's own text. */
-export const WORKER_FAILED = "The layout worker failed.";
-export const WORKER_CLOSED = "The layout was stopped.";
+export const WORKER_FAILED = say("The layout worker failed.");
+export const WORKER_CLOSED = say("The layout was stopped.");
 
 /** How long t-SNE may run, from the moment it starts: the Linux numbers are 1 to 10 seconds up to 5,000
  *  documents, so two minutes is a slow machine at the top of the range, and past it the person is
@@ -98,9 +99,9 @@ export class SemanticStopped extends Error {
   constructor(readonly reason: "cancelled" | "deadline" | "no-worker") {
     super(
       reason === "deadline"
-        ? "The enhanced layout took too long."
+        ? say("The enhanced layout took too long.")
         : reason === "no-worker"
-          ? "There is no worker to work out the enhanced layout in."
+          ? say("There is no worker to work out the enhanced layout in.")
           : WORKER_CLOSED,
     );
     this.name = "SemanticStopped";

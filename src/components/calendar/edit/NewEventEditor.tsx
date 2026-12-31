@@ -169,6 +169,7 @@ import { useExpectedGuests, type AskExpected } from "./useExpectedGuests";
 import { useRepeatView } from "./useRepeat";
 import { NewEventPeople } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
+import { say, sayCommas } from "../../../kit/lib/words";
 
 interface Props {
   /** The fields it starts with (`newEventSeed`): closing unchanged from these asks nothing. */
@@ -267,13 +268,13 @@ interface Prompt {
   again: boolean;
 }
 
-const PRIVATE_OFF = "This calendar's sharing doesn't let you make private events on it.";
+const PRIVATE_OFF = say("This calendar's sharing doesn't let you make private events on it.");
 
 /** Said under the calendar when the new event goes to Outlook or iCloud without some of what it had. */
 const leftText = (icloud: boolean, left: readonly string[]) =>
   icloud
-    ? `Left out, since PM can't put it on an iCloud event: ${left.join(", ")}.`
-    : `Left out, since Outlook doesn't have it: ${left.join(", ")}.`;
+    ? say("Left out, since PM can't put it on an iCloud event: {join}.", { join: sayCommas(left) })
+    : say("Left out, since Outlook doesn't have it: {join}.", { join: sayCommas(left) });
 
 /** `draft` as the calendar `id` can take it, and what went. */
 function fitTo(id: string, draft: EditorFields): { draft: EditorFields; left: string[] } {
@@ -870,7 +871,7 @@ export function NewEventEditor({
   }, []);
 
   const service = serviceOf(calendarId);
-  const { outlook, icloud, say } = service;
+  const { outlook, icloud, say: worded } = service;
   const locked = saving || held !== null;
   const timeOff = deviceZone === null;
   const timeEditable = !locked && !timeOff;
@@ -910,17 +911,21 @@ export function NewEventEditor({
         open
         onClose={requestClose}
         chrome="bar"
-        title="New event"
+        title={say("New event")}
         helpId="calendar-new-event"
-        subtitle={copyOf ? `A copy of “${copyOf.title.trim() || "(no title)"}”.` : undefined}
-        closeLabel="Close"
+        subtitle={
+          copyOf
+            ? say("A copy of “{x}”.", { x: copyOf.title.trim() || say("(no title)") })
+            : undefined
+        }
+        closeLabel={say("Close")}
         closeDisabled={saving}
         widthClassName="max-w-lg"
         heightClassName="max-h-[85vh]"
         footer={
           <>
             <Button variant="tertiary" onClick={requestClose} disabled={saving}>
-              {held ? "Close" : "Cancel"}
+              {held ? say("Close") : say("Cancel")}
             </Button>
             <Button
               ref={saveButton}
@@ -933,7 +938,13 @@ export function NewEventEditor({
               // Check again sends exactly what was sent, whatever the Repeat row says now.
               disabled={saving || timeOff || (!held && repeatHolds)}
             >
-              {saving ? (held ? "Checking…" : "Saving…") : held ? "Check again" : "Save"}
+              {saving
+                ? held
+                  ? say("Checking…")
+                  : say("Saving…")
+                : held
+                  ? say("Check again")
+                  : say("Save")}
             </Button>
           </>
         }
@@ -941,7 +952,7 @@ export function NewEventEditor({
         <div className="flex flex-col gap-4">
           {banner && (
             <Callout tone={CALLOUT_TONE[banner.tone]} live>
-              {say(banner.text)}
+              {worded(banner.text)}
             </Callout>
           )}
 
@@ -953,7 +964,7 @@ export function NewEventEditor({
           ))}
 
           <div className="flex flex-col items-start gap-1">
-            <span className="text-sm text-ink2">Calendar</span>
+            <span className="text-sm text-ink2">{say("Calendar")}</span>
             <CalendarPicker
               targets={targets}
               value={calendarId}
@@ -982,7 +993,7 @@ export function NewEventEditor({
             }}
           >
             <TextRow
-              label="Title"
+              label={say("Title")}
               value={draft.summary}
               disabled={locked}
               onChange={(summary) => setDraft({ ...draft, summary })}
@@ -1051,7 +1062,7 @@ export function NewEventEditor({
 
           {/* The organiser of a new event is the calendar it goes to: never added as a guest. */}
           {icloud ? (
-            <p className="text-xs text-ink3">PM can&rsquo;t add guests to iCloud events yet.</p>
+            <p className="text-xs text-ink3">{say("PM can’t add guests to iCloud events yet.")}</p>
           ) : (
             <GuestField
               guests={draft.guests}
@@ -1106,7 +1117,7 @@ export function NewEventEditor({
           )}
 
           <TextRow
-            label="Location"
+            label={say("Location")}
             value={draft.location}
             disabled={locked}
             onChange={(location) => setDraft({ ...draft, location })}
@@ -1139,7 +1150,7 @@ export function NewEventEditor({
 
           {!outlook && !icloud && (
             <div className="flex flex-col items-start gap-1">
-              <span className="text-sm text-ink2">Colour</span>
+              <span className="text-sm text-ink2">{say("Colour")}</span>
               <EventColorPicker
                 value={draft.colour}
                 calendarColour={colorOf(calendarId)}
@@ -1158,7 +1169,7 @@ export function NewEventEditor({
               className="text-sm text-ink2"
               onClick={() => document.getElementById(descriptionBoxId)?.focus()}
             >
-              Description
+              {say("Description")}
             </span>
             {copiedDescription && !copiedDescription.supported && !replaced && !words ? (
               // A copy's description PM can't write back goes as Google holds it, formatting kept
@@ -1172,7 +1183,7 @@ export function NewEventEditor({
                   onMail={mail.open}
                 />
                 <p id={formattingReasonId} className="text-xs leading-relaxed text-ink3">
-                  {say(reasonText("unsupported_formatting"))}
+                  {worded(reasonText("unsupported_formatting"))}
                 </p>
               </>
             ) : (
@@ -1265,9 +1276,9 @@ export function NewEventEditor({
 
       <ConfirmDialog
         open={askDiscard}
-        title="Discard this new event?"
-        confirmLabel="Discard"
-        cancelLabel="Keep editing"
+        title={say("Discard this new event?")}
+        confirmLabel={say("Discard")}
+        cancelLabel={say("Keep editing")}
         danger
         onClose={() => setAskDiscard(false)}
         onConfirm={() => {
@@ -1275,10 +1286,10 @@ export function NewEventEditor({
           onClose();
         }}
       >
-        {say(
+        {worded(
           unproven
             ? createText(unproven.outcome, unproven.sent.draft.summary, false).text
-            : "Nothing has been saved to Google yet.",
+            : say("Nothing has been saved to Google yet."),
         )}
       </ConfirmDialog>
     </ServiceContext.Provider>

@@ -6,12 +6,14 @@
 // Documents tab's To review and a project's Files. `compact` renders just the glyph (for tight list rows); the
 // default renders a pill, matching the SourceBadge idiom in DocumentsView.
 
-const TITLE = "This is a conversation — it flows into sorting like any other source";
+import { say, sayWith } from "../kit/lib/words";
+
+const TITLE = say("This is a conversation — it flows into sorting like any other source");
 
 export function ChatBadge({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
-      <span className="shrink-0 text-ink4" title={TITLE} aria-label="From a conversation">
+      <span className="shrink-0 text-ink4" title={TITLE} aria-label={say("From a conversation")}>
         💬
       </span>
     );
@@ -20,9 +22,9 @@ export function ChatBadge({ compact = false }: { compact?: boolean }) {
     <span
       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-1.5 py-0.5 text-[0.6875rem] font-medium text-accent-text"
       title={TITLE}
-      aria-label="From a conversation"
+      aria-label={say("From a conversation")}
     >
-      <span aria-hidden="true">💬</span> Chat
+      {sayWith("<span>💬</span> Chat", { span: (c) => <span aria-hidden="true">{c}</span> })}
     </span>
   );
 }

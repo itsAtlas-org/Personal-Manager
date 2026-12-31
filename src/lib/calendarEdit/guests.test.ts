@@ -873,6 +873,8 @@ describe("the module", () => {
       expect([name, SOURCE.includes(name)]).toEqual([name, false]);
     }
     const imports = SOURCE.split("\n").filter((l) => /^import\b/.test(l));
-    expect(imports.every((l) => /^import type\b/.test(l))).toBe(true);
+    // The words are texts, and nothing in them runs.
+    const runs = imports.filter((l) => !/^import type\b/.test(l));
+    expect(runs.every((l) => /from "\.\.\/\.\.\/kit\/lib\/words";$/.test(l))).toBe(true);
   });
 });

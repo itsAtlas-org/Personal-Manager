@@ -70,6 +70,7 @@
 //     unverified command in a copy box is exactly what this comment exists to prevent.
 
 import { PLATFORM, type SetupPlatform } from "./setupGuide";
+import { say } from "../kit/lib/words";
 
 /** The three servers PM knows by name — and auto-detects, on 11434, 1234 and 8080. */
 export type RunnerName = "Ollama" | "LM Studio" | "llama-server";
@@ -134,7 +135,7 @@ function contextOf(pickContext: number | null): GuideContext {
 
 /** Said after a step's command when the number in it is the pick's. */
 function pickNote(c: GuideContext): string {
-  return c.fromPick ? ` ${c.n} is the context PM sized its pick for.` : "";
+  return c.fromPick ? ` ${say("{n} is the context PM sized its pick for.", { n: c.n })}` : "";
 }
 
 /**
@@ -146,10 +147,8 @@ function pickNote(c: GuideContext): string {
  * KV cache into system memory and runs many times slower with no error, which is the failure people
  * actually hit and the opposite of a loud one.
  */
-const OLLAMA_CONTEXT_WHY =
-  "Give it room to work \u2014 Ollama picks its context size from your graphics card (4k under 24 GB of video memory, 32k up to 48, 256k beyond that), so most machines get 4,096 tokens and anything longer is cut without a word. ";
-const OLLAMA_CONTEXT_HAZARD =
-  " Don't overshoot, though: Ollama will not shrink the context to make a model fit. If it doesn't fit in video memory it spills into ordinary system memory and runs many times slower, with no error to tell you.";
+const OLLAMA_CONTEXT_WHY = `${say("Give it room to work — Ollama picks its context size from your graphics card (4k under 24 GB of video memory, 32k up to 48, 256k beyond that), so most machines get 4,096 tokens and anything longer is cut without a word.")} `;
+const OLLAMA_CONTEXT_HAZARD = ` ${say("Don't overshoot, though: Ollama will not shrink the context to make a model fit. If it doesn't fit in video memory it spills into ordinary system memory and runs many times slower, with no error to tell you.")}`;
 
 /**
  * The compressed-cache step's two halves, around the per-platform HOW — the same shape as the context
@@ -157,20 +156,20 @@ const OLLAMA_CONTEXT_HAZARD =
  * on: it is global, and it does nothing without Flash Attention. It must never name
  * OLLAMA_CONTEXT_LENGTH: the context step is found by that name.
  */
-const OLLAMA_KV_WHEN =
-  "If PM's pick says it was sized with a compressed (q8_0) cache, turn that on too: ";
-const OLLAMA_KV_SCOPE =
-  " Ollama applies it to every model it runs, and only compresses the cache where Flash Attention is on — which it switches on by itself when your graphics card supports it.";
+const OLLAMA_KV_WHEN = `${say("If PM's pick says it was sized with a compressed (q8_0) cache, turn that on too:")} `;
+const OLLAMA_KV_SCOPE = ` ${say("Ollama applies it to every model it runs, and only compresses the cache where Flash Attention is on — which it switches on by itself when your graphics card supports it.")}`;
 
 /** Ollama's last step, the same on every platform: PM finds it by itself, and then it is the one
  *  server PM can download its pick into. It names no button: it is shown both before anything is
  *  found (where the start card has Look now) and once something else is (where it doesn't). */
-const OLLAMA_LAST_STEP =
-  "Come back to PM. It finds Ollama by itself within about half a minute — then connect it under Your local model, and PM can download its pick into it for you. (First-run onboarding looks for it by itself too.)";
+const OLLAMA_LAST_STEP = say(
+  "Come back to PM. It finds Ollama by itself within about half a minute — then connect it under Your local model, and PM can download its pick into it for you. (First-run onboarding looks for it by itself too.)",
+);
 
 /** The same, for someone already connected to a server — PM isn't looking while one is. */
-const OLLAMA_WHILE_CONNECTED =
-  "To switch to it, press Disconnect… under Model server: PM only looks for a server while none is connected. It then finds Ollama within about half a minute — connect it under Your local model, and PM can download its pick into it for you.";
+const OLLAMA_WHILE_CONNECTED = say(
+  "To switch to it, press Disconnect… under Model server: PM only looks for a server while none is connected. It then finds Ollama within about half a minute — connect it under Your local model, and PM can download its pick into it for you.",
+);
 
 /** The two settings PM's numbers assume, worded for one server — the context it sized for, and the
  *  compressed cache. */
@@ -184,39 +183,56 @@ function ollamaTuning(platform: SetupPlatform, c: GuideContext): RunnerTuning {
   switch (platform) {
     case "mac":
       return {
-        context:
-          OLLAMA_CONTEXT_WHY +
-          `To change it, run \`launchctl setenv OLLAMA_CONTEXT_LENGTH ${c.n}\`, then restart Ollama.` +
-          pickNote(c) +
-          OLLAMA_CONTEXT_HAZARD,
-        cache:
-          OLLAMA_KV_WHEN +
-          "run `launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0`, then restart Ollama." +
-          OLLAMA_KV_SCOPE,
+        context: say(
+          "{ollamacontextwhy}To change it, run `launchctl setenv OLLAMA_CONTEXT_LENGTH {n}`, then restart Ollama.{c}{ollamacontexthazard}",
+          {
+            ollamacontextwhy: OLLAMA_CONTEXT_WHY,
+            n: c.n,
+            c: pickNote(c),
+            ollamacontexthazard: OLLAMA_CONTEXT_HAZARD,
+          },
+        ),
+        cache: say(
+          "{ollamakvwhen}run `launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0`, then restart Ollama.{ollamakvscope}",
+          { ollamakvwhen: OLLAMA_KV_WHEN, ollamakvscope: OLLAMA_KV_SCOPE },
+        ),
       };
     case "linux":
       return {
         context:
           OLLAMA_CONTEXT_WHY +
-          `To change it, run \`sudo systemctl edit ollama.service\` and add \`Environment="OLLAMA_CONTEXT_LENGTH=${c.n}"\` under \`[Service]\`, then \`sudo systemctl daemon-reload && sudo systemctl restart ollama\`.` +
+          say("To change it, run {edit} and add {line} under {section}, then {restart}.", {
+            edit: "`sudo systemctl edit ollama.service`",
+            line: `\`Environment="OLLAMA_CONTEXT_LENGTH=${c.n}"\``,
+            section: "`[Service]`",
+            restart: "`sudo systemctl daemon-reload && sudo systemctl restart ollama`",
+          }) +
           pickNote(c) +
           OLLAMA_CONTEXT_HAZARD,
         cache:
           OLLAMA_KV_WHEN +
-          'add `Environment="OLLAMA_KV_CACHE_TYPE=q8_0"` under the same `[Service]` line, then `sudo systemctl daemon-reload && sudo systemctl restart ollama`.' +
+          say("add {line} under the same {section} line, then {restart}.", {
+            line: '`Environment="OLLAMA_KV_CACHE_TYPE=q8_0"`',
+            section: "`[Service]`",
+            restart: "`sudo systemctl daemon-reload && sudo systemctl restart ollama`",
+          }) +
           OLLAMA_KV_SCOPE,
       };
     default:
       return {
-        context:
-          OLLAMA_CONTEXT_WHY +
-          `To change it, quit Ollama from the task bar first — setting this while it is running does nothing — then search Settings for \u201cenvironment variables\u201d, open Edit environment variables for your account, add \`OLLAMA_CONTEXT_LENGTH\` as ${c.n}, and start Ollama again from the Start menu.` +
-          pickNote(c) +
-          OLLAMA_CONTEXT_HAZARD,
-        cache:
-          OLLAMA_KV_WHEN +
-          "with Ollama quit from the task bar, add `OLLAMA_KV_CACHE_TYPE` as q8_0 to your account's environment variables the same way, then start Ollama again." +
-          OLLAMA_KV_SCOPE,
+        context: say(
+          "{ollamacontextwhy}To change it, quit Ollama from the task bar first — setting this while it is running does nothing — then search Settings for “environment variables”, open Edit environment variables for your account, add `OLLAMA_CONTEXT_LENGTH` as {n}, and start Ollama again from the Start menu.{c}{ollamacontexthazard}",
+          {
+            ollamacontextwhy: OLLAMA_CONTEXT_WHY,
+            n: c.n,
+            c: pickNote(c),
+            ollamacontexthazard: OLLAMA_CONTEXT_HAZARD,
+          },
+        ),
+        cache: say(
+          "{ollamakvwhen}with Ollama quit from the task bar, add `OLLAMA_KV_CACHE_TYPE` as q8_0 to your account's environment variables the same way, then start Ollama again.{ollamakvscope}",
+          { ollamakvwhen: OLLAMA_KV_WHEN, ollamakvscope: OLLAMA_KV_SCOPE },
+        ),
       };
   }
 }
@@ -232,12 +248,14 @@ export function ollamaGuide(
   const tuning = ollamaTuning(platform, contextOf(pickContext));
   const base = {
     name: "Ollama",
-    summary:
+    summary: say(
       "A small local server that runs models on your machine. PM can download a recommended model straight into it.",
+    ),
     url: "https://ollama.com/download",
     port: 11434,
-    bestFor:
+    bestFor: say(
       "Pick this if you want the least to think about: install it, and PM can do the rest from here.",
+    ),
     models:
       "Its own library, by a name like `qwen2.5:7b-instruct-q4_K_M` — or any Hugging Face GGUF repo, as `hf.co/<user>/<repo>:<QUANT>`. It's the only runner PM can download into for you, and it does so through Hugging Face, so the file you get is the one the model list measured.",
     caveat: null,
@@ -247,11 +265,14 @@ export function ollamaGuide(
     case "mac":
       return {
         ...base,
-        lifecycle:
-          "The app from ollama.com adds itself to your login items, so it starts with your Mac and keeps running in the menu bar — you can turn that off in Settings \u203a General \u203a Login Items. `brew install ollama` is the command-line server only: nothing starts it for you, so run `brew services start ollama` if you want it up on login.",
+        lifecycle: say(
+          "The app from ollama.com adds itself to your login items, so it starts with your Mac and keeps running in the menu bar — you can turn that off in Settings › General › Login Items. `brew install ollama` is the command-line server only: nothing starts it for you, so run `brew services start ollama` if you want it up on login.",
+        ),
         steps: [
-          "Install Ollama — download it from ollama.com/download for the menu-bar app, or run `brew install ollama` for just the server.",
-          "Start it. It listens on http://127.0.0.1:11434.",
+          say(
+            "Install Ollama — download it from ollama.com/download for the menu-bar app, or run `brew install ollama` for just the server.",
+          ),
+          say("Start it. It listens on http://127.0.0.1:11434."),
           tuning.context,
           tuning.cache,
           OLLAMA_LAST_STEP,
@@ -260,10 +281,13 @@ export function ollamaGuide(
     case "linux":
       return {
         ...base,
-        lifecycle:
+        lifecycle: say(
           "The install script sets Ollama up as a systemd service and enables it, so it starts with the machine and keeps running. That also means `ollama serve` will fail with a port clash — the service already holds 11434. Use `sudo systemctl stop ollama` if you want it out of the way.",
+        ),
         steps: [
-          "Install Ollama — run `curl -fsSL https://ollama.com/install.sh | sh`. It runs as a service on http://127.0.0.1:11434.",
+          say(
+            "Install Ollama — run `curl -fsSL https://ollama.com/install.sh | sh`. It runs as a service on http://127.0.0.1:11434.",
+          ),
           tuning.context,
           tuning.cache,
           OLLAMA_LAST_STEP,
@@ -272,11 +296,14 @@ export function ollamaGuide(
     default:
       return {
         ...base,
-        lifecycle:
-          "The installer adds Ollama to your startup items, so it starts when you log in and keeps running in the task bar. You can turn that off in Task Manager \u203a Startup apps.",
+        lifecycle: say(
+          "The installer adds Ollama to your startup items, so it starts when you log in and keeps running in the task bar. You can turn that off in Task Manager › Startup apps.",
+        ),
         steps: [
-          "Download Ollama from ollama.com/download and run the installer — it doesn't need an administrator.",
-          "Launch it. It keeps running in the background on http://127.0.0.1:11434.",
+          say(
+            "Download Ollama from ollama.com/download and run the installer — it doesn't need an administrator.",
+          ),
+          say("Launch it. It keeps running in the background on http://127.0.0.1:11434."),
           tuning.context,
           tuning.cache,
           OLLAMA_LAST_STEP,
@@ -288,29 +315,37 @@ export function ollamaGuide(
 /** LM Studio's context step, the same on every platform — and the context half of its tuning. With
  *  a pick, it gives the number to set rather than only saying to look. */
 function lmStudioContext(c: GuideContext): string {
-  const why =
-    "a short context is silently truncated, and PM's background work sends more than a few thousand tokens at a time.";
+  const why = say(
+    "a short context is silently truncated, and PM's background work sends more than a few thousand tokens at a time.",
+  );
   return c.fromPick
-    ? `Set the model's context length to ${c.n} in its load settings before you rely on it — that's the context PM sized its pick for, and ${why}`
-    : `Check the model's context-length slider before you rely on it — ${why}`;
+    ? say(
+        "Set the model's context length to {n} in its load settings before you rely on it — that's the context PM sized its pick for, and {why}",
+        { n: c.n, why },
+      )
+    : say("Check the model's context-length slider before you rely on it — {why}", { why });
 }
 
 /** LM Studio's compressed-cache setting, worded by what its API calls it (the in-app label wording is
  *  unverified) — the cache half of its tuning, and the guide's step after the context one, which
  *  says first when it applies, the way Ollama's does. */
-const LM_STUDIO_CACHE =
-  "In the same load settings, set the K and V cache quantization to Q8_0. The V cache needs Flash Attention switched on there too.";
-const LM_STUDIO_CACHE_STEP =
-  "If PM's pick says it was sized with a compressed (q8_0) cache, set the K and V cache quantization to Q8_0 in the same load settings. The V cache needs Flash Attention switched on there too.";
+const LM_STUDIO_CACHE = say(
+  "In the same load settings, set the K and V cache quantization to Q8_0. The V cache needs Flash Attention switched on there too.",
+);
+const LM_STUDIO_CACHE_STEP = say(
+  "If PM's pick says it was sized with a compressed (q8_0) cache, set the K and V cache quantization to Q8_0 in the same load settings. The V cache needs Flash Attention switched on there too.",
+);
 
 /** LM Studio's last step, the same on every platform. PM can't download into it, so the model is
  *  got in its own app first. */
-const LM_STUDIO_LAST_STEP =
-  "Come back to PM and connect to that address under Your local model or Model server. PM can't download into LM Studio, so get your model in its app first — Your local model says which one PM would pick.";
+const LM_STUDIO_LAST_STEP = say(
+  "Come back to PM and connect to that address under Your local model or Model server. PM can't download into LM Studio, so get your model in its app first — Your local model says which one PM would pick.",
+);
 
 /** The same, for someone already connected to a server — PM isn't looking while one is. */
-const LM_STUDIO_WHILE_CONNECTED =
-  "To switch to it, press Disconnect… under Model server, then connect to its address there or under Your local model. PM can't download into LM Studio, so get your model in its app first — Your local model says which one PM would pick.";
+const LM_STUDIO_WHILE_CONNECTED = say(
+  "To switch to it, press Disconnect… under Model server, then connect to its address there or under Your local model. PM can't download into LM Studio, so get your model in its app first — Your local model says which one PM would pick.",
+);
 
 /**
  * LM Studio's lifecycle is genuinely the same on all three platforms — it is an app setting, not an
@@ -322,8 +357,9 @@ const LM_STUDIO_WHILE_CONNECTED =
  * Checked 2026-08-30 against lmstudio.ai/docs — the "run the LLM server on login" setting, and that
  * with it on, exiting minimises to the tray and the server keeps serving.
  */
-const LM_STUDIO_LIFECYCLE =
-  "The server runs only while LM Studio is running, and it is off until you switch it on. In app settings (Ctrl/Cmd + ,) you can turn on running the LLM server on login \u2014 with that on, closing the window minimises it to the tray and the server keeps answering. Whether the server was on is remembered between launches.";
+const LM_STUDIO_LIFECYCLE = say(
+  "The server runs only while LM Studio is running, and it is off until you switch it on. In app settings (Ctrl/Cmd + ,) you can turn on running the LLM server on login — with that on, closing the window minimises it to the tray and the server keeps answering. Whether the server was on is remembered between launches.",
+);
 
 /** How to install LM Studio — the runner with a real app around it, and the narrowest hardware. */
 export function lmStudioGuide(
@@ -334,14 +370,17 @@ export function lmStudioGuide(
   const tuning = [lmStudioContext(contextOf(pickContext)), LM_STUDIO_CACHE_STEP];
   const base = {
     name: "LM Studio",
-    summary:
+    summary: say(
       "A full desktop app for finding, downloading and chatting to local models, with a server you switch on when you want PM to use it.",
+    ),
     url: "https://lmstudio.ai/download",
     port: 1234,
-    bestFor:
+    bestFor: say(
       "Pick this if you want to browse and try models yourself, with a proper interface rather than a terminal.",
-    models:
+    ),
+    models: say(
       "In its Discover tab — search by name, or paste a Hugging Face `user/model` string straight into the search box.",
+    ),
     caveat: null as string | null,
     whileConnected: LM_STUDIO_WHILE_CONNECTED,
   };
@@ -351,12 +390,16 @@ export function lmStudioGuide(
         ...base,
         // The vendor's stated requirement is stricter than the Homebrew cask's metadata; PM quotes
         // the vendor. This is the one hard exclusion among the three runners.
-        caveat: "Apple Silicon only — Intel Macs aren't supported. Needs macOS 14 or newer.",
+        caveat: say("Apple Silicon only — Intel Macs aren't supported. Needs macOS 14 or newer."),
         lifecycle: LM_STUDIO_LIFECYCLE,
         steps: [
-          "Install LM Studio — run `brew install --cask lm-studio`, or download it from lmstudio.ai/download.",
-          "Open it once and download a model from the Discover tab (⌘2).",
-          "Turn the server on: the toggle at the top of the Developer tab, or `lms server start` in a terminal. It listens on http://127.0.0.1:1234.",
+          say(
+            "Install LM Studio — run `brew install --cask lm-studio`, or download it from lmstudio.ai/download.",
+          ),
+          say("Open it once and download a model from the Discover tab (⌘2)."),
+          say(
+            "Turn the server on: the toggle at the top of the Developer tab, or `lms server start` in a terminal. It listens on http://127.0.0.1:1234.",
+          ),
           ...tuning,
           LM_STUDIO_LAST_STEP,
         ],
@@ -364,13 +407,18 @@ export function lmStudioGuide(
     case "linux":
       return {
         ...base,
-        caveat:
+        caveat: say(
           "Ships as an AppImage. Needs Ubuntu 20.04 or newer (or an equivalent); on an Intel or AMD PC the processor needs AVX2 support.",
+        ),
         lifecycle: LM_STUDIO_LIFECYCLE,
         steps: [
-          "Install LM Studio — run `curl -fsSL https://lmstudio.ai/install.sh | bash`, or download the AppImage from lmstudio.ai/download.",
-          "Open it once and download a model from the Discover tab (Ctrl+2).",
-          "Turn the server on: the toggle at the top of the Developer tab, or `lms server start` in a terminal. It listens on http://127.0.0.1:1234.",
+          say(
+            "Install LM Studio — run `curl -fsSL https://lmstudio.ai/install.sh | bash`, or download the AppImage from lmstudio.ai/download.",
+          ),
+          say("Open it once and download a model from the Discover tab (Ctrl+2)."),
+          say(
+            "Turn the server on: the toggle at the top of the Developer tab, or `lms server start` in a terminal. It listens on http://127.0.0.1:1234.",
+          ),
           ...tuning,
           LM_STUDIO_LAST_STEP,
         ],
@@ -378,13 +426,18 @@ export function lmStudioGuide(
     default:
       return {
         ...base,
-        caveat:
+        caveat: say(
           "On an Intel or AMD PC the processor needs AVX2 support. ARM PCs are supported too.",
+        ),
         lifecycle: LM_STUDIO_LIFECYCLE,
         steps: [
-          "Install LM Studio — run `irm https://lmstudio.ai/install.ps1 | iex` in PowerShell, or download it from lmstudio.ai/download.",
-          "Open it once and download a model from the Discover tab (Ctrl+2).",
-          "Turn the server on: the toggle at the top of the Developer tab, or `lms server start` in a terminal. It listens on http://127.0.0.1:1234.",
+          say(
+            "Install LM Studio — run `irm https://lmstudio.ai/install.ps1 | iex` in PowerShell, or download it from lmstudio.ai/download.",
+          ),
+          say("Open it once and download a model from the Discover tab (Ctrl+2)."),
+          say(
+            "Turn the server on: the toggle at the top of the Developer tab, or `lms server start` in a terminal. It listens on http://127.0.0.1:1234.",
+          ),
           ...tuning,
           LM_STUDIO_LAST_STEP,
         ],
@@ -400,51 +453,67 @@ export function llamaServerGuide(
   const c = contextOf(pickContext);
   const base = {
     name: "llama-server",
-    summary:
+    summary: say(
       "The engine underneath most local AI, run directly. One command downloads a model and serves it — no app, no registry, no account.",
+    ),
     url: "https://github.com/ggml-org/llama.cpp",
     port: 8080,
-    bestFor:
+    bestFor: say(
       "Pick this if you're comfortable in a terminal and want the leanest option, or the newest models the moment they appear on Hugging Face.",
-    models:
+    ),
+    models: say(
       "Straight from Hugging Face, in the same command that starts it — All models has that line for each model you don't have yet, with the context and cache PM sized it for, and once you're connected Your local model has the one for PM's pick.",
+    ),
     // `caveat` means a hardware exclusion everywhere else in this file. llama-server has none — what
     // it had here was a LIFECYCLE fact wearing the wrong label, which is the drift `lifecycle` exists
     // to stop. Moved verbatim; nothing replaces it, because there is nothing to exclude on.
     caveat: null as string | null,
-    whileConnected:
+    whileConnected: say(
       "To switch to it, press Disconnect… under Model server, then connect to its address there or under Your local model. All models has the command for each model, with the context and cache PM sized it for.",
+    ),
   };
   // Same on all three platforms, and for the same reason as LM Studio's: it is a property of running
   // a foreground process, not of the OS.
-  const lifecycle =
-    "It runs only while its terminal window is open, and doesn't start with your machine. You launch it each session.";
+  const lifecycle = say(
+    "It runs only while its terminal window is open, and doesn't start with your machine. You launch it each session.",
+  );
   const serve = [
     // `-np 1`: one slot is what PM sizes the memory for. Left out, llama-server opens four slots
     // sharing one cache, which holds a sliding-window model's window and a hybrid model's recurrent
     // state four times over — more than PM's figure (llama.cpp server.cpp, llama-kv-cache-iswa.cpp).
-    "Start it with a model — for example `llama-server -hf ggml-org/gemma-3-4b-it-GGUF:Q4_K_M -np 1`. It downloads the model the first time, then serves it on http://127.0.0.1:8080. `-np 1` has it answer one request at a time, which is what PM sized the memory for — by default it keeps room for four at once, and on many models that takes more memory.",
+    say(
+      "Start it with a model — for example `llama-server -hf ggml-org/gemma-3-4b-it-GGUF:Q4_K_M -np 1`. It downloads the model the first time, then serves it on http://127.0.0.1:8080. `-np 1` has it answer one request at a time, which is what PM sized the memory for — by default it keeps room for four at once, and on many models that takes more memory.",
+    ),
     // `-c/--ctx-size` defaults to 0, "loaded from model" (the server README, 01-10-2026): without
     // it a current build allocates the model's whole trained context. The old line said the
     // default was small, which was the opposite — and that an over-long prompt is trimmed, when the
     // server refuses it (context shift is off by default, and never trimmed a prompt anyway).
-    `Add \`--ctx-size ${c.n}\` — without it, current builds use the model's whole trained context, which for many models is far more memory than PM sized for.${pickNote(c)} A prompt longer than the context is refused with an error, not trimmed.`,
-    "If PM's pick says it was sized with a compressed (q8_0) cache, also add `-fa on -ctk q8_0 -ctv q8_0`.",
-    "Come back to PM and connect to that address under Your local model or Model server. All models has the command for each model, with the context and cache PM sized it for.",
+    say(
+      "Add `--ctx-size {n}` — without it, current builds use the model's whole trained context, which for many models is far more memory than PM sized for.{c} A prompt longer than the context is refused with an error, not trimmed.",
+      { n: c.n, c: pickNote(c) },
+    ),
+    say(
+      "If PM's pick says it was sized with a compressed (q8_0) cache, also add `-fa on -ctk q8_0 -ctv q8_0`.",
+    ),
+    say(
+      "Come back to PM and connect to that address under Your local model or Model server. All models has the command for each model, with the context and cache PM sized it for.",
+    ),
   ];
   switch (platform) {
     case "mac":
       return {
         ...base,
         lifecycle,
-        steps: ["Install it — run `brew install llama.cpp`.", ...serve],
+        steps: [say("Install it — run `brew install llama.cpp`."), ...serve],
       };
     case "linux":
       return {
         ...base,
         lifecycle,
         steps: [
-          "Install it — run `brew install llama.cpp`, or `conda install -c conda-forge llama.cpp`, or download a build from github.com/ggml-org/llama.cpp/releases.",
+          say(
+            "Install it — run `brew install llama.cpp`, or `conda install -c conda-forge llama.cpp`, or download a build from github.com/ggml-org/llama.cpp/releases.",
+          ),
           ...serve,
         ],
       };
@@ -453,7 +522,9 @@ export function llamaServerGuide(
         ...base,
         lifecycle,
         steps: [
-          "Install it — run `winget install llama.cpp`, or download a build from github.com/ggml-org/llama.cpp/releases.",
+          say(
+            "Install it — run `winget install llama.cpp`, or download a build from github.com/ggml-org/llama.cpp/releases.",
+          ),
           ...serve,
         ],
       };
@@ -500,9 +571,12 @@ export function tuningFor(
     case "llama-server":
       return {
         context: c.fromPick
-          ? `Add \`--ctx-size ${c.n}\`, the context PM sized its pick for, and \`-np 1\`, so it answers one request at a time as PM sized it — current builds otherwise use the model's whole trained context, and keep room for four requests at once.`
+          ? say(
+              "Add `--ctx-size {n}`, the context PM sized its pick for, and `-np 1`, so it answers one request at a time as PM sized it — current builds otherwise use the model's whole trained context, and keep room for four requests at once.",
+              { n: c.n },
+            )
           : "Add `--ctx-size <n>` with the context PM sized for, and `-np 1`, so it answers one request at a time as PM sized it — current builds otherwise use the model's whole trained context, and keep room for four requests at once.",
-        cache: "For the compressed cache, also add `-fa on -ctk q8_0 -ctv q8_0`.",
+        cache: say("For the compressed cache, also add `-fa on -ctk q8_0 -ctv q8_0`."),
       };
     default:
       return null;

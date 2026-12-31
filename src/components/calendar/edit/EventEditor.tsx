@@ -97,6 +97,7 @@ import type {
   TimeDraft,
   WriteOutcome,
 } from "../../../lib/types";
+import { milestoneName } from "../../../lib/milestoneName";
 import {
   DEFAULT_LENGTH_MS,
   NO_BAD_DATES,
@@ -212,6 +213,7 @@ import {
   saveEdit,
   settleSplit,
 } from "./useEventWrites";
+import { say, sayCommas } from "../../../kit/lib/words";
 
 interface Props {
   /** The row that was clicked: its title while Google's copy loads, and its id. */
@@ -308,7 +310,9 @@ function unreachable(value: never): never {
 const firstDay = (t: TimeDraft) => (t.kind === "timed" ? t.start_date : t.first_day);
 
 /** Said under the Repeat row of an occurrence whose repeating event PM couldn't read. */
-export const UNREADABLE_REPEAT = "PM couldn't read how this repeats, so it can't change it here.";
+export const UNREADABLE_REPEAT = say(
+  "PM couldn't read how this repeats, so it can't change it here.",
+);
 
 /** Why a description shows read-only: formatting PM can't edit. */
 const FORMATTING_REASON = reasonText("unsupported_formatting");
@@ -333,7 +337,7 @@ export function EventEditor({
 }: Props) {
   const { showPower } = useDepth();
   const service = serviceOf(opened.id);
-  const { outlook, icloud, say } = service;
+  const { outlook, icloud, say: worded } = service;
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
   // Where a calendar change that landed earlier put it (`moved_earlier`): the editor goes on there,
   // on the row it has now, with the user's changes.
@@ -368,7 +372,7 @@ export function EventEditor({
   const lengthRef = useRef<number | null>(null);
   const [banner, setBannerState] = useState<{ tone: Tone; text: string } | null>(null);
   const setBanner = (next: { tone: Tone; text: string } | null) =>
-    setBannerState(next && { ...next, text: say(next.text) });
+    setBannerState(next && { ...next, text: worded(next.text) });
   const [saving, setSaving] = useState(false);
   // An earlier save's answer never came: it may be in Google already.
   const [uncertain, setUncertain] = useState(false);
@@ -1000,8 +1004,8 @@ export function EventEditor({
   const movedOf = (outcome: Extract<WriteOutcome, { outcome: "saved" }>) =>
     outcome.calendar
       ? {
-          to: calendarName(outcome.calendar) ?? "the calendar you chose",
-          from: calendar?.name ?? "its calendar",
+          to: calendarName(outcome.calendar) ?? say("the calendar you chose"),
+          from: calendar?.name ?? say("its calendar"),
         }
       : null;
 
@@ -1155,7 +1159,7 @@ export function EventEditor({
     }
   }
 
-  const title = (draft?.summary ?? row.summary).trim() || "(no title)";
+  const title = (draft?.summary ?? row.summary).trim() || say("(no title)");
   const perms = loaded?.permissions;
   const may = (f: Parameters<typeof canEdit>[1]) => !!perms && canEdit(perms, f) && !saving;
   // Who to offer: asked for once the guest box is opened or a Google Meet is being added.
@@ -1193,7 +1197,7 @@ export function EventEditor({
     !formattingBlocked && (!!perms?.description || (replaced && formattingHeld));
   // Only the webview refused it: the backend left the description open, so its words come from here.
   const formattingSaid = formattingBlocked && !formattingHeld && !!perms?.description;
-  const formattingReason = say(FORMATTING_REASON);
+  const formattingReason = worded(FORMATTING_REASON);
   const descriptionId = useId();
   const descriptionBoxId = useId();
   const formattingReasonId = useId();
@@ -1206,7 +1210,7 @@ export function EventEditor({
       .filter((r) => r !== "not_on_outlook" && r !== "not_on_icloud")
       .filter((r) => !(replaced && r === "unsupported_formatting"))
       .map((r) =>
-        say(r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r)),
+        worded(r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r)),
       ) ?? []),
     ...(formattingSaid ? [formattingReason] : []),
     ...(timeOff && perms?.time ? [NO_ZONE] : []),
@@ -1278,7 +1282,10 @@ export function EventEditor({
     const where = calendarMoved && overview ? createdWhere(overview, hidden, calendarId) : null;
     if (where && hidden.has(calendarId) && where.hidden) {
       calendarLines.push(
-        `${where.name} is hidden in your calendar list, so the event won't show until you show that calendar again.`,
+        say(
+          "{name} is hidden in your calendar list, so the event won't show until you show that calendar again.",
+          { name: where.name },
+        ),
       );
     }
     // A repeating event goes whole (C18e): the choices then offer "All events" only.
@@ -1292,15 +1299,15 @@ export function EventEditor({
         open
         onClose={requestClose}
         chrome="bar"
-        title="Edit event"
+        title={say("Edit event")}
         helpId="calendar-editor"
         // The Calendar row says where it is when it's shown (C18d).
         subtitle={
           calendar && !calendarRow
-            ? `Saving to ${calendar.name}${account ? ` · ${account}` : ""}`
+            ? say("Saving to {name}{x}", { name: calendar.name, x: account ? ` · ${account}` : "" })
             : undefined
         }
-        closeLabel="Close"
+        closeLabel={say("Close")}
         closeDisabled={saving}
         widthClassName="max-w-lg"
         heightClassName="max-h-[85vh]"
@@ -1309,7 +1316,7 @@ export function EventEditor({
             {perms?.delete && onDelete && (
               <span className={showDuplicate ? undefined : "mr-auto"}>
                 <Button variant="danger" onClick={requestDelete} disabled={saving || mustReopen}>
-                  {theirs ? "Remove" : "Delete"}
+                  {theirs ? say("Remove") : say("Delete")}
                 </Button>
               </span>
             )}
@@ -1321,12 +1328,12 @@ export function EventEditor({
                   onClick={requestDuplicate}
                   disabled={saving || mustReopen}
                 >
-                  Duplicate
+                  {say("Duplicate")}
                 </Button>
               </span>
             )}
             <Button ref={cancelRef} variant="tertiary" onClick={requestClose} disabled={saving}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button
               ref={saveRef}
@@ -1334,7 +1341,7 @@ export function EventEditor({
               onClick={() => void save()}
               disabled={!loaded || saving || mustReopen || repeatHolds}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? say("Saving…") : say("Save")}
             </Button>
           </>
         }
@@ -1345,7 +1352,9 @@ export function EventEditor({
           </Callout>
         ) : !loaded || !draft ? (
           <div className="space-y-3" aria-busy="true">
-            <p className="text-sm text-ink3">{say(`Opening “${title}” from Google…`)}</p>
+            <p className="text-sm text-ink3">
+              {worded(say("Opening “{title}” from Google…", { title }))}
+            </p>
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-20 w-full" />
           </div>
@@ -1379,7 +1388,7 @@ export function EventEditor({
 
             {calendarRow && ownAccount && (
               <div className="flex flex-col items-start gap-1">
-                <span className="text-sm text-ink2">Calendar</span>
+                <span className="text-sm text-ink2">{say("Calendar")}</span>
                 <CalendarPicker
                   targets={{ groups: [ownAccount], off: [] }}
                   value={calendarId}
@@ -1391,7 +1400,7 @@ export function EventEditor({
                   colorOf={colorOf}
                   shapeOf={shapeOf}
                   disabled={saving || repeatChanged}
-                  listName="Calendars this event can go on"
+                  listName={say("Calendars this event can go on")}
                 />
                 {calendarLines.map((line) => (
                   <p key={line} className="text-xs leading-relaxed text-ink3">
@@ -1402,7 +1411,7 @@ export function EventEditor({
             )}
 
             <TextRow
-              label="Title"
+              label={say("Title")}
               value={draft.summary}
               disabled={!may("summary")}
               onChange={(summary) => setDraft({ ...draft, summary })}
@@ -1545,7 +1554,7 @@ export function EventEditor({
             )}
 
             <TextRow
-              label="Location"
+              label={say("Location")}
               value={draft.location}
               disabled={!may("location")}
               onChange={(location) => setDraft({ ...draft, location })}
@@ -1571,7 +1580,7 @@ export function EventEditor({
 
             {!outlook && !icloud && (
               <div className="flex flex-col items-start gap-1">
-                <span className="text-sm text-ink2">Colour</span>
+                <span className="text-sm text-ink2">{say("Colour")}</span>
                 <EventColorPicker
                   value={draft.colour}
                   calendarColour={colorOf(row.calendar_id)}
@@ -1592,7 +1601,7 @@ export function EventEditor({
                 className="text-sm text-ink2"
                 onClick={() => document.getElementById(descriptionBoxId)?.focus()}
               >
-                Description
+                {say("Description")}
               </span>
               {descriptionLive ? (
                 <DescriptionEditor
@@ -1648,8 +1657,8 @@ export function EventEditor({
 
             {loaded.event.attachments.length > 0 && (
               <div className="text-xs text-ink3">
-                <span className="text-ink3">Attachments (kept as they are): </span>
-                {loaded.event.attachments.join(", ")}
+                <span className="text-ink3">{say("Attachments (kept as they are):")} </span>
+                {sayCommas(loaded.event.attachments)}
               </div>
             )}
 
@@ -1658,8 +1667,20 @@ export function EventEditor({
                 {/* A repeating event's milestone follows its next occurrence, so moving this one
                     moves it only when it's that one: the one-off's words would overclaim. */}
                 {isRepeating(row)
-                  ? `Linked to the “${milestone.label}” milestone in ${milestone.project_name}, which takes its date from the next occurrence.`
-                  : `Linked to the “${milestone.label}” milestone in ${milestone.project_name}: moving this event moves the milestone too.`}
+                  ? say(
+                      "Linked to the “{label}” milestone in {projectName}, which takes its date from the next occurrence.",
+                      {
+                        label: milestoneName(milestone.label),
+                        projectName: milestone.project_name,
+                      },
+                    )
+                  : say(
+                      "Linked to the “{label}” milestone in {projectName}: moving this event moves the milestone too.",
+                      {
+                        label: milestoneName(milestone.label),
+                        projectName: milestone.project_name,
+                      },
+                    )}
               </p>
             )}
 
@@ -1675,10 +1696,12 @@ export function EventEditor({
 
             {showPower && (
               <div className="flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink3">
-                {row.uid && <div className="break-all">UID: {row.uid}</div>}
-                {row.updated && <div>Updated: {row.updated}</div>}
+                {row.uid && <div className="break-all">{say("UID: {uid}", { uid: row.uid })}</div>}
+                {row.updated && <div>{say("Updated: {updated}", { updated: row.updated })}</div>}
                 <div>
-                  {dirty ? `Changed: ${changedText(changed, calendarMoved)}` : "No changes yet"}
+                  {dirty
+                    ? say("Changed: {changed}", { changed: changedText(changed, calendarMoved) })
+                    : say("No changes yet")}
                 </div>
               </div>
             )}
@@ -1747,19 +1770,23 @@ export function EventEditor({
         open={askDiscard !== null}
         title={
           askDiscard === "delete"
-            ? `Discard your changes and ${theirs ? "remove" : "delete"}?`
+            ? theirs
+              ? say("Discard your changes and remove?")
+              : say("Discard your changes and delete?")
             : askDiscard === "duplicate"
-              ? "Discard your changes and duplicate?"
-              : "Discard your changes?"
+              ? say("Discard your changes and duplicate?")
+              : say("Discard your changes?")
         }
         confirmLabel={
           askDiscard === "delete"
-            ? `Discard and ${theirs ? "remove" : "delete"}`
+            ? theirs
+              ? say("Discard and remove")
+              : say("Discard and delete")
             : askDiscard === "duplicate"
-              ? "Discard and duplicate"
-              : "Discard"
+              ? say("Discard and duplicate")
+              : say("Discard")
         }
-        cancelLabel="Keep editing"
+        cancelLabel={say("Keep editing")}
         danger
         onClose={() => setAskDiscard(null)}
         onConfirm={() => {
@@ -1770,18 +1797,28 @@ export function EventEditor({
           else onClose();
         }}
       >
-        {say(
+        {worded(
           uncertain
-            ? "PM couldn't confirm whether your last save reached Google. Refresh the calendar to check."
+            ? say(
+                "PM couldn't confirm whether your last save reached Google. Refresh the calendar to check.",
+              )
             : replied === "unconfirmed"
-              ? "PM couldn't confirm whether your reply reached Google. Refresh the calendar to check."
+              ? say(
+                  "PM couldn't confirm whether your reply reached Google. Refresh the calendar to check.",
+                )
               : movedTo
-                ? `The event is on ${calendar?.name ?? "the calendar you chose"} already. Only what you’ve changed since is discarded.`
+                ? say("The event is on {x} already. Only what you’ve changed since is discarded.", {
+                    x: calendar?.name ?? say("the calendar you chose"),
+                  })
                 : partlySaved
-                  ? "Your other changes are already saved to Google. Only the calendar change, and anything you’ve changed since, is discarded."
+                  ? say(
+                      "Your other changes are already saved to Google. Only the calendar change, and anything you’ve changed since, is discarded.",
+                    )
                   : replied === "sent"
-                    ? "Your reply is already with Google. Only your other changes are discarded."
-                    : "Nothing has been saved to Google yet.",
+                    ? say(
+                        "Your reply is already with Google. Only your other changes are discarded.",
+                      )
+                    : say("Nothing has been saved to Google yet."),
         )}
       </ConfirmDialog>
     </ServiceContext.Provider>

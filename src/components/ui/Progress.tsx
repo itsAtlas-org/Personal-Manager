@@ -9,6 +9,7 @@
 
 import type { CSSProperties } from "react";
 import { cn } from "./cn";
+import { say } from "../../kit/lib/words";
 
 export interface ProgressProps {
   /** 0–1 determinate fraction, or null/undefined for an indeterminate sweep. */
@@ -27,7 +28,7 @@ const SWEEP: CSSProperties = {
   animation: "pm-shimmer 1.4s linear infinite",
 };
 
-export function Progress({ value, className, label = "Loading", valueText }: ProgressProps) {
+export function Progress({ value, className, label = say("Loading"), valueText }: ProgressProps) {
   const determinate = typeof value === "number";
   const pct = determinate ? Math.max(0, Math.min(1, value as number)) * 100 : undefined;
   return (

@@ -59,6 +59,7 @@ import {
   type ModEventName,
 } from "../components/mods/modBridge";
 import { MAP_CALL, readMapTile, type MapTile, type TileAddress } from "./mapData";
+import { say } from "./lib/plainWords";
 
 export type { DocumentVectors, ModError, ModEventName };
 
@@ -394,7 +395,7 @@ class Connection implements ModHost {
       this.port.postMessage(message);
       return true;
     } catch {
-      this.close(new HostError("closed", "PM's connection to this mod ended."));
+      this.close(new HostError("closed", say("PM's connection to this mod ended.")));
       return false;
     }
   }
@@ -438,12 +439,15 @@ class Connection implements ModHost {
     if (name === "session.closed") {
       const reason = closeReason(payload);
       this.close(
-        new HostError("closed", `PM ended this mod's session${reason ? ` (${reason})` : ""}.`),
+        new HostError(
+          "closed",
+          say("PM ended this mod's session{x}.", { x: reason ? ` (${reason})` : "" }),
+        ),
       );
       return;
     }
     if (name === "mod.paused") {
-      this.close(new HostError("paused", "PM paused this mod."));
+      this.close(new HostError("paused", say("PM paused this mod.")));
       return;
     }
     this.noteEvent();
@@ -511,7 +515,7 @@ export function connectWith(env: FrameEnv): Promise<ModHost> {
   return new Promise((resolve, reject) => {
     const parent = env.parent;
     if (!parent) {
-      reject(new HostError("not-framed", "This page is not running inside PM."));
+      reject(new HostError("not-framed", say("This page is not running inside PM.")));
       return;
     }
     let timer: unknown = null;
@@ -527,14 +531,14 @@ export function connectWith(env: FrameEnv): Promise<ModHost> {
     });
     timer = env.setTimer(() => {
       stop();
-      reject(new HostError("no-port", "PM did not answer this mod's request to connect."));
+      reject(new HostError("no-port", say("PM did not answer this mod's request to connect.")));
     }, CONNECT_TIMEOUT_MS);
     try {
       parent.postMessage({ pm: "connect", version: BRIDGE_VERSION }, "*");
     } catch {
       stop();
       env.clearTimer(timer);
-      reject(new HostError("no-port", "PM did not answer this mod's request to connect."));
+      reject(new HostError("no-port", say("PM did not answer this mod's request to connect.")));
     }
   });
 }
@@ -547,7 +551,7 @@ export function connectHost(): Promise<ModHost> {
   if (shared === null) {
     shared =
       typeof window === "undefined"
-        ? Promise.reject(new HostError("not-framed", "This page is not running inside PM."))
+        ? Promise.reject(new HostError("not-framed", say("This page is not running inside PM.")))
         : connectWith(windowEnv(window));
   }
   return shared;

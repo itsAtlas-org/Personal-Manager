@@ -5,6 +5,8 @@
 // and what its arrow lists, and what the Options button has to say about anything left out of the
 // view. The bar looks the same in every view; these are where it differs. The header draws them.
 
+import { say, sayCommas, sayCount } from "../kit/lib/words";
+
 /** Something the add button can make. "quick" is the small box, which makes an event or a task. */
 export type AddAction = "event" | "task" | "window" | "quick" | "zone";
 
@@ -60,17 +62,17 @@ export function leftOut(on: {
   // Show done unticked with nothing to hide yet hides nothing, so it is said as the setting it is.
   const done =
     count > 0
-      ? `${count} done ${count === 1 ? "item" : "items"} hidden`
-      : on.hideDone && "Show done is off";
+      ? sayCount(count, "{n} done item hidden", "{n} done items hidden")
+      : on.hideDone && say("Show done is off");
   const others = [
-    on.allDayOnly && "only all-day events shown",
-    on.eventsHidden && "events hidden",
+    on.allDayOnly && say("only all-day events shown"),
+    on.eventsHidden && say("events hidden"),
   ].filter((s): s is string => typeof s === "string");
   const said = [done, ...others].filter((s): s is string => typeof s === "string");
   return {
     count,
     // The number says only the done items, so anything else left out gets its own mark beside it.
     dot: said.length > (count > 0 ? 1 : 0),
-    words: said.length > 0 ? said.join(", ") : null,
+    words: said.length > 0 ? sayCommas(said) : null,
   };
 }

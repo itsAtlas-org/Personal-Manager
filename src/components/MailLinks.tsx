@@ -7,6 +7,7 @@ import { useState } from "react";
 import { mailHref, openTarget } from "../lib/targets";
 import type { LookedIn } from "../lib/types";
 import { Button } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** As many as fit on a line or two. */
 const AT_FIRST = 6;
@@ -16,7 +17,7 @@ export function MailLinks({ mails }: { mails: LookedIn["mails"] }) {
   const shown = all ? mails : mails.slice(0, AT_FIRST);
   const more = mails.length - shown.length;
   return (
-    <ul className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5" aria-label="Mails">
+    <ul className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5" aria-label={say("Mails")}>
       {shown.map((mail) => (
         <li key={mail.id} className="min-w-0 max-w-64">
           <a
@@ -35,7 +36,7 @@ export function MailLinks({ mails }: { mails: LookedIn["mails"] }) {
       {more > 0 && (
         <li>
           <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>
-            {more} more
+            {say("{more} more", { more })}
           </Button>
         </li>
       )}

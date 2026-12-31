@@ -11,6 +11,7 @@ import { mailPeople, peopleGuestMatches } from "../../lib/ipc";
 import type { MailParty } from "../../lib/types";
 import { IconButton } from "../ui";
 import { cn } from "../ui/cn";
+import { say } from "../../kit/lib/words";
 
 const LOOK_AFTER_MS = 150;
 const SHOWN = 6;
@@ -157,7 +158,7 @@ export function Recipients({ label, list, taken, autoFocus, onChange, onLeft }: 
             >
               <span className="min-w-0 truncate">{p.name || p.address}</span>
               <IconButton
-                label={`Remove ${p.name || p.address}`}
+                label={say("Remove {x}", { x: p.name || p.address })}
                 variant="subtle"
                 onClick={() => {
                   onChange(list.filter((x) => x !== p));
@@ -197,7 +198,7 @@ export function Recipients({ label, list, taken, autoFocus, onChange, onLeft }: 
         <ul
           id={`${id}-list`}
           role="listbox"
-          aria-label={`People for ${label}`}
+          aria-label={say("People for {label}", { label })}
           hidden={!showing}
           className="absolute inset-x-0 top-full z-20 m-0 mt-1 list-none rounded-[var(--radius-sm)] border border-ink4 bg-panel p-1 shadow-lg"
         >

@@ -9,6 +9,8 @@
 // functions that both windows share (editReasons, createTargets, the calendar picker), so the place
 // is asked here, once, instead of being threaded through every caller.
 
+import { say } from "../../kit/lib/words";
+
 /** Whether this webview is the pop-out Calendar: the same test `main.tsx` forks on. False where
  *  there is no window at all (the pure suites run without a DOM). */
 export function inCalendarPopOut(): boolean {
@@ -20,8 +22,8 @@ export function inCalendarPopOut(): boolean {
  *  the pop-out the same place with the window it is in, "PM's main window (Settings › Connectors)".
  *  `sep` is the arrow the sentence around it already uses. */
 export function settingsPlace(path: string, sep: "›" | "→" = "›"): string {
-  const place = `Settings ${sep} ${path}`;
-  return inCalendarPopOut() ? `PM's main window (${place})` : place;
+  const place = say("Settings {sep} {path}", { sep, path });
+  return inCalendarPopOut() ? say("PM's main window ({place})", { place }) : place;
 }
 
 /** Every place in Settings a calendar sentence names, the longer path first so it stays whole. */
@@ -37,5 +39,5 @@ const SETTINGS_PLACES =
  *  stored outcome: `endsRetry` compares a message with the backend's own, letter for letter. */
 export function placedForThisWindow(sentence: string): string {
   if (!inCalendarPopOut()) return sentence;
-  return sentence.replace(SETTINGS_PLACES, (place) => `PM's main window (${place})`);
+  return sentence.replace(SETTINGS_PLACES, (place) => say("PM's main window ({place})", { place }));
 }

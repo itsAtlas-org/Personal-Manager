@@ -21,35 +21,44 @@ import type { AccountLeft, AccountService } from "../../lib/types";
 import { GoogleOwnProjectConnect } from "../GoogleOwnProjectConnect";
 import { Button, Callout, Explain } from "../ui";
 import { useAccountsLeft, useEverything, type Everything } from "./useEverything";
+import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 /** What PM may do once everything is on, behind the ?. */
 export function AboutEverything({ company }: { company: SignInCompany }) {
   return (
-    <Explain title="What does everything include?">
+    <Explain title={say("What does everything include?")}>
       <p>
-        PM may then see and change your calendar{company === "Google" ? ", contacts" : ""} and
-        files, and read, {company === "Google" ? "file and send" : "and send"} your mail and make
-        rules for it.
-        {company === "Microsoft" && " Contacts are only read."} It is what PM would ask for later,
-        one by one, as you turn each thing on.
+        {company === "Google"
+          ? say(
+              "PM may then see and change your calendar, contacts and files, and read, file and send your mail and make rules for it. It is what PM would ask for later, one by one, as you turn each thing on.",
+            )
+          : company === "Microsoft"
+            ? say(
+                "PM may then see and change your calendar and files, and read, and send your mail and make rules for it. Contacts are only read. It is what PM would ask for later, one by one, as you turn each thing on.",
+              )
+            : say(
+                "PM may then see and change your calendar and files, and read, and send your mail and make rules for it. It is what PM would ask for later, one by one, as you turn each thing on.",
+              )}
       </p>
       <p>
-        PM still changes and sends only what you tell it to, and nothing is sent without your press
-        on Send. You can turn each thing off again in its own settings here.
+        {say(
+          "PM still changes and sends only what you tell it to, and nothing is sent without your press on Send. You can turn each thing off again in its own settings here.",
+        )}
       </p>
       {company === "Google" ? (
         <p>
-          Google shows a box for each permission: leave them all ticked. Your Google project needs
-          these turned on:{" "}
-          {ACCOUNT_SERVICES.flatMap((s) => GOOGLE_APIS[s])
-            .map((a) => a.name)
-            .join(", ")}
-          .
+          {say(
+            "Google shows a box for each permission: leave them all ticked. Your Google project needs these turned on: {join}.",
+            {
+              join: sayCommas(ACCOUNT_SERVICES.flatMap((s) => GOOGLE_APIS[s]).map((a) => a.name)),
+            },
+          )}
         </p>
       ) : (
         <p>
-          For a work or school account an admin may have to approve it first, most often because of
-          mail. If Microsoft refuses, try again without Mail.
+          {say(
+            "For a work or school account an admin may have to approve it first, most often because of mail. If Microsoft refuses, try again without Mail.",
+          )}
         </p>
       )}
     </Explain>
@@ -87,7 +96,7 @@ export function EverythingForm({
       {offered.length > 1 && (
         <div role="group" aria-labelledby={`${id}-ticks`} className="conn-ticks">
           <span id={`${id}-ticks`} className="sr-only">
-            What to link
+            {say("What to link")}
           </span>
           {offered.map((s) => (
             <label key={s} className="flex items-center gap-2 text-sm text-ink2">
@@ -114,24 +123,24 @@ export function EverythingForm({
           onClick={() => onLink([...wanted])}
         >
           {waiting
-            ? `Waiting for ${company}…`
+            ? say("Waiting for {company}…", { company })
             : account !== null
-              ? "Allow all of it"
+              ? say("Allow all of it")
               : all
-                ? "Link everything"
-                : "Link these"}
+                ? say("Link everything")
+                : say("Link these")}
         </Button>
         {onCancel && (
           <Button variant="tertiary" disabled={disabled} onClick={onCancel}>
-            Cancel
+            {say("Cancel")}
           </Button>
         )}
         <span className="text-xs text-ink3">
           {account !== null
-            ? `${company} opens in your browser: pick ${account}.`
+            ? say("{company} opens in your browser: pick {account}.", { company, account })
             : company === "Google"
-              ? "Google asks once. Leave every box ticked."
-              : "Microsoft asks once."}
+              ? say("Google asks once. Leave every box ticked.")
+              : say("Microsoft asks once.")}
         </span>
       </div>
       {children?.([...wanted])}
@@ -151,7 +160,7 @@ export function NewEverything({
   return (
     <div data-help="connectors-everything" className="conn-everything">
       <p className="flex items-center gap-1 text-sm font-medium text-ink">
-        Everything at once
+        {say("Everything at once")}
         <AboutEverything company={company} />
       </p>
       <EverythingForm
@@ -207,16 +216,16 @@ export function RestOfAccount({
     <div data-help="connectors-everything" className="conn-foot">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="flex min-w-0 items-center gap-1 text-xs text-ink3">
-          Not allowed yet: {leftWords(company, left)}.
+          {say("Not allowed yet: {company}.", { company: leftWords(company, left) })}
           <AboutEverything company={company} />
         </p>
         {!asking && (
           <Button
             size="sm"
-            aria-label={`Allow everything for ${account}`}
+            aria-label={say("Allow everything for {account}", { account })}
             onClick={() => setAsking(true)}
           >
-            Allow everything
+            {say("Allow everything")}
           </Button>
         )}
       </div>
@@ -263,7 +272,7 @@ export function EverythingOutcome({
         {on && (
           <p className="text-ink2">
             <span aria-hidden>✓ </span>
-            {on} of {came.email}: linked, with everything on.
+            {say("{on} of {email}: linked, with everything on.", { on, email: came.email })}
           </p>
         )}
         {rest.map(({ service, text }) => {
@@ -272,17 +281,23 @@ export function EverythingOutcome({
             <p key={service}>
               {page ? (
                 <>
-                  {SERVICE_NAMES[company][service]} isn&rsquo;t linked: the {page.name} isn&rsquo;t
-                  turned on in your Google project.{" "}
-                  <a
-                    href={page.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-accent-text underline hover:brightness-110"
-                  >
-                    Turn it on
-                  </a>
-                  , give it a minute, then press Allow everything.
+                  {sayWith(
+                    "{service} isn’t linked: the {name} isn’t turned on in your Google project. <link>Turn it on</link>, give it a minute, then press Allow everything.",
+                    {
+                      service: SERVICE_NAMES[company][service],
+                      name: page.name,
+                      link: (c) => (
+                        <a
+                          href={page.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-accent-text underline hover:brightness-110"
+                        >
+                          {c}
+                        </a>
+                      ),
+                    },
+                  )}
                 </>
               ) : (
                 text
@@ -292,7 +307,7 @@ export function EverythingOutcome({
         })}
       </div>
       <Button variant="tertiary" size="sm" onClick={clear}>
-        Close
+        {say("Close")}
       </Button>
     </div>
   );
@@ -325,8 +340,12 @@ export function EverythingHere({
           />
         </div>
       ))}
-      <div role="group" aria-label={`A new ${company} account`} className="conn-card">
-        <p className="conn-card-name">A new {company} account</p>
+      <div
+        role="group"
+        aria-label={say("A new {company} account", { company })}
+        className="conn-card"
+      >
+        <p className="conn-card-name">{say("A new {company} account", { company })}</p>
         <NewEverything company={company} everything={everything} />
       </div>
     </div>

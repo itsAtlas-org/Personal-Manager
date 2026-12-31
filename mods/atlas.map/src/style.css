@@ -96,9 +96,10 @@ input {
   font-size: 0.75rem;
 }
 
+/* Where a longer language's line leaves no room for the buttons, they go under it, never over it. */
 .bar-right {
   display: flex;
-  flex: 1;
+  flex: 1 1 min-content;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;

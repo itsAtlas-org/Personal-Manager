@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ownRecordState, setOwnRecordActions } from "../lib/ipc";
 import { recordActions } from "../lib/ownRecord";
 import { Button, Callout } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * Whether PM may also record what the person does in it (`own_record.rs`, INVARIANTS.md I-50), asked once on
@@ -61,20 +62,20 @@ export function RecordAsk({ hidden }: { hidden: boolean }) {
       className="flex flex-wrap items-start justify-between gap-3"
     >
       <div className="min-w-0 flex-1 space-y-1">
-        <p>May PM record what you do in it?</p>
+        <p>{say("May PM record what you do in it?")}</p>
         <p className="text-xs">
-          Which tabs you use, what you have PM do, and when, but not your words or names. It stays
-          on this computer, and helps to improve PM if you share a report. You can change this in
-          Settings → Data &amp; Security → What PM records.
+          {say(
+            "Which tabs you use, what you have PM do, and when, but not your words or names. It stays on this computer, and helps to improve PM if you share a report. You can change this in Settings → Data & Security → What PM records.",
+          )}
         </p>
-        {failed && <p className="text-xs text-st-due">Couldn&rsquo;t save that. Try again.</p>}
+        {failed && <p className="text-xs text-st-due">{say("Couldn't save that. Try again.")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void answer(false)}>
-          Don&rsquo;t record it
+          {say("Don’t record it")}
         </Button>
         <Button variant="primary" size="sm" disabled={busy} onClick={() => void answer(true)}>
-          Record it
+          {say("Record it")}
         </Button>
       </div>
     </Callout>

@@ -441,7 +441,7 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
         let (wrote, fresh) = {
             let conn = state.conn()?;
             let now = ingest::iso_now(&conn)?;
-            let wrote = briefing::save_empty_day(&conn, empty, &now, force)?;
+            let wrote = briefing::save_empty_day(&conn, &empty, &now, force)?;
             (wrote, briefing::get_briefing(&conn)?)
         };
         if wrote {
@@ -886,18 +886,18 @@ mod tests {
 
         // An automatic check replaces the outdated one, and the event is due.
         let t1 = ingest::iso_now(&conn).unwrap();
-        assert!(briefing::save_empty_day(&conn, empty, &t1, false).unwrap());
+        assert!(briefing::save_empty_day(&conn, &empty, &t1, false).unwrap());
         let stored = briefing::get_briefing(&conn).unwrap();
         assert_eq!(stored.briefing, empty);
         assert_eq!(stored.updated_at.as_deref(), Some(t1.as_str()));
         // The next automatic check finds it stored and fresh: no write, no event, the stamp stays.
-        assert!(!briefing::save_empty_day(&conn, empty, "t2", false).unwrap());
+        assert!(!briefing::save_empty_day(&conn, &empty, "t2", false).unwrap());
         assert_eq!(
             briefing::get_briefing(&conn).unwrap().updated_at.as_deref(),
             Some(t1.as_str())
         );
         // A forced Refresh writes again, so its stamp shows the click ran.
-        assert!(briefing::save_empty_day(&conn, empty, "t3", true).unwrap());
+        assert!(briefing::save_empty_day(&conn, &empty, "t3", true).unwrap());
         assert_eq!(
             briefing::get_briefing(&conn).unwrap().updated_at.as_deref(),
             Some("t3")
@@ -906,12 +906,12 @@ mod tests {
         // again, so "Updated" never shows days ago under words that are true today.
         briefing::save_briefing(
             &conn,
-            empty,
+            &empty,
             "2020-01-01T09:00:00.000Z",
-            &briefing::empty_fingerprint(empty),
+            &briefing::empty_fingerprint(&empty),
         )
         .unwrap();
-        assert!(briefing::save_empty_day(&conn, empty, "t3b", false).unwrap());
+        assert!(briefing::save_empty_day(&conn, &empty, "t3b", false).unwrap());
 
         // A task lands: there is something to brief on, and its fingerprint differs from the empty
         // day's, so the automatic check re-briefs.

@@ -19,6 +19,7 @@ macro_rules! eprintln {
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
 mod anthropic_direct;
+mod app_language;
 mod applock;
 mod assistant;
 mod backup;
@@ -2266,6 +2267,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(mods::SCHEME, mods::handle_scheme_request)
         .setup(|app| {
             let handle = app.handle();
+            // The language PM is shown in, before anything writes in the data folder: a folder with no file
+            // in it is how it knows a PM that nobody has used yet.
+            app_language::at_launch(&paths::data_dir(handle)?);
             // The sealed webview engine (Mods spec §1.4) before anything else. Its sinkhole has to be
             // listening before any window exists, because WebView2's browser args carry its port and
             // every PM window must be built with the same args. Then the main window, which Tauri used
@@ -3228,6 +3232,8 @@ pub fn run() {
             commands::destroy_briefing_window,
             commands::show_main_window,
             commands::open_calendar_window,
+            commands::app_language,
+            commands::set_app_language,
             commands::get_open_anywhere,
             commands::set_open_anywhere,
             commands::change_open_anywhere_key,

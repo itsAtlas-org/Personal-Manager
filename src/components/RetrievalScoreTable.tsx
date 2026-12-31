@@ -9,13 +9,14 @@
 
 import type { DevRetrievalRow } from "../lib/types";
 import { HScroll } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** The vector branch's cell: the raw `vec0` distance (lower = nearer), with its KNN rank on hover.
  *  "—" when the chunk surfaced via the keyword branch only. */
 export function vecCell(r: DevRetrievalRow): { text: string; title: string } {
-  if (r.vector_rank == null) return { text: "—", title: "not in the vector branch" };
+  if (r.vector_rank == null) return { text: "—", title: say("not in the vector branch") };
   const dist = r.vector_distance != null ? r.vector_distance.toFixed(3) : "?";
-  return { text: dist, title: `vector rank ${r.vector_rank}` };
+  return { text: dist, title: say("vector rank {vectorRank}", { vectorRank: r.vector_rank }) };
 }
 
 /** The `# / chunk / vec / kw / fused / decay / rerank` table for a non-empty candidate set. */
@@ -26,12 +27,12 @@ export function RetrievalScoreTable({ rows }: { rows: DevRetrievalRow[] }) {
         <thead>
           <tr className="text-ink3">
             <th className="py-1 pr-2 font-medium">#</th>
-            <th className="py-1 pr-2 font-medium">chunk</th>
-            <th className="py-1 pr-2 text-right font-medium">vec</th>
-            <th className="py-1 pr-2 text-right font-medium">kw</th>
-            <th className="py-1 pr-2 text-right font-medium">fused</th>
-            <th className="py-1 pr-2 text-right font-medium">decay</th>
-            <th className="py-1 text-right font-medium">rerank</th>
+            <th className="py-1 pr-2 font-medium">{say("chunk")}</th>
+            <th className="py-1 pr-2 text-right font-medium">{say("vec")}</th>
+            <th className="py-1 pr-2 text-right font-medium">{say("kw")}</th>
+            <th className="py-1 pr-2 text-right font-medium">{say("fused")}</th>
+            <th className="py-1 pr-2 text-right font-medium">{say("decay")}</th>
+            <th className="py-1 text-right font-medium">{say("rerank")}</th>
           </tr>
         </thead>
         <tbody>
@@ -50,9 +51,11 @@ export function RetrievalScoreTable({ rows }: { rows: DevRetrievalRow[] }) {
                     {r.pinned ? (
                       <span
                         className="ml-1 text-[0.6875rem] text-accent-text"
-                        title="lifted by an @tag pin — fused through the pinned sub-branches too"
+                        title={say(
+                          "lifted by an @tag pin — fused through the pinned sub-branches too",
+                        )}
                       >
-                        pinned
+                        {say("pinned")}
                       </span>
                     ) : null}
                   </div>

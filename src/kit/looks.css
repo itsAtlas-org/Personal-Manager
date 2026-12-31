@@ -15,6 +15,24 @@
  * Nothing here decides what a control does or where it is. A look that has to hide or move something to
  * work is the wrong look. */
 
+/* ── Scripts ────────────────────────────────────────────────────────────────
+ * The looks space their headlines and small capitals for Latin letters. Devanagari's hang together from one
+ * line, which spacing cuts to pieces, and Chinese already has its spacing in the characters. */
+:is(:lang(hi), :lang(zh)) {
+  &,
+  & * {
+    letter-spacing: normal !important;
+  }
+}
+
+/* A Chinese line may break after any character, and a button in a narrow row then stands on end. A name of one
+ * or two words stays in one piece; a button that holds more, such as a card with a sentence, breaks as any
+ * text does. */
+:lang(zh) :is(button, a, th, label, select, [role="tab"]):not(:has(> :not(svg))) {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
 /* ── Grounds ────────────────────────────────────────────────────────────────
  * Each hands its own set of the tokens to the page's names, for everything inside it (tokens.ts works the
  * sets out). Put `pm-paper` on anything made of the look's card, `pm-hot` on the one thing that needs you. */

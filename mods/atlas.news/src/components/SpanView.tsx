@@ -18,6 +18,7 @@ import { Credits } from "./Credits";
 import { QUIET_LINK } from "./OutLink";
 import { StoryRow } from "./StoryRow";
 import { LAST, listOf, SETTINGS_LOCKED, type View } from "./words";
+import { say, sayAs } from "../../../../src/kit/lib/words";
 
 export function SpanView({
   store,
@@ -84,10 +85,11 @@ export function SpanView({
         <>
           {failed.length > 0 && (
             <p className="break-words text-xs leading-relaxed text-ink3">
-              News couldn't read {listOf(failed.map((id) => sourceOf(id).name))} the last time it
-              tried.{" "}
+              {say("News couldn't read {listOf} the last time it tried.", {
+                listOf: listOf(failed.map((id) => sourceOf(id).name)),
+              })}{" "}
               <button type="button" className={QUIET_LINK} onClick={() => onView("sources")}>
-                See why in Sources
+                {say("See why in Sources")}
               </button>
             </p>
           )}
@@ -148,14 +150,14 @@ function TopicSection({
       {more > 0 && (
         <Button
           size="sm"
-          aria-label={`Show ${more} more in ${label}`}
+          aria-label={say("Show {more} more in {label}", { more, label })}
           onClick={() => {
             // The button is gone once the rest is there: reading goes on from the first of them.
             flushSync(() => setAll(true));
             revealed.current?.focus();
           }}
         >
-          Show {more} more
+          {say("Show {more} more", { more })}
         </Button>
       )}
     </section>
@@ -163,13 +165,13 @@ function TopicSection({
 }
 
 function SaveButton({ story, saved, store }: { story: Story; saved: boolean; store: NewsStore }) {
-  const word = saved ? "Saved" : "Save";
+  const word = saved ? say("Saved") : say("Save");
   return (
     <Button
       variant="tertiary"
       size="xs"
       aria-pressed={saved}
-      aria-label={`${word}: ${story.title}`}
+      aria-label={say("{name}: {text}", { name: word, text: story.title })}
       className={cn("-mr-1.5", saved && "font-semibold")}
       onClick={() => (saved ? store.unsave(story.id) : store.save(story))}
     >
@@ -195,7 +197,7 @@ function Nothing({
   onView: (view: View) => void;
   onRefresh: () => void;
 }) {
-  const toSources = <Button onClick={() => onView("sources")}>Open Sources</Button>;
+  const toSources = <Button onClick={() => onView("sources")}>{say("Open Sources")}</Button>;
 
   if (on.length === 0) {
     if (state.locked.settings)
@@ -205,8 +207,8 @@ function Nothing({
         </Callout>
       );
     return (
-      <Empty title="No source is on." action={toSources}>
-        Turn one on under Sources to see its stories here.
+      <Empty title={say("No source is on.")} action={toSources}>
+        {say("Turn one on under Sources to see its stories here.")}
       </Empty>
     );
   }
@@ -222,13 +224,18 @@ function Nothing({
     const { loading, checkedAt, error } = state.sources[id];
     return loading || (checkedAt === null && error === null && !internetOff);
   });
-  const about = topic === "all" ? "" : ` on ${topicLabel(topic)}`;
+  const about =
+    topic === "all" ? "" : ` ${sayAs("a topic", "on {topic}", { topic: topicLabel(topic) })}`;
   if (waiting.length > 0) {
     const names = listOf(waiting.map((id) => sourceOf(id).name));
     return never ? (
-      <Empty title="Fetching your first stories…">Reading {names}.</Empty>
+      <Empty title={say("Fetching your first stories…")}>
+        {say("Reading {names}.", { names })}
+      </Empty>
     ) : (
-      <Empty title={`Nothing${about} ${LAST[span]} so far.`}>Still reading {names}.</Empty>
+      <Empty title={say("Nothing{about} {span} so far.", { about, span: LAST[span] })}>
+        {say("Still reading {names}.", { names })}
+      </Empty>
     );
   }
 
@@ -237,10 +244,10 @@ function Nothing({
       <Empty
         title={
           on.length === 1
-            ? `News couldn't read ${sourceOf(on[0]).name}.`
-            : "News couldn't read any of your sources."
+            ? say("News couldn't read {name}.", { name: sourceOf(on[0]).name })
+            : say("News couldn't read any of your sources.")
         }
-        action={<Button onClick={onRefresh}>Refresh</Button>}
+        action={<Button onClick={onRefresh}>{say("Refresh")}</Button>}
       >
         {[...new Set(errors)].map((error) => (
           <span key={error} className="block">
@@ -254,18 +261,23 @@ function Nothing({
   const unread = on.filter((id) => state.sources[id].error !== null);
   const note =
     unread.length > 0 &&
-    ` News couldn't read ${listOf(unread.map((id) => sourceOf(id).name))} the last time it tried.`;
+    ` ${say("News couldn't read {listOf} the last time it tried.", { listOf: listOf(unread.map((id) => sourceOf(id).name)) })}`;
   // With the internet off it may not have been a quiet day at all, only one News knows nothing about.
   const none = internetOff
-    ? `News has nothing${about} from ${span === "day" ? "the last 24 hours" : "the last 7 days"}.`
-    : `Nothing${about} ${LAST[span]}.`;
+    ? span === "day"
+      ? say("News has nothing{about} from the last 24 hours.", { about })
+      : say("News has nothing{about} from the last 7 days.", { about })
+    : say("Nothing{about} {span}.", { about, span: LAST[span] });
   return span === "day" ? (
-    <Empty title={none} action={<Button onClick={() => onView("week")}>Show this week</Button>}>
-      This week may have something.{note}
+    <Empty
+      title={none}
+      action={<Button onClick={() => onView("week")}>{say("Show this week")}</Button>}
+    >
+      {say("This week may have something.{note}", { note })}
     </Empty>
   ) : (
     <Empty title={none} action={toSources}>
-      Sources shows when each one was last read.{note}
+      {say("Sources shows when each one was last read.{note}", { note })}
     </Empty>
   );
 }

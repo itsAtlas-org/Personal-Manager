@@ -12,6 +12,7 @@ import { clipboardTable } from "../../lib/peopleTable";
 import { peopleCount } from "../../lib/peopleTransfer";
 import type { PeopleTableRow } from "../../lib/types";
 import { Button, Popover } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   /** Who "Copy as table" copies, in the list's order: those ticked, else everyone it shows. Empty
@@ -30,7 +31,10 @@ interface Props {
 const ITEM =
   "rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm text-ink2 hover:bg-surface hover:text-ink disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink2";
 
-const UNREADY = { reading: "Reading your people…", failed: "PM couldn't read your people" };
+const UNREADY = {
+  reading: say("Reading your people…"),
+  failed: say("PM couldn't read your people"),
+};
 
 export function ExportMenu({ ids, unready, ticked, size, onVcard, onCopied, onFailed }: Props) {
   const button = useRef<HTMLButtonElement>(null);
@@ -38,7 +42,7 @@ export function ExportMenu({ ids, unready, ticked, size, onVcard, onCopied, onFa
     // Inline, not portalled, as Import… is: the panel follows the button in the tab order.
     <Popover
       align={size === "md" ? "right" : "left"}
-      ariaLabel="Export people"
+      ariaLabel={say("Export people")}
       rootClassName="shrink-0"
       trigger={({ open, toggle }) => (
         <Button
@@ -50,7 +54,7 @@ export function ExportMenu({ ids, unready, ticked, size, onVcard, onCopied, onFa
           aria-expanded={open}
           onClick={toggle}
         >
-          Export…
+          {say("Export…")}
         </Button>
       )}
     >
@@ -71,8 +75,10 @@ export function ExportMenu({ ids, unready, ticked, size, onVcard, onCopied, onFa
                 onVcard();
               }}
             >
-              <span className="block">To a vCard file…</span>{" "}
-              <span className="block text-xs text-ink3">For an address book or a phone</span>
+              <span className="block">{say("To a vCard file…")}</span>{" "}
+              <span className="block text-xs text-ink3">
+                {say("For an address book or a phone")}
+              </span>
             </button>
             <CopyTable
               ids={ids}
@@ -144,13 +150,15 @@ function CopyTable({
       disabled={nobody || current === null}
       onClick={() => void copy()}
     >
-      <span className="block">Copy as table</span>{" "}
+      <span className="block">{say("Copy as table")}</span>{" "}
       <span className="block text-xs text-ink3">
         {ids.length === 0
           ? unready
             ? UNREADY[unready]
-            : "Nobody to copy"
-          : `${peopleCount(ids.length)} ${ticked ? "ticked" : "shown"}, for a spreadsheet or a note`}
+            : say("Nobody to copy")
+          : ticked
+            ? say("{n} ticked, for a spreadsheet or a note", { n: peopleCount(ids.length) })
+            : say("{n} shown, for a spreadsheet or a note", { n: peopleCount(ids.length) })}
       </span>
     </button>
   );

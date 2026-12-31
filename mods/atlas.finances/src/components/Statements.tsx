@@ -5,12 +5,13 @@
 
 import { useState } from "react";
 import { Button, ConfirmDialog } from "../../../../src/kit";
-import { formatDateOnly } from "../../../../src/kit/lib/format";
+import { formatDateOnly, formatNumber } from "../../../../src/kit/lib/format";
 import { moneyText } from "../money/amount";
 import { accounts, months, type Payment } from "../statement/payments";
 import type { Found } from "../statement/suggest";
 import { Group } from "./Group";
-import { countText, monthText, rhythmText } from "./words";
+import { monthText, rhythmText } from "./words";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 const MONTHS_SHOWN = 6;
 
@@ -27,7 +28,7 @@ export function FoundInStatements({
 }) {
   if (found.length === 0) return null;
   return (
-    <Group title="These look like subscriptions" help="finances-found">
+    <Group title={say("These look like subscriptions")} help="finances-found">
       {found.map((one) => {
         const { draft, times, last } = one;
         return (
@@ -43,31 +44,33 @@ export function FoundInStatements({
                 <span className="font-num">{moneyText(draft.amount, draft.currency)}</span>
                 {` · ${rhythmText(draft)}`}
               </p>
-              <p>{`Paid ${times} times, last on ${formatDateOnly(last)}`}</p>
+              <p>
+                {say("Paid {times} times, last on {last}", { times, last: formatDateOnly(last) })}
+              </p>
             </div>
             <div className="flex shrink-0 gap-1">
               <Button
                 size="sm"
                 variant="primary"
-                aria-label={`Add ${draft.name}`}
+                aria-label={say("Add {name}", { name: draft.name })}
                 onClick={() => onAdd(one)}
               >
-                Add
+                {say("Add")}
               </Button>
               <Button
                 size="sm"
-                aria-label={`Change ${draft.name} first`}
+                aria-label={say("Change {name} first", { name: draft.name })}
                 onClick={() => onEdit(one)}
               >
-                Change first
+                {say("Change first")}
               </Button>
               <Button
                 size="sm"
                 variant="tertiary"
-                aria-label={`${draft.name} isn't a subscription`}
+                aria-label={say("{name} isn't a subscription", { name: draft.name })}
                 onClick={() => onLeaveOut(one)}
               >
-                Not one
+                {say("Not one")}
               </Button>
             </div>
           </li>
@@ -90,7 +93,7 @@ export function StatementMonths({
   const found = months(payments);
   return (
     <div className="space-y-4">
-      <Group title="From your statements" help="finances-statements">
+      <Group title={say("From your statements")} help="finances-statements">
         {(all ? found : found.slice(0, MONTHS_SHOWN)).map(({ month, sums, payments: paid }) => (
           <li key={month} className="py-3">
             <details>
@@ -98,7 +101,11 @@ export function StatementMonths({
                 <span className="font-head font-semibold text-ink">{monthText(month)}</span>
                 {sums.map(({ currency, out, in: into }) => (
                   <span key={currency} className="font-num">
-                    {` · Out ${moneyText(out, currency)}, in ${moneyText(into, currency)}`}
+                    {" "}
+                    {say("· Out {out}, in {into}", {
+                      out: moneyText(out, currency),
+                      into: moneyText(into, currency),
+                    })}
                   </span>
                 ))}
               </summary>
@@ -107,7 +114,7 @@ export function StatementMonths({
                   <li key={i} className="flex justify-between gap-4">
                     <span className="min-w-0 break-words">
                       <span className="font-num">{formatDateOnly(p.day)}</span>
-                      {` ${p.text || "No words"}`}
+                      {` ${p.text || say("No words")}`}
                     </span>
                     <span className="shrink-0 font-num text-ink2">
                       {moneyText(p.amount, p.currency)}
@@ -121,24 +128,31 @@ export function StatementMonths({
       </Group>
       {!all && found.length > MONTHS_SHOWN && (
         <Button size="sm" onClick={() => setAll(true)}>
-          {`Show all ${found.length} months`}
+          {say("Show all {n} months", { n: found.length })}
         </Button>
       )}
-      <ul aria-label="Accounts" className="space-y-1 text-xs text-ink3">
+      <ul aria-label={say("Accounts")} className="space-y-1 text-xs text-ink3">
         {accounts(payments).map((account) => {
           const days = payments.filter((p) => p.account === account).map((p) => p.day);
           return (
             <li key={account} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 break-words">
-                {`${account}: ${countText(days.length, "payment")}, ${formatDateOnly(days[days.length - 1])} to ${formatDateOnly(days[0])}`}
+                {say("{account}: {n}, {formatDateOnly} to {formatDateOnly2}", {
+                  account,
+                  n: sayCount(days.length, "{n} payment", "{n} payments", {
+                    n: formatNumber(days.length),
+                  }),
+                  formatDateOnly: formatDateOnly(days[days.length - 1]),
+                  formatDateOnly2: formatDateOnly(days[0]),
+                })}
               </span>
               <Button
                 size="sm"
                 variant="tertiary"
-                aria-label={`Delete the payments of ${account}`}
+                aria-label={say("Delete the payments of {account}", { account })}
                 onClick={() => setDeleting(account)}
               >
-                Delete
+                {say("Delete")}
               </Button>
             </li>
           );
@@ -146,8 +160,8 @@ export function StatementMonths({
       </ul>
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete the payments of ${deleting ?? ""}?`}
-        confirmLabel="Delete"
+        title={say("Delete the payments of {x}?", { x: deleting ?? "" })}
+        confirmLabel={say("Delete")}
         danger
         initialFocus="cancel"
         onClose={() => setDeleting(null)}
@@ -156,7 +170,7 @@ export function StatementMonths({
           setDeleting(null);
         }}
       >
-        Your subscriptions stay. To have the payments back, add the statements again.
+        {say("Your subscriptions stay. To have the payments back, add the statements again.")}
       </ConfirmDialog>
     </div>
   );

@@ -5,6 +5,8 @@
 // refuses a whole list for one line that breaks its rules (`mods/api/limits.rs`), so each is made to keep
 // them here, or is given back.
 
+import { say } from "../../../../src/kit/lib/words";
+
 export interface Quote {
   id: string;
   text: string;
@@ -38,10 +40,13 @@ export const lengthOf = (text: string): number => [...text].length;
 
 /** Why PM wouldn't take it, or null. */
 export function problemOf({ text, author }: Pick<Quote, "text" | "author">): string | null {
-  if (text === "") return "Write the quote first.";
-  if (lengthOf(text) > TEXT_MOST) return `A quote can be ${TEXT_MOST} characters long at most.`;
+  if (text === "") return say("Write the quote first.");
+  if (lengthOf(text) > TEXT_MOST)
+    return say("A quote can be {textmost} characters long at most.", { textmost: TEXT_MOST });
   if (lengthOf(author) > AUTHOR_MOST) {
-    return `The author can be ${AUTHOR_MOST} characters long at most.`;
+    return say("The author can be {authormost} characters long at most.", {
+      authormost: AUTHOR_MOST,
+    });
   }
   return null;
 }

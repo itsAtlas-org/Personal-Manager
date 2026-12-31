@@ -11,6 +11,7 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import type { RestoreSummary } from "../../lib/types";
 import { restoreLocalBackup } from "../../lib/ipc";
 import { Button, Input, SectionInfo, SectionLabel } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface RestoreFromFileSectionProps {
   running: boolean;
@@ -41,7 +42,7 @@ export function RestoreFromFileSection({
     try {
       const picked = await openFileDialog({
         multiple: false,
-        filters: [{ name: "PM encrypted backup", extensions: ["pmbackup"] }],
+        filters: [{ name: say("PM encrypted backup"), extensions: ["pmbackup"] }],
       });
       if (typeof picked === "string") setRestoreSrc(picked);
     } catch (e) {
@@ -69,11 +70,11 @@ export function RestoreFromFileSection({
 
   return (
     <div className="mt-6 border-t border-border pt-4">
-      <SectionLabel>Restore a backup</SectionLabel>
+      <SectionLabel>{say("Restore a backup")}</SectionLabel>
       <div className="mt-2 flex max-w-md flex-col gap-2">
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={chooseRestoreFile} disabled={running}>
-            Choose backup file…
+            {say("Choose backup file…")}
           </Button>
           {restoreSrc && (
             <span className="min-w-0 truncate text-xs text-ink4" title={restoreSrc}>
@@ -86,7 +87,7 @@ export function RestoreFromFileSection({
             <Input
               type="password"
               autoComplete="off"
-              placeholder="Backup passphrase"
+              placeholder={say("Backup passphrase")}
               value={restorePass}
               onChange={(e) => setRestorePass(e.currentTarget.value)}
             />
@@ -96,18 +97,20 @@ export function RestoreFromFileSection({
                 onClick={doRestore}
                 disabled={running || restorePass.length === 0}
               >
-                Restore&hellip;
+                {say("Restore…")}
               </Button>
             </div>
           </>
         )}
       </div>
-      <SectionInfo title="How restoring works">
+      <SectionInfo title={say("How restoring works")}>
         <p>
-          Choose a <span className="font-mono">.pmbackup</span> file and enter its passphrase. PM
-          unpacks it into a new folder and checks it first.
+          {sayWith(
+            "Choose a <span>.pmbackup</span> file and enter its passphrase. PM unpacks it into a new folder and checks it first.",
+            { span: (c) => <span className="font-mono">{c}</span> },
+          )}
         </p>
-        <p>Your current vault is untouched until you switch to the restored one.</p>
+        <p>{say("Your current vault is untouched until you switch to the restored one.")}</p>
       </SectionInfo>
     </div>
   );

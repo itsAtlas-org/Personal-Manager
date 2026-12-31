@@ -14,6 +14,7 @@ import { placeThisComputer } from "../../lib/routeSteps";
 import { CloudModelDialog, type CloudAsk } from "../localai/CloudModelDialog";
 import { inCloudName } from "../localai/measureWords";
 import { Button, Input, Select } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 /**
  * The "On this device" onboarding pane: connect a local OpenAI-compatible server (Ollama / LM
@@ -95,12 +96,14 @@ export function OnboardingLocalConnect({
       const check = await checkLocalLlmEndpoint(url);
       if (check.scheme_verdict === "refused_public_cleartext") {
         setError(
-          "That's a public http address — PM won't send your data to it in the clear. Use a server on this machine or your private network.",
+          say(
+            "That's a public http address — PM won't send your data to it in the clear. Use a server on this machine or your private network.",
+          ),
         );
         return;
       }
       if (!check.reachable) {
-        setError("Couldn't reach that address — is your local model server running?");
+        setError(say("Couldn't reach that address — is your local model server running?"));
         return;
       }
       const saved = await setLocalLlmEndpoint(url);
@@ -132,22 +135,53 @@ export function OnboardingLocalConnect({
   return (
     <div className="mt-3 space-y-3">
       <p className="text-sm text-ink3">
-        Run a model on your own machine with{" "}
-        <a
-          href="https://ollama.com"
-          target="_blank"
-          rel="noreferrer"
-          className="text-accent-text underline hover:brightness-110"
-        >
-          Ollama
-        </a>
-        , LM Studio, or any OpenAI-compatible server, then point PM at it.{" "}
         {inOllamaCloud(model)
-          ? "The model picked below runs in Ollama's cloud, so what it reads leaves this computer."
+          ? sayWith(
+              "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. The model picked below runs in Ollama's cloud, so what it reads leaves this computer. You can fine-tune this later in Settings → Local AI.",
+              {
+                link: (c) => (
+                  <a
+                    href="https://ollama.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent-text underline hover:brightness-110"
+                  >
+                    {c}
+                  </a>
+                ),
+              },
+            )
           : !model && onlyCloud
-            ? "The models on that server run in Ollama's cloud, so what they read leaves this computer."
-            : "With a server on this computer, nothing leaves it."}{" "}
-        You can fine-tune this later in Settings → Local AI.
+            ? sayWith(
+                "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. The models on that server run in Ollama's cloud, so what they read leaves this computer. You can fine-tune this later in Settings → Local AI.",
+                {
+                  link: (c) => (
+                    <a
+                      href="https://ollama.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-accent-text underline hover:brightness-110"
+                    >
+                      {c}
+                    </a>
+                  ),
+                },
+              )
+            : sayWith(
+                "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. With a server on this computer, nothing leaves it. You can fine-tune this later in Settings → Local AI.",
+                {
+                  link: (c) => (
+                    <a
+                      href="https://ollama.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-accent-text underline hover:brightness-110"
+                    >
+                      {c}
+                    </a>
+                  ),
+                },
+              )}
       </p>
       <div className="flex items-center gap-2">
         <Input
@@ -157,8 +191,8 @@ export function OnboardingLocalConnect({
             setUrl(e.target.value);
             resetConnection();
           }}
-          placeholder="http://localhost:11434"
-          aria-label="Server address"
+          placeholder={say("http://localhost:11434")}
+          aria-label={say("Server address")}
           className="flex-1"
         />
         <Button
@@ -166,16 +200,16 @@ export function OnboardingLocalConnect({
           onClick={() => void connect()}
           disabled={connecting || !url.trim()}
         >
-          {connecting ? "Connecting…" : "Connect"}
+          {connecting ? say("Connecting…") : say("Connect")}
         </Button>
       </div>
 
       {models !== null &&
         (models.length > 0 ? (
           <label className="block text-xs text-ink3">
-            Model
+            {say("Model")}
             <Select value={model} onChange={(e) => choose(e.target.value)} className="mt-1 w-full">
-              {!model && <option value="">Choose a model</option>}
+              {!model && <option value="">{say("Choose a model")}</option>}
               {models.map((m) => (
                 <option key={m} value={m}>
                   {inOllamaCloud(m) ? inCloudName(m) : m}
@@ -185,14 +219,17 @@ export function OnboardingLocalConnect({
           </label>
         ) : embeddersOnly ? (
           <p className="text-xs text-st-look">
-            Connected, but the only models that server has are embedding models — they turn text
-            into numbers for search and can't hold a conversation. Pull a chat model (e.g.{" "}
-            <code>ollama pull llama3</code>) and press Connect again.
+            {sayWith(
+              "Connected, but the only models that server has are embedding models — they turn text into numbers for search and can't hold a conversation. Pull a chat model (e.g. <code>ollama pull llama3</code>) and press Connect again.",
+              { code: (c) => <code>{c}</code> },
+            )}
           </p>
         ) : (
           <p className="text-xs text-st-look">
-            Connected, but that server has no models yet — pull one (e.g.{" "}
-            <code>ollama pull llama3</code>) and press Connect again.
+            {sayWith(
+              "Connected, but that server has no models yet — pull one (e.g. <code>ollama pull llama3</code>) and press Connect again.",
+              { code: (c) => <code>{c}</code> },
+            )}
           </p>
         ))}
 

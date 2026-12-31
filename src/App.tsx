@@ -82,6 +82,7 @@ import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
 import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
+import { takeLanguagePlace } from "./lib/changeLanguage";
 import { LeftSaving } from "./components/docEditor/LeftSaving";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
 import { screenIs } from "./lib/ownRecord";
@@ -184,6 +185,7 @@ import { VaultJoin } from "./components/VaultJoin";
 import { markJustJoinedVault } from "./lib/joinedVault";
 import { useUserTime } from "./theme";
 import { useRegionLocale } from "./kit/lib/region";
+import { say } from "./kit/lib/words";
 
 /**
  * Read the user-content UI prefs — per-project milestone sorts, hidden calendars, dismissed backup
@@ -244,14 +246,20 @@ export default function App() {
   // A dismissible banner naming the real problem, so it never masquerades as "locked"
   // until the next relaunch surprises the user (issue #343). Fixed from Settings → Data & Security.
   const [vaultFaultNotice, setVaultFaultNotice] = useState<string | null>(null);
-  const [runningSetup, setRunningSetup] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  // A change of PM's language loads this page again: the screen it was made on is opened again.
+  const [languageFrom] = useState(takeLanguagePlace);
+  const [runningSetup, setRunningSetup] = useState(languageFrom === "setup-again");
+  const [showSettings, setShowSettings] = useState(languageFrom === "settings");
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("look");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(
+    languageFrom === "settings" ? "general" : "look",
+  );
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
-  const [settingsSection, setSettingsSection] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<string | null>(
+    languageFrom === "settings" ? "sec-general-language" : null,
+  );
   const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);
@@ -1379,7 +1387,7 @@ export default function App() {
                   className="shrink-0 font-medium text-ink3 underline underline-offset-2 hover:text-ink"
                   onClick={() => setMetaWarning(null)}
                 >
-                  Dismiss
+                  {say("Dismiss")}
                 </button>
               </div>
             )}
@@ -1390,13 +1398,15 @@ export default function App() {
             {vaultFaultNotice && (
               <Callout variant="strip" size="md" className="flex items-start justify-between gap-3">
                 <span>
-                  {vaultFaultNotice} You can fix this from Settings → Data &amp; Security.
+                  {say("{vaultFaultNotice} You can fix this from Settings → Data & Security.", {
+                    vaultFaultNotice,
+                  })}
                 </span>
                 <button
                   className="shrink-0 font-medium underline underline-offset-2"
                   onClick={() => setVaultFaultNotice(null)}
                 >
-                  Dismiss
+                  {say("Dismiss")}
                 </button>
               </Callout>
             )}
@@ -1512,7 +1522,7 @@ export default function App() {
                   this keyed boundary so a tab just left can stay mounted,
                   hidden, while its frame saves (`lifecycle.suspend`). A `mod:` view draws nothing
                   here, and must never fall through to the last branch, which is the chat's. */}
-              <ErrorBoundary key={`${view}:${selectedProject ?? ""}`} what="This view">
+              <ErrorBoundary key={`${view}:${selectedProject ?? ""}`} what={say("This view")}>
                 {view === "focus" ? (
                   <main className="flex h-full flex-1 flex-col">
                     <FocusView
@@ -1548,7 +1558,7 @@ export default function App() {
                   </main>
                 ) : view === "calendar" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    <h1 className="sr-only">Calendar</h1>
+                    <h1 className="sr-only">{say("Calendar")}</h1>
                     <CalendarView
                       onOpenProject={openProject}
                       onOpenMod={setView}
@@ -1589,7 +1599,7 @@ export default function App() {
                               : CONNECTOR_ANCHORS.appleContacts,
                           ],
                           outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
-                          server: ["Other email", CONNECTOR_ANCHORS.otherMail],
+                          server: [say("Other email"), CONNECTOR_ANCHORS.otherMail],
                         }[provider];
                         writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);
@@ -1679,7 +1689,7 @@ export default function App() {
                         />
                       </div>
                     )}
-                    <h1 className="sr-only">Chats</h1>
+                    <h1 className="sr-only">{say("Chats")}</h1>
                     <ChatView
                       messages={chat.messages}
                       prompts={chat.prompts}
@@ -1838,7 +1848,7 @@ export default function App() {
                   overflowClassName="overflow-hidden"
                   className="pm-settings pm-shell"
                   style={{ position: "fixed", top: "2.25rem", right: 0, bottom: 0, left: 0 }}
-                  label="Run setup again"
+                  label={say("Run setup again")}
                 >
                   <SetupFlow again onDone={closeSetupAgain} />
                 </Modal>
