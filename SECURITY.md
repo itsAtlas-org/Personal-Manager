@@ -411,7 +411,9 @@ chose for the assistant, and the Assistant page in Settings lists each one with 
 propose a task, a day or that something is done, and nothing happens until you say yes. The last two, off as well, let it **add and change tasks, or
 milestones**, right away. It can't delete anything, make a project or touch your calendar, it makes 200 changes a
 day at most, and the Assistant page in Settings lists each one under the app's name, where you can undo it. Tick them only
-for an app you trust with that: a document it reads can talk its AI into a change you didn't want. What it reads goes to that app and
+for an app you trust with that: a document it reads can talk its AI into a change you didn't want. For an app that helps to fix PM there are two
+more, off like the rest: PM's own report (what failed, what was slow, and what you did in PM if you have that recorded),
+and the words in it (what errors said, and the assistant's log if you keep one). What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,
 and PM can't stop an app acting on them; every tool says so in its description. The attacker this

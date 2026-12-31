@@ -1689,10 +1689,11 @@ PM can answer a connected app (an AI app on this computer, speaking MCP) over a 
 is the only standing way PM listens for another program (the loopback port of an account sign-in
 exists only while a sign-in is open; `mods::mcp`, Mods spec 1.16). Four things hold together.
 **It does only what was ticked**: `tools/list` is five read tools (`search`, `tasks`, `events`, `projects`,
-`milestones`), the assistant's two (`ask_assistant`, `suggest`, below) and the four that change something
-(`add_task`, `change_task`, `add_milestone`, `change_milestone`, below), filtered by the scopes the
-person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
-`assistant.suggest`, `tasks.write`, `milestones.write`), and tests hold the list to those names. **It is off until this device says on**: the switch and the pairings live in
+`milestones`), the assistant's two (`ask_assistant`, `suggest`, below), PM's own report (`pm_report`, below) and
+the four that change something (`add_task`, `change_task`, `add_milestone`, `change_milestone`, below), filtered by
+the scopes the person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
+`assistant.suggest`, `tasks.write`, `milestones.write`, `record.read`, `record.words`), and tests hold the list to
+those names. **It is off until this device says on**: the switch and the pairings live in
 `data_dir/mods-mcp.json` (keyed by vault id and the vault folder's one-way tag, as developer mode is,
 I-34), never in the store, so a restore, a copied database or a joined shared vault carries no "on"
 and no pairing with it; a file that is missing, unreadable, over a cap or not what PM writes is off
@@ -1735,6 +1736,11 @@ scope brings one of them: a tool that names a task, a project or a milestone als
 an app can't learn what is there by trying. No tool deletes, makes a project, or takes a calendar's event, and a
 date a milestone has from the calendar can't be changed. An app makes ten changes a minute and 200 a day, counted
 from the log.
+
+**An app reads PM's own report only with a tick for it, and its words only with a second one** (Atlas, 31-12-2026;
+`mods/mcp/report.rs`, I-50). Both start off, no other scope brings the report along, and `record.words` can't be
+ticked without `record.read`. What an app gets is the text `own_record::report` makes for the person, of this
+installation alone. An app without the second tick isn't told that there are words to ask for.
 
 **Why.** An AI app holding a token can read what its scopes cover and send it to its own AI
 provider, outside PM's zero-data-retention promise, so the only safe defaults are off, narrow, and
@@ -2500,9 +2506,10 @@ the open. A third door for the same password would change this entry on purpose,
 PM records what failed in it, what was slow and how each run ended (`own_record.rs`), so that the person can
 look at it, and can hand a report to whoever fixes PM.
 
-- **Nothing sends it.** There is no upload, no address and no prompt to share. A report leaves only as a file or a
+- **PM sends it nowhere.** There is no upload, no address and no prompt to share. A report leaves as a file or a
   copy the person makes, after the whole text stood on their screen (`commands/own_record.rs`), and what is saved
-  is that text.
+  is that text. The one other way is a connected app the person ticked it for (I-39, `mods/mcp/report.rs`): off at
+  first, with `words` and the assistant's log under a second tick.
 - **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
   it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
   project or an account. A report reads `words` only when it is asked to, and the page's half is checked against
@@ -2532,8 +2539,8 @@ record of faults is only worth having if nobody has to wonder where it goes.
 
 **Co-signers.** `own_record/`, `commands/own_record.rs`, `src/components/dev/LogPanels.tsx`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
 through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which half it is. The rules on what an
-error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model,
-mod or connected app gets the record; the first that does changes this entry in the same pull request.
+error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
+of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
 ---
 

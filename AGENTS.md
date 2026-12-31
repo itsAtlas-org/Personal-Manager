@@ -362,7 +362,8 @@ release remain the open post-v1 work.
     added to that list only after its own live test. An app's question to the assistant is answered from
     that app's own reads and nothing else (`mcp/to_assistant.rs`, `assistant/for_app.rs`), and what it suggests
     waits for a yes. With a tick of its own an app adds and changes tasks or milestones (`mcp/writes.rs`), through
-    `assistant/changes.rs`'s `record`, and never deletes one.
+    `assistant/changes.rs`'s `record`, and never deletes one. With another it reads PM's own report
+    (`mcp/report.rs`, I-50).
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a

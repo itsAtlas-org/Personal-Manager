@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.402.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Connected apps such as Claude Code can read PM's own report, if you tick it: Settings, Connected apps, PM's report.",
+    ],
+  },
+  {
     version: "3.401.0-alpha",
     date: "2026-12-31",
     highlights: [

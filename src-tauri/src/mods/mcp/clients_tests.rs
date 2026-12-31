@@ -152,7 +152,7 @@ fn a_name_and_the_scopes_are_checked_and_a_refusal_leaves_nothing() {
         .unwrap();
     assert_eq!(host.sql(|c| list(c, &here))[0].name, "Desk");
     // Every scope that is offered can be given, and nothing else is offered.
-    assert_eq!(SCOPES.len(), 8);
+    assert_eq!(SCOPES.len(), 10);
     assert!(!SCOPES.contains(&"calendar.details"));
     host.sql(|c| mint(c, &here, "All", &scopes(&SCOPES)))
         .unwrap();
@@ -187,6 +187,19 @@ fn changing_milestones_takes_the_projects_they_are_in() {
     let fine = ["milestones.write", "projects.read"];
     host.sql(|c| mint(c, &here, "Desk", &scopes(&fine)))
         .unwrap();
+}
+
+#[test]
+fn the_words_of_the_report_take_the_report() {
+    let (host, here) = rig();
+    let refused = host.sql(|c| {
+        let alone = ["record.words", "tasks.read"];
+        mint(c, &here, "Desk", &scopes(&alone)).unwrap_err()
+    });
+    assert!(matches!(refused, Fault::Refused(why) if why.contains("PM's own report")));
+    for fine in [&["record.read"][..], &["record.read", "record.words"][..]] {
+        host.sql(|c| mint(c, &here, "Desk", &scopes(fine))).unwrap();
+    }
 }
 
 #[test]

@@ -36,6 +36,7 @@ import {
   DO_CHOICES,
   NAME_MAX,
   NEEDS_PROJECTS,
+  NEEDS_REPORT,
   NOTE_UNTRUSTED,
   SCOPE_CHOICES,
   WARN_CONFIG,
@@ -264,6 +265,27 @@ describe("connecting an app", () => {
       "tasks.read",
       "projects.read",
     ]);
+  });
+
+  it("connects an app for PM's report alone, and its words only along with it", async () => {
+    await renderOn();
+    const group = screen.getByRole("group", { name: "To help fix PM" });
+    const [report, words] = within(group).getAllByRole("checkbox") as HTMLInputElement[];
+    expect([report.checked, words.checked]).toEqual([false, false]);
+
+    mcpConnectApp.mockResolvedValue({ clientId: 3, token: TOKEN, snippet: SNIPPET });
+    fireEvent.change(screen.getByLabelText("App name"), { target: { value: "Desk" } });
+    for (const s of DEFAULT_SCOPES)
+      fireEvent.click(box(SCOPE_CHOICES.find((c) => c.id === s)!.label));
+    const connect = screen.getByRole("button", { name: "Connect" });
+    fireEvent.click(words);
+    expect(screen.getByText(NEEDS_REPORT)).toBeTruthy();
+    expect(connect.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(report);
+    expect(screen.queryByText(NEEDS_REPORT)).toBeNull();
+    fireEvent.click(connect);
+    await screen.findByLabelText("Configuration to paste into the app");
+    expect(mcpConnectApp).toHaveBeenCalledWith("Desk", ["record.words", "record.read"]);
   });
 
   it("sends the trimmed name and exactly the ticked scopes", async () => {
