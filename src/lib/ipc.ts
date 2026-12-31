@@ -5,6 +5,7 @@ import { invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/
 import { emit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
 import { said, saidIn } from "./said";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import { callFailed, callTook, sendNotesWith, type PageNote } from "./ownRecord";
 import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
@@ -70,6 +71,7 @@ import type {
   Meeting,
   MeetingPill,
   OpenedMail,
+  OwnRecord,
 } from "./types";
 import type {
   Catalogue,
@@ -424,6 +426,7 @@ const NEEDS_NO_VAULT = new Set([
   "quit_during_change",
   "set_unsaved_text",
   "answer_quit",
+  "record_from_page",
 ]);
 
 /** Questions Local AI asks on a timer, every second at the quickest, and never with arguments. While the
@@ -476,13 +479,20 @@ function channelTo<T>(cmd: string, onMessage: (message: T) => void): TauriChanne
   return channel;
 }
 
+/** Also where PM's own record learns of a call that failed or took long (`ownRecord.ts`), whatever the
+ *  caller does about it. */
 async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const began = performance.now();
   try {
     const out = await tauriInvoke<T>(cmd, args);
+    const streams = Object.values(args ?? {}).some((a) => a instanceof TauriChannel);
+    callTook(cmd, performance.now() - began, streams);
     if (isSettingWrite(cmd)) announceSettingSaved();
     // A mod's call answers with what the mod asked for, which is nobody's to change; ModFrame says its errors.
     return cmd === "mod_call" ? out : saidIn(cmd, out);
   } catch (e) {
+    // Not about the record itself, or one failure would never end. The record keeps PM's English.
+    if (cmd !== "record_from_page") callFailed(cmd, isVaultFaultShaped(e) ? e.message : e);
     if (isVaultFaultShaped(e)) throw new VaultError({ ...e, message: said(e.message) });
     throw typeof e === "string" ? said(e) : e;
   }
@@ -4593,3 +4603,23 @@ export const onModsChanged = (handler: (e: ModsChanged) => void): Promise<Unlist
  *  `modsSafetyStatus` too. */
 export const onModsNotice = (handler: (n: ModNotice) => void): Promise<UnlistenFn> =>
   listen<ModNotice>("mods://notice", (e) => handler(e.payload));
+
+// PM's own record (Settings › Data & Security › What PM records, `own_record.rs`).
+
+sendNotesWith((notes: PageNote[]) => invoke<void>("record_from_page", { notes }));
+
+/** The main window has its page: how long PM took to start. */
+export const recordWindowReady = () => invoke<void>("record_window_ready");
+
+export const ownRecordState = () => invoke<OwnRecord>("own_record_state");
+
+export const setOwnRecord = (on: boolean) => invoke<void>("set_own_record", { on });
+
+/** A report on the last 1, 7, 30 or 90 days, as text to read. `full` puts in what errors said. */
+export const ownRecordReport = (days: number, full: boolean) =>
+  invoke<string>("own_record_report", { days, full });
+
+/** Save the report made last where the person says. `false` when they changed their mind. */
+export const saveOwnRecordReport = () => invoke<boolean>("save_own_record_report");
+
+export const deleteOwnRecord = () => invoke<void>("delete_own_record");

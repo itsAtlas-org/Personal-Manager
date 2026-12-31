@@ -2458,6 +2458,37 @@ enough to hand it to somebody.
 certificate of its own making against it, and one nobody vouches for. Sending through a named server is another
 door for the same password and changes this entry on purpose, in the same pull request.
 
+### I-50 · PM's own record stays on the computer, and a report holds nothing of the person's unless they tick it — **Enforced**
+
+PM records what failed in it, what was slow and how each run ended (`own_record.rs`), so that the person can
+look at it, and can hand a report to whoever fixes PM.
+
+- **Nothing sends it.** There is no upload, no address and no prompt to share. A report leaves only as a file or a
+  copy the person makes, after the whole text stood on their screen (`commands/own_record.rs`), and what is saved
+  is that text.
+- **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
+  it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
+  project or an account. A report reads `words` only when it is asked to, and the page's half is checked against
+  what a name in code can be made of. A mod that isn't Atlas's is only "mod".
+- **PM's `eprintln!` is the one in `lib.rs`.** It puts the format text and the filled-in line in the two halves, so
+  every line PM writes to stderr is in the record without being told to be. That makes the first argument public:
+  nothing of the person's is ever put together into a literal, which the compiler sees to.
+- **It is this computer's.** Three tables (`record_runs`, `record_events`, `record_days`), each row with the
+  installation it belongs to, since a store can be shared. No other installation reads or deletes it, and no backup
+  or export has it (`backup::strip`). `own-record.json` beside it is there without a store and isn't encrypted, so
+  it holds times, PM's version and places in the code, and never what an error said.
+- **It is never in the way.** `note` fills a short queue in memory and can't fail; a thread writes it down. Failures
+  and slow moments are recorded unless the person turns it off (Atlas, 31-12-2026). What a person does in PM is not
+  recorded, and may only be once they said yes to that.
+
+**Why.** An installed PM has no window that shows stderr, so until now a fault was gone the moment it happened. A
+record of faults is only worth having if nobody has to wonder where it goes.
+
+**Co-signers.** `own_record/`, `commands/own_record.rs`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
+through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which half it is. The rules on what an
+error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model,
+mod or connected app gets the record; the first that does changes this entry in the same pull request.
+
 ---
 
 ## 6. Build tooling and dependencies

@@ -84,6 +84,7 @@ import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
 import { takeLanguagePlace } from "./lib/changeLanguage";
 import { LeftSaving } from "./components/docEditor/LeftSaving";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
+import { screenIs } from "./lib/ownRecord";
 import { openAction, useOpenRequests } from "./lib/openAnywhere";
 import { readPreviewFontsWhenQuiet } from "./components/look/previewFonts";
 import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
@@ -273,6 +274,7 @@ export default function App() {
   const [view, setView] = useState<View>("focus");
   // The recording sign in the title bar, on any screen: the way to its tab.
   useEffect(() => offerMeetingsTab(() => setView("meetings")), []);
+  useEffect(() => screenIs(showSettings ? "settings" : view), [view, showSettings]);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   /** A file to highlight when the project opens (set by the command palette). */
   const [selectedDocId, setSelectedDocId] = useState<number | null>(null);

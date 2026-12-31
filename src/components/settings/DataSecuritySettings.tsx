@@ -16,6 +16,7 @@ import type { AppLockStatus, DataLocations } from "../../lib/types";
 import { ExportDataDialog } from "../ExportDataDialog";
 import { RemovePmData } from "../RemovePmData";
 import { VaultCard } from "../VaultCard";
+import { RecordSettings } from "./RecordSettings";
 import { Button, Callout, Explain, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 import { say, sayWith } from "../../kit/lib/words";
 
@@ -273,6 +274,15 @@ export function DataSecuritySettings() {
             />
           )}
         </SettingRow>
+      </div>
+
+      <div
+        id="sec-data-record"
+        data-settings-section
+        className="mt-6 border-t border-border pt-4"
+        data-help="settings-record"
+      >
+        <RecordSettings />
       </div>
 
       <ExportDataDialog open={exportOpen} onClose={() => setExportOpen(false)} />

@@ -15,6 +15,7 @@
     "^(?:mcp_shim|retrieval|web_decide|chat_|flags|preferences|pm_public|local_bench|hardware|paths|commands_dev|sidecar_sandbox_linux|openrouter_)",
     "^backup/strip",
     "^mail/(?:imap/mod|provider_rules)",
+    "^own_record/report",
     "^commands/assistant_about_pm",
     "^dav/",
     "^milestones/mentions",

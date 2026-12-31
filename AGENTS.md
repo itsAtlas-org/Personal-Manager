@@ -152,6 +152,10 @@ release remain the open post-v1 work.
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
+  - **PM's own record** — `own_record.rs` + `own_record/` (what failed, what was slow, how each run ended;
+    INVARIANTS.md I-50). The crate's `eprintln!` is PM's own (`lib.rs`): each line also goes into the record, its
+    format text apart from what was filled in, because only the format text goes into a report. So keep names and
+    paths in the arguments, and write `eprintln!` for a failure nobody else tells of.
   - **The assistant** (being built, #1440; off by default) — `assistant/gather.rs`
     (reads everything relevant in PM), `assistant/bundle.rs` (cuts it to a size a model can hold and fences
     it, INVARIANTS.md I-17), `assistant/cite.rs` (the short ids a model cites, which PM turns into links that

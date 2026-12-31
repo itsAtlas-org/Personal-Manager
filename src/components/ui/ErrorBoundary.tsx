@@ -21,6 +21,7 @@
 // its IPC calls, so this closes the blank-window class, not "all errors".
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { pageBroke } from "../../lib/ownRecord";
 import { beforeLosingText } from "../../lib/docEditor/shown";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -46,11 +47,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
     return { error };
   }
 
-  componentDidCatch(_error: Error, info: ErrorInfo): void {
-    // Kept in state rather than logged. `src/` has no console calls at all, React 19 already logs
-    // the error itself, and PM is local-first — the person who has to report this bug is the person
-    // looking at the card, so the stack belongs on screen, folded away, not in a console they will
-    // never open.
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    // For PM's own record, on this computer. Kept in state too rather than logged: `src/` has no console
+    // calls at all, and the person who has to report this bug is the person looking at the card, so the
+    // stack belongs on screen, folded away, not in a console they will never open.
+    pageBroke(error);
     this.setState({ stack: info.componentStack ?? null });
   }
 

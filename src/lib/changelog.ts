@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.387.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM keeps a record of its own failures and slow moments, only on your computer. Settings, Data & Security, What PM records makes a report you can hand on.",
+    ],
+  },
+  {
     version: "3.386.0-alpha",
     date: "2026-12-31",
     highlights: ["Mail: a mail made of broken HTML can no longer keep PM busy for minutes."],

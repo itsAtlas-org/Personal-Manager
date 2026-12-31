@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OwnRecord } from "../../lib/types";
+
+const state = vi.fn<() => Promise<OwnRecord>>();
+const turn = vi.fn<(on: boolean) => Promise<void>>();
+const report = vi.fn<(days: number, full: boolean) => Promise<string>>();
+const save = vi.fn<() => Promise<boolean>>();
+const forget = vi.fn<() => Promise<void>>();
+
+vi.mock("../../lib/ipc", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ownRecordState: () => state(),
+  setOwnRecord: (on: boolean) => turn(on),
+  ownRecordReport: (days: number, full: boolean) => report(days, full),
+  saveOwnRecordReport: () => save(),
+  deleteOwnRecord: () => forget(),
+}));
+vi.mock("../../kit/theme", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTheme: () => ({ depth: "standard" }),
+}));
+
+import { RecordSettings } from "./RecordSettings";
+
+const SOME: OwnRecord = {
+  on: true,
+  since: 1_700_000_000,
+  runs: 9,
+  cut: 1,
+  failures: 44,
+  slow: 1,
+  froze: 0,
+};
+const NONE: OwnRecord = { ...SOME, since: null, runs: 0, cut: 0, failures: 0, slow: 0 };
+
+const press = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await act(async () => {});
+};
+const open = async () => {
+  render(<RecordSettings />);
+  await act(async () => {});
+};
+
+beforeEach(() => {
+  state.mockResolvedValue(SOME);
+  turn.mockResolvedValue(undefined);
+  report.mockImplementation((days, full) => Promise.resolve(`${days} days, full ${full}`));
+  save.mockResolvedValue(true);
+  forget.mockResolvedValue(undefined);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("What PM records", () => {
+  it("says in one line what there is", async () => {
+    await open();
+    expect(
+      screen.getByText(/44 failures, 1 slow answer, 0 freezes, 1 start that ended without/),
+    ).toBeTruthy();
+  });
+
+  it("turns recording off", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: "Record failures and slow moments" }));
+    await act(async () => {});
+    expect(turn).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the report before it can be saved, without what errors said unless ticked", async () => {
+    await open();
+    await press("Make a report…");
+    expect(screen.getByText("7 days, full false")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "With the text of errors" }));
+    await act(async () => {});
+    expect(screen.getByText("7 days, full true")).toBeTruthy();
+    expect(screen.getByText(/can name your files, projects and accounts/)).toBeTruthy();
+    await press("Save…");
+    expect(screen.getByRole("status").textContent).toBe("Saved.");
+  });
+
+  it("asks before it deletes", async () => {
+    await open();
+    await press("Delete the record…");
+    expect(forget).not.toHaveBeenCalled();
+    state.mockResolvedValue(NONE);
+    await press("Delete");
+    expect(forget).toHaveBeenCalledOnce();
+    expect(screen.getByText("Nothing is recorded yet.")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Make a report…" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+});

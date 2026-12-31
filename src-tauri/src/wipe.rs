@@ -474,6 +474,7 @@ fn remove_vault_artifacts(resolved: &vault::ResolvedVault, data_dir: &Path) -> u
     // The rejoin breadcrumb goes too — "remove the vault" means every trace of it.
     let _ = vault::pointer::clear_retired(data_dir);
     let _ = std::fs::remove_file(data_dir.join(crate::lock_session::LAST_RUN_FILENAME));
+    let _ = std::fs::remove_file(data_dir.join(crate::own_record::last_run::FILENAME));
     // A backup's or export's copies in progress (`backup::strip::WORK_DIR`): the wipe
     // holds the backup single-flight, so only a crashed run's leftovers can be there.
     let copies = data_dir.join(crate::backup::strip::WORK_DIR);

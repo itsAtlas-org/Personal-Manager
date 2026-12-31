@@ -222,6 +222,13 @@ const CHAPTERS: readonly Chapter[] = [
         parts: [{ tab: "data", sections: ["sec-data-applock"] }],
       },
       {
+        id: "record",
+        from: "everything",
+        title: say("May PM note what goes wrong?"),
+        say: say("It stays on this computer."),
+        parts: [{ tab: "data", sections: ["sec-data-record"] }],
+      },
+      {
         id: "backup",
         from: "detailed",
         title: say("Where should backups go?"),

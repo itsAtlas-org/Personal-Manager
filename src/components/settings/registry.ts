@@ -671,6 +671,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             ),
           },
           {
+            id: "sec-data-record",
+            label: say("What PM records"),
+            hint: say("Failures and slow moments, and a report"),
+            keywords: sayToFind(
+              "record log logs errors failures crash slow freeze report bug diagnostics telemetry",
+            ),
+          },
+          {
             id: "sec-data-remove",
             label: say("Remove data"),
             hint: say("Take PM's data off this computer"),
