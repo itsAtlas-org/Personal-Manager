@@ -116,6 +116,7 @@ mod ingest;
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
 mod ladder;
+mod lang;
 // A role's list as a plan to run: the planner, the plan type the person's own paths use and the
 // line that says why nothing can answer.
 mod list_plan;
@@ -2018,7 +2019,7 @@ impl AppState {
     pub fn reconcile_index_only(&self) {
         // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
         // the other way round a vault switch in between pairs one vault's file with another's store.
-        let conn = match self.conn() {
+        let mut conn = match self.conn() {
             Ok(c) => c,
             Err(_) => return,
         };
@@ -2056,6 +2057,13 @@ impl AppState {
             // id the file still names keeps its path until the reconcile below has carried the move;
             // the heal after it moves the rest.
             Self::heal_vault_paths(&conn, &vault_root, &cipher);
+        }
+        // The word search of an index an older PM made learns today's cut (Chinese, Hindi), once.
+        match fts_segment::refresh(&mut conn) {
+            Ok(n) if n > 0 => eprintln!("search: cut the words of {n} passages anew"),
+            Ok(_) => {}
+            // The stamp stays old, so the Rebuild prompt offers what this could not do.
+            Err(e) => eprintln!("search: the words were not refreshed ({e})"),
         }
         // #711: fill `provenance_key` on locations written before v55, then fold every set of rows
         // that are provably the same file into one document with many locations. Ordered — the fold

@@ -658,7 +658,6 @@ fn chat_retrieval_is_unchanged_without_mod_visible() {
                 ..Default::default()
             },
             strategy: crate::retrieval::Strategy::HybridRrf,
-            multilingual: false,
         };
         let mut found: Vec<i64> = host
             .sql(|c| crate::retrieval::retrieve_fused(c, &q))

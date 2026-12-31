@@ -232,6 +232,53 @@ describe("a name is guessed", () => {
     expect(guessed(both, [SAM, NOOR])).toEqual({});
   });
 
+  it("in German, Hindi and Chinese", () => {
+    const [li, zhang] = [person("李娜", "小娜"), person("张和平", "和平")];
+    const [asha, ravi] = [person("आशा वर्मा"), person("रवि जोशी")];
+    const lines: [string[], Attended[], string][] = [
+      [["1 Hier spricht Sam.", "2 Gut.", "3 Ja."], [SAM, NOOR, LEE], "Sam Okafor"],
+      [["2 Was meinst du Sam?", "1 Ja.", "3 Gut."], [SAM, NOOR, LEE], "Sam Okafor"],
+      [["1 大家好，我是李娜。", "2 好。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["1 我叫小娜，来自北京。", "2 好。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["1 数字在表里。", "2 谢谢李娜。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["2 小娜你觉得呢？", "1 可以。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["2 这个怎么办，李娜？", "1 可以。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["1 नमस्ते, मैं आशा बोल रही हूं।", "2 जी।", "3 हां।"], [asha, ravi, SAM], "आशा वर्मा"],
+      [["1 काम हो गया।", "2 धन्यवाद आशा।", "3 हां।"], [asha, ravi, SAM], "आशा वर्मा"],
+      [["2 ठीक है, आशा जी, आप बताइए।", "1 जी।", "3 हां।"], [asha, ravi, SAM], "आशा वर्मा"],
+    ];
+    for (const [said, people, name] of lines) {
+      expect(guessed(talk(...said), people), said.join(" ")).toEqual({ "Speaker 1": name });
+    }
+  });
+
+  it("not from a name that says something else", () => {
+    const [li, zhang] = [person("李娜"), person("张和平")];
+    for (const said of [
+      "我是李娜的同事。",
+      "这是李娜，她不在。",
+      "谢谢李娜的帮助。",
+      "李娜，张和平，还有我。",
+    ]) {
+      expect(guessed(talk(`1 ${said}`, "2 好。", "3 嗯。"), [li, zhang, SAM]), said).toEqual({});
+    }
+    // A vowel is a mark in Hindi, and makes another name.
+    const [ram, rama] = [person("राम"), person("रमा")];
+    expect(guessed(talk("1 मैं रमा हूं।", "2 जी।", "3 हां।"), [ram, rama, SAM])).toEqual({
+      "Speaker 1": "रमा",
+    });
+  });
+
+  it("without the calendar, in the other languages of PM", () => {
+    const of = (words: string) => guessNames(talk(`1 ${words}`), []).get("Speaker 1")?.name;
+    expect(of("Hallo, ich heiße Ada Byron.")).toBe("Ada Byron");
+    expect(of("नमस्ते, मेरा नाम आशा वर्मा है।")).toBe("आशा वर्मा");
+    expect(of("大家好，我叫张和平，来自北京。")).toBe("张和平");
+    expect(of("Ich bin Entwickler.")).toBeUndefined();
+    expect(of("我叫外卖。")).toBeUndefined();
+    expect(of("大家好，我是主持人。")).toBeUndefined();
+  });
+
   it("without the calendar only as a word that may be a name", () => {
     const turns = talk("1 I'm sorry I'm late.", "2 Hello, I'm Ada Byron.", "3 I am German.");
     const guesses = guessNames(turns, []);

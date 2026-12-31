@@ -2113,7 +2113,6 @@ mod tests {
                 ..Default::default()
             },
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         retrieve(&state.conn().unwrap(), &query, None)
             .unwrap()

@@ -157,6 +157,13 @@ export function VoiceSettings() {
   if (!status) return error ? <Callout tone="danger">{error}</Callout> : null;
   const { job, models } = status;
   const chosen = models.find((m) => m.id === status.model) ?? models[0]!;
+  const isGoodAt = (m: VoiceModel) =>
+    m.languages.some((l) => l.code === status.language && !l.rough);
+  /** One that knows the chosen language well where the chosen model doesn't. */
+  const better =
+    status.by === "here" && status.language !== "auto" && !isGoodAt(chosen)
+      ? models.find(isGoodAt)
+      : undefined;
   // The model that tells voices apart is Meetings' matter.
   const others = (id: string | null | undefined) => id === status.speakers.id;
   const trouble = error ?? (others(status.troubleWith) ? null : status.trouble);
@@ -260,6 +267,12 @@ export function VoiceSettings() {
             </Select>
           )}
         </SettingRow>
+        {better && (
+          <p className="mt-1 text-xs text-ink3">
+            {better.name} writes this language down more accurately. It is in the list of speech
+            models below.
+          </p>
+        )}
         <SectionInfo title="Where does my voice go?" helpId="settings-voice-by">
           <p>
             <b>This computer:</b> nowhere. The model below does the work.
@@ -514,6 +527,7 @@ function ModelRow({
               </>
             )}
           </p>
+          {choice !== null && <p className="mt-0.5 max-w-prose text-xs text-ink3">{m.about}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           {choice === false && ready && (

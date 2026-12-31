@@ -43,6 +43,9 @@ pub struct CatalogEntry {
     pub display_name: String,
     pub architecture: String,
     pub role_hint: Option<String>,
+    /// Which of the languages PM speaks beside English (`de`, `hi`, `zh`) the model's publisher says it was
+    /// made for. Empty: English only, or no other named. Written by hand in `model_licences.json`.
+    pub languages: Vec<String>,
     pub parameters_b: f64,
     /// Active params (== total for dense; the smaller MoE figure, read from the GGUF header).
     pub active_parameters_b: f64,
@@ -459,7 +462,7 @@ mod tests {
         // Pinned, not `>=`: the version is decoration unless something compares it. Bumping it in
         // the generator without landing the matching Rust change fails here rather than at runtime.
         assert_eq!(
-            cat.schema_version, 4,
+            cat.schema_version, 5,
             "catalog schema version must match what this module parses"
         );
         assert!(

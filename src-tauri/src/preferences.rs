@@ -480,7 +480,7 @@ const NEAR_DUPLICATE_THRESHOLD: f64 = 0.85;
 /// "note"/"notes" agree (skipped for short tokens and "-ss", so "less" and "bus" survive intact).
 fn dedup_tokens(value: &str) -> std::collections::BTreeSet<String> {
     value
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| !w.is_empty())
         .map(|w| {
             let w = w.to_ascii_lowercase();

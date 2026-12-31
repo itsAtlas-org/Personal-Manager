@@ -780,9 +780,7 @@ pub(crate) fn run_retrieval_explain(
         return Err(Error::Other("failed to embed the query".into()));
     };
 
-    // Fused + recency-decayed candidates with per-stage scores, under one short lock. Pass the
-    // vault's multilingual flag so the panel's keyword branch segments CJK exactly as production
-    // does (F-33) — otherwise the diagnostic would show hits the real chat path wouldn't.
+    // Fused + recency-decayed candidates with per-stage scores, under one short lock.
     let candidates = {
         let conn = state.conn()?;
         // The panel seeds its query from the last user message, so it may well contain an
@@ -794,16 +792,7 @@ pub(crate) fn run_retrieval_explain(
             Some(id) => chat_window_exclusion(&conn, id)?,
             None => None,
         };
-        retrieval::explain(
-            &conn,
-            &query,
-            &query_vec,
-            k,
-            project,
-            &pinned,
-            exclude_chat,
-            embedder.multilingual,
-        )?
+        retrieval::explain(&conn, &query, &query_vec, k, project, &pinned, exclude_chat)?
     };
 
     // The same reading of connected files an answer does, so the panel judges what the model gets: the

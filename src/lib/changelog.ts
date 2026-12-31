@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.383.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM understands German, Hindi and Simplified Chinese in search, in questions and orders, in photos and in meetings, and has a second speech model that is better at Chinese.",
+      "At the first start PM goes once through what is already indexed, so that Hindi and Chinese words are found.",
+    ],
+  },
+  {
     version: "3.382.0-alpha",
     date: "2026-12-31",
     highlights: [

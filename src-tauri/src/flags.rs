@@ -802,7 +802,7 @@ pub fn parse_route(
     };
     match r.kind.as_deref().map(str::trim) {
         // A question marks nothing done, whatever the model made of it ("what is due first?").
-        Some("resolve") if original.trim_end().ends_with('?') => FocusRoute::Ask {
+        Some("resolve") if original.trim_end().ends_with(['?', '？']) => FocusRoute::Ask {
             text: original.trim().to_string(),
         },
         // And "why is that first?" sets no preference. "Can you stop reminding me?" may.
@@ -869,7 +869,7 @@ pub fn parse_route(
 
 /// Whether the line is plainly a question about something, and not a request put as one.
 fn asks_what(line: &str) -> bool {
-    let line = line.trim().to_lowercase();
+    let line = crate::lang::in_english(&fold(line.trim()));
     let first = line.split(|c: char| !c.is_alphabetic()).next();
     line.ends_with('?')
         && first
@@ -880,13 +880,14 @@ fn asks_what(line: &str) -> bool {
 fn only_opens(line: &str, project: Option<&str>) -> bool {
     let words = |text: &str| -> Vec<String> {
         let text = fold(text);
-        let each = text.split(|c: char| !c.is_alphanumeric());
+        let each = text.split(|c: char| !crate::lang::is_word_char(c));
         each.filter(|w| !w.is_empty()).map(str::to_owned).collect()
     };
+    let said = words(&crate::lang::in_english(&fold(line)));
     let line = words(line);
     let name = project.map(words).unwrap_or_default();
     let opens = ["open", "show", "go", "take", "view", "see"];
-    line.first().is_some_and(|w| opens.contains(&w.as_str()))
+    said.first().is_some_and(|w| opens.contains(&w.as_str()))
         || (!name.is_empty() && line.iter().all(|w| name.contains(w)))
 }
 

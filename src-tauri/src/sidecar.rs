@@ -1380,6 +1380,9 @@ pub struct SidecarManager {
     /// replaced so far. An atomic, not a lock, so a spawn checks it without ever waiting on the
     /// install (lock order is install then proc; a request holds proc).
     provisioning: AtomicBool,
+    /// Whether the model that reads Hindi in photos was asked for since PM started. Once is enough: a
+    /// computer without a network would wait for it at every photo.
+    hindi_asked: AtomicBool,
     /// Monotonic request id, kept on the manager (not the `Process`) so it keeps
     /// climbing across respawns — a stale line from a dead child can never match
     /// a fresh request's id.
@@ -1426,6 +1429,7 @@ impl SidecarManager {
             status: Mutex::new(SidecarStatus::NotInstalled),
             install: Mutex::new(()),
             provisioning: AtomicBool::new(false),
+            hindi_asked: AtomicBool::new(false),
             req_seq: AtomicU64::new(0),
             #[cfg(any(
                 windows,
@@ -2121,10 +2125,23 @@ impl SidecarManager {
     /// `ocr_text` alone cannot tell "the component broke" from "this image holds no text".
     pub fn analyze_image(&self, path: &Path, run_ocr: bool) -> Result<ImageAnalysis> {
         guard_input_size(path)?;
-        let result = self.request(
-            "analyze_image",
-            json!({ "path": path.to_string_lossy(), "run_ocr": run_ocr }),
-        )?;
+        let ask = || {
+            self.request(
+                "analyze_image",
+                json!({ "path": path.to_string_lossy(), "run_ocr": run_ocr }),
+            )
+        };
+        let mut result = ask()?;
+        // Most of it was hard to read, and the model for Hindi isn't here: fetch it once and look again.
+        // Without it, or without the network, the photo keeps what was read.
+        if result["hindi_missing"].as_bool() == Some(true)
+            && !self.hindi_asked.swap(true, Ordering::Relaxed)
+        {
+            match self.fetch_model("read_hindi", &Value::Null) {
+                Ok(()) => result = ask()?,
+                Err(e) => eprintln!("photos: no model for reading Hindi ({e})"),
+            }
+        }
         // Treat an empty string the same as a missing field, and drop any non-finite coordinate
         // rather than placing a photo at infinity on the map.
         let text_opt = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
@@ -4840,6 +4857,9 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
     /// reads the image. The warm run alone passed on the rapidocr 3.10.0 bump that left the fetcher
     /// with nothing to fetch (#932): only a machine that has never run OCR could see it, so a live
     /// test on a machine that has would not have either. Never point a cold run at the live install.
+    ///
+    /// `PM_SANDBOX_SMOKE_HINDI` may name a picture of Hindi text: PM fetches the model that reads it the
+    /// first time, and reads the picture with it in the same call.
     #[test]
     #[ignore = "linux-only, needs the live venv + the OCR component + a Landlock kernel"]
     #[cfg(all(
@@ -4966,6 +4986,13 @@ Image.new("RGB", (90, 20), "white").save("a.jpg")
              sandbox one. Got: {:?}",
             analysis.ocr_text
         );
+
+        if let Ok(hindi) = std::env::var("PM_SANDBOX_SMOKE_HINDI") {
+            let read = mgr.analyze_image(Path::new(&hindi), true).unwrap().ocr_text;
+            println!("{read}");
+            let ours = read.chars().filter(|c| crate::lang::is_indic(*c));
+            assert!(ours.count() * 2 > read.chars().count(), "{read}");
+        }
     }
 
     /// End-to-end smoke test of the macOS `sandbox-exec` confinement (issue #286 PR2c): spawn the REAL

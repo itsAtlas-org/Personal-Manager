@@ -110,7 +110,10 @@ pub fn look_through(
             vec![one; sought.words.len()].join(" OR ")
         ));
         for word in &sought.words {
-            let word: String = word.chars().filter(|c| c.is_alphanumeric()).collect();
+            let word: String = word
+                .chars()
+                .filter(|c| crate::lang::is_word_char(*c))
+                .collect();
             with.extend(std::iter::repeat_n(Value::from(format!("%{word}%")), 5));
         }
     }

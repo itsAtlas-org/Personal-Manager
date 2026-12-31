@@ -29,6 +29,7 @@ use super::focus::Exchange;
 use super::gather::{self, is_inbox, Mode, Reading};
 use super::question::{fold, Question};
 use crate::error::Result;
+use crate::lang;
 use crate::openrouter::{clip_prompt_line, ChatMessage};
 use crate::reply_shape::{object, ReplyShape};
 use crate::{briefing, milestones, projects, tasks};
@@ -196,7 +197,13 @@ pub struct Asked {
 
 /// Lines that can be nothing else than a new task, so no model has to sort them.
 pub fn plainly_adds(line: &str) -> bool {
-    let line = fold(line);
+    let is_hindi = line.contains(lang::is_indic);
+    let line = lang::in_english(&fold(line));
+    // Hindi says it last: "remind me to" stands behind what it is about.
+    let end = line.trim_end_matches(|c: char| !c.is_alphanumeric());
+    if is_hindi && end.ends_with(" remind me to") && !line.ends_with('?') {
+        return true;
+    }
     [
         "add a task ",
         "add task ",
@@ -248,11 +255,9 @@ pub fn speaks_of_a_change(line: &str) -> bool {
         "do", "does", "did", "can", "could", "should", "have", "has", "will", "tell", "show",
         "list", "find", "anything",
     ];
-    let line = fold(line);
-    let mut words = line
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty());
-    let asks = line.contains('?') || words.clone().next().is_some_and(|w| ASKS.contains(&w));
+    let line = lang::in_english(&fold(line));
+    let mut words = lang::words(&line).peekable();
+    let asks = line.contains('?') || words.peek().is_some_and(|w| ASKS.contains(w));
     !asks && words.any(|w| CHANGES.contains(&w))
 }
 
@@ -456,8 +461,7 @@ pub(super) fn day_meant(
     };
     let name = fold(&today.format("%A").to_string());
     let by_name = named == today
-        && fold(typed)
-            .split(|c: char| !c.is_alphanumeric())
+        && lang::words(&lang::in_english(&fold(typed)))
             .any(|w| w.len() >= 3 && name.starts_with(w));
     match today.checked_add_days(Days::new(7)) {
         Some(next) if by_name && written != today => next,
@@ -621,11 +625,8 @@ impl Asked {
     /// The day and the deadline of a change. Where the line names one day and the model wrote another, the
     /// line is right; and one date is one of the two, whichever the line's words say.
     fn when(&self, w: &Written) -> (When, When) {
-        let words: Vec<String> = fold(&self.typed)
-            .split(|c: char| !c.is_alphanumeric())
-            .map(str::to_owned)
-            .collect();
-        let line = format!(" {} ", words.join(" "));
+        let line = lang::in_english(&fold(&self.typed));
+        let line = format!(" {} ", lang::words(&line).collect::<Vec<_>>().join(" "));
         let has = |any: &[&str]| any.iter().any(|w| line.contains(&format!(" {w} ")));
         let takes_away = has(&[
             "no", "not", "t", "without", "remove", "clear", "drop", "off", "delete", "cancel",
@@ -671,11 +672,10 @@ impl Asked {
             _ => None,
         })?;
         let line = fold(&self.typed);
-        let words: Vec<&str> = line.split(|c: char| !c.is_alphanumeric()).collect();
-        let name = fold(&found);
-        let named = name
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| w.chars().count() > 1 && words.contains(&w));
+        let words = lang::pieces(&line);
+        let named = lang::pieces(&fold(&found))
+            .iter()
+            .any(|w| w.chars().count() > 1 && words.contains(w));
         (named || self.before.is_some()).then_some(found)
     }
 
