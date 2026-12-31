@@ -2449,7 +2449,7 @@ impl From<CheckOutcome> for Checked {
 /// Bring PM's Google calendars up to date cheaply (#884, F3): ask Google, per calendar, what changed
 /// since the last look ([`calendar::check_for_changes`]), and fetch again only the calendars where
 /// something did ([`crate::calendar_fresh`] keeps the books). The webview calls this about every 30 s
-/// while PM's window is on screen; iCal feeds and Outlook stay on the 15-minute full sync.
+/// while PM's window is on screen, and every 10 while it shows a calendar; iCal feeds and Outlook stay on the 15-minute full sync.
 ///
 /// Never waits behind a sync: one already running is bringing the mirror up to date, so this returns
 /// at once. Checks are at least [`crate::calendar_fresh::MIN_GAP`] apart however often they're asked
