@@ -14,11 +14,14 @@ import { panelOfTarget, targetOfPanel, USUAL_PANEL } from "./panelParts";
 import type { OpenAnywhereStatus, OpenPlace } from "./types";
 
 /** What a request does in the main window. Windows of their own are opened by Rust and never get here. */
-export type OpenAction = { kind: "view"; view: View } | { kind: "new-document" };
+export type OpenAction =
+  { kind: "view"; view: View } | { kind: "new-document" } | { kind: "to-review" };
 
 /** The action a word names, or null for one this page doesn't know: PM is in front already, as it was. */
 export function openAction(word: string, entries: readonly NavEntryDef[]): OpenAction | null {
   if (word === "new-document") return { kind: "new-document" };
+  // Was a tab until it became a view of Documents; a key or command set up then still goes there.
+  if (word === "review") return { kind: "to-review" };
   // A mod that isn't here any more lands on Focus, as any other link to it does (`isReachable`).
   const known = word.startsWith("mod:") || entries.some((e) => e.id === word && !e.requires);
   return known ? { kind: "view", view: word as View } : null;
@@ -49,7 +52,8 @@ export function openChoices(
     chosen === "last" ||
     chosen === "new-document" ||
     [...offered.tabs, ...offered.windows].some((c) => c.word === chosen);
-  return { ...offered, gone: known ? null : { word: chosen, label: "A tab that isn't here now" } };
+  const label = chosen === "review" ? "To review, in Documents" : "A tab that isn't here now";
+  return { ...offered, gone: known ? null : { word: chosen, label } };
 }
 
 /** Where the chosen thing can come up here. The mouse pointer is for the small window alone. */

@@ -198,7 +198,7 @@ function noteWidgetIds(widgets: Widget[]): string[] {
  *  take back with it. */
 function deleteCost(w: Widget, status?: DocStatus): string | null {
   if (w.kind === "note" && w.ingestedAt) {
-    const where = status?.reviewed ? `filed under ${status.project}` : "waiting in Review";
+    const where = status?.reviewed ? `filed under ${status.project}` : "waiting to be reviewed";
     return `You ingested this note, and that document (${where}) is its own copy in your vault. It stays there, and deleting this note won't remove it.`;
   }
   if (w.kind === "timeline" && !w.project && (w.items?.length ?? 0) > 0) {
@@ -510,7 +510,7 @@ export function PinboardView() {
   widgetsRef.current = board.widgets;
 
   // Live filing state of any ingested notes, so a note can show "in review" / "filed to X" and
-  // reflect a later review made in the Review tab. One list_documents read on mount + on focus.
+  // reflect a later review made under To review in Documents. One list_documents read on mount + on focus.
   const [docStatus, setDocStatus] = useState<Map<string, DocStatus>>(new Map());
   const refreshDocs = useCallback(() => {
     // Every note on the board is asked about, by widget id: PM answers for this mod's own notes
@@ -1936,7 +1936,7 @@ const NoteBody = memo(function NoteBody({
           status
             ? status.reviewed
               ? `Filed under ${status.project}`
-              : "Waiting in the Review queue"
+              : "Waiting to be reviewed"
             : "Saved to your vault as a document"
         }
       >

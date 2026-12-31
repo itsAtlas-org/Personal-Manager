@@ -34,7 +34,9 @@ export function readPlace(id: PlaceId): Place | null {
   const [kind, first, section, ...more] = id.split("/");
   if (more.length > 0) return null;
   if (kind === "tab") {
-    const entry = section === undefined ? CORE_NAV.find((e) => e.id === first) : undefined;
+    // Review was a tab until it became a view of Documents; an older answer may still link to it.
+    const view = first === "review" ? "documents" : first;
+    const entry = section === undefined ? CORE_NAV.find((e) => e.id === view) : undefined;
     return entry ? { kind, view: entry.id as CoreView } : null;
   }
   const page = kind === "settings" ? SETTINGS_TABS.find((t) => t.id === first) : undefined;
@@ -99,7 +101,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["people-", "tab/people"],
   ["documents-", "tab/documents"],
   ["document-", "tab/documents"],
-  ["review-", "tab/review"],
+  ["review-", "tab/documents"],
   ["teach-", "tab/teach"],
   ["conversations-list", "tab/chat"],
   ["chat-", "tab/chat"],

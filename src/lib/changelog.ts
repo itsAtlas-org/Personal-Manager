@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.375.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The Review tab is now part of Documents. New files wait under To review, one line each, and you can approve them in All files, Folders and Projects too. Approved something by mistake? Undo puts it back.",
+    ],
+  },
+  {
     version: "3.374.0-alpha",
     date: "2026-12-31",
     highlights: [

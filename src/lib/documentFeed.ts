@@ -4,9 +4,9 @@
 // Live document arrivals: the fan-out for `documents://landed`, which the backend emits once per
 // newly-committed, unreviewed document during a sync or an import.
 //
-// Module-level rather than a React context because both consumers (the Documents list and the Review
-// queue) unmount on tab switch, and arrivals keep landing while neither is mounted — a document that
-// arrives while the user is in Chat must still be there when they open Review.
+// Module-level rather than a React context because the Documents list unmounts on tab switch, and
+// arrivals keep landing while it isn't there — a document that arrives while the user is in Chat must
+// still be there when they open Documents.
 //
 // Two things this owns that a bare `listen()` would not:
 //

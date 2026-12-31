@@ -50,7 +50,6 @@ import { HelpOverlay } from "./components/HelpOverlay";
 import { OpenTargets } from "./components/OpenTargets";
 import { LockScreen } from "./components/LockScreen";
 import { ProjectView } from "./components/ProjectView";
-import { ReviewView } from "./components/ReviewView";
 import { ModsRoute } from "./components/mods/ModsRoute";
 import { ModKeyAsks } from "./components/mods/ModKeyAsk";
 import { ModNoticeStrips } from "./components/mods/ModNoticeStrips";
@@ -110,7 +109,6 @@ import {
   isModsRoute,
   isModView,
   isReachable,
-  learningToolsShown,
   navigateTarget,
   PINBOARD_VIEW,
   useNav,
@@ -386,9 +384,8 @@ export default function App() {
   const localAi = useLocalLlmStatus(aiReady);
   const update = useUpdater();
   const { entries: navEntries, resolved: nav } = useNav();
-  const teachVisible = learningToolsShown(nav);
   // If the open tab goes away entirely — developer mode switched off, a Depth change that leaves it
-  // out (Glance's Review, Teach and Map) — fall back to Focus so the user is never stranded on a
+  // out (Glance's Teach and Map) — fall back to Focus so the user is never stranded on a
   // view with no nav entry and no palette destination. A tab the user HID stays: it's still in Ctrl
   // K, which is how they got there. A mod's tab is only "gone" once the mods have been read: when the
   // store re-opens the provider empties the rows until the new read lands, and the tab must survive
@@ -759,6 +756,13 @@ export default function App() {
     }
   }
 
+  /** Documents, at the files that wait to be reviewed. */
+  const [reviewAsk, setReviewAsk] = useState(0);
+  const openReview = () => {
+    setReviewAsk((n) => n + 1);
+    setView("documents");
+  };
+
   const refreshReviewCount = useCallback(async () => {
     try {
       setReviewCount(await reviewQueueCount());
@@ -767,12 +771,12 @@ export default function App() {
     }
   }, []);
 
-  // Keep the sidebar's review badge current as the user moves around the app.
+  // Keep Documents' number in the sidebar current as the user moves around the app.
   useEffect(() => {
     if (aiReady) void refreshReviewCount();
   }, [aiReady, view, refreshReviewCount]);
 
-  // New entries of a watched document wait in Review too, and are answered there and on a project's page.
+  // New entries of a watched document wait too, and are answered in Documents and on a project's page.
   useEffect(
     () => subscribeUntilCleanup(() => onWatchChanged(() => void refreshReviewCount())),
     [refreshReviewCount],
@@ -786,9 +790,9 @@ export default function App() {
   }, [aiReady]);
 
   // Install the live document-arrival listener once for the whole app, and count the badge up as
-  // files land. Mounted here rather than in a view because arrivals keep coming while neither the
-  // Documents list nor the Review queue is on screen — the store buffers them either way, but the
-  // subscription itself has to outlive any single tab. Unconditional: rows appearing is not an AI
+  // files land. Mounted here rather than in a view because arrivals keep coming while the Documents
+  // list isn't on screen: the store buffers them either way, but the subscription itself has to
+  // outlive any single tab. Unconditional: rows appearing is not an AI
   // feature, so it must not sit behind `aiReady` the way the proposal run does.
   useEffect(() => {
     let unlisten: UnlistenFn | undefined;
@@ -959,6 +963,7 @@ export default function App() {
   useOpenRequests(storeOpen && aiReady && !locked && !vault?.deleted_notice, (word) => {
     const action = isAnyDialogOpen() && !showWhatsNew ? null : openAction(word, navEntries);
     if (action?.kind === "view") setView(action.view);
+    else if (action?.kind === "to-review") openReview();
     else if (action?.kind === "new-document") void newDocument();
   });
 
@@ -986,7 +991,7 @@ export default function App() {
   //   * EVERY DOCUMENT THAT LANDS is proposed for as it arrives, in small batches, so suggestions
   //     keep pace with the files rather than appearing all at once at the end. This covers the live
   //     filesystem watcher and drag-and-drop imports too — neither ends in a sync-finished event, so
-  //     under the old wiring those files waited for the next sync (or for Review to be opened)
+  //     under the old wiring those files waited for the next sync (or for To review to be opened)
   //     before they got a suggestion, for no reason the user could perceive.
   //   * A SYNC FINISHING sweeps whatever the live path missed — anything queued from a previous
   //     session, files that landed before a model was linked, a batch that failed mid-drain.
@@ -1609,18 +1614,11 @@ export default function App() {
                   </main>
                 ) : view === "documents" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    {/* No "to review" jump when the learning tools are out of the sidebar: hiding them
-                        hides their way in from here too. */}
                     <DocumentsView
-                      onReviewClick={teachVisible ? () => setView("review") : undefined}
-                    />
-                  </main>
-                ) : view === "review" ? (
-                  <main className="flex h-full flex-1 flex-col">
-                    <ReviewView
-                      onChanged={refreshReviewCount}
+                      reviewCount={reviewCount}
+                      showReview={reviewAsk}
+                      onReviewed={refreshReviewCount}
                       onOpenSettings={() => openSettings("ai")}
-                      onOpenDocuments={() => setView("documents")}
                     />
                   </main>
                 ) : view === "teach" ? (
@@ -1865,6 +1863,7 @@ export default function App() {
                   }}
                   onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
                   onOpenAssistant={() => openSettings("assistant")}
+                  onOpenReview={openReview}
                   onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
                   actions={{
                     addTask: setNewTask,

@@ -47,9 +47,14 @@ describe("what the assistant is told about PM", () => {
   it("says which tabs are out of sight, and leaves out what only a tester sees", () => {
     const small = pmGuide("min");
     expect(small.tabs).toContain("Focus");
-    expect(small.hidden_tabs).toEqual(["Review", "Teach"]);
+    expect(small.hidden_tabs).toEqual(["Teach"]);
     expect(small.parts.some((p) => p.place === "tab/dev")).toBe(false);
     expect(pmGuide("min", true).tabs).toContain("Dev");
+  });
+
+  it("still finds the files to review from a link to the tab they had", () => {
+    expect(readPlace("tab/review")).toEqual({ kind: "tab", view: "documents" });
+    expect(wayTo("tab/review")).toBe("Documents tab");
   });
 
   it("reads no address that isn't a place", () => {

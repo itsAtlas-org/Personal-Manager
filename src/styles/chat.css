@@ -72,7 +72,7 @@
 /* Things drawn as the look's paper on a ground that isn't: what is written on them (bold words, links,
  * quiet lines) takes the paper's inks too. */
 :root[data-system="strip"]
-  :is(.pm-turn .pm-words, .pm-source, .pm-doc-table tbody > tr[data-doc-id]),
+  :is(.pm-turn .pm-words, .pm-source, .pm-doc-table tbody > tr[data-doc-id], .pm-waits),
 :root[data-system="sky"] :is(.pm-answer, .pm-source, .pm-doc-pane) {
   --ink: var(--pp-ink);
   --ink2: var(--pp-ink2);
@@ -219,13 +219,6 @@
 }
 
 /* ── Documents ───────────────────────────────────────────────────────────── */
-/* "Documents to review" is a nudge, not an alarm: a row on the look's own card. */
-:root[data-system="front"] .pm-nudge,
-:root[data-system="plain"] .pm-nudge {
-  border-width: 1px 0;
-  border-radius: 0;
-  padding-inline: 0.25rem;
-}
 /* Skylight's page is a gradient: the list sits on a soft pane so it has a ground to be read on. */
 :root[data-system="sky"] .pm-doc-pane {
   padding: 0.25rem 1rem 0.5rem;
@@ -251,13 +244,16 @@
 :root[data-system="plain"] .pm-reader {
   box-shadow: none;
 }
-:root[data-system="strip"] .pm-doc-table tbody > tr[data-doc-id] {
+:root[data-system="strip"] :is(.pm-doc-table tbody > tr[data-doc-id], .pm-waits) {
   background: var(--pp-bg);
   color: var(--pp-ink);
   box-shadow: inset 6px 0 0 var(--accent);
 }
 :root[data-system="strip"] .pm-doc-table tbody > tr[data-doc-id] > td:first-child {
   padding-left: 1rem;
+}
+:root[data-system="strip"] .pm-waits {
+  padding-inline: 1rem 0.625rem;
 }
 :root[data-system="sky"] .pm-folder {
   border-radius: 1.25rem;

@@ -2162,7 +2162,7 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
-  worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
+  worst it can do is stand on the wrong project's page. It still waits to be reviewed, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
 - **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
   and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own

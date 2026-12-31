@@ -347,7 +347,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         <div className="pm-set-rows mt-4">
           {/* The tabs are pinned, hidden and moved where they are, from a right-click or a hold in
             the sidebar (one control, one home), so this row holds only the way back. The
-            description says where the controls are: without it, the Review & Teach and Map
+            description says where the controls are: without it, the old Teach and Map
             switches that used to sit here would simply have vanished. The button stays when there
             is nothing to undo, disabled, so the row still says it exists. */}
           <SettingRow

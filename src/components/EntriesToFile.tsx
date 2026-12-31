@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Review's part for watched documents (#1513): the new entries PM suggests a project for, and the names in
+// The watched documents' part of To review, in Documents (#1513): the new entries PM suggests a project for, and the names in
 // the work log that are no project's. An entry is outside text, drawn as plain text.
 
 import { useState } from "react";
