@@ -2023,13 +2023,22 @@ export const setCalendarKind = (calendarId: string, kind: EventKind | null) =>
 /** Connect a Google Calendar account (multi-account) — opens the browser; resolves on sign-in.
  *  Pass an account's own project `clientId`/`clientSecret` to sign in with it (Advanced-Protection
  *  path), or `account` to reuse the project already saved for that account (see
- *  {@link googleSavedProjects}); omit all three to use the shared group client. */
+ *  {@link googleSavedProjects}); omit all three to use the shared group client.
+ *
+ *  `adding`, here and in the other connects: an account that is linked already is refused and stays as
+ *  it is. Without it, signing in to one again asks for reading only, which turns its editing off. */
 export const connectGoogleCalendarAccount = (
   clientId?: string,
   clientSecret?: string,
   account?: string,
+  adding?: boolean,
 ) =>
-  invoke<CalendarAccount>("connect_google_calendar_account", { clientId, clientSecret, account });
+  invoke<CalendarAccount>("connect_google_calendar_account", {
+    clientId,
+    clientSecret,
+    account,
+    adding,
+  });
 
 /** Disconnect one Google Calendar account (by email). Names the features that still use the account,
  *  which kept PM's access at Google alive. */
@@ -2078,7 +2087,9 @@ export const linkGoogleContacts = (
   email?: string,
   clientId?: string,
   clientSecret?: string,
-) => invoke<LinkedContacts>("link_google_contacts", { email, mode, clientId, clientSecret });
+  adding?: boolean,
+) =>
+  invoke<LinkedContacts>("link_google_contacts", { email, mode, clientId, clientSecret, adding });
 
 /** Ask for the sending consent: Google's "see, edit, download and permanently delete your contacts"
  *  screen, for a Keep in sync account. Resolves to the account; `sending` stays `"off"` when the
@@ -2194,6 +2205,7 @@ export const linkGoogleMail = (o: {
   filing?: boolean;
   sending?: boolean;
   rules?: boolean;
+  adding?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2203,8 +2215,12 @@ export const unlinkGoogleMail = (email: string) =>
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
  *  `rules` to let it make rules there. Answers with the address. */
-export const linkOutlookMail = (reconnect: string | null, sending = false, rules = false) =>
-  invoke<string>("link_outlook_mail", { reconnect, sending, rules });
+export const linkOutlookMail = (
+  reconnect: string | null,
+  sending = false,
+  rules = false,
+  adding?: boolean,
+) => invoke<string>("link_outlook_mail", { reconnect, sending, rules, adding });
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2461,8 +2477,8 @@ export const syncIcloudContactsNow = (appleId: string) =>
 
 /** Link a Microsoft account for Contacts, in the chosen mode: opens the browser for Microsoft's sign-in
  *  (reading only). `email` is the account being reconnected, so signing in as another is refused. */
-export const linkOutlookContacts = (mode: ContactsMode, email?: string) =>
-  invoke<ContactsAccount>("link_outlook_contacts", { email, mode });
+export const linkOutlookContacts = (mode: ContactsMode, email?: string, adding?: boolean) =>
+  invoke<ContactsAccount>("link_outlook_contacts", { email, mode, adding });
 
 /** Switch an Outlook account from Keep in sync to Copy once: the sign-in goes, every link stays. */
 export const switchOutlookContactsToCopyOnce = (email: string) =>
@@ -2601,7 +2617,8 @@ export const googleAccountsOfLabel = (labelId: number) =>
   invoke<LabelGoogleAccount[]>("google_accounts_of_label", { labelId });
 
 /** Connect an Outlook / Microsoft 365 calendar account (Graph OAuth) — opens the browser. */
-export const connectOutlookCalendar = () => invoke<CalendarAccount>("connect_outlook_calendar");
+export const connectOutlookCalendar = (adding?: boolean) =>
+  invoke<CalendarAccount>("connect_outlook_calendar", { adding });
 
 /** Disconnect one Outlook calendar account (by email). */
 export const disconnectOutlookCalendar = (email: string) =>
@@ -2916,8 +2933,12 @@ export const driveStatus = () => invoke<DriveStatus>("drive_status");
  *  account's own project `clientId`/`clientSecret` to sign in with it (Advanced-Protection path), or
  *  `account` to reuse the project already saved for that account (see {@link googleSavedProjects});
  *  omit all three to use the shared group client. */
-export const connectDrive = (clientId?: string, clientSecret?: string, account?: string) =>
-  invoke<DriveAccount>("connect_drive", { clientId, clientSecret, account });
+export const connectDrive = (
+  clientId?: string,
+  clientSecret?: string,
+  account?: string,
+  adding?: boolean,
+) => invoke<DriveAccount>("connect_drive", { clientId, clientSecret, account, adding });
 
 /** Disconnect one account: forget its token + flag its items unreachable (kept findable). Names the
  *  features that still use the account, which kept PM's access at Google alive. */
@@ -3046,7 +3067,8 @@ export const clearMicrosoftClient = () => invoke<void>("clear_microsoft_client")
 export const oneDriveStatus = () => invoke<OneDriveStatus>("onedrive_status");
 
 /** Connect a Microsoft OneDrive account — opens the browser; resolves with the connected account. */
-export const connectOneDrive = () => invoke<OneDriveAccount>("connect_onedrive");
+export const connectOneDrive = (adding?: boolean) =>
+  invoke<OneDriveAccount>("connect_onedrive", { adding });
 
 /** Disconnect one account: forget its token + flag its items unreachable (kept findable). */
 export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_onedrive", { email });

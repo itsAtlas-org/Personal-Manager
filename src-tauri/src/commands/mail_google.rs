@@ -24,7 +24,7 @@ use crate::mail::{self, gmail, store};
 use crate::{google, oauth_loopback, secrets, AppState};
 
 use super::shared::{
-    forget_write_grants, google_grant_token_keys, google_grant_users, own_client,
+    forget_write_grants, google_grant_token_keys, google_grant_users, only_new, own_client,
     pin_existing_grants, release_plan, saved_project_account, store_unchanged, wrong_account,
     GoogleDisconnect, GoogleUse, NewSignIn,
 };
@@ -114,7 +114,7 @@ fn check(
 ///
 /// `filing` turns filing on for `reconnect`, `sending` sending, and `rules` lets rules run in Gmail: Google
 /// is asked whether PM may change labels too, send, or make filters. An account where one is on is asked the
-/// same when it is reconnected.
+/// same when it is reconnected. `adding` refuses an account that is linked already.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn link_google_mail(
@@ -127,6 +127,7 @@ pub async fn link_google_mail(
     filing: Option<bool>,
     sending: Option<bool>,
     rules: Option<bool>,
+    adding: Option<bool>,
 ) -> Result<String> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -138,7 +139,7 @@ pub async fn link_google_mail(
         send: sending == Some(true),
         rules: rules == Some(true),
     };
-    link(&app, own, saved, known, more, None).await
+    link(&app, own, saved, known, more, adding == Some(true), None).await
 }
 
 /// [`link_google_mail`] once the window and the owner are checked. `more` is what to turn on beside what is
@@ -150,6 +151,7 @@ async fn link(
     saved: Option<String>,
     known: Option<String>,
     more: Lets,
+    adding: bool,
     part: Option<google::Token>,
 ) -> Result<String> {
     let state = app.state::<AppState>();
@@ -189,6 +191,12 @@ async fn link(
 
     // Before any keychain write: nothing is kept for a store that is gone.
     store_unchanged(&state, epoch, "Google")?;
+    only_new(
+        adding,
+        || Ok(store::account(&*state.conn()?, &store::gmail_source_id(&email))?.is_some()),
+        &email,
+        "Google",
+    )?;
     if let Some((id, secret)) = &own {
         let keys = google_grant_token_keys(&*state.conn()?, &email)?;
         pin_existing_grants(&keys).await?;
@@ -227,7 +235,7 @@ pub(super) async fn link_part(
     own: Option<(String, String)>,
     part: google::Token,
 ) -> Result<String> {
-    link(app, own, None, None, Lets::default(), Some(part)).await
+    link(app, own, None, None, Lets::default(), false, Some(part)).await
 }
 
 /// What is on for the account that is meant.
