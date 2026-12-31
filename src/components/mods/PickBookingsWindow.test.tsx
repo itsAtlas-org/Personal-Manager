@@ -11,7 +11,7 @@ import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BRITISH, setRegionLocale } from "../../kit/lib/region";
-import type { ModBooking } from "../../lib/modsTypes";
+import type { MailBooking, MailBookingsLook, ModBooking } from "../../lib/modsTypes";
 import {
   BOOKINGS_MAX,
   ModPageHooksContext,
@@ -20,14 +20,19 @@ import {
 } from "./modPageHooks";
 import { ModPageHooksHost } from "./ModPageHooksHost";
 import { PROMPT_GUARD_MS } from "./ModPermissionPrompt";
+import { LOOKS_A_PRESS } from "./useMailBookings";
 
 const modBookings = vi.fn();
 const modHandBookings = vi.fn();
+const mailLookForBookings = vi.fn();
+const mailHandBookings = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   listTasks: async () => [],
   calendarOverview: async () => ({ accounts: [], calendars: [] }),
   modBookings: () => modBookings(),
   modHandBookings: (...args: unknown[]) => modHandBookings(...args),
+  mailLookForBookings: (...args: unknown[]) => mailLookForBookings(...args),
+  mailHandBookings: (...args: unknown[]) => mailHandBookings(...args),
 }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -45,6 +50,22 @@ const booking = (id: string, title: string, over: Partial<ModBooking> = {}): Mod
   to: { day: "2026-07-01", time: "14:40" },
   gmail: true,
   calendar: "Mine",
+  ...over,
+});
+
+const mailed = (id: string, title: string, over: Partial<MailBooking> = {}): MailBooking => ({
+  id,
+  kind: "flight",
+  title,
+  place: null,
+  from: { day: "2026-07-01", time: "09:00" },
+  to: { day: "2026-07-01", time: "14:40" },
+  number: "XY 304",
+  account: "sam@example.org",
+  ...over,
+});
+const look = (over: Partial<MailBookingsLook> = {}): MailBookingsLook => ({
+  ...{ found: [], looked: 0, of: 0, stopped: [], has_mail: true },
   ...over,
 });
 
@@ -73,6 +94,8 @@ beforeEach(() => {
     booking("athens", "Flight to Athens (XY 304)"),
   ]);
   modHandBookings.mockReset().mockResolvedValue(true);
+  mailLookForBookings.mockReset().mockResolvedValue(look());
+  mailHandBookings.mockReset().mockResolvedValue(true);
   render(
     <ModPageHooksHost onOpenEngineSetup={vi.fn()} onOpenPerson={vi.fn()}>
       <Probe />
@@ -119,7 +142,7 @@ describe("PM's list of flights, trains and stays", () => {
     await wait();
     expect(button().textContent).toBe("Hand over 2");
     await press(button());
-    expect(modHandBookings.mock.calls).toEqual([["session-1", ["athens", "mill"]]]);
+    expect(modHandBookings.mock.calls).toEqual([["session-1", ["mill", "athens"]]]);
     expect(list()).toBeNull();
   });
 
@@ -131,20 +154,20 @@ describe("PM's list of flights, trains and stays", () => {
     );
     await ask();
     await wait();
-    const look = (words: string) =>
+    const search = (words: string) =>
       fireEvent.change(screen.getByLabelText("Search by title, place or year"), {
         target: { value: words },
       });
-    look(" oslo");
+    search(" oslo");
     await press(screen.getByRole("button", { name: "Tick all 3" }));
     expect(button().textContent).toBe("Hand over 3");
     await press(screen.getByRole("button", { name: "Untick all of these" }));
     expect(button().disabled).toBe(true);
-    look("2026");
+    search("2026");
     await press(screen.getByRole("button", { name: "Tick all 301" }));
     expect(button().disabled).toBe(true);
     expect(screen.getByText(/more than 300 in one go/)).toBeTruthy();
-    look("nowhere");
+    search("nowhere");
     expect(screen.getByText("None of them has those words.")).toBeTruthy();
   });
 
@@ -179,5 +202,109 @@ describe("PM's list of flights, trains and stays", () => {
     modBookings.mockRejectedValue("The vault is locked.");
     await ask();
     expect(screen.getByText("The vault is locked.")).toBeTruthy();
+  });
+});
+
+describe("the person's mail", () => {
+  const mail = () => within(screen.getByRole("region", { name: "Your mail" }));
+  const pressMail = (name: string) => press(mail().getByRole("button", { name }));
+  const ATHENS = mailed("4.0", "Flight XY 304 from London (LHR) to Athens (ATH)");
+  const LEEDS = mailed("5.0", "The Olive Yard", {
+    ...{ kind: "stay", number: null, place: "Athens" },
+    from: { day: "2026-07-01", time: null },
+    to: { day: "2026-07-05", time: null },
+  });
+
+  it("is looked into on their press alone, some mails at a time", async () => {
+    await ask();
+    await wait();
+    expect(mailLookForBookings).not.toHaveBeenCalled();
+    let answer: (now: MailBookingsLook) => void = () => undefined;
+    mailLookForBookings
+      .mockResolvedValueOnce(look({ found: [ATHENS], looked: 15, of: 20 }))
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await pressMail("Look in your mail too");
+    expect(mail().getByRole("status").textContent).toBe(
+      "Looked into 15 of the 20 mails that look like one, 1 booking found…",
+    );
+    await act(async () => answer(look({ found: [ATHENS, LEEDS], looked: 20, of: 20 })));
+    expect(mail().getByRole("status").textContent).toBe(
+      "2 bookings found in the 20 mails that look like one.",
+    );
+    expect(mailLookForBookings).toHaveBeenCalledTimes(2);
+    expect(mail().queryByRole("button")).toBeNull();
+    // The flight that the calendar has too is there once, as the mail has it.
+    expect(titles("Earlier")).toEqual([
+      `${ATHENS.title}Flight · 01-07 at 09:00 · Mail to sam@example.org`,
+      "The Olive YardStay · 01-07 to 05-07 · Athens · Mail to sam@example.org",
+    ]);
+    tick(/^Flight XY 304/);
+    tick(/^Flight to Rome/);
+    await press(button());
+    expect(mailHandBookings.mock.calls).toEqual([["session-1", ["rome"], ["4.0"]]]);
+    expect(modHandBookings).not.toHaveBeenCalled();
+    expect(list()).toBeNull();
+  });
+
+  it("a tick on the calendar's stays when the mail has it as well", async () => {
+    await ask();
+    await wait();
+    tick(/^Flight to Athens/);
+    mailLookForBookings.mockResolvedValue(look({ found: [ATHENS], looked: 1, of: 1 }));
+    await pressMail("Look in your mail too");
+    expect(button().textContent).toBe("Hand over 1");
+    tick(/^Flight XY 304/);
+    expect(button().disabled).toBe(true);
+  });
+
+  it("goes on after an account that didn't answer, and says which", async () => {
+    const silent = { source: "gmail:a", account: "sam@example.org", why: "No answer." };
+    mailLookForBookings
+      .mockResolvedValueOnce(look({ looked: 0, of: 9, stopped: [silent] }))
+      .mockResolvedValueOnce(look({ looked: 4, of: 4 }));
+    await ask();
+    await pressMail("Look in your mail too");
+    expect(mailLookForBookings.mock.calls).toEqual([[[]], [["gmail:a"]]]);
+    expect(mail().getByText("sam@example.org: No answer.")).toBeTruthy();
+    mailLookForBookings.mockResolvedValue(look({ looked: 9, of: 9 }));
+    await pressMail("Try again");
+    expect(mailLookForBookings.mock.calls[2]).toEqual([[]]);
+    expect(mail().queryByText("sam@example.org: No answer.")).toBeNull();
+  });
+
+  it("waits to be asked again after many, and ends when it is stopped or closed", async () => {
+    let looked = 0;
+    mailLookForBookings.mockImplementation(async () => look({ looked: (looked += 15), of: 9000 }));
+    await ask();
+    await pressMail("Look in your mail too");
+    expect(mailLookForBookings).toHaveBeenCalledTimes(1 + LOOKS_A_PRESS / 15);
+    mailLookForBookings.mockReturnValue(new Promise(() => undefined));
+    await pressMail("Look further back");
+    await pressMail("Stop");
+    expect(mail().getByRole("button", { name: "Look further back" })).toBeTruthy();
+    const calls = mailLookForBookings.mock.calls.length;
+    let answer: (now: MailBookingsLook) => void = () => undefined;
+    mailLookForBookings.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await pressMail("Look further back");
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => answer(look({ looked: 300, of: 9000 })));
+    expect(mailLookForBookings).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("says when there is no mail, none that fits, or it can't be read", async () => {
+    await ask();
+    mailLookForBookings.mockRejectedValueOnce("Mail in a shared vault is only for its owner.");
+    await pressMail("Look in your mail too");
+    expect(mail().getByText("Mail in a shared vault is only for its owner.")).toBeTruthy();
+    mailLookForBookings.mockResolvedValueOnce(look());
+    await pressMail("Try again");
+    expect(mail().getByRole("status").textContent).toBe(
+      "PM found no mail that looks like a booking.",
+    );
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await ask();
+    mailLookForBookings.mockResolvedValueOnce(look({ has_mail: false }));
+    await pressMail("Look in your mail too");
+    expect(mail().getByRole("status").textContent).toMatch(/^No mail is connected/);
   });
 });

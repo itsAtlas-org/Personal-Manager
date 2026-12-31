@@ -22,7 +22,7 @@
 //! | `calendar.syncChanged` | `calendar.sync` | `{}` | [`super::sync_calls::calendar_sync_changed`]: what `calendar.sync.get` answers is another thing now (the person turned it on or off, a change was made in Google or answered, PM met a problem); to every frame of the one mod (experimental, API 1.6) |
 //! | `voice.heard` | `voice.words` | `{id, event}`, the event as PM's own page gets it | [`super::voice_calls::tell_heard`]: PM listens to what the person says into a box of this frame; to that one frame (experimental, API 1.9) |
 //! | `voice.changed` | `voice.words` | `{}` | [`super::voice_calls::voice_changed`]: the Voice mod may have come, gone or been paused (experimental, API 1.9) |
-//! | `bookings.picked` | `bookings.pick` | `{bookings: [{uid, kind, title, place, from, to}], last}` | [`super::booking_calls::hand_bookings`]: the person ticked flights, trains and stays in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.13) |
+//! | `bookings.picked` | `bookings.pick` | `{bookings: [{uid, kind, title, place, from, to, booked}], last}` | [`super::booking_calls::hand_bookings`]: the person ticked flights, trains and stays in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.13) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For

@@ -37,7 +37,7 @@ const MOST_SENDERS: usize = 5000;
 /// How many pages PM holds.
 const HELD: usize = 12;
 /// The most of a page PM asks for.
-const PAGE_LIMIT: usize = 2 * 1024 * 1024;
+pub(super) const PAGE_LIMIT: usize = 2 * 1024 * 1024;
 /// The most pictures of one mail PM fetches with it, and what they may weigh together.
 const MOST_PICTURES: usize = 40;
 const PICTURES_LIMIT: usize = 24 * 1024 * 1024;
@@ -137,15 +137,27 @@ pub async fn shown(app: &AppHandle, at: &AtServer) -> Answer<Option<Arc<Shown>>>
     Ok(got)
 }
 
-async fn of_gmail<A: gmail::Ask>(client: &mut gmail::Client<A>, id: &str) -> Answer<Option<Shown>> {
+/// A Gmail mail and its page's markup, as its sender wrote it. `None` for one that is only words.
+pub(super) async fn gmail_markup<A: gmail::Ask>(
+    client: &mut gmail::Client<A>,
+    id: &str,
+) -> Answer<Option<(gmail_mail::RawMail, String)>> {
     let mail = client.mail(id, gmail::Much::Whole).await?;
     let Some((mut part, piece)) = mail.page() else {
         return Ok(None);
     };
     let markup = whole(client, id, Asked::LongText, piece).await?;
     let markup = gmail_mail::as_said(&mut part, &markup, PAGE_LIMIT);
+    let markup = text::written(&part, &markup).unwrap_or_default();
+    Ok(Some((mail, markup)))
+}
+
+async fn of_gmail<A: gmail::Ask>(client: &mut gmail::Client<A>, id: &str) -> Answer<Option<Shown>> {
+    let Some((mail, markup)) = gmail_markup(client, id).await? else {
+        return Ok(None);
+    };
     let mut shown = Shown {
-        page: page::read(&text::written(&part, &markup).unwrap_or_default()),
+        page: page::read(&markup),
         ..Shown::default()
     };
     let mut room = PICTURES_LIMIT;
@@ -224,32 +236,48 @@ async fn of_outlook<A: outlook::Ask>(
     Ok(Some(shown))
 }
 
-async fn of_icloud<W>(client: &mut Client<W>, at: &AtServer) -> Answer<Option<Shown>>
+/// The same of a mailbox that is read by IMAP, with where the mail's pictures are: the mail of number `uid` in
+/// the folder `path`, while that folder is in the life `validity`.
+pub(super) async fn server_markup<W>(
+    client: &mut Client<W>,
+    (path, validity, uid): (&str, Option<u64>, u32),
+) -> Answer<Option<(Vec<shape::Sent>, String)>>
 where
     W: AsyncRead + AsyncWrite + Unpin + Send,
 {
     // In another life of the folder the number is another mail's.
-    if Some(client.examine(&at.path).await?) != at.uid_validity {
+    if Some(client.examine(path).await?) != validity {
         return Err(MailError::Gone);
     }
-    let heads = client.heads(&[at.uid]).await?;
+    let heads = client.heads(&[uid]).await?;
     let look = heads
         .iter()
-        .find(|f| f.uid() == Some(at.uid))
+        .find(|f| f.uid() == Some(uid))
         .and_then(|f| f.get("BODYSTRUCTURE"))
         .map(shape::look)
         .ok_or(MailError::Gone)?;
     let Some(part) = look.page else {
         return Ok(None);
     };
-    let markup = client.part(at.uid, &part.part, PAGE_LIMIT).await?;
+    let markup = client.part(uid, &part.part, PAGE_LIMIT).await?;
     let markup = text::written(&part, &markup.unwrap_or_default()).unwrap_or_default();
+    Ok(Some((look.pictures, markup)))
+}
+
+async fn of_icloud<W>(client: &mut Client<W>, at: &AtServer) -> Answer<Option<Shown>>
+where
+    W: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let place = (at.path.as_str(), at.uid_validity, at.uid);
+    let Some((pictures, markup)) = server_markup(client, place).await? else {
+        return Ok(None);
+    };
     let mut shown = Shown {
         page: page::read(&markup),
         ..Shown::default()
     };
     let mut room = PICTURES_LIMIT;
-    for sent in wanted(&shown.page, look.pictures, |s| &s.name) {
+    for sent in wanted(&shown.page, pictures, |s| &s.name) {
         // As letters a picture is a third larger, and has line ends.
         let most = web_picture::MAX_BYTES / 2 * 3;
         if sent.size > most as u64 {

@@ -272,7 +272,9 @@ release remain the open post-v1 work.
     `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
     belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`), a Google one's
     (`commands/mail_google.rs`), a Microsoft one's (`commands/mail_outlook.rs`) or a named server's
-    (`commands/mail_server.rs`). Nothing of it may reach a model, a
+    (`commands/mail_server.rs`). `bookings.rs` reads the flights, trains and stays that a mail's page says for
+    machines, and `looking.rs` looks for them on the person's press; what they tick goes to the mod that asked
+    (`commands/mail_bookings.rs`). Nothing else of it may reach a model, a
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
     run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only

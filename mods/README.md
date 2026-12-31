@@ -233,7 +233,7 @@ This PM serves mod API 1.13.
   `voice.heard`), for PM's own mods. A mod that doesn't send `tidy` gets the words as they were said.
 - **1.12** added where the person was and flew on the map (`map.layer.set`, `map.layers` and `map.layersDone`,
   [below](#the-map)), for PM's own mods.
-- **1.13** added the person's own pick of the flights, trains and stays in their calendars (`ui.pickBookings` and
+- **1.13** added the person's own pick of the flights, trains and stays in their calendars and mail (`ui.pickBookings` and
   `bookings.picked`, [below](#picking-flights-trains-and-stays)), for PM's own mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
@@ -399,7 +399,7 @@ lasting on them yet:
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
-| `ui.pickBookings` | `bookings.pick` | Open PM's own list of the flights, trains and stays in the calendars, for the person to tick some. |
+| `ui.pickBookings` | `bookings.pick` | Open PM's own list of the flights, trains and stays in the calendars and the mail, for the person to tick some. |
 | `bookings.picked` (event) | `bookings.pick` | The ones the person ticked there. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
@@ -494,11 +494,22 @@ opens your tab and hands it that one. So listen for it from the start, not only 
 shows, past ones too: what Gmail made out of a booking, and titles such as "Flight to Rome". It answers and is
 refused as `ui.pickCalendarEvents` is, and you are told as little of what wasn't ticked.
 
+In that window the person can have PM look in their mail as well. It reads the bookings that airlines, hotels
+and booking sites write into a mail for machines ([schema.org](https://schema.org/Reservation)), and nothing
+else. You get the ticked ones in the same event, and never the mail, its sender or the traveller's name.
+
 What they ticked comes to the page that asked as `bookings.picked`, in one or more events, the latest booking
 first:
 
 ```
-{ bookings: [{ uid, kind, title, place, from: { day, time }, to: { day, time } }], last }
+{ bookings: [{ uid, kind, title, place, from: { day, time }, to: { day, time }, booked }], last }
+```
+
+`booked` is `null` for one out of the calendar. For one out of the mail it is what the mail says itself, each
+`null` where it says nothing:
+
+```
+{ number, reference, start: { name, code }, end: { name, code }, hotel, town, country }
 ```
 
 - `last` is `true` on the last of the events of one press, so that a page can show them together.
@@ -506,8 +517,11 @@ first:
   what you made of it before you keep it.
 - `day` is `YYYY-MM-DD` and `time` is `HH:MM` by the clock of the place it is at, where the event says which,
   and else by the person's own. `time` is `null` for an event of whole days.
-- `place` is the event's place, or `null`. For a flight that Gmail made that is where it leaves from.
-- `uid` is as in `calendar.picked`. Titles and places are cut at 200 characters and are untrusted, as above.
+- `place` is the event's place, or `null`. For a flight that Gmail made that is where it leaves from. Out of the
+  mail it is a stay's address.
+- `start` and `end` are a journey's, and `code` is an airport's three letters. `hotel`, `town` and `country` are
+  a stay's; the country is a name or two letters, as the sender wrote it.
+- `uid` is as in `calendar.picked`, and `null` for one out of the mail. Titles and places are cut at 200 characters and are untrusted, as above.
 
 ### A list in Google Calendar
 

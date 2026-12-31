@@ -113,7 +113,7 @@ const NOTES: Record<string, string> = {
     "Only a map that Atlas made can read them, and only if you allow that map to. PM keeps them on this computer and leaves them out of backups.",
   ),
   "bookings.pick": say(
-    "PM lists the ones in your calendars. The mod gets only what you tick there: what the event is called, its place, and its days and times.",
+    "PM lists the ones in your calendars, and in your mail when you ask it to. The mod gets only what you tick there: what it is called, its place, days and times, and out of a mail the flight or train number and the booking reference. It never gets the mail.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

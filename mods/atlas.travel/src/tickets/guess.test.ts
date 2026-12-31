@@ -5,9 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 import { at, flight, stay, trip } from "../testing";
-import type { Trip } from "../trips/types";
+import type { StayDraft, Trip } from "../trips/types";
 import { guess, isKnown, ticketOf, type Found } from "./guess";
-import { readPicked, type Picked } from "./picked";
+import { readPicked, type Booked, type Picked } from "./picked";
 
 const event = (title: string, over: Partial<Picked> = {}): Picked => ({
   kind: "flight",
@@ -16,6 +16,14 @@ const event = (title: string, over: Partial<Picked> = {}): Picked => ({
   from: "2026-07-01",
   to: "2026-07-01",
   time: "",
+  booked: null,
+  ...over,
+});
+/** What a mail says of a booking. */
+const says = (over: Partial<Booked>): Booked => ({
+  ...{ number: "", reference: "", hotel: "", town: "", country: "" },
+  start: { name: "", code: "" },
+  end: { name: "", code: "" },
   ...over,
 });
 
@@ -100,6 +108,58 @@ describe("a stay", () => {
     const flown = event("Flight to Athens", { place: "London LHR" });
     const found = guess([event("Stay at The Old Mill", nights), flown], []);
     expect(found.map(short)).toEqual(["LHR-ATH", "Athens: The Old Mill"]);
+  });
+});
+
+describe("a booking out of a mail", () => {
+  const heathrow = { name: "Heathrow", code: "LHR" };
+  it("is taken at its word, not at its title's", () => {
+    const booked = says({
+      ...{ number: "XY 304", reference: "QX7RTZ" },
+      ...{ start: heathrow, end: { name: "Somewhere", code: "ATH" } },
+    });
+    const [found] = guess([event("Flight to Lisbon (ZZ 1)", { booked, time: "09:40" })], []);
+    expect(short(found)).toBe("LHR-ATH XY 304");
+    expect(ticketOf(found)).toMatchObject({ journey: { reference: "QX7RTZ", time: "09:40" } });
+  });
+
+  it("goes by the name of an airport without letters that Travel knows", () => {
+    const to = (name: string, code = "") =>
+      one("Flight", { booked: says({ start: heathrow, end: { name, code } }) });
+    expect(to("Athens International Airport")).toBe("LHR-ATH");
+    expect(to("Lisbon", "QQQ")).toBe("LHR-LIS");
+    expect(to("The old mill")).toBe("LHR-?");
+    expect(to("")).toBe("LHR-?");
+  });
+
+  it("a train has its stations", () => {
+    const booked = says({
+      ...{ number: "9014", start: { name: "Leeds", code: "" } },
+      end: { name: "York Station", code: "" },
+    });
+    expect(one("Train 9014", { kind: "train", booked })).toBe("Leeds-York 9014");
+  });
+
+  it.each([
+    ["Athens", "GR", "Athens, GR: Hotel in Rome"],
+    ["Athens", "Greece", "Athens, GR: Hotel in Rome"],
+    // A town that Travel doesn't know, in a country that it does.
+    ["Little Example", "gb", "Little Example, GB: Hotel in Rome"],
+    ["Athens", "Atlantis", "Athens, GR: Hotel in Rome"],
+  ])("a stay in %s, %s", (town, country, expected) => {
+    const booked = says({ hotel: "Hotel in Rome", town, country, reference: "88123" });
+    const [found] = guess([event("Hotel", { kind: "stay", to: "2026-07-05", booked })], []);
+    const { stay: kept } = ticketOf(found) as { stay: StayDraft };
+    expect(`${kept.town}, ${kept.country}: ${kept.where}`).toBe(expected);
+    expect(kept.reference).toBe("88123");
+  });
+
+  it("a stay without a town goes by its address", () => {
+    const booked = says({ hotel: "The Old Mill" });
+    const stays = { kind: "stay", to: "2026-07-05", booked } as const;
+    expect(one("The Old Mill", { ...stays, place: "1 Mill Lane, Leeds, UK" })).toBe(
+      "Leeds: The Old Mill",
+    );
   });
 });
 

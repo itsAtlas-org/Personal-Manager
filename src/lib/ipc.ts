@@ -110,6 +110,7 @@ import type {
   ModCalendarSyncView,
   Reloaded,
   Repaired,
+  MailBookingsLook,
   ModBooking,
   RepeatingEvent,
   TestModStatus,
@@ -4155,6 +4156,15 @@ export const modBookings = () => invoke<ModBooking[]>("mod_bookings");
  *  when the frame wasn't told, as `modHandEvents`. */
 export const modHandBookings = (session: string, ids: string[]) =>
   invoke<boolean>("mod_hand_bookings", { session, ids });
+
+/** Look for bookings in the next few mails that may hold one, when the person asked for it. It leaves out the
+ *  accounts of `without`, which didn't answer before. */
+export const mailLookForBookings = (without: string[]) =>
+  invoke<MailBookingsLook>("mail_look_for_bookings", { without });
+
+/** As `modHandBookings`, with the ones of `mailed` out of the person's mail. */
+export const mailHandBookings = (session: string, ids: string[], mailed: string[]) =>
+  invoke<boolean>("mail_hand_bookings", { session, ids, mailed });
 
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */

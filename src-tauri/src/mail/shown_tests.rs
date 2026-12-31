@@ -157,17 +157,21 @@ struct OneAtMicrosoft {
     body: Value,
     attached: Vec<(&'static str, bool, &'static str, Vec<u8>)>,
     asked: RefCell<Vec<String>>,
+    /// Which of them asked for the page as it was sent.
+    as_sent: RefCell<Vec<bool>>,
 }
 
 impl outlook::Ask for &OneAtMicrosoft {
     async fn get(
         &self,
         url: &str,
-        _: &[&str],
+        prefer: &[&str],
     ) -> std::result::Result<crate::microsoft::GraphReply, MailError> {
         let path = url.split("/me/messages/m1").nth(1).unwrap();
         let path = path.split('?').next().unwrap();
         self.asked.borrow_mut().push(path.to_string());
+        let as_sent = prefer.contains(&"outlook.allow-unsafe-html");
+        self.as_sent.borrow_mut().push(as_sent);
         let body = match path.strip_prefix("/attachments") {
             None => json!({"id": "m1", "body": self.body}),
             Some("") => {
@@ -204,6 +208,7 @@ async fn an_outlook_mails_page_comes_with_the_pictures_it_shows() {
             ("p2", true, "Pier@example.org", a_png(30, 20)),
         ],
         asked: RefCell::default(),
+        as_sent: RefCell::default(),
     };
     shows(
         &of_outlook(&outlook::Client::new(&mail), "m1")
@@ -225,6 +230,66 @@ async fn an_outlook_mails_page_comes_with_the_pictures_it_shows() {
     let shown = of_outlook(&outlook::Client::new(&mail), "m1").await;
     assert_eq!(shown.unwrap(), None);
     assert_eq!(*mail.asked.borrow(), ["", ""]);
+    // What is shown is what Microsoft lets through.
+    assert!(!mail.as_sent.borrow().contains(&true));
+}
+
+/// `looking.rs` reads the same pages for what they book, which stands in a script. Of a page's pictures it
+/// asks for none.
+#[tokio::test(start_paused = true)]
+async fn a_booking_in_a_page_comes_from_every_kind_of_mailbox() {
+    let page = format!(
+        "{PAGE}<script type=\"application/ld+json\">{}</script>",
+        json!({"@type": "FlightReservation", "reservationFor": {
+            "departureAirport": {"iataCode": "LHR"}, "arrivalAirport": {"iataCode": "ATH"},
+            "departureTime": "2026-07-01T09:00:00+01:00"}})
+    );
+    let holds = |markup: &str| assert_eq!(crate::mail::bookings::read(markup).len(), 1);
+
+    let gmail = OneMail {
+        mail: json!({"id": "a1", "payload": {"mimeType": "text/html", "body": {"data": b64(page.as_bytes())}}}),
+        apart: Vec::new(),
+        asked: RefCell::default(),
+    };
+    let got = gmail_markup(&mut gmail::Client::new(&gmail), "a1").await;
+    holds(&got.unwrap().unwrap().1);
+    assert_eq!(*gmail.asked.borrow(), ["messages/a1"]);
+
+    let outlook = OneAtMicrosoft {
+        body: json!({"contentType": "html", "content": page}),
+        attached: Vec::new(),
+        asked: RefCell::default(),
+        as_sent: RefCell::default(),
+    };
+    let got = outlook::Client::new(&outlook).page_as_sent("m1").await;
+    holds(got.unwrap().page(PAGE_LIMIT).unwrap());
+    assert_eq!(
+        (outlook.asked.take(), outlook.as_sent.take()),
+        (vec![String::new()], vec![true])
+    );
+
+    let mut letter = Letter::new(
+        4,
+        "Example Air <air@example.org>",
+        "Your flight",
+        "29-Dec-2026 09:00:00 +0000",
+        "Hello Sam",
+    );
+    letter.html = Some(page);
+    let mailbox = Mailbox::with(vec![Drawer::new("INBOX", vec![letter])]);
+    let store = a_store();
+    read(&store, &mailbox).await.unwrap();
+    let [mail] = &store::maybe_bookings(&store.conn).unwrap()[..] else {
+        panic!("one mail sounds like a booking")
+    };
+    let mut client = mailbox.open().await;
+    let place = (mail.path.as_str(), mail.uid_validity, mail.uid);
+    holds(&server_markup(&mut client, place).await.unwrap().unwrap().1);
+    let other_life = (mail.path.as_str(), Some(77), mail.uid);
+    assert_eq!(
+        server_markup(&mut client, other_life).await,
+        Err(MailError::Gone)
+    );
 }
 
 #[test]

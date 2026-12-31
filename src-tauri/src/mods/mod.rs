@@ -785,9 +785,11 @@ pub async fn mod_hand_bookings(
 ) -> Result<bool> {
     main_only(&webview)?;
     let app = webview.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || api::hand_bookings(&app, &session, &ids).sent > 0)
-        .await
-        .map_err(|e| Error::Other(e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        api::hand_bookings(&app, &session, &ids, &[]).sent > 0
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))
 }
 
 /// End a frame's session (its frame unmounted, or navigated). Ending an ended one is fine.

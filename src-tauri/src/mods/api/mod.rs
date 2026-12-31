@@ -155,7 +155,7 @@ use serde_json::Value;
 use tauri::ipc::InvokeResponseBody;
 use tauri::{AppHandle, Manager};
 
-pub use booking_calls::hand_bookings;
+pub use booking_calls::{hand_bookings, Booked, BookedAbout, BookedStop};
 pub use error::{Code, ModError};
 pub use limits::Calls;
 pub use pick_calls::hand_events;

@@ -1729,6 +1729,7 @@ impl AppState {
         self.web_links.vault_changed(self.store_epoch());
         // And the mails that were on screen.
         self.mail.pages.forget();
+        self.mail.booked.forget();
         self.shown_pdf.forget();
     }
 
@@ -3080,6 +3081,8 @@ pub fn run() {
             commands::list_mail,
             commands::open_mail,
             commands::mail_page,
+            commands::mail_look_for_bookings,
+            commands::mail_hand_bookings,
             commands::mail_web_picture,
             commands::show_pictures_from,
             commands::mark_mail_opened,

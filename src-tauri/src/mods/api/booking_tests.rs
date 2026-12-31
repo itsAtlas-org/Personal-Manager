@@ -10,10 +10,11 @@ use std::sync::atomic::Ordering;
 use rusqlite::params;
 use serde_json::json;
 
-use super::booking_calls::{hand_bookings, BOOKINGS_MAX};
+use super::booking_calls::{hand_bookings, Booked, BookedAbout, BookedStop, BOOKINGS_MAX};
 use super::call_fixtures::{call, code, first, page, second, unsigned};
 use super::test_support::{live_session, TestHost};
 use super::*;
+use crate::calendar_bookings::{Kind, Moment};
 use crate::mods::outbox::testing::Recorder;
 
 const MOD: &str = "atlas.travel";
@@ -80,7 +81,7 @@ async fn the_mod_is_told_of_the_ticked_ones_and_of_nothing_else() {
     let (host, heard, session) = world();
     // One that is no booking isn't in the list, so it can't have been ticked.
     let ticked = ids(&["out", "talk", "gone"]);
-    assert_eq!(hand_bookings(&host, &session, &ticked).sent, 1);
+    assert_eq!(hand_bookings(&host, &session, &ticked, &[]).sent, 1);
     let told = heard.all();
     assert_eq!(told.len(), 1);
     let said = serde_json::to_value(&told[0]).unwrap();
@@ -95,6 +96,7 @@ async fn the_mod_is_told_of_the_ticked_ones_and_of_nothing_else() {
                 "place": "London LHR",
                 "from": {"day": "2026-07-01", "time": "09:00"},
                 "to": {"day": "2026-07-01", "time": "14:40"},
+                "booked": null,
             }],
             "last": true,
         })
@@ -105,12 +107,79 @@ async fn the_mod_is_told_of_the_ticked_ones_and_of_nothing_else() {
     }
 }
 
+/// The longest there can be.
+fn from_mail() -> Booked {
+    let long = "\u{1F600}".repeat(100);
+    let at = |time: &str| Moment {
+        day: "2026-07-01".into(),
+        time: Some(time.into()),
+    };
+    let stop = |code: &str| {
+        Some(BookedStop {
+            name: long.clone(),
+            code: Some(code.into()),
+        })
+    };
+    Booked {
+        kind: Kind::Flight,
+        title: long.repeat(3),
+        place: Some(long.repeat(3)),
+        from: at("09:00"),
+        to: at("14:40"),
+        about: BookedAbout {
+            number: Some("\u{1F600}".repeat(24)),
+            reference: Some("QX7RTZ".into()),
+            start: stop("LHR"),
+            end: stop("ATH"),
+            hotel: Some(long.clone()),
+            town: Some(long.clone()),
+            country: Some(long.clone()),
+        },
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_ticked_of_the_mail_comes_after_the_calendars_with_what_it_says() {
+    let (host, heard, session) = world();
+    let mut one = from_mail();
+    one.title = "Flight XY 305 from Athens (ATH) to London (LHR)".into();
+    one.place = None;
+    one.about.start.as_mut().unwrap().name = "Athens".into();
+    assert_eq!(
+        hand_bookings(&host, &session, &ids(&["out"]), &[one]).sent,
+        1
+    );
+    let said = serde_json::to_value(&heard.all()[0]).unwrap();
+    let all = said["payload"]["bookings"].as_array().unwrap();
+    assert_eq!((all.len(), &all[0]["booked"]), (2, &Value::Null));
+    let (mailed, about) = (&all[1], &all[1]["booked"]);
+    assert_eq!(
+        mailed["title"],
+        json!("Flight XY 305 from Athens (ATH) to London (LHR)")
+    );
+    assert_eq!(
+        (&mailed["uid"], &mailed["place"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(about["start"], json!({"name": "Athens", "code": "LHR"}));
+    assert_eq!(about["reference"], json!("QX7RTZ"));
+    // Out of the mail alone it is told as well, and the most is that of both together.
+    assert_eq!(hand_bookings(&host, &session, &[], &[from_mail()]).sent, 1);
+    let many = vec![from_mail(); BOOKINGS_MAX];
+    assert_eq!(
+        hand_bookings(&host, &session, &ids(&["out"]), &many).sent,
+        0
+    );
+    let told = hand_bookings(&host, &session, &[], &many);
+    assert_eq!((told.sent, told.dropped), (20, 0));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_tick_and_too_many_tell_nothing() {
     let (host, heard, session) = world();
-    assert_eq!(hand_bookings(&host, &session, &[]).sent, 0);
+    assert_eq!(hand_bookings(&host, &session, &[], &[]).sent, 0);
     let many: Vec<String> = (0..=BOOKINGS_MAX).map(|i| i.to_string()).collect();
-    assert_eq!(hand_bookings(&host, &session, &many).sent, 0);
+    assert_eq!(hand_bookings(&host, &session, &many, &[]).sent, 0);
     assert!(heard.all().is_empty());
 }
 
@@ -130,7 +199,7 @@ async fn a_full_pick_arrives_whole() {
         }
     });
     let many: Vec<String> = (0..BOOKINGS_MAX).map(|i| format!("many-{i}")).collect();
-    let told = hand_bookings(&host, &session, &many);
+    let told = hand_bookings(&host, &session, &many, &[]);
     assert_eq!((told.sent, told.dropped), (20, 0));
     let said: Vec<Value> = heard
         .all()
@@ -161,12 +230,12 @@ async fn who_may_not_pick_is_told_nothing_nor_is_anybody_behind_the_lock() {
         plant(&host);
         let heard = Recorder::default();
         let session = live_session(&host, id, heard.outbox());
-        assert_eq!(hand_bookings(&host, &session, &some).sent, 0);
+        assert_eq!(hand_bookings(&host, &session, &some, &[]).sent, 0);
         assert!(heard.all().is_empty());
     }
     let (host, heard, session) = world();
     host.0.locked.store(true, Ordering::SeqCst);
-    assert_eq!(hand_bookings(&host, &session, &some).sent, 0);
+    assert_eq!(hand_bookings(&host, &session, &some, &[]).sent, 0);
     assert!(heard.all().is_empty());
 }
 

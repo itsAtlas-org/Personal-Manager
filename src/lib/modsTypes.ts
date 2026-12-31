@@ -294,6 +294,33 @@ export interface ModBooking {
   calendar: string;
 }
 
+/** One that PM read out of a booking in the person's mail. */
+export interface MailBooking {
+  id: string;
+  kind: ModBooking["kind"];
+  title: string;
+  /** Where a stay is. */
+  place: string | null;
+  from: ModBooking["from"];
+  to: ModBooking["to"];
+  /** The flight's or the train's. */
+  number: string | null;
+  /** The person's address that the mail came to. */
+  account: string;
+}
+
+/** How far PM is with looking for them. */
+export interface MailBookingsLook {
+  /** All that was found since PM was unlocked. */
+  found: MailBooking[];
+  /** How many mails PM looked into, of how many that look like a booking. */
+  looked: number;
+  of: number;
+  /** The accounts that didn't answer just now. */
+  stopped: { source: string; account: string; why: string }[];
+  has_mail: boolean;
+}
+
 /** One event as PM will write it in Google Calendar for a mod (#1405). */
 export interface ModCalendarSyncItem {
   key: string;
