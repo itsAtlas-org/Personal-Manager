@@ -64,7 +64,9 @@ export function ConfirmDialog({
       widthClassName="max-w-md"
       footer={
         <>
+          {/* Said, because the dialog can be inside a form, which another type would send off. */}
           <Button
+            type="button"
             variant="tertiary"
             onClick={onClose}
             disabled={busy}
@@ -73,6 +75,7 @@ export function ConfirmDialog({
             {cancelLabel}
           </Button>
           <Button
+            type="button"
             variant={danger ? "danger" : "primary"}
             onClick={onConfirm}
             disabled={busy || confirmDisabled}

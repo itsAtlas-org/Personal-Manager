@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Mail tab's list: one row a mail, newest first, under the day it came. In a list that mixes
-// accounts every row says which inbox it came to, in words beside the account's colour.
+// accounts every row says which inbox it came to, in words beside the account's colour. The circle of a
+// row picks it, for what is done to several mails at once (MailPicked.tsx).
 
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type MouseEvent } from "react";
 import {
   dayHeading,
   labelsToShow,
@@ -14,9 +15,11 @@ import {
   whereWords,
 } from "../../lib/mail";
 import { folderEnd, starWord } from "../../lib/mailFolders";
+import { talkers, together, type MailLine } from "../../lib/mailStacks";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailRow } from "../../lib/types";
-import { Button } from "../ui";
+import { Button, cn } from "../ui";
+import { ChevronDownIcon } from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
 
 /** The one the mail is with: its sender, or whom the person wrote to. */
@@ -34,8 +37,53 @@ const marksOf = (m: MailRow, account?: MailAccount) =>
     .filter(Boolean)
     .join(", ");
 
+/** A row's circle: who the mail is with, and pressed, the mail is picked. A check stands in it then, and
+ *  already when it is pointed at. */
+function Pick({
+  row,
+  on,
+  onPick,
+}: {
+  row: MailRow;
+  on: boolean;
+  onPick: (range: boolean) => void;
+}) {
+  const whose = other(row);
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      aria-label={`Select ${subjectWords(row.subject)}`}
+      title="Select"
+      data-help="mail-select"
+      style={on ? undefined : { background: personCircleBackground(whose.address || whose.name) }}
+      onClick={(e) => onPick(e.shiftKey)}
+      className={cn(
+        "group/pick mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold",
+        on ? "bg-accent text-accent-ink" : "pm-people-circle text-ink",
+      )}
+    >
+      {!on && (
+        <span className="group-hover/pick:hidden group-focus-visible/pick:hidden">
+          {personInitials(partyName(whose))}
+        </span>
+      )}
+      <span
+        aria-hidden
+        className={cn(
+          "text-base",
+          !on && "hidden group-hover/pick:block group-focus-visible/pick:block",
+        )}
+      >
+        ✓
+      </span>
+    </button>
+  );
+}
+
 interface Props {
-  rows: readonly MailRow[];
+  lines: readonly MailLine[];
   accounts: readonly MailAccount[];
   colors: ReadonlyMap<string, string>;
   openId: number | null;
@@ -52,8 +100,13 @@ interface Props {
   now: Date;
   /** The folder a mail that was read is expected in, and why. */
   folderFor: (row: MailRow) => { name: string; title: string } | null;
-  onFile: (row: MailRow) => void;
-  onOpen: (row: MailRow) => void;
+  onFile: (line: MailLine) => void;
+  onOpen: (line: MailLine) => void;
+  picked: ReadonlySet<number>;
+  /** Pick a row or let go of it; with `range`, all from the last one to this. */
+  onPick: (line: MailLine, range: boolean) => void;
+  /** Show the mails of a conversation under it, or fold them away. */
+  onUnfold: (line: MailLine) => void;
   onMore: () => void;
 }
 
@@ -71,6 +124,12 @@ export function MailList(p: Props) {
     rows[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   }
 
+  /** As in any list of files: with Ctrl or Shift held a press picks. */
+  function press(e: MouseEvent, line: MailLine) {
+    if (e.shiftKey || e.ctrlKey || e.metaKey) p.onPick(line, e.shiftKey);
+    else p.onOpen(line);
+  }
+
   let day = "";
   return (
     <ul
@@ -80,14 +139,20 @@ export function MailList(p: Props) {
       onKeyDown={onKeyDown}
       className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
     >
-      {p.rows.map((m) => {
-        const on = m.id === p.openId;
+      {p.lines.map((line) => {
+        const m = together(line);
+        const n = line.stack.length;
+        const on = line.stack.some((one) => one.id === p.openId);
+        const picked = line.stack.every((one) => p.picked.has(one.id));
         const heading = dayHeading(m.received_at, p.now);
-        const newDay = heading !== day;
-        day = heading;
+        // The older mails of an open conversation stand under it, whatever day they came.
+        const newDay = !line.under && heading !== day;
+        if (!line.under) day = heading;
         const where = whereWords(m, p.oneAccount ? [] : p.accounts, p.withFolder);
         const mixed = !p.oneAccount && p.accounts.length > 1;
         const color = p.colors.get(m.source_id);
+        // Not every look's font has a real bold, so what was read also steps back.
+        const weight = m.unread ? "pm-mail-unread text-ink" : "text-ink2";
         const marks = marksOf(
           m,
           p.accounts.find((a) => a.source_id === m.source_id),
@@ -103,36 +168,41 @@ export function MailList(p: Props) {
             )}
             <div
               data-active={on ? "" : undefined}
-              className={`pm-people-row flex items-start gap-3 border-b border-border px-4 py-2.5 ${
-                on ? "bg-accent-soft" : "hover:bg-surface"
-              }`}
+              className={cn(
+                "pm-people-row flex items-start gap-3 border-b border-border py-2.5 pr-4",
+                line.under ? "pl-10" : "pl-4",
+                on || picked ? "bg-accent-soft" : "hover:bg-surface",
+              )}
             >
-              <span
-                aria-hidden
-                style={{ background: personCircleBackground(other(m).address || other(m).name) }}
-                className="pm-people-circle mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
-              >
-                {personInitials(partyName(other(m)))}
-              </span>
+              <Pick row={m} on={picked} onPick={(range) => p.onPick(line, range)} />
               <button
                 type="button"
                 data-mail-main={m.id}
                 aria-current={on ? "true" : undefined}
-                onClick={() => p.onOpen(m)}
+                onClick={(e) => press(e, line)}
                 className="min-w-0 flex-1 text-left"
               >
                 <span className="flex items-baseline gap-2">
-                  <span
-                    className={`min-w-0 flex-1 truncate text-sm text-ink ${m.unread ? "font-bold" : ""}`}
-                  >
+                  {m.unread && (
+                    <span
+                      aria-hidden
+                      className="h-2 w-2 shrink-0 self-center rounded-full bg-accent"
+                    />
+                  )}
+                  <span className={cn("min-w-0 flex-1 truncate text-sm", weight)}>
                     {m.unread && <span className="sr-only">Unread, </span>}
-                    {withWhom(m)}
+                    {n > 1 ? talkers(line.stack) : withWhom(m)}
                   </span>
-                  <span className="shrink-0 text-xs text-ink3">{mailTime(m.received_at)}</span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-xs",
+                      m.unread ? "font-bold text-ink" : "text-ink3",
+                    )}
+                  >
+                    {mailTime(m.received_at)}
+                  </span>
                 </span>
-                <span
-                  className={`block truncate text-sm ${m.unread ? "font-semibold text-ink" : "text-ink2"}`}
-                >
+                <span className={cn("block truncate text-sm", weight)}>
                   {subjectWords(m.subject)}
                 </span>
                 {m.snippet && <span className="block truncate text-xs text-ink3">{m.snippet}</span>}
@@ -168,12 +238,30 @@ export function MailList(p: Props) {
                   </span>
                 )}
               </button>
+              {line.of > 1 && (
+                <button
+                  type="button"
+                  aria-expanded={line.open}
+                  aria-label={`The ${line.of} mails of ${subjectWords(m.subject)}`}
+                  title={
+                    line.open ? "Fold this conversation" : `${line.of} mails in this conversation`
+                  }
+                  data-help="mail-stack"
+                  onClick={() => p.onUnfold(line)}
+                  className="flex min-h-[var(--tap-min,24px)] shrink-0 items-center gap-0.5 rounded-full border border-ink4 px-1.5 text-xs text-ink2 hover:bg-surface hover:text-ink"
+                >
+                  {line.of}
+                  <span className={line.open ? "rotate-180" : undefined}>
+                    <ChevronDownIcon />
+                  </span>
+                </button>
+              )}
               {folder && (
                 <Button
                   size="xs"
                   title={folder.title}
-                  aria-label={`Move ${subjectWords(m.subject)} to ${folder.name}`}
-                  onClick={() => p.onFile(m)}
+                  aria-label={`Move ${n > 1 ? `the ${n} mails of ` : ""}${subjectWords(m.subject)} to ${folder.name}`}
+                  onClick={() => p.onFile(line)}
                   className="max-w-[8rem] shrink-0 self-center truncate"
                 >
                   To {folderEnd(folder.name)}

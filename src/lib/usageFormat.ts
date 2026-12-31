@@ -90,7 +90,7 @@ function dayOf(iso: string): string {
 }
 
 /** The Usage tab's standing line for replies a later row of the person's list answered. Background
- *  and Review have no strip, and a row PM remembers as down is passed over without a request, so
+ *  and filing suggestions have no strip, and a row PM remembers as down is passed over without a request, so
  *  this is where a bad first row shows up: how many, the first one's reason (Rust's class words) and
  *  its date. Says "couldn't answer", not "failed", because a row passed over without a request is
  *  counted too. */

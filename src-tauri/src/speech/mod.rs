@@ -25,6 +25,8 @@ pub mod minutes;
 pub mod pauses;
 pub mod recorder;
 mod resample;
+pub mod speakers;
+mod spread;
 pub mod system_sound;
 mod tape;
 pub mod tidy;
@@ -40,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
-use self::catalogue::{Model, OnDisk, AUTO};
+use self::catalogue::{Model, OnDisk, Weights, AUTO};
 use self::cloud::By;
 use self::trial::Trial;
 use crate::error::Error;
@@ -113,14 +115,26 @@ fn trouble(e: Error) -> Trouble {
 pub struct Heard {
     pub done: Vec<Passage>,
     pub text: String,
+    /// What is being said now once more, as [`Passage::words`] has it.
+    #[serde(default)]
+    pub words: Vec<Word>,
 }
 
-/// Words between two pauses, and when they were said, in seconds since the session began.
+/// A word with the space before it, and when it was said, in seconds since the session began.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Word(pub String, pub f64);
+
+/// Words between two pauses, and when they were said, in seconds since the session began.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Passage {
     pub text: String,
     pub start: f64,
     pub end: f64,
+    /// The text once more, in its words, when it is known when each was said, or `guessed` ([`spread`]).
+    #[serde(default)]
+    pub words: Vec<Word>,
+    #[serde(default)]
+    pub guessed: bool,
 }
 
 /// `voice.json`. Every field may be missing.
@@ -175,7 +189,7 @@ pub enum Phase {
 
 struct Job {
     kind: JobKind,
-    model: &'static Model,
+    model: &'static Weights,
     phase: Mutex<Phase>,
     here: AtomicU64,
     of: AtomicU64,
@@ -189,6 +203,28 @@ impl Job {
         self.here.store(0, Ordering::Relaxed);
         self.of.store(of, Ordering::Relaxed);
         self.goes_on()
+    }
+
+    /// Fetch what isn't in `models` of its model.
+    fn fetch(&self, models: &Path) -> Result<(), Trouble> {
+        if self.model.on_disk(models) == OnDisk::Whole {
+            return Ok(());
+        }
+        self.at(Phase::Model, self.model.bytes())?;
+        std::fs::create_dir_all(models)
+            .map_err(|e| Trouble::Other(format!("PM couldn't make a folder: {e}")))?;
+        let mut stop = self.stop.subscribe();
+        tauri::async_runtime::block_on(download::fetch(
+            &download::Source::hub(),
+            self.model,
+            models,
+            &self.here,
+            &mut stop,
+        ))
+        .map_err(|fault| match fault {
+            download::Fault::Stopped => Trouble::Stopped,
+            other => Trouble::Other(other.to_string()),
+        })
     }
 
     fn goes_on(&self) -> Result<(), Trouble> {
@@ -217,7 +253,8 @@ struct Inner {
     job: Mutex<Option<Arc<Job>>>,
     job_ended: Condvar,
     /// How the last job went wrong, until the next one begins.
-    went_wrong: Mutex<Option<String>>,
+    /// The model of the last job, and why it failed.
+    went_wrong: Mutex<Option<(&'static str, String)>>,
     listening: Mutex<Listening>,
 }
 
@@ -232,6 +269,8 @@ pub struct Status {
     models: Vec<ModelView>,
     /// The chosen one's id.
     model: String,
+    /// The one that tells a meeting's voices apart.
+    speakers: WeightsView,
     language: String,
     by: By,
     /// OpenRouter's id for the chosen one, whether or not OpenRouter does the work now.
@@ -243,25 +282,34 @@ pub struct Status {
     ready: bool,
     job: Option<JobView>,
     trouble: Option<String>,
+    /// The id of the model that it is about: each page shows its own.
+    trouble_with: Option<&'static str>,
     trial: Option<Trial>,
+}
+
+/// Files that PM can fetch, and how many of them are here.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WeightsView {
+    id: &'static str,
+    name: &'static str,
+    maker: &'static str,
+    page: &'static str,
+    licence: catalogue::Licence,
+    bytes: u64,
+    here: u64,
+    whole: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelView {
-    id: &'static str,
-    name: &'static str,
-    maker: &'static str,
+    #[serde(flatten)]
+    weights: WeightsView,
     about: &'static str,
-    page: &'static str,
-    licence: catalogue::Licence,
     memory_mb: u64,
     detects_language: bool,
     languages: &'static [catalogue::Language],
-    bytes: u64,
-    /// How many of them are here.
-    here: u64,
-    whole: bool,
 }
 
 #[derive(Serialize)]
@@ -298,6 +346,13 @@ impl Speech {
 
     fn models_dir(&self) -> PathBuf {
         self.dir().join("models")
+    }
+
+    /// Where the one that tells voices apart is: beside the document engine's other models, which is all
+    /// of the disk that engine may read.
+    pub fn speakers_dir(&self) -> PathBuf {
+        let runtime = self.0.data_dir.join("runtime");
+        runtime.join("models").join("speakers")
     }
 
     pub(crate) fn manager(&self) -> &SidecarManager {
@@ -419,12 +474,17 @@ impl Speech {
         let models = self.models_dir();
         let model = self.model();
         let job = self.0.job.lock().unwrap().clone();
+        let wrong = self.0.went_wrong.lock().unwrap().clone();
         Status {
             models: catalogue::models()
                 .iter()
                 .map(|m| ModelView::of(m, m.on_disk(&models)))
                 .collect(),
             model: model.id.clone(),
+            speakers: WeightsView::of(
+                catalogue::speakers(),
+                catalogue::speakers().on_disk(&self.speakers_dir()),
+            ),
             language: self.language(model),
             by: self.by(),
             cloud_model: self.cloud_model(),
@@ -439,7 +499,8 @@ impl Speech {
                 heard: job.heard.lock().unwrap().clone(),
                 stopping: *job.stop.borrow(),
             }),
-            trouble: self.0.went_wrong.lock().unwrap().clone(),
+            trouble_with: wrong.as_ref().map(|(model, _)| *model),
+            trouble: wrong.map(|(_, why)| why),
             trial: self.settings().trial.filter(|t| t.model == model.id),
         }
     }
@@ -454,37 +515,38 @@ impl Speech {
     /// Download the engine and the model, whatever of them isn't here, and see that it loads. Returns once
     /// it has begun; [`Self::status`] tells the rest.
     pub fn install(&self, id: &str) -> Result<(), Trouble> {
-        self.begin(JobKind::Install, known(id)?, |speech, job| {
+        let model = known(id)?;
+        self.begin(JobKind::Install, model, |speech, job| {
             job.at(Phase::Engine, 0)?;
             speech.set_up()?;
-            let models = speech.models_dir();
-            if job.model.on_disk(&models) != OnDisk::Whole {
-                job.at(Phase::Model, job.model.bytes())?;
-                std::fs::create_dir_all(&models)
-                    .map_err(|e| Trouble::Other(format!("PM couldn't make a folder: {e}")))?;
-                let mut stop = job.stop.subscribe();
-                tauri::async_runtime::block_on(download::fetch(
-                    &download::Source::hub(),
-                    job.model,
-                    &models,
-                    &job.here,
-                    &mut stop,
-                ))
-                .map_err(|fault| match fault {
-                    download::Fault::Stopped => Trouble::Stopped,
-                    other => Trouble::Other(other.to_string()),
-                })?;
-            }
+            job.fetch(&speech.models_dir())?;
             job.at(Phase::Loading, 0)?;
-            speech.load(job.model)?;
+            speech.load(model)?;
             Ok(())
+        })
+    }
+
+    /// Download the model that tells a meeting's voices apart. PM's document engine runs it.
+    pub fn install_speakers(&self) -> Result<(), Trouble> {
+        self.begin(JobKind::Install, catalogue::speakers(), |speech, job| {
+            job.fetch(&speech.speakers_dir())
+        })
+    }
+
+    pub fn has_speakers(&self) -> bool {
+        catalogue::speakers().on_disk(&self.speakers_dir()) == OnDisk::Whole
+    }
+
+    pub fn remove_speakers(&self) -> Result<(), Trouble> {
+        self.begin(JobKind::Remove, catalogue::speakers(), |speech, _| {
+            gone(&speech.speakers_dir())
         })
     }
 
     /// Let the chosen model listen to its own recording and see whether this computer keeps up.
     pub fn try_it(&self) -> Result<(), Trouble> {
-        self.begin(JobKind::Try, self.model(), |speech, job| {
-            let model = job.model;
+        let model = self.model();
+        self.begin(JobKind::Try, model, |speech, job| {
             if !speech.is_here(model) {
                 return Err(Trouble::NotHere);
             }
@@ -525,19 +587,19 @@ impl Speech {
 
     /// Take `id`'s files off this computer, a part of a download too, and the engine with the last of them.
     pub fn remove(&self, id: &str) -> Result<(), Trouble> {
-        self.begin(JobKind::Remove, known(id)?, |speech, job| {
-            speech.delete(&[job.model])
-        })
+        let model = known(id)?;
+        self.begin(JobKind::Remove, model, |speech, _| speech.delete(&[model]))
     }
 
     /// Take all of it off this computer. Returns when it is gone.
     pub fn remove_all(&self) -> Result<(), Trouble> {
         self.begin(JobKind::Remove, self.model(), |speech, _| {
-            speech.delete(&catalogue::models().iter().collect::<Vec<_>>())
+            speech.delete(&catalogue::models().iter().collect::<Vec<_>>())?;
+            gone(&speech.speakers_dir())
         })?;
         self.wait_for_the_job();
         match &*self.0.went_wrong.lock().unwrap() {
-            Some(why) => Err(Trouble::Other(why.clone())),
+            Some((_, why)) => Err(Trouble::Other(why.clone())),
             None => Ok(()),
         }
     }
@@ -550,14 +612,6 @@ impl Speech {
         }
         self.manager().prepare_for_runtime_removal();
         let models = self.models_dir();
-        // On Windows an engine that has just ended holds its files for a moment longer.
-        let gone = |dir: &Path| {
-            crate::wipe::remove_retrying(dir)
-                .then_some(())
-                .ok_or_else(|| {
-                    Trouble::Other("PM couldn't delete all of it. Try again in a moment.".into())
-                })
-        };
         for model in these {
             gone(&model.dir(&models))?;
             gone(&model.part_dir(&models))?;
@@ -602,7 +656,7 @@ impl Speech {
     fn begin(
         &self,
         kind: JobKind,
-        model: &'static Model,
+        model: &'static Weights,
         work: impl FnOnce(&Speech, &Job) -> Result<(), Trouble> + Send + 'static,
     ) -> Result<(), Trouble> {
         let job = Arc::new(Job {
@@ -637,7 +691,10 @@ impl Speech {
             let _ended = Ended(&speech.0);
             match work(&speech, &job) {
                 Ok(()) | Err(Trouble::Stopped) => {}
-                Err(wrong) => *speech.0.went_wrong.lock().unwrap() = Some(wrong.to_string()),
+                Err(wrong) => {
+                    let wrong = Some((job.model.id.as_str(), wrong.to_string()));
+                    *speech.0.went_wrong.lock().unwrap() = wrong;
+                }
             }
         });
         Ok(())
@@ -738,18 +795,14 @@ fn known(id: &str) -> Result<&'static Model, Trouble> {
     catalogue::model(id).ok_or_else(|| Trouble::Other("PM doesn't know that speech model.".into()))
 }
 
-impl ModelView {
-    fn of(m: &'static Model, on_disk: OnDisk) -> Self {
+impl WeightsView {
+    fn of(m: &'static Weights, on_disk: OnDisk) -> Self {
         Self {
             id: &m.id,
             name: &m.name,
             maker: &m.maker,
-            about: &m.about,
             page: &m.page,
             licence: m.licence.clone(),
-            memory_mb: m.memory_mb,
-            detects_language: m.detects_language,
-            languages: &m.languages,
             bytes: m.bytes(),
             here: match on_disk {
                 OnDisk::Nothing => 0,
@@ -759,6 +812,28 @@ impl ModelView {
             whole: on_disk == OnDisk::Whole,
         }
     }
+}
+
+impl ModelView {
+    fn of(m: &'static Model, on_disk: OnDisk) -> Self {
+        Self {
+            weights: WeightsView::of(m, on_disk),
+            about: &m.about,
+            memory_mb: m.memory_mb,
+            detects_language: m.detects_language,
+            languages: &m.languages,
+        }
+    }
+}
+
+/// Take a folder away, whatever it holds. On Windows an engine that has just ended holds its files for a
+/// moment longer.
+fn gone(dir: &Path) -> Result<(), Trouble> {
+    crate::wipe::remove_retrying(dir)
+        .then_some(())
+        .ok_or_else(|| {
+            Trouble::Other("PM couldn't delete all of it. Try again in a moment.".into())
+        })
 }
 
 /// Somebody is being listened to. Dropping it forgets what was said and not yet returned.

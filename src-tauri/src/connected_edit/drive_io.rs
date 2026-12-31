@@ -124,7 +124,9 @@ fn client() -> Result<Client> {
 /// A refusal as an error, noted in the log by its status and reason codes only.
 async fn refused(answer: reqwest::Response) -> Error {
     let status = answer.status();
-    let refusal = GoogleRefusal::new(status, &answer.text().await.unwrap_or_default());
+    let asked = answer.url().clone();
+    let refusal =
+        GoogleRefusal::new(status, &answer.text().await.unwrap_or_default()).asked_of(&asked);
     eprintln!("{}", refusal.log_line());
     Error::Google(refusal)
 }
@@ -255,11 +257,12 @@ impl Doc for InDrive {
         if status.is_success() {
             return Ok(Wrote::Done);
         }
+        let asked = answer.url().clone();
         let reply = answer.text().await.unwrap_or_default();
         if moved_on(status, &reply) {
             return Ok(Wrote::Changed);
         }
-        let refusal = GoogleRefusal::new(status, &reply);
+        let refusal = GoogleRefusal::new(status, &reply).asked_of(&asked);
         eprintln!("{}", refusal.log_line());
         Err(Error::Google(refusal))
     }

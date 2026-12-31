@@ -7,7 +7,7 @@
 //!
 //! **Who decides.** For each watch the person chose nothing, "ask me first" or "file by itself" ([`Sorting`]). A
 //! model suggests a project for what is new, and nothing is asked of one while nothing is new. Under "ask" the
-//! suggestion waits in Review; under "itself" it is filed at once, and only what fits no project waits. What was
+//! suggestion waits to be reviewed; under "itself" it is filed at once, and only what fits no project waits. What was
 //! there when the watching began is never asked about.
 //!
 //! **What filing is.** A note beside PM's own copy of the entry, shown on the project's page. It changes no
@@ -62,7 +62,7 @@ fn stamp(now: DateTime<Utc>) -> String {
 #[serde(rename_all = "snake_case")]
 pub enum Sorting {
     Off,
-    /// They wait in Review with a suggestion.
+    /// They wait to be reviewed, with a suggestion.
     Ask,
     /// They are filed at once where a project fits.
     Itself,
@@ -374,7 +374,7 @@ fn filings(
     Ok(out)
 }
 
-/// What waits for the person in Review.
+/// What waits for the person to review.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Waiting {
     pub entries: Vec<Filing>,

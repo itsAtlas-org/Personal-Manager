@@ -35,6 +35,7 @@ use regex::Regex;
 
 use super::*;
 use crate::commands::vault_writes::finish_vault_transaction;
+use crate::speech::minutes;
 use crate::{IndexClaim, IndexHolder};
 
 /// The most text one document can be saved with, in bytes.
@@ -195,6 +196,11 @@ fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
             EditMode::CopyOnly,
             "This comes from a Pinboard note, which writes over it. Edit the note on the Pinboard, or \
              Save as a new document.",
+        ),
+        // Made once, when its recording ends: nothing writes over it afterwards.
+        Some(id) if id.starts_with(minutes::MADE_HERE) => of(
+            EditMode::InPlace,
+            "PM wrote this down from your recording.",
         ),
         Some(id) if id.starts_with("mod:") => of(
             EditMode::CopyOnly,

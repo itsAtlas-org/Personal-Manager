@@ -105,6 +105,11 @@ fn went_well(status: u16) -> bool {
 }
 
 impl<A: Change> Client<A> {
+    fn refused(&self, asked: Asked, status: u16, body: &str) -> MailError {
+        self.note_refusal(status, body);
+        refused(asked, status, body)
+    }
+
     /// Change the labels of one mail. [`MailError::Gone`] when it is deleted, or in the bin or among the
     /// spam, where a label doesn't take it out.
     pub async fn relabel(&mut self, id: &str, labels: &Labels<'_>) -> Answer<()> {
@@ -117,7 +122,7 @@ impl<A: Change> Client<A> {
         self.wait_for(cost::CHANGE).await;
         let (status, body) = self.ask.change(What::One(id), &asked).await?;
         if !went_well(status) {
-            return Err(refused(Asked::Change, status, &body));
+            return Err(self.refused(Asked::Change, status, &body));
         }
         // It is done, whatever Gmail says of it.
         let now: Now = serde_json::from_str(&body).unwrap_or_default();
@@ -137,7 +142,7 @@ impl<A: Change> Client<A> {
         self.wait_for(cost::CHANGE_MANY).await;
         let (status, body) = self.ask.change(What::Many, &asked).await?;
         if !went_well(status) {
-            return Err(refused(Asked::Change, status, &body));
+            return Err(self.refused(Asked::Change, status, &body));
         }
         Ok(())
     }
@@ -152,7 +157,7 @@ impl<A: Change> Client<A> {
         self.wait_for(cost::NEW_LABEL).await;
         let (status, body) = self.ask.change(What::NewLabel, &asked).await?;
         if !went_well(status) && status != 409 {
-            return Err(refused(Asked::NewLabel, status, &body));
+            return Err(self.refused(Asked::NewLabel, status, &body));
         }
         Ok(())
     }

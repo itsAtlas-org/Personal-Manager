@@ -49,6 +49,11 @@
     display: none;
   }
 }
+/* These two draw the selected tab as a block of its own colour, where the count's pill can't be read. */
+:root:is([data-system="strip"], [data-system="poster"]) .pm-side [aria-current] .pm-count {
+  background: none;
+  color: inherit;
+}
 /* A tab without a picture of its own gets the four squares: somebody else's mod, and any tab added later. */
 .pm-side [data-nav-id] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Cpath d='M2 2h4.5v4.5H2zM9.500 2H14v4.5H9.500zM2 9.500h4.500V14H2zM11.750 9.500v4.500M9.500 11.750H14'/%3E%3C/svg%3E");
@@ -73,9 +78,6 @@
 }
 .pm-side [data-nav-id="documents"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M3.500 1.500h6L12.500 5v9.500h-9zM9.500 1.500V5h3'/%3E%3C/svg%3E");
-}
-.pm-side [data-nav-id="review"] {
-  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2 9.500L4 3h8l2 6.500V13H2zM2 9.500h3.500l1 2h3l1-2H14'/%3E%3C/svg%3E");
 }
 .pm-side [data-nav-id="teach"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M1.500 6L8 3l6.500 3L8 9zM4.500 7.500V11c2 1.800 5 1.800 7 0V7.500'/%3E%3C/svg%3E");
@@ -280,6 +282,11 @@
   --st-part: var(--pp-st-part);
   --st-track: var(--pp-st-track);
   color: var(--pp-ink);
+}
+/* Several looks have no font heavier than this one is, so the letters are drawn a little thicker. */
+.pm-mail-unread {
+  font-weight: 700;
+  -webkit-text-stroke: 0.035em currentColor;
 }
 :root[data-system="strip"] .pm-people-row > input {
   color-scheme: light;

@@ -21,7 +21,6 @@ import {
   readOpenOn,
   readSwipeDays,
   resetCalendarFilters,
-  SWIPE_DAYS_MAX,
   SWIPE_DAYS_MIN,
   writeOpenOn,
   writeSwipeDays,
@@ -44,6 +43,7 @@ import {
   type BriefingFloat,
 } from "../../lib/briefingPrefs";
 import { setBriefingWindowVisible } from "../../lib/ipc";
+import { SwipeDaysSelect } from "../calendar/SwipeDaysSelect";
 import { useModsNoticeFolded } from "../../lib/useModsNoticeFolded";
 import { OpenAnywhereSettings } from "./OpenAnywhereSettings";
 import { TrayIconRow } from "./TrayIconRow";
@@ -56,7 +56,6 @@ import {
   SectionInfo,
   SectionLabel,
   SegmentedControl,
-  Select,
   SettingRow,
   Toggle,
 } from "../ui";
@@ -74,8 +73,9 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   // Where the Calendar tab opens. Stored as a mode string; surfaced as a plain on/off because
   // "today" is the default and "where I left it" is the opt-in.
   const [openOnLast, setOpenOnLast] = useState(() => readOpenOn() === "last");
-  // How far a sideways swipe moves the day grids. Seeded once: this is its only writer, and the grids
-  // read the pref at each swipe (`swipeDays`), so nothing needs telling when it changes.
+  // How far a sideways swipe, and ← and →, move the day grids. Seeded once: the other writer, the
+  // Calendar's Options, can't be opened under Settings, and the grids read the pref at each step
+  // (`swipeDays`), so nothing needs telling when it changes.
   const [swipe, setSwipe] = useState<SwipeDays>(readSwipeDays);
   // Where the briefing shows, beyond the Focus tab. Both off by default. SUBSCRIBED, not read once:
   // the always-on-top window can be dismissed from its own ✕ or by the tray going off, and both of
@@ -352,7 +352,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         <div className="pm-set-rows mt-4">
           {/* The tabs are pinned, hidden and moved where they are, from a right-click or a hold in
             the sidebar (one control, one home), so this row holds only the way back. The
-            description says where the controls are: without it, the Review & Teach and Map
+            description says where the controls are: without it, the old Teach and Map
             switches that used to sit here would simply have vanished. The button stays when there
             is nothing to undo, disabled, so the row still says it exists. */}
           <SettingRow
@@ -393,30 +393,18 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
             )}
           </SettingRow>
           <SettingRow
-            label="A sideways swipe moves the calendar"
+            label="← → and side scroll move the calendar"
             helpId="settings-calendar-swipe-days"
           >
             {(a11y) => (
-              <Select
+              <SwipeDaysSelect
                 {...a11y}
-                value={String(swipe)}
-                onChange={(e) => {
-                  const raw = e.currentTarget.value;
-                  const next: SwipeDays = raw === "view" ? "view" : Number(raw);
-                  setSwipe(next);
-                  writeSwipeDays(next);
+                value={swipe}
+                onChange={(d) => {
+                  setSwipe(d);
+                  writeSwipeDays(d);
                 }}
-              >
-                {Array.from({ length: SWIPE_DAYS_MAX - SWIPE_DAYS_MIN + 1 }, (_, i) => {
-                  const n = SWIPE_DAYS_MIN + i;
-                  return (
-                    <option key={n} value={n}>
-                      {n === 1 ? "1 day" : `${n} days`}
-                    </option>
-                  );
-                })}
-                <option value="view">All the days on screen</option>
-              </Select>
+              />
             )}
           </SettingRow>
         </div>
@@ -687,9 +675,9 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         confirmBody={
           <>
             Restores the Focus tab (which panels it shows and where the briefing appears), where the
-            Calendar opens, how far a swipe moves it and what its Options hide (done items, timed
-            events and the Runway's events all show again), the Chats sidebar's folds, the chat
-            Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
+            Calendar opens, how far a swipe or ← → moves it and what its Options hide (done items,
+            timed events and the Runway's events all show again), the Chats sidebar's folds, the
+            chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
             their original order), the Mods notice (shown in full again on a new mod's first
             screen), the region format (the same as this computer) and help mode to their defaults.
             Your look, your time zone and the key that opens PM are left as they are.

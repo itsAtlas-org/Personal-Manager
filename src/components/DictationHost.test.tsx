@@ -123,6 +123,53 @@ const begin = async () => {
   say({ kind: "open" });
 };
 
+const drag = (el: Element, from: [number, number], to: [number, number]) =>
+  act(async () => {
+    el.setPointerCapture = () => {};
+    const at = (type: string, [clientX, clientY]: [number, number]) =>
+      el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, clientY }));
+    at("pointerdown", from);
+    at("pointermove", to);
+    at("pointerup", to);
+    at("pointermove", [0, 0]);
+  });
+
+describe("the sign", () => {
+  const sign = () => screen.getByTitle("Drag to move this").parentElement!;
+  const at = () => {
+    const { left, right, top, bottom } = sign().parentElement!.style;
+    return { left, right, top, bottom };
+  };
+  const NONE = { left: "", right: "", top: "", bottom: "" };
+
+  it("can be dragged out of the way, and stays there for that box", async () => {
+    await open();
+    await begin();
+    const beside = at();
+    // jsdom's window is 1024 by 768, and the sign 400 by 36, at 10 and 100.
+    await drag(sign(), [20, 110], [21, 111]);
+    expect(at()).toEqual(beside);
+    await drag(sign(), [20, 110], [120, 210]);
+    expect(at()).toEqual({ ...NONE, left: "110px", top: "200px" });
+    expect(document.activeElement).toBe(box());
+    expect(ipc.dropDictation).not.toHaveBeenCalled();
+    // Never out of the window, and from the side it is nearer to.
+    await drag(sign(), [20, 110], [5000, 5000]);
+    expect(at()).toEqual({ ...NONE, right: "8px", top: "724px" });
+    await go("Other");
+    await begin();
+    expect(at()).toEqual(beside);
+  });
+
+  it("isn't dragged by its button", async () => {
+    await open();
+    await begin();
+    const beside = at();
+    await drag(screen.getByRole("button", { name: "Stop" }), [20, 110], [120, 210]);
+    expect(at()).toEqual(beside);
+  });
+});
+
 describe("the microphone on a text box", () => {
   it("is on the box the cursor is in, and on none without the Voice mod", async () => {
     await open();

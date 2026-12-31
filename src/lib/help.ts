@@ -46,7 +46,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching-file": {
     title: "What happens to new entries",
-    body: "Suggest a project and ask me: your background AI model reads each new entry, suggests one of your projects, and the entry waits in Review until you say yes. File them by itself: it goes to that project's page at once, and only one that fits nowhere waits. PM learns from where you put them. What was in the document before you began isn't filed. The document itself is never changed, and with nothing new no model is asked.",
+    body: "Suggest a project and ask me: your background AI model reads each new entry, suggests one of your projects, and the entry waits in Documents, under To review, until you say yes. File them by itself: it goes to that project's page at once, and only one that fits nowhere waits. PM learns from where you put them. What was in the document before you began isn't filed. The document itself is never changed, and with nothing new no model is asked.",
   },
   "assistant-try": {
     title: "Try the changes",
@@ -74,7 +74,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "meetings-after": {
     title: "After a meeting",
-    body: "What was said becomes one document, in Review like any other new one, with the summary at the top if you asked for it. It doesn't say who spoke. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+    body: "What was said becomes one document, to be reviewed like any other new one, with the summary at the top if you asked for it. It says who spoke, if you left that switch on: you and Others in a call, or Speaker 1, Speaker 2 and so on with the model that tells voices apart. Without that model a meeting in one room has no names. Where there are some, open the document and press Name them to say who they are. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+  },
+  "meeting-names": {
+    title: "Who spoke",
+    body: "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nobody's voice: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
   },
   "nav-calendar": {
     title: "Calendar",
@@ -106,7 +110,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-list": {
     title: "The mail list",
-    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+    body: "Newest first. A mail you haven't read is in bold with a dot. The other coloured dot, beside the address, says which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-select": {
+    title: "Several mails at once",
+    body: "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
+  },
+  "mail-stack": {
+    title: "Conversations in one row",
+    body: "The button with the sheets puts all mails of a conversation in one row, as Gmail does, with who wrote in it and how many mails it has. PM remembers it. Opening the row shows the newest and counts the others as read; Older and Newer over the mail go through the whole conversation, with what you sent. Archiving, moving, tagging or selecting the row does it to all its mails in this list. The arrow with the number shows them one by one, each to be dealt with alone.",
   },
   "mail-file": {
     title: "Filing a mail",
@@ -290,15 +302,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-documents": {
     title: "Documents",
-    body: "All the files you've added. Drag in files or a folder and PM makes them searchable.",
-  },
-  "nav-review": {
-    title: "Review",
-    body: "New documents waiting to be sorted. PM suggests a project, tags and importance for each, and you approve or correct them. Your corrections teach PM how you organise.",
+    body: "All the files you've added. Drag in files or a folder and PM makes them searchable. The number is how many wait under To review for you to confirm their project; hiding Teach hides it.",
   },
   "nav-teach": {
     title: "Teach",
-    body: "Teach PM your project names: rename a project everywhere, merge duplicates, or add another name for one. Shows at the Day and Everything levels. Right-click the tab to hide it (Review goes with it) or pin it.",
+    body: "Teach PM your project names: rename a project everywhere, merge duplicates, or add another name for one. Shows at the Day and Everything levels. Right-click the tab to hide it or pin it. Hiding it also hides the number on Documents, and Edit, Change and Approve on its rows; To review stays.",
   },
   "nav-dev": {
     title: "Dev",
@@ -527,8 +535,8 @@ export const HELP: Record<string, HelpEntry> = {
     body: "Normally the Calendar opens on today. Turn this on to reopen where you left it. Today always takes you back, and in Week view returns to a Monday-to-Sunday week.",
   },
   "settings-calendar-swipe-days": {
-    title: "A sideways swipe moves the calendar",
-    body: "How far one trackpad swipe or wheel tilt moves Week and Day views and Focus's Upcoming: 1 to 7 days, or all the days on screen. A quick swipe back undoes it. The ‹ › buttons aren't affected.",
+    title: "← → and side scroll move the calendar",
+    body: "How far ←, → or one trackpad swipe or wheel tilt moves Week and Day views (and a swipe on Focus's Upcoming): 1 to 7 days, or all the days on screen. Also in the Calendar's Options. The ‹ › buttons always move all the days on screen.",
   },
   "settings-models-footer": {
     title: "Models in use",
@@ -582,8 +590,8 @@ export const HELP: Record<string, HelpEntry> = {
     body: "Rebuilds search by re-reading your vault and connected files. Your documents, projects, tags and importance don't change. Search keeps working, and it resumes if PM is closed. Large sources take longer; anything offline catches up at the next sync.",
   },
   "documents-view": {
-    title: "All files, Folders or Projects",
-    body: "All files is one list. Folders groups by where each file came from. Projects gives each project a folder; a document in several appears in each. Click a folder to open it, and use the path to go back. Right-click a file (Shift+F10) to open or delete it and more. PM remembers your choice.",
+    title: "All files, Folders, Projects or To review",
+    body: "All files is one list. Folders groups by where each file came from. Projects gives each project a folder; a document in several appears in each. To review has the new files that wait for your yes, with what PM suggests. Click a folder to open it, and use the path to go back. Right-click a file (Shift+F10) to open or delete it and more. PM remembers your choice.",
   },
   "documents-new": {
     title: "New document",
@@ -627,11 +635,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor-save": {
     title: "Save and Save as",
-    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
-  },
-  "documents-review-banner": {
-    title: "Documents to review",
-    body: "How many documents still need you to confirm their project, tags and importance. Click to open Review.",
+    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. You can close the document while it saves. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
   },
   "documents-add": {
     title: "Add files or a folder",
@@ -651,11 +655,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-col-project": {
     title: "Project",
-    body: "The project it's filed under. '+2 more projects' means it's linked to others too. An orange dot means you haven't confirmed the filing yet; do that in Review.",
+    body: "The project it's filed under. '+2 more projects' means it's linked to others too. A dot means it waits for your yes, and a question mark that PM or you suggested the project: approve it, or change it first.",
   },
   "documents-col-importance": {
     title: "Importance",
-    body: "How much it matters to you: high, medium, low, archive or a dash (not set). Change it with Edit or in Review.",
+    body: "How much it matters to you: high, medium, low, archive or a dash (not set). Change it with Edit.",
   },
   "documents-col-source": {
     title: "Source",
@@ -706,8 +710,8 @@ export const HELP: Record<string, HelpEntry> = {
     body: "Removes the document from PM, after asking. Originals are never touched: not in connected accounts, nor the file you imported. A saved chat is deleted with its messages.",
   },
   "documents-row-edit": {
-    title: "Edit",
-    body: "Change the document's project and importance here without going to Review. The button reads Close while open.",
+    title: "Edit or Change",
+    body: "Changes the document's project and importance here. On a file that waits for your yes it reads Change, has the tags too, and what you set is what Approve files.",
   },
   "documents-archived": {
     title: "Archived projects' files",
@@ -722,23 +726,31 @@ export const HELP: Record<string, HelpEntry> = {
     body: "Files PM is adding or re-reading, with each result: the number of pieces, or why it was skipped or failed.",
   },
 
-  // Review view
+  // To review, in Documents
   "review-repropose": {
-    title: "Re-propose",
-    body: "Asks the AI for fresh suggestions for everything waiting, for example after you've made new projects.",
+    title: "Suggest again",
+    body: "Asks the AI for fresh suggestions for everything waiting, for example after you've made new projects. What you changed by hand here goes too.",
   },
   "review-approve-all": {
     title: "Approve all",
-    body: "Files every ready item as shown. Your changes to suggestions teach PM your preferences.",
+    body: "Files every ready item as shown, the low importance ones too. Your changes to suggestions teach PM your preferences. Undo puts them all back.",
   },
   // Added with single-row filing; its help never was.
   "review-approve-one": {
     title: "Approve this one",
     body: "Files only this document as shown. Your changes to the suggestion teach PM your preferences.",
   },
+  "review-undo": {
+    title: "Undo an approval",
+    body: "Puts the files back under To review as they were, and PM forgets what it learned from them. A file you changed since stays as it is, and a project made by the approval stays, empty. Ctrl+Z (⌘Z) does the same.",
+  },
+  "review-why": {
+    title: "Why PM suggests this",
+    body: "The AI's own reason for the project, importance and tags on this line.",
+  },
   "review-autofiled": {
-    title: "Auto-filed",
-    body: "Low-importance items are folded away here. They're still filed when you approve, and stay searchable.",
+    title: "Low importance",
+    body: "Files PM suggests as low importance are folded away here. Approve all files them too, and they stay searchable.",
   },
   "review-watched": {
     title: "From documents you watch",
@@ -746,7 +758,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "review-row": {
     title: "Reviewing a document",
-    body: "Set the project, importance and tags, then approve. Why PM suggests this shows the reason for a suggestion. Right-click a row (Shift+F10) to open it, approve it or apply its filing to the rest of its folder.",
+    body: "Set the project, importance and tags, then approve. Why? shows the reason for a suggestion, and the title opens the file. Right-click a row (Shift+F10) to open it, approve it or approve the rest of its folder with it.",
   },
   "review-project": {
     title: "Project",
@@ -757,7 +769,7 @@ export const HELP: Record<string, HelpEntry> = {
     body: "How much this matters to you, not how new it is. High: you'd be set back without it; it can push a project towards 'due soon'. Medium: useful sometimes; pick this if unsure. Low: kept, but filed away without needing review. Archive: hidden from the Map and listed last, but still searchable. You can change it any time.",
   },
   "review-apply-folder": {
-    title: "Apply to the rest of the folder",
+    title: "Approve the rest of the folder",
     body: "Files other documents from the same folder under this project. You tick which ones first.",
   },
   "review-folder-panel": {
@@ -792,7 +804,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-sources": {
     title: "Sources",
-    body: "What this answer cites, numbered as in the text; open one to check it. A web page opens in your browser under the site's own title. PM doesn't store its title or link, because Brave doesn't allow it, so once PM closes or locks the answer only says it used a web page, and when. With nothing cited, PM says how many files it looked through; unless you turn the confidence gate off in Developer mode, some short messages like “hi” are sent without your files. Copy, Save as note and the thumbs are under the answer, or right-click it (Shift+F10 on one of them).",
+    body: "What this answer cites, numbered as in the text, and which parts of PM were looked in. Click the line to unfold it, or a number in the text to go to its source; open one to check it. A web page opens in your browser under the site's own title. PM doesn't store its title or link, because Brave doesn't allow it, so once PM closes or locks the answer only says it used a web page, and when. With nothing cited, PM says how many files it looked through; unless you turn the confidence gate off in Developer mode, some short messages like “hi” are sent without your files. Copy, Save as note and the thumbs are under the answer, or right-click it (Shift+F10 on one of them).",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {
@@ -863,7 +875,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). In Day and Week, Options sets how many days ← → move. Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -890,7 +902,7 @@ export const HELP: Record<string, HelpEntry> = {
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Shift+C uses the time under your mouse, or the hour from the next quarter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
@@ -986,7 +998,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-background-models": {
     title: "Background model",
-    body: "The models that do background work: the Focus briefing, sorting suggestions in Review, your Learning You profile, chat titles and summaries, and mods' AI requests. Free models work well. Add several so work carries on when one hits its daily cap. The list works like Chat's.",
+    body: "The models that do background work: the Focus briefing, filing suggestions for new files, your Learning You profile, chat titles and summaries, and mods' AI requests. Free models work well. Add several so work carries on when one hits its daily cap. The list works like Chat's.",
   },
   "settings-assistant-models": {
     title: "Assistant model",

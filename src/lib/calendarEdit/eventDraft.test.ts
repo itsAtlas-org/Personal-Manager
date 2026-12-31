@@ -23,6 +23,7 @@ import {
   guestNotice,
   halfInstant,
   newEventSeed,
+  QUARTER_HOUR,
   rebaseDraft,
   remindersAfterKindSwitch,
   repeatSeed,
@@ -938,6 +939,15 @@ describe("a new event's starting fields", () => {
     expect(
       newEventSeed("2026-10-13", new Date("2026-10-12T15:30:00Z"), "Asia/Tokyo", HOUR).time,
     ).toEqual(timed("2026-10-13", "01:00", "2026-10-13", "02:00", "Asia/Tokyo"));
+  });
+
+  it("newEventSeed starts quick create at the next quarter, past one on the dot", () => {
+    const at = (iso: string) =>
+      newEventSeed("2026-10-12", new Date(iso), "Europe/London", HOUR, QUARTER_HOUR).time;
+    expect(at("2026-10-12T13:01:00Z")).toEqual(timed("2026-10-12", "14:15", "2026-10-12", "15:15"));
+    expect(at("2026-10-12T13:15:00Z")).toEqual(timed("2026-10-12", "14:30", "2026-10-12", "15:30"));
+    expect(at("2026-10-12T13:50:00Z")).toEqual(timed("2026-10-12", "15:00", "2026-10-12", "16:00"));
+    expect(at("2026-10-12T22:50:00Z")).toEqual(timed("2026-10-13", "00:00", "2026-10-13", "01:00"));
   });
 
   it("newEventSeed past 23:30 starts tomorrow at 00:00", () => {

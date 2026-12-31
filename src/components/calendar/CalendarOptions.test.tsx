@@ -16,6 +16,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: env.system, depth: "standard" }),
 }));
 
+import { readSwipeDays, writeSwipeDays } from "../../lib/calendarPrefs";
 import { CalendarOptions, type CalendarOptionsProps } from "./CalendarOptions";
 
 // jsdom ships no ResizeObserver; the popover builds one to keep its panel placed.
@@ -67,11 +68,15 @@ const panel = () => screen.getByRole("group", { name: "Options" });
 const group = (name: string) => within(panel()).queryByRole("group", { name });
 const tick = (name: string) => within(panel()).queryByRole<HTMLInputElement>("checkbox", { name });
 
+/** How far ← → and a side scroll go. */
+const STEP = "← → and side scroll move";
+
 /** The rows on the panel, by what each is called. */
 function rows(): string[] {
   const at = panel();
   const found: [string, Element | null][] = [
     ["Days shown", within(at).queryByRole("combobox", { name: "Days shown" })],
+    [STEP, within(at).queryByRole("combobox", { name: STEP })],
     ["Hours", group("Time-grid hours")],
     ["Layout", group("Agenda layout")],
     ["Event kinds", group("Which events")],
@@ -83,8 +88,8 @@ function rows(): string[] {
 
 describe("CalendarOptions: the rows of each view", () => {
   it.each([
-    ["Day", { view: "day" }, ["Days shown", "Hours"]],
-    ["Week", { view: "week" }, ["Hours"]],
+    ["Day", { view: "day" }, ["Days shown", STEP, "Hours"]],
+    ["Week", { view: "week" }, [STEP, "Hours"]],
     ["Month", { view: "month" }, ["Event kinds"]],
     ["Year", { view: "year" }, ["Event kinds"]],
     ["the Runway", { agendaMode: "runway" }, ["Layout", "Event kinds", "Show events", "Show done"]],
@@ -95,14 +100,14 @@ describe("CalendarOptions: the rows of each view", () => {
     expect(rows()).toEqual(expected);
   });
 
-  it("a text grid has no hours to scale: Day keeps its width, Week only how it is shown", () => {
+  it("a text grid has no hours to scale: Day keeps its width, and both how far the arrows go", () => {
     options({ view: "day", textTable: true });
     open();
-    expect(rows()).toEqual(["Days shown"]);
+    expect(rows()).toEqual(["Days shown", STEP]);
     cleanup();
     options({ view: "week", textTable: true });
     open();
-    expect(rows()).toEqual([]);
+    expect(rows()).toEqual([STEP]);
     expect(group("Show the calendar as")).toBeTruthy();
     cleanup();
     options({ agendaMode: "runway", textTable: true });
@@ -112,6 +117,23 @@ describe("CalendarOptions: the rows of each view", () => {
 });
 
 describe("CalendarOptions: what the rows change", () => {
+  // The same setting as Settings → General's, which the calendar reads at each step.
+  it("sets how far ← → and a side scroll go, and shows what Settings set since", () => {
+    localStorage.clear();
+    options({ view: "week" });
+    const step = () => within(panel()).getByRole<HTMLSelectElement>("combobox", { name: STEP });
+    open();
+    expect(step().value).toBe("1");
+    fireEvent.change(step(), { target: { value: "3" } });
+    expect(step().value).toBe("3");
+    expect(readSwipeDays()).toBe(3);
+    fireEvent.click(trigger());
+    writeSwipeDays("view");
+    open();
+    expect(step().selectedOptions[0].textContent).toBe("All the days on screen");
+    localStorage.clear();
+  });
+
   it("stays open while they're changed, and closes on Escape with focus back on the button", () => {
     const onAgendaModeChange = vi.fn();
     const onEventKindsChange = vi.fn();

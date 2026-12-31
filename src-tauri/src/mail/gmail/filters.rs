@@ -217,6 +217,7 @@ impl<A: Filters> Client<A> {
         self.wait_for(cost::FILTERS).await;
         let (status, body) = self.ask.new_filter(&filter).await?;
         if !(200..300).contains(&status) {
+            self.note_refusal(status, &body);
             return Err(refused(status, &body));
         }
         serde_json::from_str::<Made>(&body)
@@ -232,6 +233,7 @@ impl<A: Filters> Client<A> {
         if (200..300).contains(&status) {
             return Ok(());
         }
+        self.note_refusal(status, &body);
         match refused(status, &body) {
             MailError::Gone => Ok(()),
             e => Err(e),

@@ -38,10 +38,13 @@ impl Listener for Ear {
         while self.heard >= (self.told + 1) * 2 * SECOND {
             let start = self.told as f64 * 2.0;
             self.told += 1;
+            let number = format!(" {}", self.told);
             heard.done.push(Passage {
-                text: format!("words {}", self.told),
+                text: format!("words{number}"),
                 start,
                 end: start + 2.0,
+                words: vec![Word("words".into(), start), Word(number, start + 1.0)],
+                guessed: false,
             });
         }
         Ok(heard)
@@ -53,14 +56,46 @@ impl Listener for Ear {
                 text: "the end".into(),
                 start: self.told as f64 * 2.0,
                 end: self.heard as f64 / SECOND as f64,
+                ..Passage::default()
             }],
-            text: String::new(),
+            ..Heard::default()
         })
     }
 }
 
 /// A document: its name, the words and the summary.
-type Saved = (String, Vec<Passage>, Option<String>);
+type Saved = (String, Vec<Said>, Option<String>);
+
+/// Hears another voice in each half of the recording, and loses it all as often as the desk says.
+struct Apart {
+    heard: usize,
+    of: usize,
+    loses: bool,
+}
+
+/// The frames of 80 ms in a number of samples.
+const FRAME: usize = SECOND * 2 / 25;
+
+impl Voices for Apart {
+    fn hear(&mut self, sound: &[i16]) -> Result<Option<Vec<Chances>>, String> {
+        let before = self.heard / FRAME;
+        self.heard += sound.len();
+        if self.loses {
+            return Ok(None);
+        }
+        let voice = |frame: usize| usize::from(frame * FRAME >= self.of / 2);
+        let chances = |frame| {
+            let mut chances = [0; speakers::VOICES];
+            chances[voice(frame)] = 250;
+            chances
+        };
+        Ok(Some((before..self.heard / FRAME).map(chances).collect()))
+    }
+
+    fn finish(&mut self) -> Result<Option<Vec<Chances>>, String> {
+        Ok(Some(Vec::new()))
+    }
+}
 
 struct Pm {
     kept: Mutex<Option<Kept>>,
@@ -71,6 +106,10 @@ struct Pm {
     ends: AtomicUsize,
     listeners: Mutex<usize>,
     summary: Mutex<Result<String, String>>,
+    /// How long the recording is whose voices it can tell apart, in samples, or why it can't.
+    voices: Mutex<Result<Option<usize>, String>>,
+    /// How many times that is lost on the way.
+    loses: AtomicUsize,
     cannot_save: AtomicBool,
     saved: Mutex<Vec<Saved>>,
     open: AtomicBool,
@@ -90,6 +129,8 @@ impl Pm {
             ends: AtomicUsize::new(usize::MAX),
             listeners: Mutex::default(),
             summary: Mutex::new(Ok("It went well.".into())),
+            voices: Mutex::new(Ok(None)),
+            loses: AtomicUsize::new(0),
             cannot_save: AtomicBool::new(false),
             saved: Mutex::default(),
             open: AtomicBool::new(true),
@@ -99,7 +140,7 @@ impl Pm {
 }
 
 impl Desk for Pm {
-    fn ears(&self) -> Result<Ears, Trouble> {
+    fn ears(&self, _speakers: bool) -> Result<Ears, Trouble> {
         *self.listeners.lock().unwrap() += 1;
         Ok(Ears {
             listener: Box::new(Ear {
@@ -112,13 +153,28 @@ impl Desk for Pm {
         })
     }
 
+    fn voices(&self) -> Result<Option<Box<dyn Voices + '_>>, String> {
+        let less = |n: usize| n.checked_sub(1);
+        let loses = self
+            .loses
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, less);
+        let of = self.voices.lock().unwrap().clone()?;
+        Ok(of.map(|of| -> Box<dyn Voices> {
+            Box::new(Apart {
+                heard: 0,
+                of,
+                loses: loses.is_ok(),
+            })
+        }))
+    }
+
     fn keep(&self, kept: Option<&Kept>) -> Result<(), String> {
         *self.kept.lock().unwrap() = kept.cloned();
         Ok(())
     }
 
     fn summary(&self, words: &str) -> Result<String, String> {
-        assert!(words.starts_with("[0:00] words 1"), "{words}");
+        assert!(words.contains("words 1"), "{words}");
         self.summary.lock().unwrap().clone()
     }
 
@@ -126,7 +182,7 @@ impl Desk for Pm {
         &self,
         kept: &Kept,
         _seconds: f64,
-        words: &[Passage],
+        words: &[Said],
         summary: Option<&str>,
     ) -> Result<i64, String> {
         if self.cannot_save.load(Ordering::SeqCst) {
@@ -163,7 +219,7 @@ impl Room {
     }
 
     fn kept(&self, keep_sound: bool, summary: bool) -> Kept {
-        Kept::new(Utc::now(), "Garden".into(), keep_sound, summary).unwrap()
+        Kept::new(Utc::now(), "Garden".into(), keep_sound, summary, false).unwrap()
     }
 
     /// Begin, and return what puts sound into the microphone.
@@ -219,7 +275,10 @@ fn a_meeting_becomes_one_document_and_its_sound_goes() {
     say(&mic, 7);
     let view = room.until(|v| v.words.len() == 3);
     assert_eq!(view.stage, Stage::Recording);
-    assert_eq!(view.saying, "and so on");
+    assert_eq!(
+        (view.saying[0].text.as_str(), view.saying[0].who),
+        ("and so on", None)
+    );
     assert!(room.recorder.is_on() && view.level > 0.0);
     assert!(room.pm.kept.lock().unwrap().is_some());
     say(&mic, 1);
@@ -367,7 +426,7 @@ fn what_a_crash_left_is_written_down_later() {
     let room = Room::new(Pm::new());
     let kept = room.kept(false, false);
     let tape = Tape::begin(room.dir.path(), &kept.id, kept.key().unwrap()).unwrap();
-    tape.add(&vec![900; 6 * SECOND]).unwrap();
+    tape.add(&vec![900; 6 * SECOND], &[]).unwrap();
     drop(tape);
     assert!(room
         .recorder
@@ -459,7 +518,7 @@ fn when_pm_ends_the_last_seconds_are_on_the_disk() {
     room.until(|v| v.seconds == 3.0);
     room.recorder.leave_for_good();
     let kept = room.pm.kept.lock().unwrap().clone().unwrap();
-    let tape = Tape::open(room.dir.path(), &kept.id, kept.key().unwrap()).unwrap();
+    let tape = Tape::open(room.dir.path(), &kept.id, kept.key().unwrap(), true).unwrap();
     assert_eq!(tape.len(), 3 * SECOND);
 }
 
@@ -513,6 +572,112 @@ fn a_microphone_that_is_unplugged_is_looked_for_again() {
     assert!(room.recorder.is_on());
     room.recorder.stop();
     room.at(Stage::Done);
+}
+
+fn who_said(room: &Room) -> Vec<(Option<Who>, String)> {
+    let saved = room.pm.saved.lock().unwrap();
+    let words = saved[0].1.iter();
+    words.map(|w| (w.who, w.text.clone())).collect()
+}
+
+/// Once the words are there the recording is gone through again for its voices, in one piece also when the
+/// engine began anew in between.
+#[test]
+fn the_voices_are_told_apart_after_the_meeting() {
+    for loses in [0, TRIES as usize - 1] {
+        let room = Room::new(Pm::new());
+        *room.pm.voices.lock().unwrap() = Ok(Some(8 * SECOND));
+        room.pm.loses.store(loses, Ordering::SeqCst);
+        let mut kept = room.kept(false, true);
+        kept.speakers = true;
+        let mic = room.begin_with(kept, ALONE);
+        say(&mic, 8);
+        let view = room.until(|v| v.words.len() == 4);
+        assert!(
+            view.words.iter().all(|w| w.who.is_none()),
+            "it isn't known yet"
+        );
+        room.recorder.stop();
+        let view = room.at(Stage::Done);
+        assert_eq!((view.document, view.why), (Some(42), None));
+        let (one, two) = (Some(Who::Speaker(1)), Some(Who::Speaker(2)));
+        let right = [
+            (one, "words 1"),
+            (one, "words 2"),
+            (two, "words 3"),
+            (two, "words 4"),
+            (two, "the end"),
+        ];
+        assert_eq!(
+            who_said(&room),
+            right.map(|(who, text)| (who, text.to_string()))
+        );
+        let told = room.pm.told.lock().unwrap();
+        let mut stages: Vec<Stage> = told.iter().map(|v| v.stage).collect();
+        // There may be nothing left to write down by then.
+        stages.retain(|s| *s != Stage::Writing);
+        stages.dedup();
+        let right = [
+            Stage::Recording,
+            Stage::Voices,
+            Stage::Summing,
+            Stage::Saving,
+            Stage::Done,
+        ];
+        assert_eq!(stages, right);
+        let behind = |v: &&View| v.stage == Stage::Voices && v.behind == 8.0;
+        assert!(told.iter().any(|v| behind(&v)));
+    }
+}
+
+/// What goes wrong with the voices costs only that.
+#[test]
+fn a_meeting_is_written_down_without_its_voices() {
+    let room = Room::new(Pm::new());
+    *room.pm.voices.lock().unwrap() = Err("Not today.".into());
+    let lost = Room::new(Pm::new());
+    *lost.pm.voices.lock().unwrap() = Ok(Some(8 * SECOND));
+    lost.pm.loses.store(TRIES as usize, Ordering::SeqCst);
+    for (room, why) in [(room, "Not today."), (lost, "closed by itself")] {
+        let mut kept = room.kept(false, false);
+        kept.speakers = true;
+        let mic = room.begin_with(kept, ALONE);
+        say(&mic, 8);
+        room.recorder.stop();
+        let view = room.at(Stage::Done);
+        assert_eq!(view.document, Some(42));
+        let told = view.why.unwrap();
+        assert!(
+            told.starts_with("PM couldn't tell the voices apart: ") && told.contains(why),
+            "{told}"
+        );
+        assert!(who_said(&room).iter().all(|(who, _)| who.is_none()));
+    }
+}
+
+/// While it goes on, and without the model for the voices, a call has two sides.
+#[test]
+fn in_a_call_the_two_sides_are_told_apart_at_once() {
+    let room = Room::new(Pm::new());
+    let (play, computer) = SystemSound::scripted();
+    let mut kept = room.kept(false, false);
+    kept.speakers = true;
+    let mic = room.begin_with(kept, Some(|| computer));
+    say(&mic, 4);
+    room.until(|v| v.words.len() == 2);
+    for tenth in 1..=40 {
+        play(Ok(&vec![9000; SECOND / 10]));
+        mic.send(Sound::Piece(vec![3; SECOND / 10])).unwrap();
+        room.until(|v| v.seconds > 3.95 + f64::from(tenth) / 10.0);
+    }
+    let view = room.until(|v| v.words.len() == 4);
+    let who: Vec<_> = view.words.iter().map(|w| w.who).collect();
+    let (you, others) = (Some(Who::You), Some(Who::Others));
+    assert_eq!(who, [you, you, others, others]);
+    room.recorder.stop();
+    room.at(Stage::Done);
+    let said = who_said(&room);
+    assert_eq!((said[0].0, said[3].0), (you, others), "{said:?}");
 }
 
 /// An online call: the others are in what the computer plays.
@@ -636,7 +801,7 @@ fn a_steady_noise_from_the_computer_ends_no_meeting_in_which_somebody_speaks() {
             let mic = mic[usize::from(tenth % 10 < 5)];
             play(Ok(&noise));
             silence.own.take(mic);
-            silence.whole.take(&computer.with(mic));
+            silence.whole.take(&computer.with(mic).0);
             silence.is_over(|| false)
         })
     };
@@ -753,11 +918,14 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
     }
     struct Quiet(Arc<Pm>);
     impl Desk for Quiet {
-        fn ears(&self) -> Result<Ears, Trouble> {
+        fn ears(&self, _speakers: bool) -> Result<Ears, Trouble> {
             Ok(Ears {
                 listener: Box::new(Deaf2),
                 paid: false,
             })
+        }
+        fn voices(&self) -> Result<Option<Box<dyn Voices + '_>>, String> {
+            self.0.voices()
         }
         fn keep(&self, kept: Option<&Kept>) -> Result<(), String> {
             self.0.keep(kept)
@@ -765,7 +933,7 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
         fn summary(&self, _: &str) -> Result<String, String> {
             panic!("of nothing")
         }
-        fn save(&self, _: &Kept, _: f64, _: &[Passage], _: Option<&str>) -> Result<i64, String> {
+        fn save(&self, _: &Kept, _: f64, _: &[Said], _: Option<&str>) -> Result<i64, String> {
             panic!("nothing to save")
         }
         fn is_open(&self) -> bool {
@@ -811,12 +979,15 @@ fn by_hand_a_real_meeting_is_written_down() {
         text: Mutex<Option<String>>,
     }
     impl Desk for Real {
-        fn ears(&self) -> Result<Ears, Trouble> {
+        fn ears(&self, _speakers: bool) -> Result<Ears, Trouble> {
             let listener = Box::new(self.speech.listen()?);
             Ok(Ears {
                 listener,
                 paid: false,
             })
+        }
+        fn voices(&self) -> Result<Option<Box<dyn Voices + '_>>, String> {
+            Ok(None)
         }
         fn keep(&self, _: Option<&Kept>) -> Result<(), String> {
             Ok(())
@@ -828,7 +999,7 @@ fn by_hand_a_real_meeting_is_written_down() {
             &self,
             kept: &Kept,
             seconds: f64,
-            words: &[Passage],
+            words: &[Said],
             summary: Option<&str>,
         ) -> Result<i64, String> {
             let text = minutes::document(kept.began, chrono_tz::UTC, seconds, words, summary);
@@ -850,7 +1021,7 @@ fn by_hand_a_real_meeting_is_written_down() {
     });
     let dir = tempfile::tempdir().unwrap();
     let recorder = Recorder::default();
-    let kept = Kept::new(Utc::now(), "A real one".into(), true, false).unwrap();
+    let kept = Kept::new(Utc::now(), "A real one".into(), true, false, true).unwrap();
     let computer = std::env::var_os("PM_SPEECH_SMOKE_CALL").map(|_| || SystemSound::open(false));
     recorder
         .begin(dir.path(), kept, pm.clone(), Microphone::open, computer)

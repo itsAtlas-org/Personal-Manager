@@ -63,7 +63,7 @@ impl Pauses {
     }
 }
 
-fn decibels(sound: &[i16]) -> f64 {
+pub fn decibels(sound: &[i16]) -> f64 {
     let sum: f64 = sound.iter().map(|s| f64::from(*s).powi(2)).sum();
     let rms = (sum / sound.len().max(1) as f64).sqrt() / 32_768.0;
     20.0 * rms.max(1e-6).log10()

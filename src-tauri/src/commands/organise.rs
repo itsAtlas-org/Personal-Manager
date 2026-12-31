@@ -18,6 +18,7 @@ use crate::review::{self, ReviewDecision, ReviewEvent};
 use crate::{db, entities, index_only, openrouter, preferences, vault, AppState};
 
 use super::prefs::spawn_preferences_migration;
+use super::review_undo::{Filed, Waiting};
 use super::spend::log_background_usage;
 use super::vault_writes::finish_vault_transaction;
 
@@ -71,7 +72,7 @@ pub fn review_queue_count(state: State<'_, AppState>) -> Result<i64> {
         + crate::assistant::entry_filing::waiting_count(&conn, chrono::Utc::now())?)
 }
 
-/// One cached AI proposal keyed by document — what `cached_proposals` returns so the Review tab can
+/// One cached AI proposal keyed by document — what `cached_proposals` returns so the page can
 /// repaint on load without a model call. `proposal` mirrors the streamed `ReviewEvent::Proposed`
 /// payload, so the frontend seeds it through exactly the same path.
 #[derive(serde::Serialize)]
@@ -80,7 +81,7 @@ pub struct CachedProposal {
     pub proposal: review::Proposal,
 }
 
-/// The AI proposals persisted for documents still awaiting review (the v39 cache). The Review tab
+/// The AI proposals persisted for documents still awaiting review (the v39 cache). The page
 /// reads this on load so re-opening the app never re-asks the model for proposals it already has —
 /// only genuinely un-proposed documents reach `propose_metadata`.
 #[tauri::command]
@@ -1235,13 +1236,15 @@ pub(crate) fn resolve_canonical(conn: &Connection, name: &str) -> Result<(String
 /// "Resolves" as it does when a person types the name ([`crate::tasks::find_existing_project`]), so in
 /// any casing. An exact alias comes before a name in another casing there: learn "atlas" for Phoenix
 /// beside an "Atlas", and typing "atlas" would mean Phoenix from then on, which nobody said.
-fn capture_alias(conn: &Connection, chosen_id: i64, proposed: &str) -> Result<()> {
+///
+/// True when it is a name PM didn't know before.
+fn capture_alias(conn: &Connection, chosen_id: i64, proposed: &str) -> Result<bool> {
     let proposed = proposed.trim();
     if proposed.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     if entities::resolve_project(conn, proposed, false)? == Some(chosen_id) {
-        return Ok(()); // same entity — nothing new to learn
+        return Ok(false); // same entity — nothing new to learn
     }
     // The project that already goes by it, if one does. One with no entity yet is another one too.
     let already = match crate::tasks::find_existing_project(conn, proposed)? {
@@ -1254,23 +1257,104 @@ fn capture_alias(conn: &Connection, chosen_id: i64, proposed: &str) -> Result<()
              candidate, not folded"
         ),
         // Nobody's, or the chosen project's own name in another casing.
-        _ => {
-            if let entities::AddAlias::Conflict(_) = entities::add_alias(conn, chosen_id, proposed)?
-            {
+        _ => match entities::add_alias(conn, chosen_id, proposed)? {
+            entities::AddAlias::Added => return Ok(true),
+            entities::AddAlias::Existed => {}
+            entities::AddAlias::Conflict(_) => {
                 eprintln!("entities: \"{proposed}\" is owned by another project — not folded");
             }
-        }
+        },
     }
-    Ok(())
+    Ok(false)
+}
+
+/// File one document of a review pass. What it changed, for its Undo, and whether the shared manifest is
+/// still to be pushed for it; the vault file it rewrote goes to `out`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn file_one(
+    tx: &Connection,
+    vault: &std::path::Path,
+    cipher: &vault::MarkdownCipher,
+    vault_root: &std::path::Path,
+    manifest_cipher: &index_only::ManifestCipher,
+    d: &ReviewDecision,
+    now: &str,
+    out: &mut Vec<(std::path::PathBuf, Vec<u8>)>,
+) -> Result<(Option<Filed>, bool)> {
+    let title: String = tx
+        .query_row(
+            "SELECT title FROM documents WHERE id = ?1",
+            params![d.document_id],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
+    let waiting = Waiting::read(tx, d.document_id)?;
+    review::log_corrections(tx, d, &title)?;
+    let importance = review::normalize_importance(d.importance.clone());
+    // Resolve the confirmed project to its entity (creating a genuinely new one), and
+    // write its CANONICAL name to the vault + DB cache — never a variant (invariant #2).
+    let (canonical, entity_id) = resolve_canonical(tx, &d.project)?;
+    // Review confirms ONE project — the model proposes one, and extra memberships are
+    // added by hand elsewhere — so this surface carries the existing ones across rather
+    // than passing an empty list, which would silently unlink a document from
+    // everywhere else the moment it was re-reviewed. The document is still homed at its
+    // PRE-review project here (usually the Unsorted inbox); `linked_projects` excludes
+    // that as well as `canonical`, or approving a file would link it to the inbox
+    // forever — in the vault, so a Rebuild would reproduce it.
+    let linked = crate::tags::linked_projects(tx, d.document_id, &canonical)?;
+    let w = ingest::write_document_truth(
+        tx,
+        vault,
+        cipher,
+        d.document_id,
+        &canonical,
+        &linked,
+        &d.tags,
+        importance.as_deref(),
+        true,
+        now,
+        vault_root,
+        manifest_cipher,
+        ingest::FilingActivity::Record,
+        // The manifest is regenerated whole from the mirror, so pushing it per document
+        // meant N whole-corpus scans and N whole-file encrypt+fsync cycles inside the
+        // held DB guard — quadratic in library size, and what made a 200-document
+        // Approve-all freeze the window (#722). The row still lands here; the file is
+        // flushed once by the caller.
+        ingest::ManifestWrite::Batched,
+    )?;
+    let batched = w.is_none();
+    out.extend(w);
+    entities::reassign_document(tx, d.document_id, entity_id)?;
+    // This document is leaving the review queue — drop its cached proposal (belt-and-braces
+    // alongside the ON DELETE CASCADE that covers an actual deletion). Inside the tx, so it
+    // rolls back with everything else if the commit fails.
+    review::drop_cached_proposal(tx, d.document_id)?;
+    // Capture the model's corrected-away name as a forward-going alias (merge-guarded),
+    // so the same variant resolves to this canonical next time instead of recurring.
+    // A correction is also a deliberate vouch for the chosen entity — record it as
+    // confirmed STATE (accepting the proposal unchanged does not confirm).
+    let mut alias = None;
+    if d.project.trim() != d.proposed_project.trim() {
+        if capture_alias(tx, entity_id, &d.proposed_project)? {
+            alias = Some(d.proposed_project.trim().to_string());
+        }
+        entities::set_confirmed(tx, entity_id)?;
+    }
+    let filed = waiting
+        .map(|w| w.filed(tx, d.document_id, alias))
+        .transpose()?;
+    Ok((filed, batched))
 }
 
 /// Commit a review pass: for each decision, log the fields the user changed from
 /// the AI proposal, then write the confirmed metadata to the vault + DB and mark
 /// the document reviewed. Blocking (file rewrites), so it runs off the runtime.
+/// Answers with what `undo_review` needs to take it back.
 #[tauri::command]
-pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Result<()> {
+pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Result<Vec<Filed>> {
     let blocking_app = app.clone();
-    spawn_blocking_result("commit", move || -> Result<usize> {
+    let filed = spawn_blocking_result("commit", move || -> Result<Vec<Filed>> {
         let state = blocking_app.state::<AppState>();
         // The guard first, then the vault's files under it, as `open_session` takes them.
         let mut conn = state.conn()?;
@@ -1291,67 +1375,23 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
         // the shared manifest to us. False for an all-vault batch, where there is no manifest to push.
         let mut deferred_manifest = false;
 
-        let result: Result<usize> = (|| {
-            let mut logged = 0usize;
+        let result: Result<Vec<Filed>> = (|| {
+            let mut filed = Vec::with_capacity(decisions.len());
             // Many files, few folders, and none of it is saved before the commit below.
             let _folders = crate::vault::FolderSync::once_at_the_end();
             for d in &decisions {
-                let title: String = tx
-                    .query_row(
-                        "SELECT title FROM documents WHERE id = ?1",
-                        params![d.document_id],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or_default();
-                logged += review::log_corrections(&tx, d, &title)?;
-                let importance = review::normalize_importance(d.importance.clone());
-                // Resolve the confirmed project to its entity (creating a genuinely new one), and
-                // write its CANONICAL name to the vault + DB cache — never a variant (invariant #2).
-                let (canonical, entity_id) = resolve_canonical(&tx, &d.project)?;
-                // Review confirms ONE project — the model proposes one, and extra memberships are
-                // added by hand elsewhere — so this surface carries the existing ones across rather
-                // than passing an empty list, which would silently unlink a document from
-                // everywhere else the moment it was re-reviewed. The document is still homed at its
-                // PRE-review project here (usually the Unsorted inbox); `linked_projects` excludes
-                // that as well as `canonical`, or approving a file would link it to the inbox
-                // forever — in the vault, so a Rebuild would reproduce it.
-                let linked = crate::tags::linked_projects(&tx, d.document_id, &canonical)?;
-                let w = ingest::write_document_truth(
+                let (one, batched) = file_one(
                     &tx,
                     &vault,
                     &cipher,
-                    d.document_id,
-                    &canonical,
-                    &linked,
-                    &d.tags,
-                    importance.as_deref(),
-                    true,
-                    &now,
                     &vault_root,
                     &manifest_cipher,
-                    ingest::FilingActivity::Record,
-                    // The manifest is regenerated whole from the mirror, so pushing it per document
-                    // meant N whole-corpus scans and N whole-file encrypt+fsync cycles inside the
-                    // held DB guard — quadratic in library size, and what made a 200-document
-                    // Approve-all freeze the window (#722). The row still lands here; the file is
-                    // flushed once below.
-                    ingest::ManifestWrite::Batched,
+                    d,
+                    &now,
+                    &mut written,
                 )?;
-                deferred_manifest |= w.is_none();
-                written.extend(w);
-                entities::reassign_document(&tx, d.document_id, entity_id)?;
-                // This document is leaving the review queue — drop its cached proposal (belt-and-braces
-                // alongside the ON DELETE CASCADE that covers an actual deletion). Inside the tx, so it
-                // rolls back with everything else if the commit fails.
-                review::drop_cached_proposal(&tx, d.document_id)?;
-                // Capture the model's corrected-away name as a forward-going alias (merge-guarded),
-                // so the same variant resolves to this canonical next time instead of recurring.
-                // A correction is also a deliberate vouch for the chosen entity — record it as
-                // confirmed STATE (accepting the proposal unchanged does not confirm).
-                if d.project.trim() != d.proposed_project.trim() {
-                    capture_alias(&tx, entity_id, &d.proposed_project)?;
-                    entities::set_confirmed(&tx, entity_id)?;
-                }
+                deferred_manifest |= batched;
+                filed.extend(one);
             }
             // The batch's one manifest push. AFTER the loop, so every document's memberships are in
             // the join `mirror_items` reads — flushing earlier would write a manifest missing them,
@@ -1368,7 +1408,7 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
                     &manifest_cipher,
                 )?);
             }
-            Ok(logged)
+            Ok(filed)
         })();
 
         finish_vault_transaction(tx, written, Some((&vault_root, &rules_cipher)), result)
@@ -1381,7 +1421,7 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
     // inferred-preference learning. The one thing still owed once is migrating the legacy blob into
     // records; attempt it here too (a guaranteed-unlocked moment) — idempotent + best-effort.
     spawn_preferences_migration(app);
-    Ok(())
+    Ok(filed)
 }
 
 /// Edit one already-reviewed document's metadata (the after-the-fact "this is
@@ -1433,7 +1473,7 @@ pub async fn set_document_metadata(
                 proposed_importance: cur_importance,
                 // This path keeps logging: unlike a hand-filed review row, the values it compares
                 // against are the document's genuine stored before-state, so the difference is a
-                // real after-the-fact correction. (The field is named for the Review view's case,
+                // real after-the-fact correction. (The field is named for the review queue's case,
                 // which is where it decides anything.)
                 had_proposal: true,
             };

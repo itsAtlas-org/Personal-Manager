@@ -12,8 +12,10 @@
 
 import { useState } from "react";
 
+import { MeetingLines } from "./components/meetings/MeetingLines";
 import { Button, ErrorBoundary, IconButton, VisuallyHidden } from "./components/ui";
 import { WordsIcon } from "./components/ui/ActionIcons";
+import { GripIcon } from "./kit/ui/GripIcon";
 import { showInMainWindow, stopMeeting } from "./lib/ipc";
 import { useMeetingPill } from "./lib/meetingPill";
 import { clock, showMeeting, useFollowMeeting, useMeeting } from "./lib/recording";
@@ -42,10 +44,17 @@ function Pill({ meeting }: { meeting: Meeting }) {
       data-tauri-drag-region="deep"
       // The browser's menu (Back, Reload) has no business here, and no room.
       onContextMenu={(e) => e.preventDefault()}
-      className="pm-pill flex h-full cursor-default select-none flex-col overflow-hidden rounded-[24px] border border-border2 bg-panel text-ink"
+      className="pm-pill group relative flex h-full cursor-default select-none flex-col overflow-hidden rounded-[24px] border border-border2 bg-panel text-ink"
     >
       <VisuallyHidden role="status">PM is recording a meeting</VisuallyHidden>
-      <div className="flex h-[46px] shrink-0 items-center gap-[10px] pl-[16px] pr-[8px]">
+      <span
+        aria-hidden
+        title="Drag to move this"
+        className="absolute left-0 top-0 grid h-[46px] w-[18px] cursor-grab place-items-center pl-[4px] text-ink3 opacity-0 group-hover:opacity-100"
+      >
+        <GripIcon />
+      </span>
+      <div className="flex h-[46px] shrink-0 items-center gap-[10px] pl-[20px] pr-[8px]">
         <span
           aria-hidden
           className="h-[10px] w-[10px] shrink-0 rounded-full bg-st-due motion-safe:animate-pulse"
@@ -132,17 +141,12 @@ function Wave({ loud }: { loud: number }) {
 }
 
 /** The last words, the newest at the bottom, where the eye is. */
-function Words({ meeting: { words, saying } }: { meeting: Meeting }) {
-  const none = words.length === 0 && !saying;
+function Words({ meeting }: { meeting: Meeting }) {
+  const none = meeting.words.length === 0 && meeting.saying.length === 0;
   return (
     <div className="pm-pill-words flex min-h-0 flex-1 flex-col justify-end gap-[6px] overflow-hidden px-[16px] pb-[14px] [overflow-wrap:anywhere]">
       {none && <p className="mb-auto text-ink3">The words appear here as they are said.</p>}
-      {words.map((passage, i) => (
-        <p key={i} className="shrink-0">
-          {passage}
-        </p>
-      ))}
-      {saying && <p className="shrink-0 text-ink3">{saying}</p>}
+      <MeetingLines meeting={meeting} className="shrink-0" />
     </div>
   );
 }

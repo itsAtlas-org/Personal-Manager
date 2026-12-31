@@ -22,7 +22,9 @@
 import { madeByName, tierWord } from "../kit/lib/madeBy";
 import type { Document, MadeBy } from "./types";
 
-export type DocView = "all" | "folders" | "projects";
+export type DocView = "all" | "folders" | "projects" | "review";
+/** The views that sort the list into folders. */
+export type FolderView = "folders" | "projects";
 
 export interface FolderNode {
   /** Unique among its siblings; a path of these keys addresses a folder from the root. */
@@ -49,7 +51,7 @@ interface Segment {
  *  view, one per project in the Projects view. */
 function placements(
   doc: Document,
-  view: Exclude<DocView, "all">,
+  view: FolderView,
   mods: ReadonlyMap<string, MadeBy> | null,
 ): Segment[][] {
   if (view === "projects") {
@@ -86,6 +88,10 @@ export function isPinboardNote(doc: Pick<Document, "source_id">): boolean {
   const id = doc.source_id;
   return !!id?.startsWith(PINBOARD_NOTE) && !id.startsWith(CHAT_NOTE);
 }
+
+/** A meeting PM recorded and wrote down (`speech/minutes.rs`). */
+export const isMeeting = (doc: Pick<Document, "source_id">): boolean =>
+  !!doc.source_id?.startsWith("mod:atlas.meetings:");
 
 /** A document made in PM's own editor, `doc:<uuid>` (`ingest::edit::WRITTEN_PREFIX`). */
 const WRITTEN_HERE = "doc:";
@@ -201,7 +207,7 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base"
 /** The folder tree for `view`, its root holding the top-level folders (and never files). */
 export function buildFolderTree(
   docs: readonly Document[],
-  view: Exclude<DocView, "all">,
+  view: FolderView,
   hiddenProjects: ReadonlySet<string> = new Set(),
   /** The installed mods by id, as `madeBy` would name them: what a `mod:<id>:` group is called.
    *  `null` while their rows have not been read: those groups are then not called "removed". */
@@ -270,7 +276,7 @@ const FOLDER_PATH_KEY = (view: DocView) => `pm.documents.folder.${view}`;
 export function readDocView(): DocView {
   try {
     const v = localStorage.getItem(DOC_VIEW_KEY);
-    return v === "folders" || v === "projects" ? v : "all";
+    return v === "folders" || v === "projects" || v === "review" ? v : "all";
   } catch {
     return "all";
   }

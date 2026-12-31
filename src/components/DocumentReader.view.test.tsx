@@ -37,7 +37,10 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
-    documentEditPolicy: vi.fn(async () => ({ mode: "none", reason: "" })),
+    documentEditPolicy: vi.fn(async (id: number) => ({
+      mode: id === 8 ? "in_place" : "none",
+      reason: "",
+    })),
   };
   return new Proxy(known, {
     has: () => true,
@@ -123,6 +126,16 @@ describe("a document with its formatting", () => {
     await press("Formatted");
     await press("Text");
     expect(ipc.readDocumentBody).toHaveBeenCalledOnce();
+  });
+
+  it("has the speakers above the text of a meeting, and of nothing else", async () => {
+    ipc.readDocumentBody.mockResolvedValue("**Speaker 1** (0:04) Hello.");
+    await read(row({ id: 8, source_id: "mod:atlas.meetings:20260701-100000" }));
+    expect(screen.getByRole("button", { name: "Name them" })).toBeTruthy();
+    cleanup();
+    await read(row({ id: 8, source_id: "doc:1" }));
+    expect(screen.queryByRole("button", { name: "Name them" })).toBeNull();
+    ipc.readDocumentBody.mockResolvedValue("The plain words");
   });
 
   it("is the text when the file has no formatting, with nothing to choose", async () => {

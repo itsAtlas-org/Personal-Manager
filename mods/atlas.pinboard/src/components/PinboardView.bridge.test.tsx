@@ -360,10 +360,13 @@ async function mountStored(stored: unknown, answers: Record<string, unknown> = {
   return utils;
 }
 
-const addButtons = () =>
-  ["+ Note", "+ Timeline", "+ Folder", "+ Task list"].map(
-    (name) => screen.getByRole("button", { name }) as HTMLButtonElement,
-  );
+/** The add button, and what its arrow lists. */
+const addNote = () => screen.getByRole("button", { name: "+ Note" });
+const addMenu = () => {
+  fireEvent.click(screen.getByRole("button", { name: "More to add" }));
+  return within(screen.getByRole("group", { name: "More to add" }));
+};
+const ADDS = ["New timeline", "New folder", "New task list"];
 
 describe("a board this version cannot read", () => {
   it("is not drawn, says so in plain words, offers nothing to add, and is never written", async () => {
@@ -372,7 +375,16 @@ describe("a board this version cannot read", () => {
     expect(screen.getByText(/saved by a different version of the Pinboard/)).toBeTruthy();
     expect(screen.getByText(/nothing you do here will save over it/)).toBeTruthy();
     expect(screen.queryByText("N1")).toBeNull();
-    for (const button of addButtons()) expect(button.disabled).toBe(true);
+    // Greyed, each with why, and a press adds nothing.
+    expect(addNote().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(addNote());
+    const menu = addMenu();
+    for (const name of ADDS) {
+      const row = menu.getByRole("button", { name });
+      expect(row.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(row);
+    }
+    expect(menu.getByText("Your board couldn't be opened.")).toBeTruthy();
     // The "saved on this device" promise is not made over a board that is not being kept.
     expect(screen.queryByText(/Saved on this device/)).toBeNull();
     expect(screen.queryByRole("meter")).toBeNull();
@@ -394,7 +406,7 @@ describe("PM's copy turning unreadable while the board is open", () => {
     try {
       await mountStored({ version: 1, widgets: [note("n1")] });
       pm.storage.set("board", { value: { version: 9, widgets: [] }, revision: 2 });
-      await act(async () => void fireEvent.click(addButtons()[0]));
+      await act(async () => void fireEvent.click(addNote()));
       await act(async () => void vi.advanceTimersByTime(600));
       await act(async () => void (await pm.settle()));
       expect(screen.getByRole("alert").textContent).toMatch(/can.t read/);
@@ -461,7 +473,9 @@ describe("the one-row header and the too-big message", () => {
     await mountStored({ version: 1, widgets: [note("n1")] });
     expect(screen.queryByText(/A space to think/)).toBeNull();
     // The tools are still all there.
-    expect(addButtons()).toHaveLength(4);
+    expect(addNote()).toBeTruthy();
+    const menu = addMenu();
+    for (const name of ADDS) expect(menu.getByRole("button", { name })).toBeTruthy();
     // With nothing to say, no empty block holds room open ahead of the tools: the header is the
     // sr-only heading and the tools, so they stay on one row in a window that fits them.
     const header = screen.getByRole("heading", { name: "Pinboard" }).parentElement!;
@@ -473,7 +487,7 @@ describe("the one-row header and the too-big message", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await mountStored({ version: 1, widgets: [note("n1", { text: "x".repeat(1_048_300) })] });
-      await act(async () => void fireEvent.click(addButtons()[0]));
+      await act(async () => void fireEvent.click(addNote()));
       await act(async () => void vi.advanceTimersByTime(600));
       await act(async () => void (await pm.settle()));
       const alert = screen.getByRole("alert");
@@ -502,7 +516,7 @@ describe("the one-row header and the too-big message", () => {
     try {
       await mountStored({ version: 1, widgets: [note("n1", { text: "x".repeat(1_048_300) })] });
       expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("100");
-      await act(async () => void fireEvent.click(addButtons()[0]));
+      await act(async () => void fireEvent.click(addNote()));
       await act(async () => void vi.advanceTimersByTime(600));
       await act(async () => void (await pm.settle()));
       expect(screen.getByRole("alert").textContent).toMatch(/too big to save/);

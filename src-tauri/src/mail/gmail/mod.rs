@@ -12,24 +12,22 @@
 //! - [`change`]: the three questions that change something, for filing and nothing else.
 //! - [`filters`]: Gmail's own filters, for the rules a person has run there and nothing else.
 //! - [`send`]: sending one mail, for the person's own press and nothing else.
-//!
-//! **How fast.** Google counts every question against a budget per account and minute, and a whole mail
-//! costs three times as much as its headers. [`Pace`] keeps PM under it, so a large mailbox takes its
-//! time and nothing else that reads the account is turned away.
+//! - [`pace`]: how fast PM may ask, so that it stays under what Google allows an account.
 
 pub mod change;
 pub mod filters;
 pub mod odd;
+pub mod pace;
 pub mod parse;
 pub mod send;
 pub mod sync;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
-use tokio::time::Instant;
 
 use super::imap::MailError;
 use super::text::Answering;
@@ -37,6 +35,7 @@ use crate::error::Error;
 use crate::google_refusal::{names_a_usage_limit, says_api_disabled};
 use crate::{google, secrets};
 pub use odd::{Asked, How, Odd};
+use pace::{cost, For, Pace};
 use parse::RawMail;
 
 /// The one address PM asks. Every question is a path under it.
@@ -129,51 +128,6 @@ fn refusal(asked: Asked, status: u16, body: &str) -> MailError {
     }
 }
 
-// --- how fast ------------------------------------------------------------------------------------------
-
-/// What each question costs, in Google's units (developers.google.com/workspace/gmail/api/guides/quotas,
-/// read 2026-12-29). An account has 6,000 a minute in the person's own project.
-mod cost {
-    pub const LIST: f64 = 5.0;
-    pub const HISTORY: f64 = 2.0;
-    pub const LABELS: f64 = 1.0;
-    pub const HEADERS: f64 = 20.0;
-    pub const WHOLE: f64 = 60.0;
-    pub const ATTACHED: f64 = 20.0;
-    pub const CHANGE: f64 = 5.0;
-    pub const CHANGE_MANY: f64 = 50.0;
-    pub const NEW_LABEL: f64 = 5.0;
-    pub const SEND: f64 = 100.0;
-    pub const FILTERS: f64 = 5.0;
-}
-
-/// What may be spent at once, and what comes back each second: together under the minute's budget, with
-/// room for a mail the person opens meanwhile.
-const AT_ONCE: f64 = 1_000.0;
-const PER_SECOND: f64 = 78.0;
-
-struct Pace {
-    left: f64,
-    at: Instant,
-}
-
-impl Pace {
-    fn new() -> Pace {
-        Pace {
-            left: AT_ONCE,
-            at: Instant::now(),
-        }
-    }
-
-    /// Take `units`, and say how long to wait first.
-    fn spend(&mut self, units: f64, now: Instant) -> Duration {
-        let back = now.duration_since(self.at).as_secs_f64() * PER_SECOND;
-        self.left = (self.left + back).min(AT_ONCE) - units;
-        self.at = now;
-        Duration::from_secs_f64((-self.left / PER_SECOND).max(0.0))
-    }
-}
-
 // --- the questions ---------------------------------------------------------------------------------------
 
 /// A label, or one of the folders Gmail makes out of labels (Inbox, Sent).
@@ -218,23 +172,56 @@ pub enum Much {
 
 pub struct Client<A> {
     ask: A,
-    pace: Pace,
+    pace: Arc<Pace>,
+    who: For,
+}
+
+/// What asks the account of `email`. Everything that does shares one pace.
+pub fn client(email: &str) -> Client<Google> {
+    let ask = Google {
+        token_key: token_key(email),
+    };
+    Client {
+        ask,
+        pace: Pace::of(email),
+        who: For::ThePerson,
+    }
 }
 
 impl<A> Client<A> {
+    /// With a pace of its own.
+    #[cfg(test)]
     pub fn new(ask: A) -> Client<A> {
         Client {
             ask,
             pace: Pace::new(),
+            who: For::ThePerson,
+        }
+    }
+
+    /// The same for reading an account in the background, which lets the person go first.
+    pub fn copying(self) -> Client<A> {
+        Client {
+            who: For::Copying,
+            ..self
         }
     }
 
     async fn wait_for(&mut self, units: f64) {
-        let wait = self.pace.spend(units, Instant::now());
-        if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
+        self.pace.wait_for(units, self.who).await;
+    }
+
+    /// Where a question that changes something was too much: it isn't asked again, and the copying slows down.
+    fn note_refusal(&self, status: u16, body: &str) {
+        if is_too_much(status, body) {
+            self.pace.slow_down();
         }
     }
+}
+
+/// Whether Google says that PM asked too much, and not that something is wrong at Google.
+fn is_too_much(status: u16, body: &str) -> bool {
+    status == 429 || (status == 403 && names_a_usage_limit(body) && !says_api_disabled(body))
 }
 
 impl<A: Ask> Client<A> {
@@ -245,12 +232,20 @@ impl<A: Ask> Client<A> {
         path: &str,
         query: &[(&str, &str)],
     ) -> Answer<T> {
-        self.wait_for(units).await;
-        let (status, body) = self.ask.get(path, query).await?;
-        if !(200..300).contains(&status) {
+        let mut tried = 0;
+        let body = loop {
+            self.wait_for(units).await;
+            let (status, body) = self.ask.get(path, query).await?;
+            if (200..300).contains(&status) {
+                break body;
+            }
             eprintln!("{}", odd::log_line(asked, query, status, &body));
-            return Err(refusal(asked, status, &body));
-        }
+            tried += 1;
+            if !is_too_much(status, &body) || !self.pace.refused(self.who, tried).await {
+                return Err(refusal(asked, status, &body));
+            }
+        };
+        self.pace.went_well();
         // An empty page (a label without mail, a history where nothing happened) comes as status 204 and
         // nothing at all.
         if body.trim().is_empty() {
@@ -283,6 +278,13 @@ impl<A: Ask> Client<A> {
         Ok(found.labels)
     }
 
+    /// Every mail but spam and deleted ones, newest first, each with its conversation where Gmail says it.
+    pub async fn all(&mut self) -> Answer<Vec<(String, Option<String>)>> {
+        let fields = "messages(id,threadId),nextPageToken";
+        let found = self.listed(Which::All, fields).await?;
+        Ok(found.into_iter().map(|m| (m.id, m.thread_id)).collect())
+    }
+
     /// The ids of the mails asked for, newest first. Without spam and deleted mail, but for a label's.
     pub async fn ids(&mut self, which: Which<'_>) -> Answer<Vec<String>> {
         let found = self.listed(which, "messages/id,nextPageToken").await?;
@@ -291,11 +293,10 @@ impl<A: Ask> Client<A> {
 
     /// The conversation of every mail but spam and deleted ones, by the mail's id.
     pub async fn conversations(&mut self) -> Answer<HashMap<String, String>> {
-        let fields = "messages(id,threadId),nextPageToken";
-        let found = self.listed(Which::All, fields).await?;
-        Ok(found
+        let all = self.all().await?;
+        Ok(all
             .into_iter()
-            .filter_map(|m| Some((m.id, m.thread_id?)))
+            .filter_map(|(id, talk)| Some((id, talk?)))
             .collect())
     }
 
@@ -443,6 +444,24 @@ impl<A: Ask> Client<A> {
         Ok(mail)
     }
 
+    /// Who, what and when of the mails of a conversation, all in one question. One that PM can't read isn't
+    /// among them.
+    pub async fn talk(&mut self, id: &str) -> Answer<Vec<RawMail>> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Talk {
+            messages: Vec<serde_json::Value>,
+        }
+        let path = format!("threads/{}", segment(Asked::Talk, id)?);
+        let mut query = vec![("format", "metadata")];
+        query.extend(parse::HEADERS.iter().map(|h| ("metadataHeaders", *h)));
+        let talk: Talk = self.get(Asked::Talk, cost::TALK, &path, &query).await?;
+        let mails = talk.messages.into_iter();
+        Ok(mails
+            .filter_map(|m| serde_json::from_value(m).ok())
+            .collect())
+    }
+
     /// What an answer to a mail needs of it.
     pub async fn answering(&mut self, id: &str) -> Answer<Answering> {
         let path = message_path(Asked::Answering, id)?;
@@ -579,21 +598,16 @@ mod tests {
     }
 
     #[test]
-    fn a_minute_of_questions_stays_under_googles_budget() {
-        let start = Instant::now();
-        let mut pace = Pace {
-            left: AT_ONCE,
-            at: start,
-        };
-        let (mut now, mut spent) = (start, 0.0);
-        while now.duration_since(start) < Duration::from_secs(60) {
-            now += pace.spend(cost::WHOLE, now);
-            spent += cost::WHOLE;
+    fn asking_too_much_is_told_from_not_being_allowed() {
+        let limit =
+            r#"{"error":{"errors":[{"domain":"usageLimits","reason":"userRateLimitExceeded"}]}}"#;
+        let off =
+            r#"{"error":{"errors":[{"domain":"usageLimits","reason":"accessNotConfigured"}]}}"#;
+        let denied = r#"{"error":{"status":"PERMISSION_DENIED"}}"#;
+        assert!(is_too_much(429, "") && is_too_much(403, limit));
+        for (status, body) in [(403, off), (403, denied), (500, limit), (404, "")] {
+            assert!(!is_too_much(status, body), "{status} {body}");
         }
-        assert!((4_000.0..5_900.0).contains(&spent), "{spent}");
-        // After a quiet hour no more than the first helping has come back.
-        pace.spend(0.0, now + Duration::from_secs(3_600));
-        assert!(pace.left <= AT_ONCE);
     }
 
     #[test]

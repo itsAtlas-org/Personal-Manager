@@ -44,6 +44,7 @@ import type {
   Document,
   DevTablePage,
   DuplicateReport,
+  FiledDocument,
   IngestEvent,
   SidecarStatus,
 } from "../lib/types";
@@ -103,12 +104,19 @@ import {
   Collapsible,
   ConfirmDialog,
   IconButton,
+  Input,
   Popover,
   SegmentedControl,
 } from "./ui";
 import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
+import { TagEditor } from "./TagEditor";
+import { ReviewQueue } from "./ReviewQueue";
+import { UndoStrip, useUndoNotices, useUndoShortcut } from "./people/UndoStrip";
+import { useEntriesWaiting } from "../lib/entryFiling";
+import type { ReviewEdit } from "../lib/reviewProposals";
+import { realProject, useReviewQueue, type ReviewQueue as Queue } from "../lib/useReviewQueue";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
 import { useDocumentWrites, withWritten } from "../lib/documentWrites";
@@ -143,6 +151,8 @@ const RECLASSIFY_PROJECTS_LIST_ID = "documents-reclassify-projects";
 /** About how tall a row of the table is, until the first ones have been measured. */
 const DOC_ROW_PX = 53;
 const docKey = (doc: Document) => doc.id;
+/** How long "Filed 9 files. Undo" stays: longer than elsewhere, for one press can file very many. */
+const UNDO_MS = 30_000;
 
 type ItemStatus = "working" | "done" | "skipped" | "failed";
 interface ProgressItem {
@@ -178,12 +188,28 @@ function hasPhotos(paths: string[]): boolean {
 }
 
 interface Props {
-  /** Jump to the Review view (the sorting-review queue). */
-  onReviewClick?: () => void;
+  /** How many files and entries wait to be reviewed, as the sidebar has it: with none, the tab doesn't
+   *  open on "To review", however it was left. */
+  reviewCount?: number;
+  /** Bumped to show "To review" (Ctrl K's way there). */
+  showReview?: number;
+  /** The number that waits changed. */
+  onReviewed?: () => void;
+  /** Settings, at AI & Models. */
+  onOpenSettings?: () => void;
 }
 
-export function DocumentsView({ onReviewClick }: Props) {
+const nothing = () => {};
+
+export function DocumentsView({
+  reviewCount = 0,
+  showReview = 0,
+  onReviewed = nothing,
+  onOpenSettings = nothing,
+}: Props) {
   const [documents, setDocuments] = useState<Document[]>([]);
+  // The list has been read once.
+  const [loaded, setLoaded] = useState(false);
   // Archived projects' files are hidden unless asked for (#1018). Persisted, because the tab router
   // unmounts this view — see documentPrefs.
   const [archivedNames, setArchivedNames] = useState<string[]>([]);
@@ -238,8 +264,8 @@ export function DocumentsView({ onReviewClick }: Props) {
     setColumnChoice(next);
     writeColumns(next);
   };
-  // Inline reclassify (issue #333) follows the Review/Teach tabs: when the user trusts the AI's
-  // filing and hides those, the per-row Edit affordance hides too (the table stays read-only).
+  // Inline reclassify (issue #333) follows the Teach tab: when the user trusts the AI's filing and hides
+  // it, a row's Edit, and Change and Approve on one that waits, hide too (the table stays read-only).
   const teachVisible = useLearningToolsVisible();
   // Persisted, because the tab router unmounts this view — see documentSort. `null` is the backend's
   // own newest-first order.
@@ -364,6 +390,7 @@ export function DocumentsView({ onReviewClick }: Props) {
         editText: () => void editDocument(doc),
         openProject: onOpenProject,
         edit: teachVisible ? () => openEditor(doc) : undefined,
+        approve: canApprove(doc) ? () => void review.approve([doc]) : undefined,
         importFully: promoting == null ? () => void promote(doc.id) : undefined,
         watch: watchItem(doc, watching, setWatchAsk),
         askDelete: () => setDeletingDoc(doc),
@@ -381,7 +408,7 @@ export function DocumentsView({ onReviewClick }: Props) {
 
   // Persist the open editor's project/importance for one already-filed document (issue #333) in a
   // single write, then reflect it locally and close the editor. Tags pass through unchanged — this
-  // surface only re-files + re-rates; fuller tag editing stays in Review / a project's file list.
+  // surface only re-files + re-rates; fuller tag editing is for a file that waits, and a project's list.
   // A metadata edit rewrites front-matter only (no re-embed), reusing the `set_document_metadata`
   // seam. An empty project field falls back to the document's current project (never blanks it).
   async function saveMeta(doc: Document) {
@@ -536,14 +563,12 @@ export function DocumentsView({ onReviewClick }: Props) {
     // render would drop events mid-rebuild.
   }, []);
 
-  // Project names for the reclassify datalist — only fetched while the manual-triage controls
-  // can show, and re-fetched if the user turns them back on mid-session.
+  // Project names for the fields that file a document.
   useEffect(() => {
-    if (!teachVisible) return;
     listProjects()
       .then(setProjectNames)
       .catch(() => {});
-  }, [teachVisible]);
+  }, []);
 
   useEffect(() => {
     if (status?.state === "error") {
@@ -629,6 +654,7 @@ export function DocumentsView({ onReviewClick }: Props) {
         listArchivedProjects().catch(() => [] as string[]),
       ]);
       setDocuments(mergeLandings(docs, landingsSince(since)));
+      setLoaded(true);
       setRebuildNeeded(vs?.retrieval_rebuild_needed ?? false);
       setArchivedNames(archived);
     } catch (e) {
@@ -903,7 +929,6 @@ export function DocumentsView({ onReviewClick }: Props) {
     }
   }
 
-  const unreviewed = documents.filter((d) => !d.reviewed).length;
   const deadCount = useMemo(() => deadSources(documents).ids.length, [documents]);
 
   // Click a column header to sort; same header again flips the direction. A new column starts in its
@@ -924,8 +949,11 @@ export function DocumentsView({ onReviewClick }: Props) {
 
   // All files, or sorted into folders by where they came from or by project (#1030). The view and
   // the folder open in each are remembered, because leaving the tab unmounts this view.
-  const [docView, setDocViewState] = useState<DocView>(readDocView);
-  const [folderPath, setFolderPathState] = useState<string[]>(() => readFolderPath(readDocView()));
+  const [docView, setDocViewState] = useState<DocView>(() => {
+    const last = readDocView();
+    return last === "review" && reviewCount === 0 && !showReview ? "all" : last;
+  });
+  const [folderPath, setFolderPathState] = useState<string[]>(() => readFolderPath(docView));
   const setDocView = (view: DocView) => {
     setDocViewState(view);
     writeDocView(view);
@@ -935,6 +963,43 @@ export function DocumentsView({ onReviewClick }: Props) {
     setFolderPathState(path);
     writeFolderPath(docView, path);
   };
+  const shownReview = useRef(0);
+  useEffect(() => {
+    if (showReview === shownReview.current) return;
+    shownReview.current = showReview;
+    setDocView("review");
+  }, [showReview]);
+
+  // What waits for a yes: the "To review" view, and the rows with a dot in the others.
+  const watched = useEntriesWaiting();
+  const filed = useUndoNotices();
+  useUndoShortcut(filed.undoNewest);
+  const review = useReviewQueue({
+    documents,
+    setDocuments,
+    loaded,
+    open: docView === "review",
+    onError: setError,
+    onChanged: onReviewed,
+    onFiled: (files, undo) => {
+      if (files.length > 0) filed.push(filedWords(files, documents), undo, UNDO_MS, "review-undo");
+    },
+  });
+  const toReview =
+    review.waiting.length + (watched ? watched.entries.length + watched.names.length : 0);
+  /** The project a waiting file would go to, when that isn't where it is. */
+  const suggestedProject = (doc: Document) => {
+    const project = doc.reviewed ? null : realProject(review.valueOf(doc).project);
+    return project === doc.project ? null : project;
+  };
+  /** Whether a row offers Approve: it waits, and there is a project to file it in. */
+  const canApprove = (doc: Document) =>
+    teachVisible &&
+    !doc.reviewed &&
+    !review.awaiting(doc.id) &&
+    !review.filing.has(doc.id) &&
+    realProject(review.valueOf(doc).project) !== null;
+
   // What names a `mod:<id>:` group in the Folders view: the installed mods' rows (a mod no longer
   // installed is "a removed mod"). The name is the mod's own word, drawn clamped and with its tier.
   // Until a read of them has succeeded there are no rows to name a group by, and a mod that is
@@ -953,7 +1018,7 @@ export function DocumentsView({ onReviewClick }: Props) {
   );
   const folderTree = useMemo(
     () =>
-      docView === "all"
+      docView === "all" || docView === "review"
         ? null
         : buildFolderTree(
             sortedDocuments,
@@ -984,13 +1049,11 @@ export function DocumentsView({ onReviewClick }: Props) {
     <div className="flex h-full flex-col">
       {/* Project-name autocomplete for the inline reclassify editor (issue #333); rendered once,
           referenced by each row's editor via `list=`. Position is irrelevant for a datalist. */}
-      {teachVisible && (
-        <datalist id={RECLASSIFY_PROJECTS_LIST_ID}>
-          {projectNames.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-      )}
+      <datalist id={RECLASSIFY_PROJECTS_LIST_ID}>
+        {projectNames.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
       <header className="pm-screen-head">
         <div className="min-w-0">
           <h1 className="pm-h1">Documents</h1>
@@ -1054,18 +1117,6 @@ export function DocumentsView({ onReviewClick }: Props) {
 
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 py-6">
-          {unreviewed > 0 && onReviewClick && (
-            <button
-              onClick={onReviewClick}
-              data-help="documents-review-banner"
-              className="pm-card pm-nudge mb-4 flex w-full items-center justify-between rounded-[var(--radius)] border border-border bg-surface px-3 py-2 text-sm font-medium text-ink hover:border-ink4"
-            >
-              <span>
-                {unreviewed} document{unreviewed === 1 ? "" : "s"} to review
-              </span>
-              <span aria-hidden>→</span>
-            </button>
-          )}
           {rebuildNeeded && !busy && status?.state !== "error" && (
             <Banner tone="info">
               <div className="flex items-center justify-between gap-3">
@@ -1379,11 +1430,11 @@ export function DocumentsView({ onReviewClick }: Props) {
             {/* The column picker (#701). It sits beside the table it changes, not in Settings —
                 "one control, one home". Depth still seeds the set; this takes over from there, and
                 Reset hands it back rather than freezing today's Depth into an explicit choice. */}
-            {documents.length > 0 && (
+            {(documents.length > 0 || toReview > 0) && (
               <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                 {/* Archived projects' files (#1018), beside the list they hide from. Says how many
                     so a hidden file is never a mystery, and only appears when there are some. */}
-                {archivedCount > 0 ? (
+                {archivedCount > 0 && docView !== "review" ? (
                   <p className="text-xs text-ink3" data-help="documents-archived">
                     {showArchived
                       ? `Showing ${archivedCount} file${archivedCount === 1 ? "" : "s"} from archived projects`
@@ -1417,6 +1468,11 @@ export function DocumentsView({ onReviewClick }: Props) {
                           title: "In folders by where each file came from",
                         },
                         { value: "projects", label: "Projects", title: "In a folder per project" },
+                        {
+                          value: "review",
+                          label: toReview > 0 ? `To review (${toReview})` : "To review",
+                          title: "New files that wait for your yes",
+                        },
                       ]}
                     />
                   </div>
@@ -1426,7 +1482,7 @@ export function DocumentsView({ onReviewClick }: Props) {
                     a plain node, NOT the function form — the function form hands you `close`, which
                     is right for a menu of actions and wrong for a list of checkboxes you tick several
                     of. */}
-                  <div data-help="documents-columns">
+                  <div data-help="documents-columns" hidden={docView === "review"}>
                     <Popover
                       align="right"
                       ariaLabel="Columns"
@@ -1509,7 +1565,14 @@ export function DocumentsView({ onReviewClick }: Props) {
                 />
               </div>
             )}
-            {documents.length === 0 ? (
+            {docView === "review" && (documents.length > 0 || toReview > 0) ? (
+              <ReviewQueue
+                queue={review}
+                watched={watched}
+                projectList={RECLASSIFY_PROJECTS_LIST_ID}
+                onOpenSettings={onOpenSettings}
+              />
+            ) : documents.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-6 text-center">
                 <h2 className="pm-h2">No documents yet.</h2>
                 <p className="max-w-sm text-sm text-ink3">
@@ -1617,6 +1680,7 @@ export function DocumentsView({ onReviewClick }: Props) {
                       docs={tableDocuments}
                       columns={columns}
                       teachVisible={teachVisible}
+                      waiting={review.waiting.length > 0}
                     />
                   )}
                   <tbody onContextMenu={onRowMenu}>
@@ -1703,14 +1767,39 @@ export function DocumentsView({ onReviewClick }: Props) {
                                       className={`shrink-0 text-xs transition-colors hover:text-accent-text ${
                                         editingId === doc.id
                                           ? "text-ink4"
-                                          : "text-transparent focus-visible:text-ink4 group-hover:text-ink4"
+                                          : doc.reviewed
+                                            ? "text-transparent focus-visible:text-ink4 group-hover:text-ink4"
+                                            : "text-ink3"
                                       }`}
                                       data-help="documents-row-edit"
-                                      title="Change project or importance"
+                                      title={
+                                        doc.reviewed
+                                          ? "Change project or importance"
+                                          : "Change the project, importance or tags first"
+                                      }
                                       aria-expanded={editingId === doc.id}
                                     >
-                                      {editingId === doc.id ? "Close" : "Edit"}
+                                      {editingId === doc.id
+                                        ? "Close"
+                                        : doc.reviewed
+                                          ? "Edit"
+                                          : "Change"}
                                     </button>
+                                  )}
+                                  {canApprove(doc) && editingId !== doc.id && (
+                                    <Button
+                                      variant="secondary"
+                                      size="xs"
+                                      data-help="review-approve-one"
+                                      aria-label={`Approve ${doc.title}`}
+                                      title={approveTitle(review.valueOf(doc))}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void review.approve([doc]);
+                                      }}
+                                    >
+                                      Approve
+                                    </Button>
                                   )}
                                 </div>
                               </div>
@@ -1751,18 +1840,24 @@ export function DocumentsView({ onReviewClick }: Props) {
                                     <span
                                       className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                                       style={{ background: "var(--st-due)" }}
-                                      title="Awaiting review"
+                                      title="Waits for your yes"
                                     />
                                   )}
                                   <span className={`truncate ${DOC_COLUMN_CAPS.project}`}>
-                                    <ProjectSummary doc={doc} />
+                                    {suggestedProject(doc) ? (
+                                      <span title="What it would be filed under. Approve it, or change it first.">
+                                        {suggestedProject(doc)}?
+                                      </span>
+                                    ) : (
+                                      <ProjectSummary doc={doc} />
+                                    )}
                                   </span>
                                 </span>
                               </td>
                             )}
                             {shows("importance") && (
                               <td className="whitespace-nowrap py-2 pr-3 capitalize text-ink3 last:pr-0">
-                                {doc.importance ?? "—"}
+                                {(doc.reviewed ? doc : review.valueOf(doc)).importance ?? "—"}
                               </td>
                             )}
                             {/* Where this document lives, in the same words the badge beside the title
@@ -1860,10 +1955,25 @@ export function DocumentsView({ onReviewClick }: Props) {
                               </td>
                             </tr>
                           )}
+                          {/* A file that waits: what it would be filed as, to change before the yes. */}
+                          {teachVisible && editingId === doc.id && !doc.reviewed && (
+                            <tr>
+                              <td colSpan={columns.length + 1} className="pb-3">
+                                <WaitingPanel
+                                  doc={doc}
+                                  review={review}
+                                  onApprove={() => {
+                                    setEditingId(null);
+                                    void review.approve([doc]);
+                                  }}
+                                />
+                              </td>
+                            </tr>
+                          )}
                           {/* Inline reclassify (issue #333): project + importance for an already-filed
                           document, expanded under its row. One Save writes both at once (no racy
                           per-field optimistic saves). Tags stay out of this surface. */}
-                          {teachVisible && editingId === doc.id && (
+                          {teachVisible && editingId === doc.id && doc.reviewed && (
                             <tr>
                               <td colSpan={columns.length + 1} className="pb-3">
                                 <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface p-3">
@@ -1970,6 +2080,7 @@ export function DocumentsView({ onReviewClick }: Props) {
         onRetry={doSetup}
       />
 
+      <UndoStrip notices={filed.notices} onUndo={filed.undo} onDismiss={filed.dismiss} />
       {watchAsk && (
         <WatchDialog ask={watchAsk} on={watching?.on ?? false} onClose={() => setWatchAsk(null)} />
       )}
@@ -1997,6 +2108,84 @@ export function DocumentsView({ onReviewClick }: Props) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** "Filed “Budget” in Spring fair." */
+function filedWords(filed: readonly FiledDocument[], documents: readonly Document[]): string {
+  const projects = new Set(filed.map((f) => f.after.project));
+  const [project] = projects;
+  const where =
+    projects.size > 1 ? "" : realProject(project) ? ` in ${project}` : ", still in Unsorted";
+  if (filed.length > 1) return `Filed ${filed.length} files${where}.`;
+  const doc = documents.find((d) => d.id === filed[0].document_id);
+  return `Filed “${doc?.title ?? "it"}”${where}.`;
+}
+
+/** What a press on a row's Approve does, in full: its tags show nowhere else on the row. */
+function approveTitle({ project, importance, tags }: ReviewEdit): string {
+  const how = [importance && `${importance} importance`, tags.length > 0 && tags.join(", ")];
+  return [`File it in ${project.trim()}`, ...how.filter(Boolean)].join(" · ");
+}
+
+/** The panel under a row that waits. What is typed here is kept with the file, wherever it is shown. */
+function WaitingPanel({
+  doc,
+  review,
+  onApprove,
+}: {
+  doc: Document;
+  review: Queue;
+  onApprove: () => void;
+}) {
+  const value = review.valueOf(doc);
+  const why = review.proposalOf(doc.id)?.reasoning;
+  const awaiting = review.awaiting(doc.id);
+  return (
+    <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-xs text-ink3">
+      {why && (
+        <p>
+          <span className="font-semibold">Why PM suggests this:</span> {why}
+        </p>
+      )}
+      <div className="flex items-center gap-2" data-help="review-project">
+        <span className="w-20 shrink-0">Project</span>
+        <Input
+          list={RECLASSIFY_PROJECTS_LIST_ID}
+          aria-label={`Project for ${doc.title}`}
+          value={value.project}
+          onChange={(e) => review.change(doc, { project: e.target.value })}
+          className="max-w-60"
+        />
+      </div>
+      <div className="flex items-center gap-2" data-help="review-importance">
+        <span className="w-20 shrink-0">Importance</span>
+        <ImportancePicker
+          value={value.importance}
+          onChange={(importance) => review.change(doc, { importance })}
+        />
+      </div>
+      <div className="flex items-center gap-2" data-help="review-tags">
+        <span className="w-20 shrink-0">Tags</span>
+        <TagEditor
+          tags={value.tags}
+          onChange={(tags) => review.change(doc, { tags })}
+          label={`Add a tag to ${doc.title}`}
+        />
+      </div>
+      <div className="flex justify-end pt-1">
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={onApprove}
+          disabled={awaiting || review.filing.has(doc.id)}
+          data-help="review-approve-one"
+          title={awaiting ? "Waiting for this file's suggestion" : undefined}
+        >
+          Approve
+        </Button>
+      </div>
     </div>
   );
 }
@@ -2100,10 +2289,13 @@ const WidestCells = memo(function WidestCells({
   docs,
   columns,
   teachVisible,
+  waiting,
 }: {
   docs: readonly Document[];
   columns: readonly DocColumnKey[];
   teachVisible: boolean;
+  /** Some wait for a yes, with Change and Approve on their row. */
+  waiting: boolean;
 }) {
   useRegionLocale();
   const value = (key: DocColumnKey): ReactNode => {
@@ -2146,7 +2338,12 @@ const WidestCells = memo(function WidestCells({
               {replaced?.newer_version && <OldVersionBadge newer={replaced.newer_version.title} />}
               {indexOnly && <SourceBadge doc={indexOnly} />}
               <span className="px-1.5 text-xs">Delete</span>
-              {teachVisible && <span className="text-xs">Edit</span>}
+              {teachVisible && <span className="text-xs">{waiting ? "Change" : "Edit"}</span>}
+              {teachVisible && waiting && (
+                <Button size="xs" tabIndex={-1}>
+                  Approve
+                </Button>
+              )}
             </div>
           </div>
         </td>
