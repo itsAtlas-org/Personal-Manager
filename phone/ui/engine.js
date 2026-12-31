@@ -11,6 +11,13 @@ export const call = (name, args = {}) => tauri.core.invoke(name, args);
 /** Hear of something from the engine. */
 export const on = (name, then) => tauri.event.listen(name, (e) => then(e.payload));
 
+/** Asks that put something of Android's over PM: until they are answered, or for a moment when nothing is. */
+const OVER = { prove: 1, forgot: 1, notify: 1 };
+const ELSEWHERE = { enrol: 1, unlimited: 1, settings: 1, open: 1, share: 1, show: 1 };
+let sent = 0;
+/** Whether PM itself sent the person away just now. */
+export const sentAway = () => Date.now() < sent;
+
 /** Ask Android for something (src-tauri/src/phone/ask.rs). `hear` gets what comes back over time. */
 export async function phone(ask, args = {}, hear) {
   let channel;
@@ -18,7 +25,14 @@ export async function phone(ask, args = {}, hear) {
     channel = new tauri.core.Channel();
     channel.onmessage = hear;
   }
-  return tauri.core.invoke("phone", { ask, args, channel });
+  if (ELSEWHERE[ask]) sent = Date.now() + 3000;
+  if (!OVER[ask]) return tauri.core.invoke("phone", { ask, args, channel });
+  sent = Infinity;
+  try {
+    return await tauri.core.invoke("phone", { ask, args, channel });
+  } finally {
+    sent = Date.now() + 1500;
+  }
 }
 
 /** What went wrong, in words. */

@@ -300,7 +300,7 @@ impl Gmail {
         };
         let (on, off) = (list("addLabelIds"), list("removeLabelIds"));
         let known = |l: &String| {
-            ["INBOX", "UNREAD"].contains(&l.as_str())
+            ["INBOX", "UNREAD", "TRASH"].contains(&l.as_str())
                 || self.labels.borrow().iter().any(|(id, _)| id == l)
         };
         if !on.iter().chain(&off).all(known) {

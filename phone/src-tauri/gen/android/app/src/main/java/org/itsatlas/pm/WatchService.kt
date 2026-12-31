@@ -49,12 +49,14 @@ class WatchService : Service() {
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pm:mail")
         .apply { setReferenceCounted(false) }
     val channels = getSystemService(NotificationManager::class.java)
+    // Android never raises a channel that is there: the first one was so quiet that it hardly showed.
+    channels.deleteNotificationChannel("stay")
     channels.createNotificationChannel(
-      NotificationChannel(STAY, "Staying connected", NotificationManager.IMPORTANCE_MIN)
+      NotificationChannel(STAY, "Staying connected", NotificationManager.IMPORTANCE_LOW).apply {
+        setShowBadge(false)
+      }
     )
-    channels.createNotificationChannel(
-      NotificationChannel(MAIL, "New mail", NotificationManager.IMPORTANCE_HIGH)
-    )
+    mailChannel(this)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -181,7 +183,7 @@ class WatchService : Service() {
 
   companion object {
     const val CAME = "org.itsatlas.pm.MAIL_CAME"
-    private const val STAY = "stay"
+    private const val STAY = "connected"
     private const val MAIL = "mail"
     private const val LIST = "watch"
     private const val STATE = "state"
@@ -198,6 +200,35 @@ class WatchService : Service() {
 
     fun states(context: Context) =
       JSONObject(Shelf.read(context, STATE)?.decodeToString()?.ifEmpty { null } ?: "{}")
+
+    private fun mailChannel(context: Context) =
+      context
+        .getSystemService(NotificationManager::class.java)
+        .createNotificationChannel(
+          NotificationChannel(MAIL, "New mail", NotificationManager.IMPORTANCE_HIGH)
+        )
+
+    /** Whether the person turned the notifications of new mail off in Android's settings. */
+    fun hushed(context: Context) =
+      context
+        .getSystemService(NotificationManager::class.java)
+        .getNotificationChannel(MAIL)
+        ?.importance == NotificationManager.IMPORTANCE_NONE
+
+    /** What a new mail looks and sounds like, so that somebody can see whether it comes. */
+    fun example(context: Context) {
+      mailChannel(context)
+      val note =
+        NotificationCompat.Builder(context, MAIL)
+          .setSmallIcon(R.drawable.ic_note)
+          .setContentTitle("New mail looks like this")
+          .setContentText("PM can show notifications on this phone.")
+          .setCategory(Notification.CATEGORY_EMAIL)
+          .setAutoCancel(true)
+          .setContentIntent(open(context, 2))
+          .build()
+      context.getSystemService(NotificationManager::class.java).notify("example", 2, note)
+    }
 
     fun run(context: Context) {
       context.startForegroundService(Intent(context, WatchService::class.java))

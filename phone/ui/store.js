@@ -33,14 +33,13 @@ const KEPT = {
   scheme: {},
   mode: "Phone",
   size: "Default",
-  on: { lock: 0, "al-mail": 0, "al-ev": 1, high: 0 },
+  on: { lock: 0, code: "", "al-mail": 0, "al-ev": 1, high: 0 },
   sw: { r: "file", l: "archive" },
   bar: ["Focus", "Calendar", "Mail", "Pinboard", "Menu"],
   view: "ThreeDays",
   hh: 44,
   zone: "",
-  remind: 10,
-  /** Reminders set by hand, by the event. */
+  /** Reminders set by hand for events PM can't change, by the event. */
   rem: {},
   /** What an account is called here, and its colour. */
   names: {},
@@ -50,6 +49,8 @@ const KEPT = {
   lately: {},
   /** The calendar new events went to last. */
   into: "",
+  /** PM asks who is there after so many minutes away. */
+  again: 1,
   ready: 0,
   hint: 0,
 };
@@ -79,6 +80,7 @@ export const S = {
   who: { q: "", list: [] },
   task: { t: "", day: "Today" },
   phone: {},
+  code: null,
   projects: [],
   signing: null,
   form: { id: "", secret: "", apple: "", pass: "" },
@@ -364,23 +366,40 @@ export function pretend(id, change) {
   };
 }
 
-export const minutesFor = (e) => {
+/** The notifications a calendar gives each of its events that sets none of its own. */
+export const usual = (cal) =>
+  (calendarOf(cal)?.default_reminders ?? [])
+    .filter((r) => r.method === "popup")
+    .map((r) => r.minutes)
+    .sort((a, b) => a - b);
+/**
+ * How many minutes before an event PM reminds of it: what was chosen for it on this phone, else what the
+ * event says (src-tauri/src/calendar_alarms.rs), else its calendar. A calendar's own are for events with a
+ * time; Google doesn't tell those it has for whole days.
+ */
+export function minutesFor(e) {
   const own = S.rem[e.raw.uid ?? e.id] ?? S.rem[e.id];
-  return own ?? S.remind;
-};
+  if (own !== undefined) return own < 0 ? [] : [own];
+  return e.raw.alarms ?? (e.raw.all_day ? [] : usual(e.cal));
+}
 /** Hand Android the reminders of the next weeks. */
 export function remindAll() {
   if (!S.ready) return;
   const list = [];
+  // The same event in two calendars rings once.
+  const rung = new Set();
   if (S.on["al-ev"]) {
-    for (let n = TODAY; n < TODAY + 21; n++) {
-      for (const e of days.get(n) ?? []) {
-        const before = minutesFor(e);
-        if (!visible(e) || e.from || before < 0) continue;
+    for (const e of events.values()) {
+      if (e.off || e.day < TODAY || e.day > TODAY + 28 || !visible(e)) continue;
+      const from = e.all
+        ? long(e.day)
+        : `${e.day === TODAY ? "" : `${long(e.day)}, `}${hm(e.s)} to ${hm(e.e)}`;
+      for (const before of minutesFor(e)) {
         const at = moment(e.day, e.s).getTime() - before * 6e4;
-        if (at < Date.now()) continue;
-        const from = `${hm(e.s)} to ${hm(e.e)}${e.w ? `, ${e.w}` : ""}`;
-        list.push({ id: e.id, at, title: e.n, text: from });
+        const same = `${e.raw.uid ?? e.id} ${at}`;
+        if (at < Date.now() || rung.has(same)) continue;
+        rung.add(same);
+        list.push({ id: e.id, at, title: e.n, text: from + (e.w ? `, ${e.w}` : "") });
       }
     }
     for (const n of S.notes) {
@@ -413,7 +432,7 @@ export const folderById = (id) => {
 };
 const inboxOf = (k) => ACC[k].mail?.folders.find((f) => f.role === "inbox");
 
-const ROLES = { Sent: "sent", Archive: "archive", All: "all", Spam: "junk", Bin: "trash" };
+const ROLES = { Sent: "sent", Archive: "archive", All: "all", Spam: "junk" };
 const LISTS = {
   all: "All inboxes",
   you: "Waiting on you",
@@ -547,7 +566,7 @@ export async function loadBox(b, more = false) {
     const ids = list.map((m) => m.id);
     boxes.set(b, { ids: more ? [...new Set([...have.ids, ...ids])] : ids, next: after });
     if (b === S.box) app.draw();
-    const open = b === "all" || b.includes("@") || !["Sent", "Spam", "Bin", "others"].includes(b);
+    const open = b === "all" || b.includes("@") || !["Sent", "Spam", "others"].includes(b);
     for (let i = 0; open && i < list.length; i += PAGE)
       guess(list.slice(i, i + PAGE), () => app.draw());
   } catch (e) {

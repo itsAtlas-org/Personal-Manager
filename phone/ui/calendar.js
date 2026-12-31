@@ -76,6 +76,7 @@ import {
   autoMeet,
   editable,
   minutesFor,
+  usual,
   pretend,
   reloadEvents,
   wantDays,
@@ -655,14 +656,38 @@ const plain = (h) =>
         .parseFromString(h.replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n"), "text/html")
         .body.textContent.trim()
     : h;
-const remSay = (r) =>
-  r < 0
-    ? "No reminder"
-    : r === 0
-      ? "When it starts"
-      : r % 60
-        ? `${r} min before`
-        : `${r / 60} h before`;
+const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const remOne = (r) =>
+  r <= 0
+    ? r
+      ? "No reminder"
+      : "When it starts"
+    : r % 60
+      ? `${r} min before`
+      : r % 1440
+        ? `${many(r / 60, "hour")} before`
+        : `${many(r / 1440, "day")} before`;
+/** Several in words: "15 min before, 1 day before". */
+const remSay = (list) => list.map(remOne).join(", ") || "No reminder";
+/** Of an event that is being written. Nothing chosen: as it was, and a new one as its calendar has it. */
+const newRem = (E) =>
+  E.rem === undefined && E.edit
+    ? minutesFor(E1(E.edit))
+    : E.rem == null
+      ? E.all
+        ? []
+        : usual(E.cal)
+      : [E.rem].filter((r) => r >= 0);
+/** Where an event's reminder comes from. */
+const remFrom = (e) =>
+  (S.rem[e.raw.uid ?? e.id] ?? S.rem[e.id]) !== undefined
+    ? "Only on this phone"
+    : e.raw.alarms
+      ? "Set on the event"
+      : usual(e.cal).length && !e.raw.all_day
+        ? BYCAL[0]
+        : BYCAL[1];
+const BYCAL = ["As in the whole calendar", ""];
 V.Event = (L, S) => {
   const t = L.t,
     e = E1(S.arg);
@@ -738,13 +763,13 @@ V.Event = (L, S) => {
                 ? li(L, "refresh", esc(e.raw.recurrence_summary || "It repeats"))
                 : "") +
               (e.w ? li(L, "pin", esc(e.w)) : "") +
-              (e.all
+              (e.raw.all_day && !minutesFor(e).length
                 ? ""
                 : li(
                     L,
                     "bell",
                     remSay(minutesFor(e)),
-                    "",
+                    remFrom(e),
                     ib(L, "Remind:" + e.id, "right", "Change the reminder", { z: 20 }),
                   )) +
               (e.note ? li(L, "text", esc(plain(e.note)).replace(/\n/g, "<br>")) : ""),
@@ -792,20 +817,26 @@ M.EventMore = (L, S) => {
 };
 const STEPS = [-1, 0, 5, 10, 15, 30, 60, 120, 1440];
 M.Remind = (L, S, id) => {
-  const now = id === "new" ? S.ev.rem : minutesFor(E1(id));
+  const E = id === "new" ? S.ev : null,
+    e = E ? E.edit && E.rem === undefined && E1(E.edit) : E1(id),
+    cal = E ? E.cal : e.cal,
+    now = E ? newRem(E) : minutesFor(e),
+    // Whether nothing was chosen for it: then it goes by its calendar.
+    by = e ? BYCAL.includes(remFrom(e)) : E.rem == null;
+  const r = (v, s, on) =>
+    act(L, `!rem:${id}:${v}`, ROW, sp("flex: 1", s) + (on ? ic("check", 22, 2.4) : ""));
+  const mine = usual(cal);
   return [
     "Reminder",
     scr(
       "",
-      STEPS.map((r) =>
-        act(
-          L,
-          `!rem:${id}:${r}`,
-          ROW,
-          sp("flex: 1", r === 1440 ? "A day before" : remSay(r)) +
-            (r === now ? ic("check", 22, 2.4) : ""),
-        ),
-      ).join(""),
+      (mine.length ? r("cal", `As in the whole calendar: ${remSay(mine)}`, by) : "") +
+        [...new Set([...STEPS, ...now])]
+          .sort((a, b) => a - b)
+          .map((v) =>
+            r(v, remOne(v), !(by && mine.length) && (now.length ? now.includes(v) : v < 0)),
+          )
+          .join(""),
     ),
   ];
 };
@@ -818,7 +849,7 @@ const newEv = (o = {}) => ({
   len: 1,
   all: 0,
   cal: (intoCalendars().find((c) => c.id === S.into) ?? intoCalendars()[0])?.id ?? "",
-  rem: S.remind,
+  rem: undefined,
   ppl: [],
   w: "",
   note: "",
@@ -964,7 +995,7 @@ V.NewEvent = (L, S) => {
                 : li(
                     L,
                     "bell",
-                    remSay(E.rem),
+                    remSay(newRem(E)),
                     "",
                     ib(L, "Remind:new", "right", "Change the reminder", { z: 20 }),
                   )) +
@@ -1147,6 +1178,46 @@ const okay = (r) => ["saved", "no_change", "moved_earlier", "split_removed"].inc
 const told = (r) =>
   esc(r.message ?? WHY[r.outcome] ?? "That didn’t work") &&
   (r.message ?? WHY[r.outcome] ?? "That didn’t work");
+/** One reminder as the calendar's owner keeps it. An email it sends by itself stays. */
+const remDraft = (r, held) =>
+  r === null
+    ? { use_default: true, overrides: [] }
+    : {
+        use_default: false,
+        overrides: [
+          ...(held?.overrides ?? []).filter((x) => x.method === "email"),
+          ...(r < 0 ? [] : [{ method: "popup", minutes: r }]),
+        ],
+      };
+/** Remind of an event `r` minutes before (-1: never, null: as its calendar does), everywhere it is seen. */
+async function setRem(e, r) {
+  const key = e.raw.uid ?? e.id;
+  const here = () => {
+    for (const k of [key, e.id]) delete S.rem[k];
+    if (r !== null) S.rem[key] = r;
+    remember();
+    remindAll();
+  };
+  // An event PM can't change keeps it on this phone.
+  if (e.raw.edit_block || !editable(calendarOf(e.cal))) return here();
+  try {
+    const s = await call("get_calendar_event_for_edit", { eventId: e.id, deviceZone: zone() });
+    if (s.outcome && s.outcome !== "ready") return here();
+    const draft = { reminders: remDraft(r, s.event?.reminders) };
+    const o = await settleIt(
+      (how) => call("update_calendar_event", { session: s.session, draft, ...how }),
+      { kind: "edit", session: s.session, draft },
+    );
+    if (!o) return;
+    if (!okay(o)) return app.say(told(o), { icon: "x" });
+    for (const k of [key, e.id]) delete S.rem[k];
+    remember();
+    reloadEvents();
+    said("Reminder changed", o);
+  } catch (x) {
+    app.say(why(x), { icon: "x" });
+  }
+}
 async function undone(token) {
   app.say("Putting it back", { icon: "undo" });
   try {
@@ -1250,13 +1321,10 @@ Object.assign(DO, {
   rem(id, r) {
     S.sheet = null;
     if (id === "new") {
-      S.ev.rem = +r;
+      S.ev.rem = r === "cal" ? null : +r;
       return;
     }
-    const e = E1(id);
-    S.rem[e.raw.uid ?? e.id] = +r;
-    remember();
-    remindAll();
+    return setRem(E1(id), r === "cal" ? null : +r);
   },
   async rsvp(id, v) {
     const e = E1(id),
@@ -1336,6 +1404,7 @@ Object.assign(DO, {
       S.ev = newEv({
         quiet: 1,
         edit: id,
+        held: r.event?.reminders,
         session: r.session,
         txt: e.raw.summary,
         day: e.day,
@@ -1344,7 +1413,6 @@ Object.assign(DO, {
         len: e.all ? 1 : e.e - e.s,
         all: e.raw.all_day ? 1 : 0,
         cal: e.cal,
-        rem: minutesFor(e),
         ppl: e.ppl
           .filter((x) => x.m && !x.self)
           .map((x) => ({ name: x.n === x.m ? "" : x.n, address: x.m })),
@@ -1479,7 +1547,7 @@ Object.assign(DO, {
         if (ops.length) draft.guests = ops;
         if (!!vid !== !!W.vid) draft.meet = vid ? "add" : "remove";
         if (E.cal !== W.cal) draft.calendar = E.cal;
-        if (E.rem !== W.rem) DO.rem(E.edit, E.rem);
+        if (E.rem !== undefined) draft.reminders = remDraft(E.rem, E.held);
         o = Object.keys(draft).length
           ? await settleIt(
               (how) => call("update_calendar_event", { session: E.session, draft, ...how }),
@@ -1494,6 +1562,7 @@ Object.assign(DO, {
           description: E.note,
           guests: E.ppl.map((x) => ({ email: x.address })),
           meet: !!vid,
+          ...(E.rem == null ? {} : { reminders: remDraft(E.rem) }),
         };
         o = await settleIt(({ notify, asked }) =>
           call("create_calendar_event", {
@@ -1511,7 +1580,6 @@ Object.assign(DO, {
       if (!okay(o)) return (app.say(told(o), { icon: "x" }), app.draw());
       if (!E.edit) {
         S.into = E.cal;
-        if (o.made && E.rem !== S.remind) S.rem[o.made] = E.rem;
         remember();
       }
       S.ev = null;

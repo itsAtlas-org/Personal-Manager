@@ -18,6 +18,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz as ChronoTz;
 
 use crate::calendar::{Attendee, CalendarEvent};
+use crate::calendar_alarms::{self, KEPT};
 use crate::calendar_recur::{spec::describe_lines, SeriesStart};
 
 /// Defensive caps for a hostile or oversized feed: bound how many VEVENT blocks we
@@ -236,7 +237,13 @@ pub fn parse_objects<'a>(
     let mut blocks_seen = 0usize;
     let mut complete = true;
     for (text, etag) in objects {
-        let (blocks, terminated) = vevents(&unfold(text));
+        let lines = unfold(text);
+        let (blocks, terminated) = vevents(&lines);
+        let mut alarms = match KEPT {
+            true => calendar_alarms::of_apple(&lines),
+            false => Vec::new(),
+        }
+        .into_iter();
         complete &= terminated;
         blocks_seen += blocks.len();
         if blocks_seen > MAX_VEVENTS || out.len() >= MAX_EVENTS {
@@ -248,9 +255,11 @@ pub fn parse_objects<'a>(
         for block in &blocks {
             let mut events = expand_vevent(block, calendar_id, win_start, win_end, tz, &overrides);
             let mine = organised_by(block, own_addresses);
+            let own_alarms = alarms.next();
             for event in &mut events {
                 settle_identity(event, etag);
                 event.organizer_self = mine;
+                event.alarms.clone_from(&own_alarms);
             }
             out.extend(events);
             if out.len() >= MAX_EVENTS {

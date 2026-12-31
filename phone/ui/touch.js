@@ -12,6 +12,7 @@ import { buzz } from "./hours.js";
 const TINT = {
   file: ["accent", "accent_ink"],
   archive: ["hot", "hot_ink"],
+  bin: ["st_due"],
   reply: ["st_quick"],
   unread: ["ink2"],
   none: ["ink3"],
@@ -89,7 +90,7 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
         hold(false);
       }, 170);
     };
-    if (go && (k === "archive" || (k === "file" && M1(id).to)))
+    if (go && (k === "archive" || k === "bin" || (k === "file" && M1(id).to)))
       return slide(q.dx > 0 ? "110%" : "-110%", () => {
         settle(q);
         press(`!${k}:${id}`);
@@ -154,7 +155,7 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
   root.addEventListener("pointerdown", (e) => {
     if (!e.isPrimary || e.button || g) return;
     const t = e.target;
-    if (t.closest("input:not(.ck),textarea")) return;
+    if (t.closest("input:not(.ck),textarea,[data-pad]")) return;
     const pulled = t.closest(".sheet");
     g = {
       x: e.clientX,

@@ -69,8 +69,10 @@ import {
   remember,
 } from "./store.js";
 
-const NOTFILED = ["Sent", "Spam", "Bin", "others"]; // lists whose mail isn't waiting to be filed
+const NOTFILED = ["Sent", "Spam", "others"]; // lists whose mail isn't waiting to be filed
 const canFile = (m) => !!mailbox(m.a)?.can_file;
+// To the provider's own bin, which PM has no list of here: the way back is Undo, or the provider's app.
+const canBin = (m) => canFile(m) && S.box !== "Spam";
 const named = (x) => x.name || x.address || "Someone";
 const first = (x) => named(x).split(/[\s@]/)[0];
 
@@ -446,7 +448,6 @@ M.Boxes = (L, S) => {
             r("spark", "Starred", "Flagged") +
             r("send", "Sent", "Sent") +
             r("archive", "All mail", "All") +
-            r("trash", "Bin", "Bin") +
             r("flash", "Spam", "Spam"),
         ) +
         own
@@ -562,6 +563,7 @@ const mailView = (L, S, m, pane = 0) => {
         (canFile(m) && !NOTFILED.includes(S.box)
           ? ib(L, "!archive:" + m.id, "archive", "Archive")
           : "") +
+        (canBin(m) ? ib(L, "!bin:" + m.id, "trash", "Delete") : "") +
         ib(L, "!unread:" + m.id, "unread", "Mark unread") +
         ib(L, "MailMore:" + m.id, "more", "More"),
     ) +
@@ -756,7 +758,8 @@ M.MailMore = (L, S, a) => {
       r("clock", wait ? "Nobody is waiting" : "Someone is waiting on me", "!wait:" + m.id) +
       r("check", "Make it a task", "!mailtask:" + m.id) +
       r("cal", "Make it an event", "!mailev:" + m.id) +
-      (f ? r("archive", "Archive", "!archive:" + m.id) : ""),
+      (f ? r("archive", "Archive", "!archive:" + m.id) : "") +
+      (canBin(m) ? r("trash", "Delete", "!bin:" + m.id) : ""),
   ];
 };
 M.MoveTo = (L, S, a) => {
@@ -770,7 +773,7 @@ M.MoveTo = (L, S, a) => {
         "padding: 4px 24px 0; display: flex; flex-direction: column; gap: 14px",
         p(
           "",
-          `PM may read the mail of ${esc(ACC[m.k].n)}, but not move it. Sign in again to allow that.`,
+          `PM may read the mail of ${esc(ACC[m.k].n)}, but not move or delete it. Sign in again to allow that.`,
         ) + btn(L, "!whole:" + m.k, "Sign in again", { h: 48 }),
       ),
     ];
@@ -848,17 +851,20 @@ M.MoveTo = (L, S, a) => {
 let filing = Promise.resolve();
 function gone(m, folder, words) {
   if (!folder) return app.say("This account has no place for that", { icon: "x" });
+  const from = /^f\d/.test(S.box) ? +S.box.slice(1) : undefined;
+  return takeAway(m, words, () =>
+    call("file_mail", { mails: m.ids.map((id) => ({ id, folder: folder.id, from })) }),
+  );
+}
+function takeAway(m, words, ask, icon) {
   const ids = boxes.get(S.box)?.ids ?? [],
     i = ids.indexOf(m.id),
     next = ids[i + 1] ?? ids[i - 1];
   const open = S.scr === "Read" && +S.arg === m.id;
   const back = takeOut(m);
-  const from = /^f\d/.test(S.box) ? +S.box.slice(1) : undefined;
   S.sheet = null;
   let taken = 0;
-  const work = filing.then(() =>
-    call("file_mail", { mails: m.ids.map((id) => ({ id, folder: folder.id, from })) }),
-  );
+  const work = filing.then(ask);
   filing = work.catch(() => {});
   work.then(
     (r) => {
@@ -877,6 +883,7 @@ function gone(m, folder, words) {
     },
   );
   app.say(words, {
+    ...(icon ? { icon } : {}),
     act: "Undo",
     then() {
       taken = 1;
@@ -933,6 +940,17 @@ Object.assign(DO, {
     const m = M1(id);
     if (!canFile(m)) return app.go("MoveTo", id);
     return gone(m, archiveOf(m), "Archived");
+  },
+  bin(id) {
+    const m = M1(id);
+    if (!canFile(m)) return app.go("MoveTo", id);
+    const n = m.ids.length;
+    return takeAway(
+      m,
+      n > 1 ? `${n} mails deleted` : "Deleted",
+      () => call("bin_mail", { mails: m.ids }),
+      "trash",
+    );
   },
   fileto(id, f) {
     const m = M1(id),

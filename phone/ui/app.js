@@ -7,7 +7,7 @@ import { SCHEMES, act, css, d, esc, ic, look, mix, sheet } from "./look.js";
 import { view } from "./view.js";
 import { DO, M, V } from "./parts.js";
 import { TODAY, tick } from "./days.js";
-import { call, on, phone, why } from "./engine.js";
+import { call, on, phone, sentAway, why } from "./engine.js";
 import { morph } from "./morph.js";
 import { draftFor, fillMails, fillPaper, lookPeople, openMail } from "./mail.js";
 import {
@@ -23,6 +23,7 @@ import {
 } from "./calendar.js";
 import { deaf, leaveNote, listen, newNote } from "./notes.js";
 import { loadLeft, signOpen } from "./settings.js";
+import { askCode, guarded, heardOfCode, patterns } from "./lock.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -353,7 +354,8 @@ function go(name, arg = "") {
     }
   }
   if (name === "Day" && !arg) name = S.view;
-  if (["Notifs", "Settings", "Accounts"].includes(name)) app.status();
+  if (name === "Code") askCode(arg);
+  if (["Notifs", "Settings", "Security", "Accounts"].includes(name)) app.status();
   if (HOURS.includes(name) && !S.hint) {
     S.hint = 1;
     setTimeout(() => {
@@ -423,12 +425,13 @@ function away() {
 
 // --- the lock ---------------------------------------------------------------------------------------
 
-const locks = () => S.ready && S.on.lock && S.phone.lock !== false;
+const locks = () => S.ready && guarded();
 function toLock() {
   S.sheet = null;
   S.stack = [];
   S.scr = "Unlock";
   S.arg = "";
+  if (S.code?.to !== "") askCode();
   return "fade";
 }
 function lock() {
@@ -444,9 +447,15 @@ async function unlock() {
   } catch {
     return "";
   }
+  return opened();
+}
+/** Whoever it is may see PM. */
+function opened() {
+  S.code = null;
   if (!S.locked) return "";
   Object.assign(S, S.locked);
   S.locked = null;
+  if (S.scr === "Code") askCode(S.arg);
   const next = S.after;
   S.after = null;
   if (next) setTimeout(() => comes(next));
@@ -515,6 +524,7 @@ Object.assign(app, {
   },
   clock: () => hoursApi()?.clock(),
   locked: () => !!S.locked,
+  opened,
   show: (at, name) => phone("show", { at, name }).catch((e) => say(why(e), { icon: "x" })),
   async accounts() {
     await loadAccounts();
@@ -523,6 +533,7 @@ Object.assign(app, {
   },
   async status() {
     S.phone = await phone("status").catch(() => S.phone);
+    heardOfCode();
     soon();
   },
 });
@@ -538,9 +549,9 @@ Object.assign(DO, {
   },
   lock() {
     S.sheet = null;
-    if (S.phone.lock === false)
-      return void say("Set a screen lock on this phone first", { icon: "lock" });
-    return lock();
+    if (guarded()) return lock();
+    say("Choose first what PM asks for", { icon: "lock" });
+    return go("Security");
   },
   unlock,
 });
@@ -548,6 +559,7 @@ Object.assign(DO, {
 // --- keeping up --------------------------------------------------------------------------------------------
 
 let gone = 0;
+let ours = false;
 let looked = 0;
 function minute() {
   if (document.hidden) return;
@@ -569,11 +581,13 @@ setInterval(look2, 30000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     gone = Date.now();
+    ours = sentAway();
     return;
   }
-  const away = Date.now() - gone;
-  // Somebody who signs in, or picks a file, was sent away by PM itself.
-  if (locks() && away > 60000 && !S.signing && !S.picking) draw(lock());
+  // Somebody who signs in, or picks a file, was sent away by PM itself. Android's own questions and other
+  // apps that PM opened get a minute, else "at once" would ask again right after the phone's PIN.
+  const free = Math.max(S.again, ours ? 1 : 0) * 60000;
+  if (locks() && Date.now() - gone >= free && !S.signing && !S.picking) draw(lock());
   minute();
   app.status();
   if (Date.now() - looked > 5000) look2();
@@ -585,6 +599,7 @@ addEventListener("unhandledrejection", (e) => {
   say(why(e.reason), { icon: "x" });
 });
 
+patterns(root);
 typing(root, { press, grow, soon });
 touch({ root, base, over, press, draw, hold, editing, look: lookNow, zoom: () => ZOOM[S.size] });
 
@@ -607,16 +622,20 @@ async function begin() {
     else say(why(e), { icon: "x", time: 20000 });
   });
   await app.status();
-  if (S.locked && S.phone.lock === false) {
-    Object.assign(S, S.locked);
-    S.locked = null;
-    draw("fade");
-  }
+  if (S.locked && !locks()) draw(opened());
+  else if (!S.locked && locks()) draw(lock());
   await phone("hear", {}, comes).catch((e) => console.warn(why(e)));
   if (!ok) return;
   loadLeft();
   remindAll();
-  if (S.ready) watchThem().catch((e) => console.warn(why(e)));
+  if (!S.ready) return;
+  watchThem().catch((e) => console.warn(why(e)));
+  if (S.on["al-mail"] && S.phone.notify === false)
+    say("Android doesn’t let PM show new mail", {
+      icon: "bell",
+      act: "Allow",
+      then: DO.allownotify,
+    });
 }
 begin();
 
@@ -628,5 +647,5 @@ window.pm = {
   draw,
   V,
   M,
-  find: (name) => eventsOn(TODAY).find((e) => e.n === name)?.id,
+  find: (name, day = 0) => eventsOn(TODAY + day).find((e) => e.n === name)?.id,
 };

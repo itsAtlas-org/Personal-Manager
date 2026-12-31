@@ -111,6 +111,17 @@ async function tap(find) {
   sh(`input tap ${x} ${y}`);
   await wait(900);
 }
+/** Press something of Android's own, by its words. */
+function tapText(words) {
+  const seen = sh("uiautomator dump /sdcard/w.xml >/dev/null; cat /sdcard/w.xml");
+  const box = seen.match(
+    new RegExp(`text="${words}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`),
+  );
+  if (!box) return false;
+  const [x, y, x2, y2] = box.slice(1).map(Number);
+  sh(`input tap ${(x + x2) / 2} ${(y + y2) / 2}`);
+  return true;
+}
 const button = (text) =>
   `[...document.querySelectorAll("button")].find((b) => b.offsetParent && b.textContent.trim() === ${JSON.stringify(text)})`;
 const swipe = async (x, y, x2, y2, ms) => {
@@ -180,13 +191,20 @@ const PARTS = {
     const status = await phone("status");
     check("Android answers", status.includes("Android"), status);
     await tap(button("Set it up"));
+    check("on to the look", (await S("scr")) === "Fit");
+    picture("fit");
+    await tap(button("Continue"));
     check("on to the accounts", (await S("scr")) === "Signin");
     picture("sign-in");
     await press("Allow");
-    await press("Fit");
-    picture("fit");
+    picture("allow");
     await tap(button("Open PM"));
-    await wait(1200);
+    await wait(1500);
+    picture("may-it-notify");
+    check("Android asks whether PM may notify", tapText("Allow"));
+    await wait(1500);
+    const may = await phone("status");
+    check("and PM may", may.includes('"notify":true'), may);
     check("PM is open", (await S("scr")) === "Focus");
     picture("focus");
     check("and stays set up", true, await anew());
@@ -378,21 +396,63 @@ const PARTS = {
     sh("cmd statusbar expand-notifications");
     await wait(2000);
     picture("reminder");
-    const box = (
-      sh("uiautomator dump /sdcard/w.xml >/dev/null; cat /sdcard/w.xml").match(
-        /text="Drawings with Priya"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/,
-      ) ?? []
-    )
-      .slice(1)
-      .map(Number);
-    if (box.length) sh(`input tap ${(box[0] + box[2]) / 2} ${(box[1] + box[3]) / 2}`);
+    const found = tapText("Drawings with Priya");
     await wait(5000);
     await look();
     check(
       "and a tap opens what it is about",
       (await S("scr")) === "Note",
-      `${box.join(" ")} ${await S("scr")}`,
+      `${found} ${await S("scr")}`,
     );
+  },
+
+  /** PM's own password, the phone's PIN, and what a new mail looks like. */
+  async safety() {
+    await phone("example");
+    await wait(1500);
+    check("a new mail can be shown", heard().includes("New mail looks like this"));
+
+    const set = (kind, code, old) => phone("code", { kind, code, old });
+    const tryout = (code) => phone("tryout", { code });
+    const began = Date.now();
+    const first = await set("password", "harbour", "");
+    check("a password is set", first.includes('"ok":true'), `${first} ${Date.now() - began} ms`);
+    const other = await set("pattern", "1236", "wrong");
+    check("another needs the old one", other.includes('"ok":false'), other);
+    for (let k = 0; k < 3; k++) await tryout("wrong");
+    const late = await tryout("wrong");
+    check("five wrong ones have to wait", /"wait":(2\d|30)/.test(late), late);
+    const early = await tryout("harbour");
+    check("the right one too", early.includes('"ok":false'), early);
+    await wait(31_000);
+    const right = await tryout("harbour");
+    check("and then it opens", right.includes('"ok":true'), right);
+
+    await anew();
+    check("PM starts locked", (await S("scr")) === "Unlock", await S("scr"));
+    picture("locked");
+    await tap(`document.querySelector("#code")`);
+    sh("input text harbour");
+    await wait(600);
+    sh("input keyevent 66");
+    await wait(2500);
+    check("the password opens it", (await S("scr")) !== "Unlock", await S("scr"));
+
+    // The phone's own PIN takes a forgotten one away.
+    sh("locksettings set-pin 1234");
+    await anew();
+    const has = await phone("status");
+    check("the phone has a lock", has.includes('"lock":true'), has);
+    await press("!forgot", 3000);
+    picture("the-phones-pin");
+    sh("input text 1234");
+    sh("input keyevent 66");
+    await wait(3500);
+    check("a forgotten password goes with the phone's PIN", (await S("scr")) !== "Unlock");
+    check("and is gone", (await phone("status")).includes('"code":""'));
+    await press("Security", 1500);
+    picture("security");
+    sh("locksettings clear --old 1234");
   },
 
   /** The ways to an account, as far as they go without one. */
@@ -447,8 +507,8 @@ try {
     execFileSync("pip", ["install", "--quiet", "--break-system-packages", "pillow"], {
       stdio: "ignore",
     });
-    for (const p of ["POST_NOTIFICATIONS", "RECORD_AUDIO"])
-      sh(`pm grant ${APP} android.permission.${p}`);
+    // Whether it may show notifications PM asks itself, at the end of the setup.
+    sh(`pm grant ${APP} android.permission.RECORD_AUDIO`);
     sh("logcat -c");
     said.push(sh(`${START}`).match(/TotalTime: \d+/)?.[0] ?? "no start time");
     await wait(5000);

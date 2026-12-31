@@ -825,5 +825,5 @@ function keepSaid(s, how, said) {
     return r;
   }
   app.say("Kept on the Pinboard", { icon: "board" });
-  return S.stack.length && S.on.lock && app.locked() ? app.back() : app.leave("Notes");
+  return S.stack.length && app.locked() ? app.back() : app.leave("Notes");
 }

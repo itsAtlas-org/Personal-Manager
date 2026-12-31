@@ -80,3 +80,27 @@ it("asks the engine only for what it has", () => {
   assert.ok(seen > 40);
   assert.deepEqual(wrong, []);
 });
+
+it("asks Android only for what it answers", () => {
+  const listed = readFileSync(at("../../src-tauri/src/phone/ask.rs"), "utf8");
+  const asks = new Set(
+    [.../const ASKS[^=]*=\s*\[([^\]]*)\]/.exec(listed)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]),
+  );
+  const kotlin = readFileSync(
+    at("../src-tauri/gen/android/app/src/main/java/org/itsatlas/pm/PhonePlugin.kt"),
+    "utf8",
+  );
+  const answers = new Set([...kotlin.matchAll(/@Command\s+fun (\w+)\(/g)].map((m) => m[1]));
+  const used = new Set(
+    files("../ui", ".js").flatMap((s) => [...s.matchAll(/\bphone\(\s*"(\w+)"/g)].map((m) => m[1])),
+  );
+  assert.ok(used.size > 15);
+  assert.deepEqual(
+    [...used].filter((x) => !asks.has(x)),
+    [],
+  );
+  assert.deepEqual(
+    [...asks].filter((x) => !answers.has(x)),
+    [],
+  );
+});

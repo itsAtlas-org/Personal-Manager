@@ -37,7 +37,7 @@ use crate::mods::netfetch::{
     self, Failure, FetchError, FetchRequest, HopFetcher, Method as NetMethod, Policy, SystemHops,
 };
 use crate::net_screen::{self, Refusal};
-use crate::{calendar_history, clock, db, google, ics, secrets};
+use crate::{calendar_alarms, calendar_history, clock, db, google, ics, secrets};
 
 const CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3";
 /// How far ahead to mirror events (and the agenda horizon). Resolves the spec §11
@@ -158,6 +158,10 @@ pub struct CalendarEvent {
     /// ([`crate::calendar_flights`]).
     pub start_zone: Option<String>,
     pub end_zone: Option<String>,
+    /// How many minutes before the start the event itself says to remind, on a phone
+    /// ([`crate::calendar_alarms`]). `None` when it goes by its calendar's defaults, and on a desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alarms: Option<Vec<i64>>,
 }
 
 /// The calendar event a project with no milestones takes for its deadline — shown on its focus
@@ -1439,6 +1443,9 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
         event_label_id: text("eventLabelId"),
         start_zone: parse_zone(it.get("start")),
         end_zone: parse_zone(it.get("end")),
+        alarms: calendar_alarms::KEPT
+            .then(|| calendar_alarms::of_google(it))
+            .flatten(),
     })
 }
 
@@ -2253,6 +2260,7 @@ pub fn replace_band_keeping(
             }
         }
     }
+    calendar_alarms::sweep(&tx)?;
     tx.commit()?;
     if band.live {
         let key = format!("{CALENDAR_EVENTS_HASH_PREFIX}{calendar_id}");
@@ -2400,7 +2408,9 @@ fn upsert_event(
         event_label_id,
         start_zone,
         end_zone,
+        alarms,
     } = e;
+    calendar_alarms::keep(tx, id, alarms.as_deref())?;
     let aged = calendar_history::aged(start, end.as_deref(), now);
     // Attendees are stored as a JSON array (NULL when none), parsed back on read.
     let attendees = (!attendees.is_empty())
@@ -3522,6 +3532,7 @@ fn list_events_where(
             event_label_id: r.get(28)?,
             start_zone: r.get(29)?,
             end_zone: r.get(30)?,
+            alarms: None,
             id: r.get(0)?,
             calendar_id: r.get(1)?,
             summary: r.get(2)?,
@@ -3546,8 +3557,9 @@ fn list_events_where(
             updated: r.get(19)?,
         })
     })?;
-    rows.collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(Error::from)
+    let mut found = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+    calendar_alarms::fill(conn, &mut found)?;
+    Ok(found)
 }
 
 #[cfg(test)]

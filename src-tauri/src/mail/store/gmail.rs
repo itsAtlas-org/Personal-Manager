@@ -271,12 +271,27 @@ fn next_uid(conn: &Connection, folder: i64) -> Result<u32> {
 }
 
 /// It was deleted, or called spam: from now on it stands there.
-fn put_away(conn: &Connection, id: i64, folder: i64) -> Result<()> {
+pub fn put_away(conn: &Connection, id: i64, folder: i64) -> Result<()> {
     conn.execute("DELETE FROM mail_labels WHERE message_id = ?1", [id])?;
     conn.execute(
         "UPDATE mail_messages SET folder_id = ?2, uid = ?3 WHERE id = ?1",
         params![id, folder, next_uid(conn, folder)?],
     )?;
+    Ok(())
+}
+
+/// Out of the bin again: it stands with all the others, and wears the `labels` Gmail says it has.
+pub fn bring_home(conn: &Connection, id: i64, source_id: &str, labels: &[String]) -> Result<()> {
+    let folders = super::folders(conn, source_id)?;
+    let Some(home) = folders.iter().find(|f| f.role == Role::All) else {
+        return Ok(());
+    };
+    put_away(conn, id, home.id)?;
+    for folder in folders.iter().filter(|f| labels.contains(&f.path)) {
+        if !AWAY.contains(&folder.path.as_str()) {
+            wear(conn, id, folder.id)?;
+        }
+    }
     Ok(())
 }
 

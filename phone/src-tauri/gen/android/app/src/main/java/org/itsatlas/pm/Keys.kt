@@ -46,15 +46,23 @@ object Keys {
    * leave everything PM has unreadable for good, and the next start may well work.
    */
   fun open(context: Context): ByteArray {
-    Shelf.read(context, KEY)?.let { sealed ->
-      val cipher = Cipher.getInstance(WAY)
-      cipher.init(Cipher.DECRYPT_MODE, hardware(), GCMParameterSpec(128, sealed, 0, IV))
-      return cipher.doFinal(sealed, IV, sealed.size - IV)
+    Shelf.read(context, KEY)?.let {
+      return unlock(it)
     }
     val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
-    val cipher = Cipher.getInstance(WAY).apply { init(Cipher.ENCRYPT_MODE, hardware()) }
-    Shelf.write(context, KEY, cipher.iv + cipher.doFinal(fresh))
+    Shelf.write(context, KEY, lock(fresh))
     return fresh
+  }
+
+  fun lock(what: ByteArray): ByteArray {
+    val cipher = Cipher.getInstance(WAY).apply { init(Cipher.ENCRYPT_MODE, hardware()) }
+    return cipher.iv + cipher.doFinal(what)
+  }
+
+  fun unlock(sealed: ByteArray): ByteArray {
+    val cipher = Cipher.getInstance(WAY)
+    cipher.init(Cipher.DECRYPT_MODE, hardware(), GCMParameterSpec(128, sealed, 0, IV))
+    return cipher.doFinal(sealed, IV, sealed.size - IV)
   }
 
   fun there(context: Context) = Shelf.read(context, KEY) != null

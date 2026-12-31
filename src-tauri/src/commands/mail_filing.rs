@@ -42,6 +42,16 @@ pub async fn undo_mail_filing(window: tauri::Window, app: AppHandle, press: i64)
     filing::undo(&app, press).await
 }
 
+/// Move mails to their account's bin, on a phone. [`undo_mail_filing`] takes it back. The provider empties the
+/// bin in its own time, and PM never does.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn bin_mail(window: tauri::Window, app: AppHandle, mails: Vec<i64>) -> Result<Filed> {
+    require_own_mail(&window, &app)?;
+    not_too_many(mails.len())?;
+    filing::bin(&app, &mails).await
+}
+
 /// Make a folder in an account, or find the one that is called this. Gives back its id.
 #[tauri::command]
 pub async fn make_mail_folder(
@@ -90,7 +100,7 @@ mod tests {
             .next()
             .unwrap_or_default();
         let commands: Vec<&str> = shipped.split("#[tauri::command").skip(1).collect();
-        assert_eq!(commands.len(), 5);
+        assert_eq!(commands.len(), 6);
         for chunk in commands {
             let body = chunk.split_once("{\n").expect("a body").1;
             assert!(
@@ -100,7 +110,7 @@ mod tests {
             );
         }
         let changes = regex::Regex::new(
-            r"\bfiling::(file|undo|make_folder|make|make_label|move_group|relabel_group)\b",
+            r"\bfiling::(file|bin|undo|make_folder|make|make_label|move_group|relabel_group)\b",
         )
         .unwrap();
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

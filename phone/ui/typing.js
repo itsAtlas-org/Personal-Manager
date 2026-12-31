@@ -30,20 +30,23 @@ async function turned(key, on) {
     S.ev[key.slice(3)] = on;
     return app.draw();
   }
-  if (key === "lock" && on && S.phone.lock === false) {
-    app.say("Set a screen lock on this phone first", { icon: "lock" });
-    return app.draw();
-  }
   S.on[key] = on;
   remember();
   app.draw();
   const mail = key === "al-mail" || key.startsWith("away-");
-  if (on && (mail || key === "al-ev")) await phone("notify").catch(() => {});
+  let quiet = false;
+  if (on && (mail || key === "al-ev")) {
+    quiet = (await phone("notify").catch(() => null))?.notify === false;
+    if (quiet) {
+      S.sheet = ["Quiet", ""];
+      app.draw();
+    }
+  }
   if (key === "al-ev") remindAll();
   if (mail) {
     await watchThem().catch((e) => app.say(why(e), { icon: "x" }));
     // Without this Android ends the connection after a while in a pocket.
-    if (key === "al-mail" && on && S.phone.unlimited === false)
+    if (key === "al-mail" && on && !quiet && S.phone.unlimited === false)
       await phone("unlimited").catch(() => {});
   }
   app.status();
@@ -76,7 +79,7 @@ function typed(path, value) {
       delete S.ev.over.len;
     }
   }
-  if (what !== "form") app.draw();
+  if (what !== "form" && what !== "code") app.draw();
 }
 
 export function typing(root, { press, grow }) {

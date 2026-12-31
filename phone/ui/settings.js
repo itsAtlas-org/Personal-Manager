@@ -49,6 +49,7 @@ import { call, phone, why } from "./engine.js";
 /* global VERSION */
 import { row, draftFor } from "./mail.js";
 import { newNote, noteWords } from "./notes.js";
+import { safe } from "./lock.js";
 import {
   S,
   ACC,
@@ -128,6 +129,7 @@ const SIZES = ["Small", "Default", "Large", "XL"],
 export const SWIPE = {
   file: ["File it", "folder"],
   archive: ["Archive", "archive"],
+  bin: ["Delete", "trash"],
   reply: ["Reply", "reply"],
   unread: ["Read, unread", "unread"],
   none: ["Nothing", "minus"],
@@ -155,16 +157,7 @@ V.Settings = (L, S) =>
             "Accounts",
           ) +
           setRow(L, "bell", "Notifications", "", "Notifs") +
-          setRow(
-            L,
-            "lock",
-            "Lock with fingerprint",
-            S.phone.lock === false
-              ? "Set a screen lock on this phone first"
-              : "When PM was away for a minute",
-            null,
-            sw(L, S.on.lock, "Lock with fingerprint", "lock"),
-          ) +
+          setRow(L, "lock", "Security", safe(), "Security") +
           setRow(
             L,
             "route",
@@ -406,33 +399,25 @@ V.Notifs = (L, S) =>
     top(L, "Notifications") +
       scr(
         "padding: 0 16px 24px",
-        (S.phone.notify === false
+        (S.phone.notify === false || (S.phone.hushed && S.on["al-mail"])
           ? d(
               `margin: 4px 0 8px; padding: 12px 14px; ${L.fill}`,
-              p("font-weight: 600", "Android doesn’t let PM show notifications.") +
-                d(
-                  "margin-top: 10px; display: flex",
-                  btn(L, "!allownotify", "Allow them", { h: 44 }),
-                ),
+              p(
+                "font-weight: 600",
+                S.phone.notify === false
+                  ? "Android doesn’t let PM show notifications."
+                  : "New mail is turned off in Android’s settings.",
+              ) + d("margin-top: 10px; display: flex", btn(L, "!allownotify", "Allow", { h: 44 })),
             )
           : "") +
           setRow(
             L,
             "bell",
             "Remind me of events",
-            "",
+            "When the event says, or its calendar",
             null,
             sw(L, S.on["al-ev"], "Remind me of events", "al-ev"),
           ) +
-          (S.on["al-ev"]
-            ? setRow(
-                L,
-                "clock",
-                "How long before",
-                S.remind ? `${S.remind} minutes` : "When it starts",
-                "Before",
-              )
-            : "") +
           setRow(
             L,
             "flash",
@@ -454,6 +439,7 @@ V.Notifs = (L, S) =>
                   ),
                 )
                 .join("") +
+              setRow(L, "bell", "Show me one now", "What a new mail looks like", "!example") +
               (S.phone.unlimited === false
                 ? setRow(
                     L,
@@ -481,19 +467,16 @@ const watchSay = (S, k) => {
   const s = typeof x === "string" ? x : (x?.state ?? x?.says);
   return s ? esc(s) : "Connects when PM is open";
 };
-M.Before = (L, S) => [
-  "How long before",
-  [0, 5, 10, 15, 30, 60]
-    .map((n) =>
-      act(
-        L,
-        "!before:" + n,
-        ROW,
-        sp("flex: 1", n ? (n === 60 ? "An hour" : `${n} minutes`) : "When it starts") +
-          (S.remind === n ? ic("check", 22, 2.4) : ""),
-      ),
-    )
-    .join(""),
+
+M.Quiet = (L) => [
+  "Notifications are off",
+  d(
+    "padding: 2px 24px 0; display: flex; flex-direction: column; gap: 14px",
+    p("", "Android doesn’t let PM show notifications, so nothing can appear yet.") +
+      p("", "Once it was told no, Android doesn’t ask again. You can allow them in its settings.") +
+      btn(L, "!androidset", "Open Android’s settings", { h: 50 }) +
+      btn(L, "back", "Not now", { k: "quiet", h: 44 }),
+  ),
 ];
 
 /* ── accounts ── */
@@ -941,22 +924,26 @@ Object.assign(DO, {
     }
     app.draw();
   },
-  before(n) {
-    S.remind = +n;
-    S.sheet = null;
-    remember();
-    remindAll();
-  },
   async allownotify() {
     await phone("notify").catch(() => {});
     await app.status();
-    if (S.phone.notify === false) phone("settings").catch(() => {});
+    if (S.phone.notify === false || S.phone.hushed) phone("settings").catch(() => {});
+  },
+  async example() {
+    if ((await phone("notify").catch(() => null))?.notify === false) {
+      S.sheet = ["Quiet", ""];
+      return "sheet";
+    }
+    if (S.phone.hushed) return DO.allownotify();
+    await phone("example");
+    app.say("It is at the top of the phone now", { icon: "bell" });
   },
   async unlimited() {
     await phone("unlimited").catch((e) => app.say(why(e), { icon: "x" }));
     app.status();
   },
   androidset() {
+    S.sheet = null;
     phone("settings").catch(() => {});
   },
   barmove(k, n) {
@@ -1013,7 +1000,14 @@ Object.assign(DO, {
   step(x) {
     return app.leave(x);
   },
-  setupdone() {
+  async setupdone() {
+    // What was switched on needs Android's leave. Whoever only looks around isn't asked.
+    if (S.scr === "Allow" && (S.on["al-ev"] || S.on["al-mail"])) {
+      await phone("notify").catch(() => {});
+      await app.status();
+      if (S.on["al-mail"] && S.phone.notify && S.phone.unlimited === false)
+        await phone("unlimited").catch(() => {});
+    }
     S.setup = 0;
     S.ready = 1;
     S.stack = [];
@@ -1026,7 +1020,7 @@ Object.assign(DO, {
 });
 
 /* ── the setup ── */
-const STEPS = ["Signin", "Allow", "Fit"];
+const STEPS = ["Fit", "Signin", "Allow"];
 const steps = (L, S, k) => {
   const i = STEPS.indexOf(k);
   return `<div role="img" aria-label="Step ${i + 1} of 3" style="flex: none; display: flex; gap: 5px; padding: 8px 16px 0">${STEPS.map((_, j) => sp(`flex: 1; height: 5px; border-radius: ${L.r14 === "0" ? 0 : 9}px; background: ${j <= i ? L.primC[0] : L.t.border2}`)).join("")}</div>`;
@@ -1065,7 +1059,7 @@ V.Hello = (L, S) => {
     ) +
       d(
         "flex: none; padding: 14px 16px 14px; display: flex; flex-direction: column; gap: 8px",
-        btn(L, "!step:Signin", "Set it up", { i: "right", h: 54, fs: 17 }) +
+        btn(L, "!step:Fit", "Set it up", { i: "right", h: 54, fs: 17 }) +
           btn(L, "!setupdone", "Look around first", { k: "quiet", h: 44 }),
       ),
   );
@@ -1281,22 +1275,22 @@ V.Allow = (L, S) => {
       pre +
       (pre ? under : low)(
         [
-          ["bell", "Remind you of events", `${S.remind} minutes before they start`, "al-ev"],
+          ["bell", "Remind you of events", "At the time set on each event", "al-ev"],
           ["flash", "Show new mail right away", "Keeps one small notification open", "al-mail"],
-          ["finger", "Lock with your fingerprint", "Speaking a note works without it", "lock"],
         ]
           .map(([i, a, b, k]) => setRow(L, i, a, b, null, sw(L, o[k], a, k), 66))
-          .join(""),
+          .join("") + setRow(L, "lock", "Security", safe(), "Security", "", 66),
       ) +
-      foot(L, btn(L, "!step:Fit", "Continue", { h: 50, s: "flex: 1" })),
+      foot(L, btn(L, "!setupdone", "Open PM", { i: "check", h: 52, s: "flex: 1" })),
   );
 };
-V.Fit = (L, S) =>
-  full(
+V.Fit = (L, S) => {
+  // What was chosen shows at once, where the screen has room for it.
+  const pre = view.wide ? "" : show(L, S, 610);
+  return full(
     L,
     ask(L, S, "Fit", "Make it yours") +
-      scr(
-        "padding: 0 16px 10px",
+      (pre ? under : (x) => scr("padding: 0 16px 10px", x))(
         h2(L, "Text size", "margin: 4px 0 6px") +
           seg(
             L,
@@ -1327,30 +1321,8 @@ V.Fit = (L, S) =>
               ic("right", 19, 2),
           ),
       ) +
-      foot(L, btn(L, "!setupdone", "Open PM", { i: "check", h: 52, s: "flex: 1" })),
-  );
-V.Unlock = (L, S) => {
-  const t = L.t;
-  return full(
-    L,
-    d(
-      "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 28px 24px; gap: 12px",
-      d(
-        `width: 92px; height: 92px; border-radius: ${L.r14 === "0" ? 0 : 28}px; background: ${L.primC[0]}; color: ${L.primC[1]}; display: flex; align-items: center; justify-content: center; font-family: ${t.head}; font-size: 36px; font-weight: 700`,
-        "PM",
-      ) + `<h1 style="margin: 12px 0 0; ${L.h1}">Locked</h1>`,
-    ) +
-      d(
-        "flex: none; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-bottom: 30px",
-        act(
-          L,
-          "!unlock",
-          `width: 108px; height: 108px; border-radius: 99px; background: ${t.hot}; color: ${t.hot_ink}; display: flex; align-items: center; justify-content: center`,
-          ic("finger", 58, 1.7),
-          "Unlock with your fingerprint",
-        ) +
-          btn(L, "Speak:board", "Speak a note without unlocking", { k: "quiet", i: "mic", h: 50 }),
-      ),
+      pre +
+      foot(L, btn(L, "!step:Signin", "Continue", { h: 50, s: "flex: 1" })),
   );
 };
 

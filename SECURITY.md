@@ -222,7 +222,8 @@ half an hour. An error says what went wrong in PM's words and never quotes Brave
 labels), besides the two sign-in scopes below. With those PM sends Gmail nothing but reads. Only when you press
 **Turn on filing** for an account does it ask for two more: `gmail.messages.modify`, to change the labels of your
 mail, and `gmail.labels.create`, to make a label. None of them can delete a mail for good or send one, though
-leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
+leave to change labels also lets its holder put mail in the bin. PM does that only on a phone, when you press
+Delete, and Undo takes it out again; it never empties a bin. A stolen
 sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
 from the inbox. When you press **Turn on sending** for an account it asks for `gmail.send`, which can send mail
 as you and read none (see Sending mail below). When you make a rule that runs in Gmail itself it asks once for

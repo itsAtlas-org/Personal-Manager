@@ -38,6 +38,7 @@ mod better_fit;
 mod blocking;
 mod briefing;
 mod calendar;
+mod calendar_alarms;
 mod calendar_ask;
 mod calendar_bookings;
 mod calendar_editing;
@@ -3523,6 +3524,8 @@ fn start(context: tauri::Context) {
             phone::kept::phone_kept,
             #[cfg(mobile)]
             commands::phone_mail,
+            #[cfg(mobile)]
+            commands::bin_mail,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

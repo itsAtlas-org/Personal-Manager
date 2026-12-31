@@ -6,11 +6,13 @@ package org.itsatlas.pm
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.hardware.biometrics.BiometricManager
@@ -134,18 +136,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   // --- new mail and reminders --------------------------------------------------------------------
 
   private fun mayNotify() =
-    Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED
+    activity.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
   @Command
   fun status(invoke: Invoke) {
     val power = activity.getSystemService(PowerManager::class.java)
+    val has = { what: String -> activity.packageManager.hasSystemFeature(what) }
     invoke.resolve(
       JSObject()
         .put("watched", WatchService.list(activity))
         .put("states", WatchService.states(activity))
         .put("notify", mayNotify())
+        .put("hushed", WatchService.hushed(activity))
         .put("unlimited", power.isIgnoringBatteryOptimizations(activity.packageName))
         .put("lock", locks())
+        .put("finger", has(PackageManager.FEATURE_FINGERPRINT))
+        .put("face", has(PackageManager.FEATURE_FACE))
+        .put("enrolled", can(OWN))
+        .put("code", Code.kind(activity))
         .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
     )
@@ -154,12 +162,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   /** Android's own question, whether PM may show notifications. */
   @Command
   fun notify(invoke: Invoke) {
-    if (mayNotify()) notifyAsked(invoke)
+    if (mayNotify() || Build.VERSION.SDK_INT < 33) notifyAsked(invoke)
     else requestPermissionForAlias("notifications", invoke, "notifyAsked")
   }
 
   @PermissionCallback
   fun notifyAsked(invoke: Invoke) = invoke.resolve(JSObject().put("notify", mayNotify()))
+
+  /** Show what a new mail looks like. */
+  @Command
+  fun example(invoke: Invoke) {
+    WatchService.example(activity)
+    invoke.resolve()
+  }
 
   /** Stay connected to the accounts in `list`, and to no others. */
   @Command
@@ -351,29 +366,91 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
   // --- the lock, and the screen ------------------------------------------------------------------
 
-  private fun locks() =
-    activity
-      .getSystemService(BiometricManager::class.java)
-      .canAuthenticate(WAYS) == BiometricManager.BIOMETRIC_SUCCESS
+  private fun can(ways: Int) =
+    activity.getSystemService(BiometricManager::class.java).canAuthenticate(ways) ==
+      BiometricManager.BIOMETRIC_SUCCESS
 
-  /** The phone's own question who is there: a finger, a face, or the phone's PIN. */
+  private fun locks() = can(OWN or SCREEN)
+
+  /**
+   * The phone's own question who is there: a finger, a face, or the phone's PIN. With a code of PM's own
+   * only a finger or a face, since the code is there for whoever knows the PIN.
+   */
   @Command
   fun prove(invoke: Invoke) {
-    if (!locks()) {
+    val code = Code.kind(activity)
+    if (code.isEmpty()) ask(invoke, "Unlock PM", OWN or SCREEN, null) { invoke.resolve() }
+    else ask(invoke, "Unlock PM", OWN, "Use the $code") { invoke.resolve() }
+  }
+
+  /** The way out for somebody who forgot PM's code: the phone's own PIN, pattern or password. */
+  @Command
+  fun forgot(invoke: Invoke) =
+    ask(invoke, "Take PM’s code away", SCREEN, null) {
+      Code.drop(activity)
+      invoke.resolve()
+    }
+
+  /** Try PM's own code. `wait` is in seconds. */
+  @Command
+  fun tryout(invoke: Invoke) {
+    val code = invoke.getArgs().getString("code")
+    thread { answer(invoke, Code.wrong(activity, code)) }
+  }
+
+  private fun answer(invoke: Invoke, wrong: Long) =
+    invoke.resolve(JSObject().put("ok", wrong == 0L).put("wait", wrong.coerceAtLeast(0)))
+
+  /** Set PM's own code, or with no `kind` take it away. `old` is the one it has. */
+  @Command
+  fun code(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val kind = args.optString("kind")
+    val code = args.optString("code")
+    if (kind.isNotEmpty() && (kind !in listOf("password", "pattern") || code.length < 4)) {
+      invoke.reject("That is too short.")
+      return
+    }
+    thread {
+      val wrong = Code.wrong(activity, args.optString("old"))
+      if (wrong == 0L) {
+        if (kind.isEmpty()) Code.drop(activity) else Code.set(activity, kind, code)
+      }
+      answer(invoke, wrong)
+    }
+  }
+
+  /** Android's own screen for adding a finger or a face. */
+  @Command
+  fun enrol(invoke: Invoke) {
+    activity.startActivity(
+      Intent(Settings.ACTION_BIOMETRIC_ENROLL)
+        .putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, OWN or SCREEN)
+    )
+    invoke.resolve()
+  }
+
+  private fun ask(invoke: Invoke, title: String, ways: Int, other: String?, then: () -> Unit) {
+    if (!can(ways)) {
       invoke.reject("This phone has no screen lock.")
       return
     }
     activity.runOnUiThread {
       BiometricPrompt.Builder(activity)
-        .setTitle("Unlock PM")
-        .setAllowedAuthenticators(WAYS)
+        .setTitle(title)
+        .setAllowedAuthenticators(ways)
+        .apply {
+          if (other != null) {
+            setNegativeButton(other, activity.mainExecutor) { _, _ -> invoke.reject(other) }
+          }
+        }
         .build()
         .authenticate(
           CancellationSignal(),
           activity.mainExecutor,
           object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) =
-              invoke.resolve()
+              then()
 
             override fun onAuthenticationError(code: Int, why: CharSequence?) =
               invoke.reject(why?.toString() ?: "Not unlocked.")
@@ -454,8 +531,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private companion object {
-    const val WAYS =
-      BiometricManager.Authenticators.BIOMETRIC_WEAK or
-        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    /** A finger or a face, whichever the person has set up: Android doesn't let an app choose. */
+    const val OWN = BiometricManager.Authenticators.BIOMETRIC_WEAK
+    /** The phone's PIN, pattern or password. */
+    const val SCREEN = BiometricManager.Authenticators.DEVICE_CREDENTIAL
   }
 }

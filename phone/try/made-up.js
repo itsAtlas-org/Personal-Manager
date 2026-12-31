@@ -71,7 +71,7 @@
     kind: null,
     access_role: role,
     time_zone: "Europe/London",
-    default_reminders: [],
+    default_reminders: i ? [{ method: "popup", minutes: 15 }] : [],
     conference_types: ["hangoutsMeet"],
     data_owner: null,
   });
@@ -144,7 +144,7 @@
       organizer_self: false,
     });
     event(0, 0, 23, 25, "Night train");
-    event(0, 1, 13, 13.25, "Pick up the parcel");
+    event(0, 1, 13, 13.25, "Pick up the parcel", { alarms: [10, 60] });
     event(1, 1, null, 3, "Mira visits");
     event(3, 2, null, 1, "Bank holiday");
     event(2, 2, 10, 16, "Workshop <b>&amp;</b> lunch");
@@ -330,6 +330,10 @@
     update_calendar_event: ({ session, draft }) => {
       const e = events.get(session.slice(2));
       if (draft.summary !== undefined) e.summary = draft.summary;
+      if (draft.reminders)
+        e.alarms = draft.reminders.use_default
+          ? null
+          : draft.reminders.overrides.map((r) => r.minutes);
       if (draft.time?.kind === "timed") Object.assign(e, span(draft.time));
       return { outcome: "saved", undo: null };
     },
@@ -399,6 +403,13 @@
       for (const { id, folder } of list) mails.get(id).folder = folder;
       presses.set(++pressNo, was);
       return { press: pressNo, moved: list.map((x) => x.id), missing: 0, stopped: null };
+    },
+    bin_mail: ({ mails: ids }) => {
+      const list = ids.map((id) => {
+        const bin = mails.get(id).box.folders.find((f) => f.role === "trash");
+        return { id, folder: bin.id };
+      });
+      return engine.file_mail({ mails: list });
     },
     undo_mail_filing: ({ press }) => {
       for (const [id, f] of presses.get(press)) mails.get(id).folder = f;
@@ -556,13 +567,28 @@
   });
   const next = (day) => new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10);
 
-  const android = {
+  /** PM's own password or pattern, as Code.kt keeps it: its kind and itself. */
+  let code = start.code ?? ["", ""];
+  let tries = 0;
+  const wrong = (x) => {
+    if (!code[0] || x === code[1]) {
+      tries = 0;
+      return { ok: true, wait: 0 };
+    }
+    return { ok: false, wait: ++tries < 5 ? 0 : 30 };
+  };
+  const android = (window.android = {
     status: () => ({
       watched: [],
       states: {},
       notify: true,
       unlimited: true,
+      hushed: false,
       lock: true,
+      finger: true,
+      face: true,
+      enrolled: true,
+      code: code[0],
       speech: true,
       phone: "Made up",
     }),
@@ -575,8 +601,17 @@
       window.outside = (x) => channel.onmessage(x);
     },
     notify: () => ({ notify: true }),
+    tryout: (x) => wrong(x.code),
+    code(x) {
+      const r = wrong(x.old);
+      if (r.ok) code = [x.kind, x.kind && x.code];
+      return r;
+    },
+    forgot() {
+      code = ["", ""];
+    },
     ...start.android,
-  };
+  });
 
   const tell = (window.tell = (name, payload) => {
     for (const f of heard.get(name) ?? []) f({ event: name, payload });

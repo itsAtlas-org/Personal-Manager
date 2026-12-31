@@ -645,6 +645,7 @@ fn parse_event(mirror_calendar_id: &str, me: &str, e: &Value) -> Option<Calendar
         // row carries no zones: the travel check covers Google's flights only (spec 1.3).
         start_zone: None,
         end_zone: None,
+        alarms: None,
     })
 }
 

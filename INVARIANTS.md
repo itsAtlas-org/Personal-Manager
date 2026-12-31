@@ -2265,8 +2265,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take
-  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail in the bin or among the
-  spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
+  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail among the spam, nor takes
+  it out, and never renames or deletes a label. If Google refuses a change, filing is off until
   the person turns it on again.
 - **A mail goes out only when the person presses Send on exactly what goes.** Each one is shown first: the
   account it leaves from, everybody who gets it one by one, blind copies too, every file and every word, with a mark on
@@ -2289,7 +2289,13 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   (I-49), each only once the line is encrypted and has shown a certificate for that name. These servers keep no
   copy, so PM puts one in the account's Sent folder (`Keep`, the one thing it ever adds to a mailbox), after it
   looked for the mail there.
-- **PM can't lose a mail.** No command deletes, empties or copies. A move is the server's own one step
+- **To delete is to move to the account's own bin, on a phone, by the person's press** (Atlas, 2026-12-31; until
+  then no press led there). `commands/mail_filing.rs`'s `bin_mail`, which only a phone has, is the one way in:
+  `filed::to_bin` finds the account's bin, and `filed::groups`, which files for a press, a rule and a pile,
+  refuses it. At Gmail it is a word of its own (`change::Bin`), so no label can come to mean it. Undo takes it
+  out again with the labels it had. The phone shows no Bin: what was deleted is in the provider's own app, or in
+  PM on the laptop, until the provider empties its bin (Gmail after thirty days). PM never empties one.
+- **PM can't lose a mail.** No command deletes for good, empties or copies. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender

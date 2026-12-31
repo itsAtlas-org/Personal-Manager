@@ -16,7 +16,8 @@ It lives on the branch `phone-app`.
 
 - `WatchService` stays connected to the inboxes that should ring, in a process of its own (`:mail`), so that
   it lives on when the app is swiped away. It opens them read-only.
-- `Reminders` rings before events with Android's own alarm.
+- `Reminders` rings before events with Android's own alarm, at the times the event or its calendar says.
+- `Code` keeps PM's own password or pattern: a slow hash, locked with the key in the phone's hardware.
 - `Keys` and `Native` keep the store's key and the accounts' secrets encrypted, with a key in the phone's
   secure hardware.
 - `Ears` listens with the phone's own recognition. Words never leave the phone.

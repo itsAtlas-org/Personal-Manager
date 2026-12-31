@@ -93,6 +93,9 @@ describe("the page", { concurrency: 4 }, () => {
   it("sets itself up, with a sign-in at Google", async (t) => {
     const p = await open(t, { ui: null, made: { empty: true } });
     await p.tap("text=Set it up");
+    // The look comes first, so that the accounts already wear it.
+    await p.tap("text=Front Page");
+    await p.tap("text=Continue");
     await p.tap("text=Google >> xpath=ancestor::div[2] >> button");
     await p.waitForSelector("text=Your Google project");
     await p.fill(
@@ -112,15 +115,18 @@ describe("the page", { concurrency: 4 }, () => {
     await p.tap("text=Another Google account >> xpath=ancestor::div[2] >> button");
     await p.waitForTimeout(700);
     await p.tap("text=Continue");
-    await p.tap("text=Continue");
-    await p.tap("text=Front Page");
-    await p.tap("text=Open PM");
+    // What it asks before it opens can be chosen here, and Back leads on with the setup.
+    await p.tap("text=Security");
+    assert.equal(await p.S(() => window.pm.S.scr), "Security");
+    await p.press("back");
+    await p.tap('button:text-is("Open PM")');
     await p.waitForTimeout(500);
     const ui = await p.evaluate(() =>
       JSON.parse(window.asked.findLast((x) => x[0] === "phone_keep")[1].value),
     );
     assert.equal(ui.look, "front");
     assert.equal(ui.ready, 1);
+    assert.equal((await p.asked("phone")).filter((x) => x.ask === "notify").length, 1);
     assert.equal(await p.S(() => window.pm.S.scr), "Focus");
   });
 
@@ -409,6 +415,165 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.arg), "2");
   });
 
+  it("deletes a mail into the bin, and brings it back", async (t) => {
+    const p = await open(t, { ui: { sw: { r: "file", l: "bin" } } });
+    await p.press("Main");
+    const n = await p.S(() => document.querySelectorAll("[data-mail]").length);
+    await p.press("Read:1");
+    await p.tap('[aria-label="Delete"]');
+    // The next one opens, as after filing.
+    await p.waitForFunction(() => window.pm.S.arg === "2");
+    assert.deepEqual(await p.asked("bin_mail"), [{ mails: [1] }]);
+    await p.press("Main");
+    assert.equal(await p.locator('[data-mail="1"]').count(), 0);
+    await p.tap("text=Undo");
+    await p.waitForFunction(() => window.asked.some((x) => x[0] === "undo_mail_filing"));
+    await p.waitForSelector('[data-mail="1"]');
+    // The same with a finger.
+    const box = await p.locator('[data-mail="1"]').boundingBox();
+    const y = box.y + box.height / 2;
+    await p.finger([[[400, y]], [[330, y]], [[240, y]], [[120, y]], [[60, y]]]);
+    await p.waitForFunction(() => window.asked.filter((x) => x[0] === "bin_mail").length === 2);
+    assert.equal(await p.S(() => document.querySelectorAll("[data-mail]").length), n - 1);
+    // What was deleted is for the provider's own app, or PM on the laptop.
+    await p.press("Folders");
+    assert.doesNotMatch(await p.locator("#over").innerText(), /\b(Bin|Trash)\b/);
+  });
+
+  it("says so when Android lets no notification through", async (t) => {
+    const p = await open(t);
+    await p.S(() => {
+      window.android.notify = () => ({ notify: false });
+      const { status } = window.android;
+      window.android.status = () => ({ ...status(), notify: false, unlimited: false });
+    });
+    await p.press("Notifs");
+    await p.locator('[data-tg="al-mail"]').tap();
+    await p.waitForFunction(() => window.pm.S.sheet?.[0] === "Quiet");
+    // The question about the battery would only hide it.
+    assert.equal((await p.asked("phone")).filter((x) => x.ask === "unlimited").length, 0);
+    await p.tap("text=Open Android’s settings");
+    assert.equal((await p.asked("phone")).filter((x) => x.ask === "settings").length, 1);
+  });
+
+  it("takes a password, asks for it, and can lose it", async (t) => {
+    const p = await open(t);
+    const scr = () => p.S(() => window.pm.S.scr);
+    const type = async (words) => {
+      await p.fill("#code", words);
+      await p.press("!codego");
+    };
+    await p.press("Settings");
+    await p.tap("text=Security");
+    await p.tap("text=Password");
+    await type("abc");
+    assert.match(await p.locator("#base").innerText(), /shorter than four/);
+    await type("harbour");
+    await type("harbor");
+    assert.match(await p.locator("#base").innerText(), /Those two differ/);
+    await type("harbour");
+    await type("harbour");
+    assert.equal(await scr(), "Security");
+    assert.equal(await p.S(() => window.pm.S.on.code), "password");
+    // What was typed is nowhere in what the page keeps.
+    await p.waitForTimeout(400);
+    assert.doesNotMatch(JSON.stringify(await p.asked("phone_keep")), /harbour/);
+    await p.press("!lock");
+    assert.equal(await scr(), "Unlock");
+    for (let k = 0; k < 4; k++) await type("wrong");
+    assert.match(await p.locator("#base").innerText(), /isn’t the password/);
+    await type("wrong");
+    assert.match(await p.locator("#base").innerText(), /Again in \d+ seconds/);
+    assert.equal(await p.locator("#code").count(), 0);
+    assert.equal(await scr(), "Unlock");
+    await p.press("!forgot");
+    assert.equal(await scr(), "Security");
+    assert.equal(await p.S(() => window.pm.S.on.code), "");
+  });
+
+  it("takes a pattern that a finger draws", async (t) => {
+    const p = await open(t);
+    const draw = async (dots) => {
+      const b = await p.locator("[data-pad]").boundingBox();
+      const at = (n) => [
+        b.x + (b.width * (((n - 1) % 3) * 2 + 1)) / 6,
+        b.y + (b.height * (Math.floor((n - 1) / 3) * 2 + 1)) / 6,
+      ];
+      await p.finger(dots.map((n) => [at(n)]));
+      await p.waitForTimeout(120);
+    };
+    await p.press("Security");
+    await p.tap("text=Pattern");
+    await draw([1, 2]);
+    assert.match(await p.locator("#base").innerText(), /fewer than four/);
+    // From 1 straight to 3 goes over 2.
+    await draw([1, 3, 9, 7]);
+    await draw([1, 2, 3, 6, 9, 8, 7]);
+    assert.equal(await p.S(() => window.pm.S.on.code), "pattern");
+    const set = (await p.asked("phone")).filter((x) => x.ask === "code");
+    assert.deepEqual(
+      set.map((x) => x.args),
+      [{ kind: "pattern", code: "1236987", old: "" }],
+    );
+    await p.press("!lock");
+    await draw([1, 5, 9, 6]);
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    await draw([1, 2, 3, 6, 9, 8, 7]);
+    assert.equal(await p.S(() => window.pm.S.scr), "Security");
+    // Away with it: only with the pattern itself.
+    await p.press("Code:off");
+    await draw([1, 2, 3, 6, 9, 8, 7]);
+    assert.equal(await p.S(() => window.pm.S.on.code), "");
+  });
+
+  it("offers only what the phone has", async (t) => {
+    const p = await open(t);
+    const show = async (has) => {
+      await p.S(`window.android.status = () => (${JSON.stringify(has)})`);
+      await p.press("Security");
+      await p.waitForTimeout(80);
+      return p.locator("#base").innerText();
+    };
+    const none = await show({ lock: false, finger: false, face: false, enrolled: false, code: "" });
+    assert.doesNotMatch(none, /Fingerprint|Face|screen lock/);
+    assert.match(none, /Password[\s\S]*Pattern/);
+    const pin = await show({ lock: true, finger: true, face: false, enrolled: false, code: "" });
+    assert.match(pin, /Fingerprint\s+Set one up in Android first[\s\S]*The phone’s screen lock/);
+    const face = await show({ lock: true, finger: false, face: true, enrolled: true, code: "" });
+    assert.match(face, /Face/);
+    assert.doesNotMatch(face, /Fingerprint/);
+  });
+
+  it("reminds when the event says, else when its calendar says", async (t) => {
+    const p = await open(t);
+    const before = (list, title) => {
+      const start = new Date();
+      const [days, hour] = {
+        "Pick up the parcel": [1, 13],
+        "Workshop <b>&amp;</b> lunch": [2, 10],
+      }[title];
+      start.setDate(start.getDate() + days);
+      start.setHours(hour, 0, 0, 0);
+      return list
+        .filter((x) => x.title === title && Math.abs(x.at - start) < 864e5)
+        .map((x) => (start - x.at) / 6e4);
+    };
+    const last = async () =>
+      (await p.asked("phone")).filter((x) => x.ask === "remind").at(-1).args.list;
+    await p.waitForFunction(() =>
+      window.asked.some((x) => x[1].ask === "remind" && x[1].args.list.length > 1),
+    );
+    assert.deepEqual(before(await last(), "Pick up the parcel"), [60, 10]);
+    assert.deepEqual(before(await last(), "Workshop <b>&amp;</b> lunch"), [15]);
+    // Another one goes to the event itself, so that every calendar shows it.
+    const id = await p.S(() => window.pm.find("Pick up the parcel", 1));
+    await p.press(`Remind:${id}`);
+    await p.press(`!rem:${id}:30`);
+    await p.waitForFunction(() => window.asked.some((x) => x[0] === "update_calendar_event"));
+    await p.waitForTimeout(300);
+    assert.deepEqual(before(await last(), "Pick up the parcel"), [30]);
+  });
+
   it("takes what another app shares", async (t) => {
     const p = await open(t);
     await p.evaluate(() =>
@@ -482,8 +647,13 @@ describe("the page", { concurrency: 4 }, () => {
         const wrong = await p.evaluate(async (all) => {
           const { S, M, V, press } = window.pm;
           const id = window.pm.find("Drawings with Priya");
+          // With a password, so that there is one to change.
+          const { status } = window.android;
+          window.android.status = () => ({ ...status(), code: "password" });
+          S.phone.code = "password";
           const args = {
             Read: "1",
+            Code: "pattern",
             Note: "a1",
             Event: id,
             Task: "",
