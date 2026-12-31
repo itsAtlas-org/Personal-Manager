@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.365.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Chats and the Focus box can answer from your mail, once you allow it, with a link to each mail they used.",
+    ],
+  },
+  {
     version: "3.364.0-alpha",
     date: "2026-12-30",
     highlights: [

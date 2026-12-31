@@ -138,7 +138,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-assistant": {
     title: "The assistant and your mail",
-    body: "PM asks this once for each account. If you allow it, the assistant reads a conversation when you ask it to write a mail there, and what it reads goes to the model you chose for the assistant, which may be a service on the internet. Nothing is read by itself. Change it in Settings, Connectors, beside the account.",
+    body: "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. Nothing is read by itself. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
   },
   "mail-attach": {
     title: "Files that go along",
@@ -780,7 +780,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-looked-in": {
     title: "Looked in PM",
-    body: "The parts of PM that were looked in for this answer. What fitted your question went to the AI model with it. This line isn't kept once PM is closed.",
+    body: "The parts of PM that were looked in for this answer. What fitted your question went to the AI model with it. Click a mail to open it. This line isn't kept once PM is closed.",
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",

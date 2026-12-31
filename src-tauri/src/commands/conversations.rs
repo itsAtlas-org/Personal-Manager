@@ -4,12 +4,14 @@
 //! Chat: conversations, messages, the streaming send path, grounding retrieval and the
 //! context-window meter/compression.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
-use crate::assistant::access::{Access, Answers, Area};
+use crate::assistant::access::{self, Access, Answers, Area};
 use crate::assistant::{for_chat, lookup};
 use crate::error::{Error, Result};
 use crate::ingest;
@@ -254,6 +256,8 @@ pub enum ChatEvent {
     /// Before the reply: the parts of PM that were looked in for this message. Titles alone. Not persisted.
     LookedIn {
         parts: Vec<&'static str>,
+        /// The mails among it, for a link to each.
+        mails: Vec<for_chat::FoundMail>,
     },
 }
 
@@ -1051,6 +1055,8 @@ struct TurnContext {
     milestones: Option<String>,
     summary: Option<String>,
     exclude_chat: Option<(i64, i64)>,
+    /// Other chats that were told of mail, where this one may not see it: what they wrote isn't for it either.
+    told_of_mail: HashSet<i64>,
 }
 
 /// Save the person's turn and gather what the reply has to go on. The store half of [`send_message`],
@@ -1217,6 +1223,11 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
     } else {
         None
     };
+    let mut told_of_mail = HashSet::new();
+    if !access.allows(Area::Mail) {
+        told_of_mail = access::told_of_mail(conn)?;
+        told_of_mail.remove(&conversation_id);
+    }
     Ok(TurnContext {
         typed,
         today: clock::today_sql_in(zone),
@@ -1231,6 +1242,7 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
         milestones,
         summary,
         exclude_chat,
+        told_of_mail,
     })
 }
 
@@ -1655,7 +1667,8 @@ pub(super) async fn send(
             turn.exclude_chat,
             Connected::NotRead,
         ))
-        .await;
+        .await
+        .without_chats(&turn.told_of_mail);
         let threshold = db::retrieval_confidence_threshold(&*state.conn()?);
         if worth_asking(&found, threshold) {
             asks.push(Area::Files);
@@ -1744,6 +1757,7 @@ pub(super) async fn send(
             Connected::Read,
         )
         .await
+        .without_chats(&turn.told_of_mail)
     };
     let Grounding {
         mut retrieved,
@@ -1789,7 +1803,15 @@ pub(super) async fn send(
         .map(for_chat::Found::looked_in)
         .unwrap_or_default();
     if !parts.is_empty() {
-        let _ = on_event.send(ChatEvent::LookedIn { parts });
+        let mails = turn.looked_up.as_ref().map(for_chat::Found::mails);
+        let mails = mails.unwrap_or_default();
+        if !mails.is_empty() {
+            // Before a word of the answer is kept.
+            let conn = state.conn()?;
+            state.check_same_vault(epoch)?;
+            access::note_told_of_mail(&conn, conversation_id)?;
+        }
+        let _ = on_event.send(ChatEvent::LookedIn { parts, mails });
     }
     let citations = retrieval::citations_from(&retrieved);
 
@@ -2597,6 +2619,17 @@ pub(crate) struct FilesFound {
 }
 
 impl FilesFound {
+    /// Without what `chats` wrote: they were told of mail, and mail may not be seen here (#1499). The score is
+    /// the best one's, so it goes with that.
+    pub(super) fn without_chats(mut self, chats: &HashSet<i64>) -> Self {
+        let kept = |c: &RetrievedChunk| !c.conversation_id.is_some_and(|id| chats.contains(&id));
+        if self.chunks.first().is_some_and(|best| !kept(best)) {
+            self.top_score = None;
+        }
+        self.chunks.retain(kept);
+        self
+    }
+
     /// What the assistant is shown of it: a good match, or whatever there is where the question asked after
     /// the files themselves.
     pub(super) fn worth_showing(
@@ -4489,8 +4522,6 @@ mod tests {
 
     // ---- what a chat may see of PM (#1442) ----
 
-    use crate::assistant::access;
-
     /// A chat in a vault with a task, a preference and a contact, and the turn that asks `typed` there
     /// after `answers` were given.
     fn a_turn_in(answers: impl Fn(&Connection, i64), typed: &str) -> TurnContext {
@@ -4551,6 +4582,66 @@ mod tests {
             ask,
         );
         assert!(no.asks.is_empty() && !text_of(&no).contains("ferns"));
+    }
+
+    /// Another chat was told of mail, so what it wrote is for those that may see mail.
+    #[test]
+    fn what_a_chat_wrote_of_a_mail_stays_out_where_mail_may_not_be_seen() {
+        let told = |allowed: bool| {
+            let turn = a_turn_in(
+                |conn, id| {
+                    access::note_told_of_mail(conn, id).unwrap();
+                    access::note_told_of_mail(conn, 77).unwrap();
+                    access::answer_here(conn, id, &[Area::Mail], Some(allowed)).unwrap();
+                },
+                "hi there, how do ferns spread?",
+            );
+            turn.told_of_mail
+        };
+        assert!(told(true).is_empty());
+        assert_eq!(told(false), HashSet::from([77]));
+
+        let chunk = |id: i64, chat: Option<i64>| RetrievedChunk {
+            chunk_id: id,
+            conversation_id: chat,
+            ..mk_chunk("Ferns", "They spread by spores.")
+        };
+        let found = |chunks| FilesFound {
+            chunks,
+            top_score: Some(2.0),
+            searched: true,
+        };
+        let kept = found(vec![chunk(1, None), chunk(2, Some(77)), chunk(3, Some(8))])
+            .without_chats(&told(false));
+        let ids: Vec<i64> = kept.chunks.iter().map(|c| c.chunk_id).collect();
+        assert_eq!((ids, kept.top_score), (vec![1, 3], Some(2.0)));
+        let best_gone = found(vec![chunk(2, Some(77)), chunk(1, None)]).without_chats(&told(false));
+        assert_eq!((best_gone.chunks.len(), best_gone.top_score), (1, None));
+    }
+
+    /// The model that says what to search for sees what the person typed, and no answer that may hold a mail.
+    #[test]
+    fn nothing_from_a_mail_gets_into_a_search() {
+        let turn = |role: &str, content: &str| openrouter::ChatMessage {
+            role: role.into(),
+            content: content.into(),
+        };
+        let history = [
+            turn("user", "what did Ann write?"),
+            turn("assistant", "Ann wrote that the boat costs 40."),
+            turn("user", "and what is usual?"),
+        ];
+        let question = web_decide::Question::of(&history, "and what is usual?", None, "2026-12-29");
+        for message in question.messages() {
+            assert!(!message.content.contains("boat"));
+        }
+        let focus = include_str!("assistant_focus.rs");
+        let words = focus.split("async fn words_for(").nth(1).unwrap();
+        assert!(words
+            .split("complete(")
+            .next()
+            .unwrap()
+            .contains("look(app, typed, false)"));
     }
 
     /// Nothing leaves this computer before the person has answered, and `send_message` needs a running

@@ -7,6 +7,7 @@ use super::*;
 use crate::assistant::daily::{At, Stored};
 use crate::assistant::report::{About, Lists, Row};
 use crate::assistant::Small;
+use crate::assistant::Switches;
 use crate::retrieval::SOURCE_FENCE;
 
 const EVERYTHING: Switches = Switches {
@@ -129,7 +130,7 @@ fn what_the_web_said_steers_nothing() {
     let earlier = vec![last];
     let found = look_up(
         &conn,
-        EVERYTHING,
+        seen_by(EVERYTHING),
         "and that?",
         &earlier,
         &[],
@@ -198,9 +199,25 @@ fn a_vault(conn: &Connection) {
     .unwrap();
 }
 
+fn seen_by(switches: Switches) -> Sees {
+    Sees {
+        contacts: switches.contacts,
+        mail: true,
+    }
+}
+
 fn asked(conn: &Connection, switches: Switches, typed: &str) -> super::super::bundle::Part {
     let earlier = earlier(conn, now()).unwrap();
-    let found = look_up(conn, switches, typed, &earlier, &[], now(), Tz::UTC).unwrap();
+    let found = look_up(
+        conn,
+        seen_by(switches),
+        typed,
+        &earlier,
+        &[],
+        now(),
+        Tz::UTC,
+    )
+    .unwrap();
     found.cited(Vec::new(), 0, Room::of(i64::MAX))
 }
 
@@ -342,7 +359,7 @@ fn a_request_fits_a_small_window() {
     }
     let found = look_up(
         &conn,
-        EVERYTHING,
+        seen_by(EVERYTHING),
         "which tasks are due?",
         &[],
         &[],

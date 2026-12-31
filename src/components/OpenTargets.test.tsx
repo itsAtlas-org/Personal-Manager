@@ -23,6 +23,7 @@ const to = {
   onOpenEvent: vi.fn(),
   onOpenChat: vi.fn(),
   onOpenPerson: vi.fn(),
+  onOpenMail: vi.fn(),
   onOpenPlace: vi.fn(),
   onLeaveSettings: vi.fn(),
 };
@@ -51,7 +52,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("OpenTargets", () => {
-  it("opens a project, a milestone's project, a document, a chat and a person", () => {
+  it("opens a project, a milestone's project, a document, a chat, a person and a mail", () => {
     const uid = "0123456789abcdef0123456789abcdef";
     for (const [address, opened, by] of [
       ["#pm-open/project/My%20thesis", to.onOpenProject, "My thesis"],
@@ -59,6 +60,7 @@ describe("OpenTargets", () => {
       ["#pm-open/document/9", openReaderById, 9],
       ["#pm-open/chat/2", to.onOpenChat, 2],
       [`#pm-open/person/${uid}`, to.onOpenPerson, uid],
+      ["#pm-open/mail/12", to.onOpenMail, 12],
       ["#pm-open/place/tab%2Fcalendar", to.onOpenPlace, { kind: "tab", view: "calendar" }],
       [
         "#pm-open/place/settings%2Fsearch%2Fsec%2Dsearch%2Dweb",

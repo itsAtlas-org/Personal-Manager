@@ -39,6 +39,7 @@ pub mod for_chat;
 pub mod gather;
 pub mod letters;
 pub mod lookup;
+mod mail_found;
 mod mod_data;
 pub mod orders;
 pub mod pick;

@@ -34,7 +34,6 @@ use super::daily;
 use super::for_chat::{self, Found, Reader};
 use super::lookup::FromWeb;
 use super::question::{fold, is_named};
-use super::Switches;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
 use crate::openrouter::{clip_prompt_line, ChatMessage};
@@ -247,21 +246,29 @@ pub fn typed(text: &str) -> Result<String> {
     Ok(text.to_owned())
 }
 
+/// What one look-up for the box may read besides the rest of PM.
+#[derive(Clone, Copy)]
+pub struct Sees {
+    pub contacts: bool,
+    /// The mail of the accounts the person allowed (#1499). Never for words that go to a search.
+    pub mail: bool,
+}
+
 /// Look up what the line is about, in everything the person lets the assistant read.
 pub fn look_up(
     conn: &Connection,
-    switches: Switches,
+    sees: Sees,
     typed: &str,
     earlier: &[Exchange],
     pinned: &[String],
     now: DateTime<Utc>,
     zone: Tz,
 ) -> Result<Found> {
-    let access = Access::of(
-        Area::ALL
-            .into_iter()
-            .filter(|a| switches.contacts || *a != Area::People),
-    );
+    let access = Access::of(Area::ALL.into_iter().filter(|a| match a {
+        Area::People => sees.contacts,
+        Area::Mail => sees.mail,
+        _ => true,
+    }));
     let last = earlier.last();
     // What the web said picks nothing in PM.
     let answer = last

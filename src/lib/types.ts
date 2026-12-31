@@ -1029,7 +1029,13 @@ export type ChatEvent =
   // `project` is the one whose chat this is, which is all it would see.
   | { type: "ask_access"; areas: ChatArea[]; project: string | null }
   // Before the reply: the parts of PM that were looked in for this message, by title. Not persisted.
-  | { type: "looked_in"; parts: string[] };
+  | ({ type: "looked_in" } & LookedIn);
+
+/** What PM looked in for one answer: the parts by title, and each mail that fitted (#1499). */
+export interface LookedIn {
+  parts: string[];
+  mails: { id: number; label: string }[];
+}
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
  *  separate mounts with a gap between them, so this is how a fold opened to read mid-answer stays
@@ -6451,7 +6457,7 @@ export interface ComparedPlan {
 export type AssistantSmall = "not_said" | "at_once" | "ask";
 
 /** One kind of data a chat may see or not (#1442): `assistant/access.rs`. */
-export type ChatArea = "calendar" | "work" | "files" | "people" | "notes" | "learned";
+export type ChatArea = "calendar" | "work" | "files" | "people" | "notes" | "learned" | "mail";
 
 /** What holds for every chat: PM asks when a question needs it, or it is always or never allowed. */
 export type ChatAccessRule = "ask" | "always" | "never";

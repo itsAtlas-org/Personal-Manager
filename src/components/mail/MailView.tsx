@@ -120,12 +120,17 @@ const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
 export function MailView({
   ask = null,
   onAsked,
+  show = null,
+  onShown,
   onLinkAccount,
 }: {
   /** A mail the Focus box was asked for, in the person's words. */
   ask?: string | null;
   /** The Mail tab has taken it. */
   onAsked?: () => void;
+  /** A mail to open, from a link somewhere else in PM. */
+  show?: number | null;
+  onShown?: () => void;
   onLinkAccount: (provider: MailAccount["provider"]) => void;
 }) {
   const prefs = useMailPrefs();
@@ -301,6 +306,19 @@ export function MailView({
       })
       .catch((e) => setOpenError(String(e)))
       .finally(() => onAsked?.());
+  });
+  function leadTo(id: number) {
+    setWhom(null);
+    writing.show(null);
+    void open(id);
+  }
+  const ledTo = useRef<number | null>(null);
+  useEffect(() => {
+    if (show === null) ledTo.current = null;
+    if (show === null || !linked || ledTo.current === show) return;
+    ledTo.current = show;
+    leadTo(show);
+    onShown?.();
   });
   useEffect(() => {
     assistantState().then(

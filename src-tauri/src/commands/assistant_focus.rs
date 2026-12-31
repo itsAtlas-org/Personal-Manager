@@ -9,7 +9,7 @@
 //! from the web: nothing here can search. What a chat looks up for the box is `assistant_lookup.rs`. The person
 //! waits for it, so on a local model it goes before background work, as a chat does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
@@ -21,9 +21,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
 use crate::assistant::bundle::{Gathered, Room};
-use crate::assistant::focus::{self, Exchange, Turn};
+use crate::assistant::focus::{self, Exchange, Sees, Turn};
 use crate::assistant::lookup::FromWeb;
-use crate::assistant::{cite, daily, for_chat, lookup, watch_lines, Switches};
+use crate::assistant::{access, cite, daily, for_chat, lookup, watch_lines, Switches};
 use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
@@ -208,6 +208,8 @@ struct Read {
     threshold: Option<f32>,
     /// The chats that looked something up for this box.
     web_chats: BTreeSet<i64>,
+    /// The chats whose words stay out of this one.
+    told_of_mail: HashSet<i64>,
 }
 
 /// What PM looked up for one line, and the model that is to read it.
@@ -217,8 +219,9 @@ struct Looked {
     chunks: Vec<RetrievedChunk>,
 }
 
-/// Look in all the person lets the assistant read, for one line.
-async fn look(app: &AppHandle, typed: &str) -> Result<Looked> {
+/// Look in all the person lets the assistant read, for one line. Without `mail` nothing of a mail is in it, nor
+/// what a chat wrote that was told of one.
+async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
     let state = app.state::<AppState>();
     let now = Utc::now();
     let device = crate::location::commands::this_device(app)?;
@@ -252,11 +255,12 @@ async fn look(app: &AppHandle, typed: &str) -> Result<Looked> {
             .map(|t| t.name.clone())
             .collect();
         spawn_blocking_result("the Focus box", move || {
-            read(&app, &device, &typed, &pinned, now)
+            read(&app, &device, &typed, &pinned, mail, now)
         })
     };
     let (files, read) = tokio::join!(files, look);
     let read = read?;
+    let files = files.without_chats(&read.told_of_mail);
     let mut chunks = files.worth_showing(read.threshold, read.found.asks_for_files());
     // What the web said to an earlier line doesn't come back as one of the person's own chats.
     chunks.retain(|c| {
@@ -270,7 +274,8 @@ async fn look(app: &AppHandle, typed: &str) -> Result<Looked> {
 /// `None` when there is nothing to search for.
 pub(super) async fn words_for(app: &AppHandle, typed: &str) -> Result<Option<String>> {
     let state = app.state::<AppState>();
-    let Looked { plan, read, chunks } = look(app, typed).await?;
+    // Nothing from a mail may end up in a search.
+    let Looked { plan, read, chunks } = look(app, typed, false).await?;
     let room = match llm_gateway::prompt_ceiling_for(app, &plan) {
         Some(ceiling) => {
             let empty = lookup::words_request(typed, "");
@@ -314,7 +319,7 @@ pub(super) async fn answer(
     say: &(impl Fn(&str) + Send + Sync),
 ) -> Result<Exchange> {
     let state = app.state::<AppState>();
-    let Looked { plan, read, chunks } = look(app, typed).await?;
+    let Looked { plan, read, chunks } = look(app, typed, true).await?;
     let mut turn = Turn {
         typed,
         earlier: read.earlier,
@@ -374,6 +379,7 @@ fn read(
     device: &str,
     typed: &str,
     pinned: &[String],
+    mail: bool,
     now: chrono::DateTime<Utc>,
 ) -> Result<Read> {
     let state = app.state::<AppState>();
@@ -382,15 +388,23 @@ fn read(
     let earlier = focus::earlier(&conn, now)?;
     let before = earlier.last().map(|e| e.question.as_str());
     let switches = Switches::read(&conn, device)?;
+    let sees = Sees {
+        contacts: switches.contacts,
+        mail,
+    };
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
-        found: focus::look_up(&conn, switches, typed, &earlier, pinned, now, zone)?,
+        found: focus::look_up(&conn, sees, typed, &earlier, pinned, now, zone)?,
         plan: focus::plan_section(&conn, &today)?,
         watched: watch_lines::section(&conn, typed, before, now, zone)?,
         earlier,
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
         threshold: db::retrieval_confidence_threshold(&conn),
         web_chats: lookup::all(&conn)?,
+        told_of_mail: match mail {
+            true => HashSet::new(),
+            false => access::told_of_mail(&conn)?,
+        },
     })
 }
 
