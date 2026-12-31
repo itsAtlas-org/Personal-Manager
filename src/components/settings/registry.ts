@@ -284,7 +284,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-general-open",
             label: say("Open from anywhere"),
-            hint: say("A key that opens PM"),
+            hint: say("A keyboard shortcut that opens PM"),
             keywords: sayToFind("hotkey shortcut global key copilot quick open desktop"),
           },
           {

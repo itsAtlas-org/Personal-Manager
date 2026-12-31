@@ -3489,6 +3489,9 @@ export const setOpenAnywhere = (choice: OpenAnywhereChoice) =>
 /** Open the desktop's own window for changing the key (Linux). */
 export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_key");
 
+/** Have KDE know the Copilot key, or no longer. It counts from the next login. */
+export const setCopilotKey = (on: boolean) => invoke<OpenAnywhereStatus>("set_copilot_key", { on });
+
 /** What the main window was asked to open and hasn't yet, as a word, once, or null. Ask only past every
  *  lock screen: what is taken is gone. */
 export const takeOpenRequest = () => invoke<string | null>("take_open_request");

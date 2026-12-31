@@ -59,7 +59,7 @@ fn function_key(key: &str) -> Option<u8> {
 
 /// `accelerator` as PM writes it, or why it can't be used, in words for the person.
 pub fn check(accelerator: &str) -> Result<String, String> {
-    let unknown = || "PM can't use that key. Try another one.".to_string();
+    let unknown = || "PM can't use that shortcut. Try another one.".to_string();
     let mut parts: Vec<&str> = accelerator.split('+').collect();
     let key = parts.pop().filter(|key| is_key(key)).ok_or_else(unknown)?;
     if parts.iter().any(|m| !MODIFIERS.contains(m)) {

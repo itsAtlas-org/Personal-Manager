@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.396.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "On KDE the Copilot key can open PM: turn on “Let KDE use the Copilot key” in Settings, and log out and in once.",
+    ],
+  },
+  {
     version: "3.395.0-alpha",
     date: "2026-12-31",
     highlights: ["Setup can link more accounts of a service you have linked already."],

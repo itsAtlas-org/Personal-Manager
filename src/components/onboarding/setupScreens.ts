@@ -198,7 +198,7 @@ const CHAPTERS: readonly Chapter[] = [
         id: "open",
         from: "detailed",
         title: say("Open PM from anywhere?"),
-        say: say("One key brings it up over whatever you are doing."),
+        say: say("One keyboard shortcut brings it up over whatever you are doing."),
         parts: [{ tab: "general", sections: ["sec-general-open"] }],
       },
       {
