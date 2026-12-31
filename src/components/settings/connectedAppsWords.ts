@@ -4,7 +4,7 @@
 // What the Connected apps section says and offers, apart from the component so the words and the
 // defaults are one place a test and a reviewer can read (and the component file exports only a
 // component, which Fast Refresh needs). Scope ids are API 1.0's permission ids; `calendar.details`
-// is never offered, and an app changes something itself only with one of the last two ticks, which start off.
+// is never offered, and an app changes something itself only with one of the two `.write` ticks, which start off.
 
 import type { McpScope } from "../../lib/modsTypes";
 import { say } from "../../kit/lib/words";
@@ -96,7 +96,27 @@ export const DO_CHOICES: readonly Choice[] = [
   },
 ];
 
-const ALL_CHOICES = [...SCOPE_CHOICES, ...DO_CHOICES];
+/** PM's own report (INVARIANTS I-50), for an app that helps to fix PM. Both start off. */
+export const REPORT_CHOICES: readonly Choice[] = [
+  {
+    id: "record.read",
+    label: say("PM's report"),
+    detail: say(
+      "What failed in PM, what was slow, and what you did in PM if you have that recorded. Not your words or names.",
+    ),
+    on: false,
+  },
+  {
+    id: "record.words",
+    label: say("The words in it"),
+    detail: say(
+      "What errors said, and what you asked the assistant if you have that recorded. They can name your files, people and events.",
+    ),
+    on: false,
+  },
+];
+
+const ALL_CHOICES = [...SCOPE_CHOICES, ...DO_CHOICES, ...REPORT_CHOICES];
 
 /** The scopes ticked when the form opens. */
 export const DEFAULT_SCOPES: readonly McpScope[] = ALL_CHOICES.filter((s) => s.on).map((s) => s.id);
@@ -107,6 +127,7 @@ export const SCOPE_LABEL: Record<string, string> = Object.fromEntries(
 );
 
 export const NEEDS_PROJECTS = say("To change milestones, tick Projects and milestones too.");
+export const NEEDS_REPORT = say("The words are part of PM's report, so tick that too.");
 
 export const WARN_PROVIDER = say(
   "The AI provider of any app you connect is outside PM's zero-data-retention promise: what PM returns to it leaves PM.",

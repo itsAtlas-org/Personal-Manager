@@ -973,7 +973,7 @@ name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` f
 half. No model is involved.
 
 **A line in the Focus box can ask for one new event or for one event at another time (#1447), and the fence
-stays shut.** The model says which event of PM's own list, which day and which time (`assistant/events.rs`), and that is
+stays shut.** The model says which event of PM's own list, which day, which time and in which time zone (`assistant/events.rs`), and that is
 all that comes out of `commands/assistant_orders.rs`. The box shows the event, the time it has and the time it
 would get. After the person's yes there, the Calendar tab does what a drop does (`useMoveDrops`), from its own
 row and with its own rights, questions about a series and about guests, and Undo; it moves nothing where the event
@@ -1689,10 +1689,11 @@ PM can answer a connected app (an AI app on this computer, speaking MCP) over a 
 is the only standing way PM listens for another program (the loopback port of an account sign-in
 exists only while a sign-in is open; `mods::mcp`, Mods spec 1.16). Four things hold together.
 **It does only what was ticked**: `tools/list` is five read tools (`search`, `tasks`, `events`, `projects`,
-`milestones`), the assistant's two (`ask_assistant`, `suggest`, below) and the four that change something
-(`add_task`, `change_task`, `add_milestone`, `change_milestone`, below), filtered by the scopes the
-person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
-`assistant.suggest`, `tasks.write`, `milestones.write`), and tests hold the list to those names. **It is off until this device says on**: the switch and the pairings live in
+`milestones`), the assistant's two (`ask_assistant`, `suggest`, below), PM's own report (`pm_report`, below) and
+the four that change something (`add_task`, `change_task`, `add_milestone`, `change_milestone`, below), filtered by
+the scopes the person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
+`assistant.suggest`, `tasks.write`, `milestones.write`, `record.read`, `record.words`), and tests hold the list to
+those names. **It is off until this device says on**: the switch and the pairings live in
 `data_dir/mods-mcp.json` (keyed by vault id and the vault folder's one-way tag, as developer mode is,
 I-34), never in the store, so a restore, a copied database or a joined shared vault carries no "on"
 and no pairing with it; a file that is missing, unreadable, over a cap or not what PM writes is off
@@ -1735,6 +1736,11 @@ scope brings one of them: a tool that names a task, a project or a milestone als
 an app can't learn what is there by trying. No tool deletes, makes a project, or takes a calendar's event, and a
 date a milestone has from the calendar can't be changed. An app makes ten changes a minute and 200 a day, counted
 from the log.
+
+**An app reads PM's own report only with a tick for it, and its words only with a second one** (Atlas, 31-12-2026;
+`mods/mcp/report.rs`, I-50). Both start off, no other scope brings the report along, and `record.words` can't be
+ticked without `record.read`. What an app gets is the text `own_record::report` makes for the person, of this
+installation alone. An app without the second tick isn't told that there are words to ask for.
 
 **Why.** An AI app holding a token can read what its scopes cover and send it to its own AI
 provider, outside PM's zero-data-retention promise, so the only safe defaults are off, narrow, and
@@ -1988,7 +1994,7 @@ reconnect commands, and no command returns it. The rule that decides where it ma
 refused, not followed without credentials. HTTP Basic is built in one place, the real transport in
 `dav/client.rs`; a source test in that file fails if any other Rust file names it. The mail sign-in is
 written in two places, `mail/imap/mod.rs` to read (which also signs in to a server a person names, with that
-server's own password, I-49) and `mail/smtp.rs` to send, which also make mail's only
+server's own password, I-49) and `mail/smtp.rs` to send (the same), which also make mail's only
 connections, and a source test fails if anything else in `mail/` does. A reply's body
 never reaches an error or a log: the DAV client's errors are fixed words, and an `Answer` keeps a body
 only for a 2xx, a 207 or a 404 and has no `Debug`. Linking asks Apple first, with no lock held, and
@@ -2223,8 +2229,10 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and
   `mail/tidy.rs` for a pile the person said yes to, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
-  place which accounts can be filed in: a Gmail account only once the person turned that on, and an
-  Outlook account or one on a server the person named not yet. Nothing is sent from the last kind either.
+  place which accounts can be filed in: a Gmail account only once the person turned that on, one on a server the
+  person named only where that server says it can move a mail in one step (`MOVE`, asked with every pass), and an
+  Outlook account not yet. On such a server a new folder goes where the others are, and is put on the list other
+  mail programs show (`ShowFolder`).
 - **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
   their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
   mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
@@ -2270,9 +2278,11 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **A stranger's mail can't write the answer.** What they wrote stands under it as a quote. An answer goes to
   the people its headers name, as everywhere, and PM says so where that isn't the address it came from. A name,
   a subject or an address can't begin a header of its own (`mail/letter.rs`).
-- **iCloud's own way out** is `mail/smtp.rs`, to `smtp.mail.me.com` and nowhere else, and only once the line is
-  encrypted. Apple keeps no copy, so PM puts one in the account's Sent folder (`Keep`, the one thing it ever
-  adds to a mailbox), after it looked for the mail there.
+- **iCloud's way out, and that of a server the person named,** is `mail/smtp.rs`, which only `mail/send.rs` hands
+  mail to: to `smtp.mail.me.com` for iCloud, and to the server for sending the person turned on for the others
+  (I-49), each only once the line is encrypted and has shown a certificate for that name. These servers keep no
+  copy, so PM puts one in the account's Sent folder (`Keep`, the one thing it ever adds to a mailbox), after it
+  looked for the mail there.
 - **PM can't lose a mail.** No command deletes, empties or copies. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
@@ -2357,7 +2367,7 @@ instructions.
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
 (`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook or on a named server, sending later) or lets a
+Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
 model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
 
 ---
@@ -2447,25 +2457,35 @@ changes this entry on purpose, in the same pull request.
 
 ---
 
-### I-49 · A mail password goes only to the server it was given for, on a line that server has proved is its own — **Enforced**
+### I-49 · A mail password goes only to the servers it was given for, on a line each has proved is its own — **Enforced**
 
 A person can link a mailbox on any mail server, by its name, a user name and a password (#1500). Everywhere else
 PM talks to a host that is written in the code. Here it is typed, so:
 
-- **Encrypted from the first byte, or not at all.** `imap::reach` opens a TLS line and hands nothing back before
+- **Encrypted, or not at all.** `imap::reach` opens a TLS line and hands nothing back before
   the server showed a certificate for that very name, checked as everywhere in PM. There is no plain line, no
   "upgrade later" and no way to go on past a certificate that doesn't fit: PM says what was wrong and stops, before
   the password. A server is a name, never an address in numbers or `localhost`, since no certificate speaks for
-  those. Proton's Bridge makes its own certificate on this computer, so it can't be linked.
+  those. Proton's Bridge makes its own certificate on this computer, so it can't be linked. A server for sending
+  is the same (`smtp::open`), but on the two ports where such servers begin in the open (587 and 25,
+  `smtp::begins_open`): there PM says hello, asks for the safe line, and stops where it isn't given, or where
+  anything was said before it was safe. The user name and the password come after that and never before.
 - **The password belongs to one server.** The keychain item (`mail_server_password::<address>`) holds the server's
   name and port beside the password, and `server::read_password` gives it out only for the same ones. The
   database says which server a mailbox is on, so a row that was changed, restored or came with a shared vault can
   name another server and gets no password for it: PM shows Reconnect.
+- **And to one server for sending, once the person said so.** Mail goes out by another server than the one it is
+  read from. The person sees its name, and turns sending on with a press (`let_server_send`); PM then asks that
+  server whether it takes the password, sends nothing, and writes the name and port in the keychain item too.
+  `server::to_send` gives the password out only where the row and the keychain item name the same one. A new
+  password for the same mailbox keeps it; anything else turns sending off.
 - **PM looks for a server without it.** `server::find` takes an address. A provider PM knows is looked up in a list
   in the code. Otherwise PM knocks at `imap.`, `mail.` and the bare name of the address's own domain, with nothing
-  but a hello, and asks no directory. Linking asks the server the person sees on the screen, with no lock held,
+  but a hello, and asks no directory. For sending (`server::find_sending`) it knocks the same way beside the
+  server the mailbox is on, at that one, and at the address's own domain. Linking asks the server the person sees on the screen, with no lock held,
   and saves nothing unless it takes the password and shows an inbox.
-- **It never comes back.** It crosses into Rust once, as `app_secret` of `link_server_mail`, is a `Secret` from
+- **It never comes back.** It crosses into Rust once, as `app_secret` of `link_server_mail` (turning sending on takes
+  the one PM has), is a `Secret` from
   there on, and is in no answer, error or log. An error names the server the person just typed and nothing a
   server said; what a sync says names no server either. Removing the mailbox, or all of PM's data, deletes it.
 - **Who has a sign-in of their own is sent there.** An address or a server of Google, Microsoft or Apple is refused
@@ -2475,19 +2495,21 @@ PM talks to a host that is written in the code. Here it is typed, so:
 way to reset every other password they have. A name typed wrong, a hotel's network or a changed row must not be
 enough to hand it to somebody.
 
-**Co-signers.** `mail/server.rs`, `mail/imap/mod.rs` (`reach`, `secured`), `commands/mail_server.rs`, `secrets.rs`,
-`wipe.rs`, `src/components/ServerMailConnection.tsx`. The tests in `mail/server_tests.rs` hold a server with a
-certificate of its own making against it, and one nobody vouches for. Sending through a named server is another
-door for the same password and changes this entry on purpose, in the same pull request.
+**Co-signers.** `mail/server.rs`, `mail/imap/mod.rs` (`reach`, `dial`, `with_tls`), `mail/smtp.rs`, `mail/send.rs`,
+`commands/mail_server.rs`, `secrets.rs`, `wipe.rs`, `src/components/ServerMailConnection.tsx`,
+`src/components/mail/SendingServer.tsx`. The tests in `mail/server_tests.rs` hold a server with a
+certificate of its own making against it, and one nobody vouches for; those in `mail/smtp.rs` one that goes on in
+the open. A third door for the same password would change this entry on purpose, in the same pull request.
 
 ### I-50 · PM's own record stays on the computer, and a report holds nothing of the person's unless they tick it — **Enforced**
 
 PM records what failed in it, what was slow and how each run ended (`own_record.rs`), so that the person can
 look at it, and can hand a report to whoever fixes PM.
 
-- **Nothing sends it.** There is no upload, no address and no prompt to share. A report leaves only as a file or a
+- **PM sends it nowhere.** There is no upload, no address and no prompt to share. A report leaves as a file or a
   copy the person makes, after the whole text stood on their screen (`commands/own_record.rs`), and what is saved
-  is that text.
+  is that text. The one other way is a connected app the person ticked it for (I-39, `mods/mcp/report.rs`): off at
+  first, with `words` and the assistant's log under a second tick.
 - **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
   it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
   project or an account. A report reads `words` only when it is asked to, and the page's half is checked against
@@ -2505,14 +2527,20 @@ look at it, and can hand a report to whoever fixes PM.
   start, and Settings has it as a switch. Until then, `note` drops every `Kind::is_action`. An entry is the name of
   the command a press led to, or a tab and how long it was in use: never a button's words, a typed key or a number
   that points to something of theirs. A report has a tick of its own for them, and the page shows it with them in.
+- **The assistant's log is the one part with the person's own words** (Atlas, 31-12-2026; `own_record/asked.rs`,
+  `record_asked` and `record_asked_steps`): a line typed in the Focus box, the model's reply, what PM suggested or
+  answered, and the yes, no or change that followed. So it is off until it is turned on in the Developer tab, takes no
+  line while developer mode is off, and is in a report only with its own tick, which starts empty. The words never go
+  to stderr or into `record_events`. Kept 90 days and at most 2,000 lines, for this installation, in no backup or
+  export.
 
 **Why.** An installed PM has no window that shows stderr, so until now a fault was gone the moment it happened. A
 record of faults is only worth having if nobody has to wonder where it goes.
 
-**Co-signers.** `own_record/`, `commands/own_record.rs`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
+**Co-signers.** `own_record/`, `commands/own_record.rs`, `src/components/dev/LogPanels.tsx`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
 through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which half it is. The rules on what an
-error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model,
-mod or connected app gets the record; the first that does changes this entry in the same pull request.
+error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
+of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
 ---
 

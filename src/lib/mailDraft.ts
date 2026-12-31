@@ -53,17 +53,11 @@ export function draftWords(d: MailDraft): { who: string; what: string } {
   return { who, what: subjectWords(d.subject.trim()) };
 }
 
-/** Which account a new mail starts from: the inbox being looked at, else the first that may send. PM can't
- *  send from a server the person named, so one of those only where there is nothing else. */
-export const startsFrom = (accounts: readonly MailAccount[], only: string | null) => {
-  const could = accounts.filter((a) => a.provider !== "server");
-  return (
-    could.find((a) => a.source_id === only) ??
-    could.find((a) => a.can_send && !a.needs_reconnect) ??
-    could[0] ??
-    accounts[0]
-  );
-};
+/** Which account a new mail starts from: the inbox being looked at, else the first that may send. */
+export const startsFrom = (accounts: readonly MailAccount[], only: string | null) =>
+  accounts.find((a) => a.source_id === only) ??
+  accounts.find((a) => a.can_send && !a.needs_reconnect) ??
+  accounts[0];
 
 /** Whether a mail has anybody but the person and its sender, so that Reply all is another thing. */
 export function hasOthers(

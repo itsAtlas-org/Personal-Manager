@@ -14,9 +14,10 @@
 //!   paired (a file, never the store: a restore or a shared vault can never switch it on).
 //! - [`clients`]: minting, listing, revoking and verifying an app.
 //! - [`commands`]: what Settings > Data & Security calls (the switch, connecting, revoking).
-//! - [`tools`]: the tools and the scope each needs: five that read, and the assistant's two.
+//! - [`tools`]: the tools and the scope each needs: five that read, the assistant's two and PM's report.
 //! - [`to_assistant`]: asking the assistant, and leaving a suggestion that waits for the person.
 //! - [`writes`]: the four that add or change a task or a milestone (#1276).
+//! - [`report`]: PM's own report on itself, for an app that works on PM.
 //! - [`limits`]: the per-app limiter and its words.
 //! - [`jsonrpc`]: the protocol's messages.
 //!
@@ -62,12 +63,14 @@ use serde_json::Value;
 use crate::mods::api::limits::CALL_TIMEOUT;
 use crate::mods::api::{blocking, search_calls, Caller, Code, Host, ModError, Reply};
 use crate::mods::devmode::Here;
+use crate::own_record;
 
 pub mod clients;
 pub mod commands;
 pub mod device;
 pub mod jsonrpc;
 pub mod limits;
+pub mod report;
 pub mod serve;
 pub mod supervisor;
 pub(crate) mod to_assistant;
@@ -88,6 +91,8 @@ mod jsonrpc_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
+mod report_tests;
+#[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -102,7 +107,7 @@ use clients::{LastUsed, VerifiedClient};
 
 /// The scopes an app may be given: permission ids, frozen by API 1.0 like the tool names.
 /// `calendar.details` is never offered.
-pub const SCOPES: [&str; 8] = [
+pub const SCOPES: [&str; 10] = [
     "documents.text",
     "tasks.read",
     "calendar.read",
@@ -111,6 +116,8 @@ pub const SCOPES: [&str; 8] = [
     SUGGEST,
     writes::TASKS,
     writes::MILESTONES,
+    report::REPORT,
+    report::WORDS,
 ];
 /// Those of them that let an app read a kind of the person's data.
 pub const READS: [&str; 4] = [
@@ -362,6 +369,15 @@ pub(crate) async fn dispatch<H: Host>(
         "suggest" => {
             let host = host.clone();
             blocking(move || to_assistant::suggest(&host, bound, &args)).await?
+        }
+        "pm_report" => {
+            let host = host.clone();
+            blocking(move || {
+                // What was noticed in the last seconds is still in memory.
+                own_record::catch_up(host.store());
+                report::run(&host, bound, &args)
+            })
+            .await?
         }
         _ if writes::is(tool) => change(host, bound, tool, &args).await?,
         _ => {

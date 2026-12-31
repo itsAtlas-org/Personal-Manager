@@ -37,6 +37,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::device::{self, PairedClient, MAX_CLIENTS_PER_VAULT};
+use super::report::{REPORT, WORDS};
 use super::writes::MILESTONES;
 use super::{Fault, ASK, READS, SCOPES};
 use crate::mods::api::ModError;
@@ -169,6 +170,12 @@ pub fn mint(
     if scopes.iter().any(|s| s == MILESTONES) && !scopes.iter().any(|s| s == "projects.read") {
         return Err(Fault::Refused(
             "Choose Projects and milestones too. Without it the app can't tell which one it changes.",
+        ));
+    }
+    // The words are words in the report: alone they are a tick that does nothing.
+    if scopes.iter().any(|s| s == WORDS) && !scopes.iter().any(|s| s == REPORT) {
+        return Err(Fault::Refused(
+            "Choose PM's own report too. The words are a part of it.",
         ));
     }
     // A pairing whose row is gone (the app was revoked from another computer sharing the vault, or a

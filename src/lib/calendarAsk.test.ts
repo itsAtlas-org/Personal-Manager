@@ -3,7 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 import type { CalendarEvent, EventAt } from "./types";
-import { backTo, movedTo, newAt } from "./calendarAsk";
+import { dayKey } from "./calendar-layout";
+import {
+  backTo,
+  movedTo,
+  movedToThere,
+  newAt,
+  onThisClock,
+  placeOf,
+  zoneLost,
+} from "./calendarAsk";
 
 const at = (
   day: string | null,
@@ -13,6 +22,8 @@ const at = (
   day,
   start,
   end,
+  zone: null,
+  zone_unread: false,
 });
 // Local times, so the test says the same in every zone.
 const event = (start: string, end: string | null, all_day = false) =>
@@ -85,5 +96,72 @@ describe("where an undo puts an event back", () => {
     });
     const { start, end, all_day } = dentist;
     expect(backTo(dentist, { start, end, all_day })).toBeNull();
+  });
+});
+
+describe("a time in the zone the line names", () => {
+  const argentina = "America/Argentina/Buenos_Aires";
+  const there = (at: EventAt, zone = argentina): EventAt => ({ ...at, zone });
+  /** An instant as this computer's clock has it, whichever zone the test runs in. */
+  const point = (iso: string) => {
+    const d = new Date(iso);
+    return { day: dayKey(d), min: d.getHours() * 60 + d.getMinutes() };
+  };
+
+  it("makes a new event at the times as typed, and says when that is here", () => {
+    const asked = there(at("2027-01-06", "14:30", "15:00"));
+    const to = newAt(asked, "2026-12-30", 60);
+    expect(to).toEqual(timed("2027-01-06", 870, "2027-01-06", 900));
+    expect(onThisClock(to, asked)).toEqual({
+      kind: "timed",
+      start: point("2027-01-06T17:30:00Z"),
+      end: point("2027-01-06T18:00:00Z"),
+    });
+  });
+
+  it("moves an event to that moment, and keeps its length and the day it has there", () => {
+    expect(movedTo(dentist, there(at("2027-01-06", "10:00", "10:20")))).toEqual({
+      kind: "timed",
+      start: point("2027-01-06T13:00:00Z"),
+      end: point("2027-01-06T13:20:00Z"),
+    });
+    const late = event("2026-12-31T23:30:00Z", "2027-01-01T00:15:00Z");
+    // In Tokyo it is on 1 January.
+    const tokyo = there(at(null, "09:00"), "Asia/Tokyo");
+    expect(movedTo(late, tokyo)).toEqual({
+      kind: "timed",
+      start: point("2027-01-01T00:00:00Z"),
+      end: point("2027-01-01T00:45:00Z"),
+    });
+    expect(movedToThere(late, tokyo)).toEqual(timed("2027-01-01", 540, "2027-01-01", 585));
+    expect(movedToThere(late, at(null, "09:00"))).toBeNull();
+  });
+
+  it("takes the hour after for one the clocks there skip", () => {
+    const asked = there(at("2027-03-14", "02:30", "04:00"), "America/New_York");
+    const to = onThisClock(newAt(asked, "2026-12-30", 60), asked);
+    expect(to).toEqual({
+      kind: "timed",
+      start: point("2027-03-14T07:30:00Z"),
+      end: point("2027-03-14T08:00:00Z"),
+    });
+  });
+
+  it("leaves a day alone, and says so of a zone this window doesn't know", () => {
+    const day = there(at("2027-01-06"));
+    const to = newAt(day, "2026-12-30", 60);
+    expect(onThisClock(to, day)).toEqual(to);
+    const odd = there(at("2027-01-06", "10:00"), "Sea/Atlantis");
+    expect(zoneLost(odd)).toBe(true);
+    const same = newAt(odd, "2026-12-30", 60);
+    expect(onThisClock(same, odd)).toEqual(same);
+    expect(zoneLost(there(at("2027-01-06", "10:00")))).toBe(false);
+  });
+
+  it("names the place", () => {
+    expect(placeOf(argentina)).toBe("Buenos Aires");
+    // The names of these have the sign the other way round.
+    expect(placeOf("Etc/GMT-2")).toBe("UTC+2");
+    expect(placeOf("Etc/GMT+3")).toBe("UTC-3");
   });
 });

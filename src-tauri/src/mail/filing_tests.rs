@@ -4,7 +4,7 @@
 //! Filing against the made-up server, with PM's copy beside it: after every press the two say the same.
 
 use super::*;
-use crate::mail::imap::fake::{Drawer, Letter, Mailbox, Says};
+use crate::mail::imap::fake::{Drawer, Letter, Mailbox, Manner, Says};
 use crate::mail::learn::Like;
 use crate::mail::store::{Marks, Scope};
 use crate::mail::sync::tests::{a_store, count, inbox, read, subjects, wanted, TestStore, SOURCE};
@@ -542,4 +542,61 @@ async fn a_pile_moves_and_goes_back_in_parts_of_one_press() {
     filed::over(&store.conn, &back).unwrap();
     let back = filed::groups_back(&store.conn, 7).unwrap();
     assert_eq!((back.groups.len(), back.stuck, back.gone), (0, 0, 0));
+}
+
+/// On a server the person named, with everything inside the inbox and a dot between.
+#[tokio::test]
+async fn mail_on_a_named_server_is_filed_where_its_folders_are() {
+    const MIA: &str = "servermail:mia@pier4.example";
+    let mailbox = Mailbox {
+        manner: Manner {
+            separator: ".",
+            ..Manner::default()
+        },
+        files: Some(Says::NewNumbers),
+        ..Mailbox::with(vec![
+            Drawer::new("INBOX", vec![letter(4, TOM, "The room")]),
+            Drawer::new("INBOX.Archive", Vec::new()),
+        ])
+    };
+    let store = a_store();
+    store::unlink(&store.conn, "sam@icloud.com").unwrap();
+    let place = crate::mail::server::Place {
+        host: "mail.pier4.example".into(),
+        port: 993,
+    };
+    store::link_server(&store.conn, "mia@pier4.example", "mia", &place, true, None).unwrap();
+    let mut client = client(&mailbox).await;
+    let now = crate::mail::sync::tests::now();
+    let pass = crate::mail::sync::pass(&store, &mut client, MIA, now).await;
+    pass.unwrap();
+
+    // A new folder goes where the others are, and other mail programs are told of it.
+    let made = make(&store, &mut client, MIA, "Work/Bo\u{f6}ts").await;
+    let path = "INBOX.Work.Bo&APY-ts";
+    assert!(mailbox.heard().contains(&format!("SUBSCRIBE \"{path}\"")));
+    // A dot would make two folders of it.
+    let dotted = make(&store, &mut client, MIA, "St. Ives").await;
+    assert_eq!(dotted, Err(NOT_A_NAME_HERE));
+
+    let archive = store::folder_rows(&store.conn).unwrap()[MIA]
+        .iter()
+        .find(|f| f.role == store::Role::Archive)
+        .expect("an archive")
+        .id;
+    let mut done = Filed::default();
+    for (press, to, there) in [(1, made.unwrap(), path), (2, archive, "INBOX.Archive")] {
+        let what = [to_folder(id_of(&store, "The room"), to)];
+        let groups = filed::groups(&store.conn, &what).unwrap();
+        let end = move_group(&store, &mut client, &groups[0], press, &mut done).await;
+        end.unwrap();
+        assert_eq!(mailbox.holds(there), ["The room"]);
+        assert!(mailbox.holds("INBOX").is_empty());
+    }
+    for press in [2, 1] {
+        let back = filed::groups_back(&store.conn, press).unwrap();
+        let end = move_group(&store, &mut client, &back.groups[0], press + 10, &mut done).await;
+        end.unwrap();
+    }
+    assert_eq!(mailbox.holds("INBOX"), ["The room"]);
 }

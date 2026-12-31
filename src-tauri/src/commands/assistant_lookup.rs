@@ -21,6 +21,7 @@ use crate::assistant::focus::{self, Exchange, New};
 use crate::assistant::lookup::{self, FromWeb};
 use crate::error::{Error, Result};
 use crate::location::commands::this_device;
+use crate::own_record::asked::{self, Step};
 use crate::{clock, AppState};
 
 use super::assistant_changes::require_changes_window;
@@ -271,6 +272,7 @@ fn run(app: &AppHandle, one: Looking) {
                 state.lookups.take(one.id, one.epoch);
             }
             Err(e) => {
+                asked::step_in(&app, &one.question, Step::Failed, &e.to_string());
                 state.lookups.fail(one.id, e.to_string());
                 let _ = app.emit(LOOKED_UP, ());
             }

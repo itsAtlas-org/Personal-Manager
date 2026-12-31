@@ -37,6 +37,7 @@ use super::question::{fold, is_named};
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
 use crate::openrouter::{clip_prompt_line, ChatMessage};
+use crate::own_record::asked::{self, Step};
 use crate::retrieval::RetrievedChunk;
 
 /// The most characters a line may have: it is one line, and a pasted page belongs in a chat.
@@ -168,6 +169,12 @@ pub fn keep(conn: &Connection, new: &New<'_>, now: DateTime<Utc>) -> Result<Exch
         ],
     )?;
     let id = conn.last_insert_rowid();
+    asked::step(
+        conn,
+        new.question,
+        Step::Answered,
+        &format!("{} [{}]", new.answer, new.model),
+    );
     conn.execute(
         "DELETE FROM assistant_exchanges WHERE id NOT IN \
          (SELECT id FROM assistant_exchanges ORDER BY id DESC LIMIT ?1)",

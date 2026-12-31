@@ -3,7 +3,7 @@
 
 // Developer mode (issue #78): the dedicated, cross-cutting inspection tab. Read-only — every
 // panel displays internal state pulled from the backend's redacting `dev_*` commands; nothing
-// here mutates data, but for the panels under Trials, which try a feature before it has a place. Shown only when the runtime `devMode` capability is on (App gates both the
+// here mutates data, but for the panels under Trials, which try a feature before it has a place, and the logs' own switches. Shown only when the runtime `devMode` capability is on (App gates both the
 // nav entry and this view). As future features ship, they add their own DevPanel here (or an
 // in-context one behind `useDevMode()`), so the maintainer can confirm each one from the UI.
 
@@ -35,6 +35,7 @@ import { Button, Explain, Select } from "./ui";
 import { DevPanel } from "./dev/DevPanel";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { FlightProbePanel } from "./dev/FlightProbePanel";
+import { AssistantLogPanel, DebugLogPanel } from "./dev/LogPanels";
 import { WorkLogPanel } from "./dev/WorkLogPanel";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
 
@@ -221,8 +222,8 @@ export function DevView() {
         <div>
           <h1 className="pm-h1 font-head text-xl font-semibold text-ink">Developer</h1>
           <p className="text-xs text-ink3">
-            Read-only, apart from the chat identity check, which repairs what it finds, and the
-            trials.
+            Read-only, apart from the chat identity check, which repairs what it finds, the logs and
+            the trials.
           </p>
         </div>
         <Button variant="tertiary" onClick={refresh}>
@@ -457,6 +458,11 @@ export function DevView() {
                 </div>
               )}
             </DevPanel>
+          </Group>
+
+          <Group title="Logs">
+            <AssistantLogPanel />
+            <DebugLogPanel />
           </Group>
 
           <Group title="Trials">
