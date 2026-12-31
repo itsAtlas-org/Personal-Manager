@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.397.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The light under the mouse, the click ripples and the rows that lift move smoothly in every look, most of all in Skylight.",
+    ],
+  },
+  {
     version: "3.396.0-alpha",
     date: "2026-12-31",
     highlights: [
