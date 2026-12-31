@@ -16,6 +16,7 @@ import {
   writePayments,
   type Payment,
 } from "./payments";
+import { formatNumber } from "../../../../src/kit/lib/format";
 
 export interface Statements {
   /** The newest first. */
@@ -63,7 +64,7 @@ export function readAsked(raw: unknown): Read<Asked> {
 }
 
 const many = (n: number, one: string, more: string): string =>
-  n === 1 ? `1 ${one}` : `${n.toLocaleString()} ${more}`;
+  n === 1 ? `1 ${one}` : `${formatNumber(n)} ${more}`;
 
 export function statementStore(options: {
   queue: Queue;
@@ -122,7 +123,7 @@ export function statementStore(options: {
       }
       if (!room) {
         said.push(
-          `Finances has room for the newest ${PAYMENTS_MOST.toLocaleString()} at most, so the oldest went.`,
+          `Finances has room for the newest ${formatNumber(PAYMENTS_MOST)} at most, so the oldest went.`,
         );
       }
       return said.join(" ");

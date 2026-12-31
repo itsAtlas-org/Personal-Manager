@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Times of day as the calendar's pickers offer them. Lifted out of RangeControl (the Work/Day hours
-// editor) so the event editor's TimeField shares the vocabulary: 24h `HH:MM`, locale-independent,
-// picked from a list rather than typed (WebKitGTK has no `type="time"` widget; see RangeControl).
+// editor) so the event editor's TimeField shares the vocabulary: 24h `HH:MM`, whatever clock they are shown
+// on (`formatHM`), picked from a list rather than typed (WebKitGTK has no `type="time"` widget; see RangeControl).
 
 /** Decimal hour → "HH:MM". 24 renders as "24:00" — end-of-day, which a time input can't express. */
 export function hoursToHM(h: number): string {

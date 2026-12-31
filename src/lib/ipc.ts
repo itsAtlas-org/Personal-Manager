@@ -690,6 +690,10 @@ export const followTimeZone = (device: string) =>
  *  with the webview's own to tell when only a restart will catch PM up with a change. */
 export const osTimeZone = () => invoke<string | null>("os_time_zone");
 
+/** The region format this computer is set to, as a language tag ("en-GB"), or null when it names none.
+ *  `lib/regionFormat.ts` is its one reader. */
+export const osRegionFormat = () => invoke<string | null>("os_region_format");
+
 /** Whether this computer has opted in to the travel check's location read, in this vault (a
  *  per-device record only Rust reads; the toggle is never the authority). */
 export const getTravelLocation = () => invoke<boolean>("get_travel_location");

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { msUntilResume, todayLine } from "../../lib/dailyLimit";
 import { dayMonthYear, directInfo, isDirect, localRowName } from "../../lib/directProviders";
-import { formatWhen } from "../../lib/format";
+import { formatWhen, formatNumber } from "../../lib/format";
 import { inOllamaCloud, localModelWords, namesACloudModel } from "../../lib/ollamaCloud";
 import {
   costSummary,
@@ -844,8 +844,7 @@ export function AiModelsSettings({
                           <td className="py-1 pr-2 text-ink3">{viaLabel(s.served, s.model)}</td>
                           <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
                           <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
-                            {s.prompt_tokens.toLocaleString()} /{" "}
-                            {s.completion_tokens.toLocaleString()}
+                            {formatNumber(s.prompt_tokens)} / {formatNumber(s.completion_tokens)}
                           </td>
                           <td
                             className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
@@ -888,8 +887,7 @@ export function AiModelsSettings({
                         </td>
                         <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
                         <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
-                          {m.prompt_tokens.toLocaleString()} /{" "}
-                          {m.completion_tokens.toLocaleString()}
+                          {formatNumber(m.prompt_tokens)} / {formatNumber(m.completion_tokens)}
                         </td>
                         <td
                           className={cn(USAGE_NUM_CELL, "font-num text-ink3")}

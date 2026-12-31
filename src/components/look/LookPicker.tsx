@@ -18,6 +18,7 @@ import type { Mode, ModePref, System } from "../../theme";
 import { SegmentedControl, cn } from "../ui";
 import { SetupIcon, type SetupIconName } from "../onboarding/setupIcons";
 import { radioKeys } from "./radioKeys";
+import { formatClock } from "../../lib/format";
 
 /** A small drawing of a page in one look, made from that look's own tokens. The variables are set on
  *  the drawing alone, so seven looks can stand side by side; what a look does beyond colour and type is
@@ -198,12 +199,7 @@ export function ModeCards() {
           {modePref === "auto" &&
             (modeSource === "auto"
               ? `It is ${mode} now${
-                  modeNextChange
-                    ? `, and ${other} from ${modeNextChange.toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}`
-                    : ""
+                  modeNextChange ? `, and ${other} from ${formatClock(modeNextChange)}` : ""
                 }. PM works it out on this computer, from ${
                   autoLocation.trim() ? "the place you set" : "your time zone"
                 }.`

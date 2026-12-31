@@ -17,11 +17,10 @@ import {
   startOfDay,
   type BandInput,
 } from "../lib/calendar-layout";
-import { formatDateLocal, localFormat } from "../lib/format";
+import { formatDateLocal, localFormat, weekdayName } from "../lib/format";
 import { cn } from "./cn";
 
 const weekdayNarrow = localFormat({ weekday: "narrow" });
-const weekdayLong = localFormat({ weekday: "long" });
 
 export interface MiniSpan {
   startDay: Date;
@@ -71,7 +70,7 @@ export function MiniMonth({
   // Only the day-number markers swap to squares in the table of text; the multi-day pills stay rounded
   // (the handoff draws them with rounded ends on the first/last day in every look).
   const round = shape === "square" ? "rounded-[var(--radius-sm)]" : "rounded-full";
-  const { weeks, weekdayLabels } = useMemo(() => {
+  const weeks = useMemo(() => {
     const first = new Date(year, month, 1);
     const lead = (first.getDay() + 6) % 7;
     const gridStart = addDays(startOfDay(first), -lead);
@@ -81,8 +80,7 @@ export function MiniMonth({
     for (let r = 0; r < rows; r++) {
       weeks.push(Array.from({ length: 7 }, (_, i) => addDays(gridStart, r * 7 + i)));
     }
-    const weekdayLabels = Array.from({ length: 7 }, (_, i) => weekdayNarrow(addDays(gridStart, i)));
-    return { weeks, weekdayLabels };
+    return weeks;
   }, [year, month]);
 
   const todayKey = dayKey(startOfDay(today));
@@ -111,13 +109,13 @@ export function MiniMonth({
     <div>
       {showWeekdays && (
         <div className="grid grid-cols-7">
-          {weekdayLabels.map((w, i) => (
+          {weeks[0].map((d, i) => (
             <div
               key={i}
               className="text-center font-mono text-ink4"
               style={{ fontSize: `${Math.max(9, Math.round(CELL * 0.35))}px` }}
             >
-              {w}
+              {weekdayNarrow(d)}
             </div>
           ))}
         </div>
@@ -179,7 +177,7 @@ export function MiniMonth({
                         off ? "cursor-not-allowed opacity-40" : "hover:bg-surface",
                         round,
                       )}
-                      aria-label={`${weekdayLong(date)} ${formatDateLocal(date)}`}
+                      aria-label={`${weekdayName(date)} ${formatDateLocal(date)}`}
                     >
                       {numberEl}
                     </button>

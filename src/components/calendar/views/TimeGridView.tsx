@@ -37,6 +37,7 @@ import {
   timedSegments,
   type TimedInput,
   type TimedSegment,
+  weekdayShort,
 } from "../../../lib/calendar-layout";
 import { cardHeight, hourRowHeight, shortestCardMinutes } from "../../../lib/calendarGeom";
 import { eventsNear } from "../../../lib/calendarWindow";
@@ -407,7 +408,7 @@ export function TimeGridView({
                 c.isToday ? "text-accent-text" : "text-ink3",
               )}
             >
-              {c.day.toLocaleDateString(undefined, { weekday: "short" })}
+              {weekdayShort(c.day)}
             </div>
             <div
               className={cn(

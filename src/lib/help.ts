@@ -1095,17 +1095,21 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Remove all mods",
     body: "Uninstalls every mod. Everything they saved goes and can't be brought back. Their tasks, milestones and notes stay; to delete those, uninstall that mod on its own with 'Also delete what it made'. If one draws the map, streaming stops and kept map data and lists are deleted for every vault on this computer. A mod that can't be removed says why; the rest still go.",
   },
+  "settings-region": {
+    title: "Region format",
+    body: "How PM and its mods write times, numbers, money, and the names of months and weekdays: the same as this computer, the British way (15:30) or the American way (3:30 PM). When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year.",
+  },
   "settings-timezone": {
     title: "Time zone",
     body: "The zone PM counts days in, for 'today', due dates, the briefing and daily spending limits. The Calendar always shows this computer's time. Auto follows your computer; Manual keeps one zone, and Calendar and Focus say when the clock differs. The location switch, off until you turn it on, lets PM check where this computer is now and then to spot a wrong time zone.",
   },
   "settings-usage-cost": {
     title: "Usage & cost",
-    body: "What you've spent on models, estimated from published prices, for the last 30 days and all time. 'Refresh prices' gets the latest, which also reprices past use. 'At least' means some calls couldn't be fully priced. With a daily limit on, a 'Today' line shows spend since 00:00 against it. Your provider's usage page has the exact figure.",
+    body: "What you've spent on models, estimated from published prices, for the last 30 days and all time. 'Refresh prices' gets the latest, which also reprices past use. 'At least' means some calls couldn't be fully priced. With a daily limit on, a 'Today' line shows spend since midnight against it. Your provider's usage page has the exact figure.",
   },
   "settings-daily-limit": {
     title: "Daily limit",
-    body: "Stops PM sending new requests to one provider once it has logged this much today, until 00:00 or until you raise or clear it. Off by default; starts at $5. A paused OpenRouter also stops mods' AI calls. Spend can go slightly over, and PM can't see failed replies, use outside PM or other computers, so also set a limit with your provider. PM never switches to another company by itself. Resetting this page keeps your limit; a free key can't have one.",
+    body: "Stops PM sending new requests to one provider once it has logged this much today, until midnight or until you raise or clear it. Off by default; starts at $5. A paused OpenRouter also stops mods' AI calls. Spend can go slightly over, and PM can't see failed replies, use outside PM or other computers, so also set a limit with your provider. PM never switches to another company by itself. Resetting this page keeps your limit; a free key can't have one.",
   },
   "settings-usage-via": {
     title: "Which road a call took",
@@ -1271,7 +1275,7 @@ export const HELP: Record<string, HelpEntry> = {
     body: "What mods save goes into your backups unless you turn this off; then a restored mod is empty. Exception: if your board moved from PM into the Pinboard mod, the backup still holds it as it was then. Mods' passwords, API keys and connected apps are never backed up or exported, so enter them again after a restore.",
   },
   "settings-license": {
-    title: "License",
+    title: "Licence",
     body: "PM is free, open-source software under the GNU AGPL v3. You may use, study, share and change it; networked versions must offer their source. The link opens the code on GitHub.",
   },
   "settings-developer": {

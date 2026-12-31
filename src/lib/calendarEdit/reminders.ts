@@ -9,6 +9,7 @@
 // Google holds that PM wouldn't make itself is shown as it is and kept unless the user removes it.
 
 import type { Reminder, RemindersDraft } from "../types";
+import { formatHM } from "../format";
 
 /** Google's limits on an event's own notifications. */
 export const MAX_REMINDERS = 5;
@@ -99,7 +100,9 @@ export function reminderText(r: Reminder, allDay: boolean): string {
   if (allDay) {
     const p = allDayParts(r.minutes);
     when =
-      p.n === 0 ? `On the day at ${p.at}` : `${p.n} ${unitWord(p.n, p.unit)} before at ${p.at}`;
+      p.n === 0
+        ? `On the day at ${formatHM(p.at)}`
+        : `${p.n} ${unitWord(p.n, p.unit)} before at ${formatHM(p.at)}`;
   } else if (r.minutes === 0) {
     when = "When it starts";
   } else if (r.minutes < 0) {

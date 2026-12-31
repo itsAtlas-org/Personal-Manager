@@ -22,7 +22,7 @@
 // mirror.
 
 import { localRowName } from "../../lib/directProviders";
-import { formatGib } from "../../lib/format";
+import { formatGib, formatNumber } from "../../lib/format";
 import type { LocalRole } from "../../lib/localModelState";
 import { powerGate, powerOf, powerSummary, whoPhrase } from "../../lib/powerRoute";
 import type {
@@ -1297,7 +1297,7 @@ function checkStep(i: ReadinessInput): Step {
   // chat is refused by it — sent to the cloud instead where it can be. Only while a job is answering
   // locally: On battery, nothing is meeting it right now.
   if (!onBattery && win != null && proven && win < COMFORTABLE_WINDOW) {
-    const room = `Your server gives the model room for ${win.toLocaleString()} tokens at a time`;
+    const room = `Your server gives the model room for ${formatNumber(win)} tokens at a time`;
     return {
       ...step,
       state: "attention",
@@ -1337,7 +1337,7 @@ function checkStep(i: ReadinessInput): Step {
       state: "done",
       line: `The last test replied in ${(test.result.elapsed_ms / 1000).toFixed(1)} s.${
         win != null && proven && win >= COMFORTABLE_WINDOW
-          ? ` Your server gives it room for ${win.toLocaleString()} tokens at a time.`
+          ? ` Your server gives it room for ${formatNumber(win)} tokens at a time.`
           : ""
       }`,
     };

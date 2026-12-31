@@ -135,6 +135,7 @@ import { DuplicatesPanel } from "./DuplicatesPanel";
 import { LongRows, leavesRowsOut } from "./LongRows";
 import { useReader } from "../lib/reader";
 import { useModRows } from "../lib/modRows";
+import { useRegionLocale } from "../kit/lib/region";
 
 // Datalist backing the inline-reclassify project field (existing project names for autocomplete).
 const RECLASSIFY_PROJECTS_LIST_ID = "documents-reclassify-projects";
@@ -2104,6 +2105,7 @@ const WidestCells = memo(function WidestCells({
   columns: readonly DocColumnKey[];
   teachVisible: boolean;
 }) {
+  useRegionLocale();
   const value = (key: DocColumnKey): ReactNode => {
     if (isSourceFactColumn(key)) {
       return sourceFactValue(

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { perRegion } from "./region";
+
 /** Zero-pad a number to at least two digits. */
 export function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -55,10 +57,26 @@ const WRITTEN_DAY =
   /(\]\([^)]*\))|(^|[^\w-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\w-])/g;
 
 /** Words a model or PM's own prompts wrote, with each `2027-01-02` in them as {@link formatDateOnly} has
- *  it. What a Markdown link opens is left as it is. */
+ *  it, and each time as {@link writeTimes} does. What a Markdown link opens is left as it is. */
 export function writeDates(text: string): string {
-  return text.replace(WRITTEN_DAY, (whole, link?: string, before = "", day = "") =>
-    link ? whole : before + formatDateOnly(day),
+  return writeTimes(
+    text.replace(WRITTEN_DAY, (whole, link?: string, before = "", day = "") =>
+      link ? whole : before + formatDateOnly(day),
+    ),
+  );
+}
+
+// Not in "UTC-05:00", a version or a longer number; a range written with a hyphen is two times.
+const WRITTEN_TIME =
+  /(\]\([^)]*\))|(?<![\w:./+]|(?:^|\D)-)((?:[01]\d|2[0-3]):[0-5]\d)(?![\w:]|[.,/]\d|\s?[ap]\.?m\b)/gi;
+
+/** Words with each `15:30` in them on the region's clock. A model is given its times that way, whatever the
+ *  region, and writes them so. Only 24-hour times of two digits each are read, and not the ones that already
+ *  say am or pm. What a Markdown link opens is left as it is. */
+export function writeTimes(text: string): string {
+  if (!twelveHourClock()) return text;
+  return text.replace(WRITTEN_TIME, (whole, link?: string, time = "") =>
+    link ? whole : formatHM(time),
   );
 }
 
@@ -76,31 +94,67 @@ export function formatDateLocal(d: Date): string {
 }
 
 /**
- * `d.toLocaleString(undefined, options)` for a local `Date`, with the formatter made once and kept: the
+ * `d.toLocaleString(region, options)` for a local `Date`, with the formatter made once and kept: the
  * `toLocale…` calls make a new one each time, and a month of events asks for hundreds. The kept one is given
  * the date's own local fields as if they were UTC, so it holds no time zone, and stays right when the
- * computer's changes while PM is open.
+ * computer's changes while PM is open. It is made again when the region changes.
  */
 export function localFormat(options: Intl.DateTimeFormatOptions): (d: Date) => string {
-  let made: Intl.DateTimeFormat | undefined;
+  const made = perRegion(
+    (region) => new Intl.DateTimeFormat(region, { ...options, timeZone: "UTC" }),
+  );
   return (d) => {
     if (Number.isNaN(d.getTime())) return "Invalid Date";
-    made ??= new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" });
-    return made.format(
+    return made().format(
       Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()),
     );
   };
 }
 
-const clockTime = localFormat({ hour: "2-digit", minute: "2-digit" });
+/** "Thursday". */
+export const weekdayName = localFormat({ weekday: "long" });
+/** "December". */
+export const monthName = localFormat({ month: "long" });
+/** "December 2026". */
+export const monthAndYear = localFormat({ month: "long", year: "numeric" });
+
+/** "Thursday 31 December". */
+export const dayInWords = localFormat({ weekday: "long", day: "numeric", month: "long" });
+
+const plainNumber = perRegion((region) => new Intl.NumberFormat(region));
+
+/** A number as the region writes it ("1,234"). */
+export const formatNumber = (n: number): string => plainNumber().format(n);
+
+const twelve = perRegion(
+  (region) =>
+    new Intl.DateTimeFormat(region, { hour: "numeric" }).resolvedOptions().hour12 === true,
+);
+
+/** Whether the region counts its hours to twelve. */
+export const twelveHourClock = (): boolean => twelve();
+
+const clock24 = localFormat({ hour: "2-digit", minute: "2-digit" });
+const clock12 = localFormat({ hour: "numeric", minute: "2-digit" });
 
 /**
- * A local `Date`'s clock time as locale `HH:MM`. Empty string for an invalid date. Shared by the
- * calendar views (time-grid, month chips, both agendas) so the one clock format never drifts.
+ * A local `Date`'s clock time on the region's clock: "15:30", or "3:30 PM" where hours go to twelve. Empty
+ * string for an invalid date. Shared by the calendar views (time-grid, month chips, both agendas) so the one
+ * clock format never drifts.
  */
 export function formatClock(d: Date): string {
   if (Number.isNaN(d.getTime())) return "";
-  return clockTime(d);
+  return (twelveHourClock() ? clock12 : clock24)(d);
+}
+
+/** {@link formatClock} for a time of day as the editors hold it, `HH:MM`, with "24:00" for the end of a day.
+ *  Anything else stays as it is. */
+export function formatHM(hm: string): string {
+  const m = /^(\d{2}):(\d{2})$/.exec(hm);
+  if (!m) return hm;
+  if (hm === "24:00" && !twelveHourClock()) return hm;
+  // A winter's day, on which no clocks change.
+  return formatClock(new Date(2001, 0, 15, Number(m[1]), Number(m[2])));
 }
 
 /** {@link formatClock} from an ISO/date string; empty string if unparseable. */

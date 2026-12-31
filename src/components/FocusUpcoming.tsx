@@ -47,6 +47,7 @@ import {
   startOfDay,
   TASK_CALENDAR_ID,
   taskIdOfEvent,
+  weekdayShort,
 } from "../lib/calendar-layout";
 import { otherMods, overlayTab } from "../lib/calendarOverlays";
 import type { ModView } from "../lib/nav";
@@ -83,6 +84,10 @@ import {
   writeFocusUpcomingRange,
   type FocusUpcomingMode,
 } from "../lib/focusPrefs";
+import { useRegionLocale } from "../kit/lib/region";
+
+/** A day in the range over the grid: "Thu 31". */
+const dayInRange = (d: Date) => `${weekdayShort(d)} ${d.getDate()}`;
 
 const NOOP = () => {};
 
@@ -130,6 +135,7 @@ export function FocusUpcoming({
   const { system, accent, colorblind } = useTheme();
   // `deviceZone`: the zone the grid is drawn in, re-read each minute and on focus (#1172).
   const { coords, deviceZone } = useUserTime();
+  const region = useRegionLocale();
   const [mode, setMode] = useState<FocusUpcomingMode>(readFocusUpcomingMode);
   const [range, setRange] = useState<CalendarRange>(readFocusUpcomingRange);
   // This pane's own Work/Day hour windows (empty ⇒ the computed defaults). Edited from the ▾ on the
@@ -314,12 +320,9 @@ export function FocusUpcoming({
   );
 
   const anchoredToday = dayKey(anchor) === dayKey(startOfDay(new Date()));
-  const rangeLabel = useMemo(() => {
-    const fmt = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
-    const first = gridDays[0];
-    const last = gridDays[gridDays.length - 1];
-    return days === 1 ? fmt(first) : `${fmt(first)} – ${fmt(last)}`;
-  }, [gridDays, days]);
+  const [firstDay, lastDay] = [gridDays[0], gridDays[gridDays.length - 1]];
+  const rangeLabel =
+    days === 1 ? dayInRange(firstDay) : `${dayInRange(firstDay)} – ${dayInRange(lastDay)}`;
 
   const navBtn =
     "inline-flex items-center justify-center min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] rounded-[var(--radius-sm)] px-1.5 py-0.5 text-ink3 transition hover:bg-surface hover:text-ink2";
@@ -403,6 +406,8 @@ export function FocusUpcoming({
           </div>
           <div className="pm-days h-[26rem]">
             <TimeGridView
+              // Its hours are written once: again when the region format changes.
+              key={region}
               days={gridDays}
               events={gridEvents}
               colorOf={colorOf}

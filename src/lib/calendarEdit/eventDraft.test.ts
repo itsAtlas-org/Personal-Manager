@@ -3,7 +3,7 @@
 
 // Every zone is named, so no case depends on the zone the tests run in.
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { DayCode, EventForEdit, FieldPermissions, RepeatRule, TimeDraft } from "../types";
 import {
@@ -43,6 +43,10 @@ import {
   type GuestDraft,
 } from "./eventDraft";
 import { QUARTER_HOURS } from "./timeSlots";
+import { AMERICAN, BRITISH, setRegionLocale } from "../../kit/lib/region";
+
+// The times in the lists are asserted as the British format writes them.
+beforeEach(() => setRegionLocale(BRITISH));
 
 const timed = (
   start_date: string,
@@ -360,6 +364,14 @@ describe("the End time list", () => {
     expect(choices.find((c) => c.value === "10:00")?.label).toBe("10:00 (1 hr)");
     expect(choices.find((c) => c.value === "10:30")?.label).toBe("10:30 (1.5 hrs)");
     expect(choices.some((c) => c.value <= "09:00")).toBe(false);
+  });
+
+  it("shows the times on the American clock where that is chosen, and keeps them as they are held", () => {
+    setRegionLocale(AMERICAN);
+    const t = asTimed(timed("2026-10-12", "15:15", "2026-10-12", "16:00"));
+    const [first] = endTimeChoices(base(), t, event);
+    expect(first.value).toBe("15:30");
+    expect(first.label.replace(/\s/g, " ")).toBe("3:30 PM (15 mins)");
   });
 
   it("offers the whole day, unlabelled, when the end is on a later day", () => {

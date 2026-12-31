@@ -19,7 +19,7 @@ import {
   stopFocusAnswer,
   stopLookup,
 } from "./ipc";
-import { formatDateOnly } from "./format";
+import { formatDateOnly, writeTimes } from "./format";
 import type { FocusExchange, FocusTalk } from "./types";
 
 export interface TalkState extends FocusTalk {
@@ -128,13 +128,16 @@ export function soFar(words: string): string {
     .replace(/[ \t]*\[[A-Z]?[\d,;\sA-Z]*$/i, "");
 }
 
-/** An answer with its days as PM writes them everywhere (DD-MM, with the year when it isn't this one). The
- *  model is given them the other way round, and writes them so. An address keeps its own. */
+/** An answer with its days as PM writes them everywhere (DD-MM, with the year when it isn't this one), and its
+ *  times on the clock in use. The model is given both the other way, and writes them so. An address keeps its
+ *  own. */
 export function withOurDates(markdown: string): string {
   return markdown
     .split(/(\]\([^)]*\))/)
     .map((part, i) =>
-      i % 2 === 1 ? part : part.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDateOnly(d)),
+      i % 2 === 1
+        ? part
+        : writeTimes(part.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDateOnly(d))),
     )
     .join("");
 }

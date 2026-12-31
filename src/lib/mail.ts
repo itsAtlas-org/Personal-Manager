@@ -4,7 +4,7 @@
 // What the Mail tab says and how it cuts up what it shows, as pure functions. A mail's words are its
 // sender's: they are only ever split into plain strings here, never turned into markup.
 
-import { formatClockIso, formatDate, formatWhen } from "./format";
+import { formatClockIso, formatDate, formatWhen, formatNumber } from "./format";
 import type { MailAccount, MailFiled, MailFolder, MailGuess, MailParty, MailRow } from "./types";
 
 /** Who a mail is from, for a list: their name, else their address. */
@@ -66,8 +66,6 @@ export const MAIL_PROVIDER: Record<MailAccount["provider"], string> = {
 export const gmailApiOff = (error: string | null | undefined) =>
   /Gmail API isn.t turned on/i.test(error ?? "");
 
-const count = (n: number) => n.toLocaleString("en-GB");
-
 /** `about 25 minutes`, `about 2 hours`. */
 function roughly(minutes: number): string {
   if (minutes < 90) return minutes <= 1 ? "about a minute" : `about ${minutes} minutes`;
@@ -86,7 +84,10 @@ export function copyingNow(
   const left = now.map((c) => (c.have >= c.of ? 0 : c.minutes_left));
   const minutes = left.some((m) => m === null) ? null : Math.max(...left.map((m) => m ?? 0));
   const time = minutes === null ? "" : `, ${roughly(minutes)} left`;
-  return { part: have / of, words: `${count(have)} of ${count(of)} mails copied${time}` };
+  return {
+    part: have / of,
+    words: `${formatNumber(have)} of ${formatNumber(of)} mails copied${time}`,
+  };
 }
 
 /** One mailbox's state on its row in Settings. */

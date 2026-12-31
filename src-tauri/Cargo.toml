@@ -284,8 +284,9 @@ keyring = { version = "3", features = ["apple-native"] }
 libc = "0.2"
 # #432: AC/battery via IOKit power sources. Both crates are already in Cargo.lock through sysinfo
 # (no new package, licences already allow-listed); objc2 encodes the Create/Get ownership rules.
+# `CFLocale`: the Mac's region, for how numbers and times are written (src/region_format.rs).
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "ps"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFLocale", "CFNumber", "CFString"] }
 # Mods (spec §1.4): the WKWebView switches that keep a mod frame off the network, which are SPI
 # (`-[WKPreferences _setEnabled:forFeature:]`, `_setPeerConnectionEnabled:`), and the public
 # `setFraudulentWebsiteWarningEnabled:` that keeps PM's windows from asking Safe Browsing, reached

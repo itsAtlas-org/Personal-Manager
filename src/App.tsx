@@ -182,6 +182,7 @@ import { onTeardown } from "./lib/teardown";
 import { VaultJoin } from "./components/VaultJoin";
 import { markJustJoinedVault } from "./lib/joinedVault";
 import { useUserTime } from "./theme";
+import { useRegionLocale } from "./kit/lib/region";
 
 /**
  * Read the user-content UI prefs — per-project milestone sorts, hidden calendars, dismissed backup
@@ -208,6 +209,8 @@ function hydratePrefs(): void {
 }
 
 export default function App() {
+  // Every time and number under here is written anew when the region format changes.
+  useRegionLocale();
   const [loading, setLoading] = useState(true);
   const [aiReady, setAiReady] = useState(false);
   // The optional biometric app-lock (soft UI gate). Locked at launch when the user has

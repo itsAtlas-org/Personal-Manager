@@ -90,7 +90,7 @@ const SUMMARY = {
 
 const REACHED: LimitView = limitView({ limit_usd: 5, spent_today_usd: 5.12, reached: true });
 const PAUSED_LINE =
-  "Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at 00:00 (your day), or sooner if you raise the limit.";
+  "Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at midnight (your day), or sooner if you raise the limit.";
 
 beforeEach(() => {
   m.world.orKey = false;

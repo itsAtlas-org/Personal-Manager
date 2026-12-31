@@ -102,7 +102,7 @@ describe("the lines around the buttons", () => {
         resumes_at: "2026-11-28T00:00:00+00:00",
       }),
     ).toBe(
-      "PM has logged at least $5.12 of your $5.00 limit. It starts again at 00:00 (your day), or sooner if you raise the limit.",
+      "PM has logged at least $5.12 of your $5.00 limit. It starts again at midnight (your day), or sooner if you raise the limit.",
     );
   });
 
@@ -122,7 +122,7 @@ describe("the lines around the buttons", () => {
         resumes_at: "2026-11-28T00:00:00+00:00",
       }),
     ).toBe(
-      "PM has logged at least $0.0012 of your $0.0010 limit. It starts again at 00:00 (your day), or sooner if you raise the limit.",
+      "PM has logged at least $0.0012 of your $0.0010 limit. It starts again at midnight (your day), or sooner if you raise the limit.",
     );
   });
 });

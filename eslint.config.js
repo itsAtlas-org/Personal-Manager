@@ -319,7 +319,23 @@ const MODS_TAURI = [
 ];
 // One classic script (the frame loads an IIFE; spec §7), so no code splitting, and no way round the
 // import fence above by reading src/ files in bulk.
+// How PM writes times, numbers and money is one setting ("Region format"). A format asked of the web engine
+// directly follows the computer instead, and doesn't change with the setting.
+const REGION_FORMAT = [
+  {
+    selector: "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
+    message:
+      "Write it with src/kit/lib/format.ts, which follows the Region format setting (formatClock, formatNumber, localFormat).",
+  },
+  {
+    selector:
+      "NewExpression[callee.object.name='Intl'][callee.property.name=/^(DateTime|Number)Format$/][arguments.0.type='Identifier'][arguments.0.name='undefined']",
+    message:
+      "`undefined` is the computer's format, not the one in Settings: use src/kit/lib/format.ts, or perRegion (src/kit/lib/region.ts).",
+  },
+];
 const MODS_SYNTAX = [
+  ...REGION_FORMAT,
   ...HTML_SINKS,
   ...FRAME_SINKS,
   ...NO_IFRAME_ELEMENT,
@@ -440,6 +456,7 @@ export default tseslint.config(
         ...NO_IFRAME_ELEMENT,
         ...NO_IFRAME_NAME,
         ...IPC_DYNAMIC,
+        ...REGION_FORMAT,
       ],
     },
   },
@@ -455,6 +472,7 @@ export default tseslint.config(
         ...NO_IFRAME_NAME,
         ...MOD_FRAME_SHAPE,
         ...IPC_DYNAMIC,
+        ...REGION_FORMAT,
       ],
     },
   },
@@ -469,6 +487,7 @@ export default tseslint.config(
         ...FRAME_SINKS,
         ...NO_IFRAME_ELEMENT,
         ...IPC_DYNAMIC,
+        ...REGION_FORMAT,
       ],
     },
   },
@@ -529,6 +548,7 @@ export default tseslint.config(
         ...NO_IFRAME_ELEMENT,
         ...NO_IFRAME_NAME,
         ...IPC_DYNAMIC,
+        ...REGION_FORMAT,
       ],
     },
   },

@@ -168,7 +168,7 @@ import { calendarNavKey, calendarUndoKey } from "../../lib/calendarNavKey";
 import { readCharacterShortcuts } from "../../lib/keyboardPrefs";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { resolveRangeBounds } from "../../lib/calendarGeom";
-import { formatDateLocal } from "../../lib/format";
+import { formatDateLocal, weekdayName, monthAndYear } from "../../lib/format";
 import {
   addDays,
   dayKey,
@@ -255,6 +255,7 @@ import { MonthView } from "./views/MonthView";
 import { YearView } from "./views/YearView";
 import { TerminalChrome } from "./terminal/TerminalChrome";
 import { TerminalAgenda, TerminalDays } from "./terminal/TerminalAgenda";
+import { useRegionLocale } from "../../kit/lib/region";
 
 // The view switcher's order + the default for a fresh install. readView() clamps a persisted value to
 // this set, so a value from a newer/older build never lands on a missing view.
@@ -338,7 +339,7 @@ function viewLabel(view: CalendarViewMode, cur: Date, dayCount: number): string 
   switch (view) {
     case "day": {
       if (dayCount <= 1) {
-        return `${cur.toLocaleDateString(undefined, { weekday: "long" })} ${formatDateLocal(cur)}`;
+        return `${weekdayName(cur)} ${formatDateLocal(cur)}`;
       }
       return `${formatDateLocal(cur)} – ${formatDateLocal(addDays(cur, dayCount - 1))}`;
     }
@@ -349,7 +350,7 @@ function viewLabel(view: CalendarViewMode, cur: Date, dayCount: number): string 
     case "year":
       return String(cur.getFullYear());
     default: // month, agenda
-      return cur.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      return monthAndYear(cur);
   }
 }
 
@@ -497,6 +498,7 @@ export function CalendarView({
     setDoneKeyWas(doneKey);
     setDoneCutoff(new Date());
   }
+  const region = useRegionLocale();
   const [range, setRange] = useState<CalendarRange>(() => readRange());
   // Extra gutter timezones + any custom Work/Day hour windows (both per-device view prefs).
   const [zones, setZones] = useState<string[]>(() => readZones());
@@ -2484,9 +2486,10 @@ export function CalendarView({
               JS). The day component of the key (from the minute tick) remounts the body when the
               date rolls over at midnight, so every view's "today" highlight advances without an
               interaction. The zone component does the same when this computer's zone changes, so
-              no card sits an hour off the now-line until the next reload (#1172). */}
+              no card sits an hour off the now-line until the next reload (#1172), and the region
+              component when its times are to be written the other way. */}
           <div
-            key={`${view}:${view === "agenda" ? agendaMode : ""}:${dayKey(startOfDay(now))}:${deviceZone ?? ""}`}
+            key={`${view}:${view === "agenda" ? agendaMode : ""}:${dayKey(startOfDay(now))}:${deviceZone ?? ""}:${region ?? ""}`}
             className="flex min-h-0 flex-1 flex-col"
             style={{ animation: "pm-fade-up 0.25s ease-out" }}
           >

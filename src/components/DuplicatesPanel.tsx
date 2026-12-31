@@ -25,7 +25,7 @@ import {
   restoreDuplicateDismissals,
   scanDuplicates,
 } from "../lib/ipc";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatNumber } from "../lib/format";
 import { provenanceParts } from "../lib/sourceLabel";
 import { sourceFacts } from "../lib/sourceFacts";
 import { useReader } from "../lib/reader";
@@ -270,8 +270,8 @@ export function DuplicatesPanel({
           {/* A partial method must never be reported as a clean result. */}
           {report.similarity_skipped && (
             <p className="mt-1 text-xs text-[var(--st-due)]">
-              Your library is past {report.similarity_limit.toLocaleString()} documents, so PM
-              compared openings only this time — pairs that differ in wording won&rsquo;t be here.
+              Your library is past {formatNumber(report.similarity_limit)} documents, so PM compared
+              openings only this time — pairs that differ in wording won&rsquo;t be here.
             </p>
           )}
         </div>

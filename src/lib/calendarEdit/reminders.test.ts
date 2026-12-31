@@ -6,7 +6,7 @@
 // midnight before the event, INFERRED E9b), the words for each, the rows PM refuses, and lists that
 // compare in any order, as the backend's do.
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   allDayMinutes,
   allDayParts,
@@ -23,6 +23,10 @@ import {
   timedMinutes,
   timedParts,
 } from "./reminders";
+import { BRITISH, setRegionLocale } from "../../kit/lib/region";
+
+// The times in the lists are asserted as the British format writes them.
+beforeEach(() => setRegionLocale(BRITISH));
 
 const own = (...list: [string, number][]) => ({
   use_default: false,

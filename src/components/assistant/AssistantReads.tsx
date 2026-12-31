@@ -10,6 +10,7 @@ import { assistantBundle } from "../../lib/ipc";
 import type { AssistantMode, AssistantPart, AssistantSection } from "../../lib/types";
 import { Button, Callout, SectionLabel, SegmentedControl, Select, Skeleton, cn } from "../ui";
 import { SOURCES, SourceIcon, TEXT_ICON } from "./sources";
+import { formatNumber } from "../../lib/format";
 
 /** The models a person can have, by how much they can read at once. */
 const WINDOWS: { label: string; tokens: number | null }[] = [
@@ -248,7 +249,7 @@ function Lines({ section: s }: { section: AssistantSection }) {
       </ul>
       {s.left_out > 0 && (
         <p className="mt-2 text-xs text-ink3">
-          {s.left_out.toLocaleString()} more left out: the ones that matter least now.
+          {formatNumber(s.left_out)} more left out: the ones that matter least now.
         </p>
       )}
     </>
@@ -262,8 +263,8 @@ function ExactText({ part, children }: { part: AssistantPart; children: ReactNod
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink3">
         {children}
         <p>
-          About <span className="font-num">{part.tokens.toLocaleString()}</span> of{" "}
-          <span className="font-num">{part.room.toLocaleString()}</span> tokens used
+          About <span className="font-num">{formatNumber(part.tokens)}</span> of{" "}
+          <span className="font-num">{formatNumber(part.room)}</span> tokens used
         </p>
       </div>
       <pre
