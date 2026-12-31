@@ -5,6 +5,7 @@
 // choose columns and rows. Forked from the Pinboard's NoteTablePicker, which is a mod's own file.
 
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { say } from "../../kit/lib/words";
 
 const COLS = 8;
 const ROWS = 8;
@@ -49,11 +50,11 @@ export function TableSize({ onPick }: { onPick: (cols: number, rows: number) => 
         ref={grid}
         tabIndex={0}
         role="slider"
-        aria-label="Table size, columns by rows"
+        aria-label={say("Table size, columns by rows")}
         aria-valuemin={1}
         aria-valuemax={COLS * ROWS}
         aria-valuenow={size.cols * size.rows}
-        aria-valuetext={`${size.cols} columns, ${size.rows} rows`}
+        aria-valuetext={say("{cols} columns, {rows} rows", { cols: size.cols, rows: size.rows })}
         onKeyDown={onKeyDown}
         onPointerDown={(e) => {
           pressed.current = true;

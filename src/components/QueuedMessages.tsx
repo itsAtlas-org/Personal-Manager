@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { QueuedMessage } from "../lib/useSendQueue";
 import { Button } from "./ui";
+import { say, sayAs } from "../kit/lib/words";
 
 interface Props {
   queued: QueuedMessage[];
@@ -94,8 +95,8 @@ export function QueuedMessages({
             className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
           >
             <span className="shrink-0 text-xs font-semibold text-ink3">
-              {editingId === m.id ? "Editing" : "Queued"}
-              {m.web === "on" && " · web"}
+              {editingId === m.id ? sayAs("a message being changed", "Editing") : say("Queued")}
+              {m.web === "on" ? ` ${say("· web")}` : ""}
             </span>
             {editingId === m.id ? (
               <input
@@ -115,15 +116,15 @@ export function QueuedMessages({
                     cancel();
                   }
                 }}
-                aria-label="Edit this queued message"
+                aria-label={say("Edit this queued message")}
                 className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-ink4 bg-bg px-1.5 py-0.5 text-xs text-ink2"
               />
             ) : (
               <button
                 type="button"
                 onClick={() => beginEdit(m)}
-                title="Edit before it sends"
-                aria-label={`Edit "${m.text}"`}
+                title={say("Edit before it sends")}
+                aria-label={say('Edit "{text}"', { text: m.text })}
                 className="min-w-0 flex-1 truncate text-left text-xs text-ink2 hover:text-ink"
               >
                 {m.text}
@@ -132,8 +133,8 @@ export function QueuedMessages({
             <button
               type="button"
               onClick={() => onRemove(m.id)}
-              aria-label={`Don't send "${m.text}"`}
-              title="Take this one back"
+              aria-label={say('Don\'t send "{text}"', { text: m.text })}
+              title={say("Take this one back")}
               className="shrink-0 rounded-[var(--radius-sm)] px-1 text-xs text-ink3 transition-colors hover:text-ink"
             >
               ×
@@ -148,11 +149,11 @@ export function QueuedMessages({
               back, there is nothing that didn't send any more — only the rest, waiting on a word. */}
           <p className="flex-1 text-xs text-[var(--st-due)]">
             {failedId !== null
-              ? "That didn’t send, so the rest are still waiting."
-              : "The rest are still waiting."}
+              ? say("That didn’t send, so the rest are still waiting.")
+              : say("The rest are still waiting.")}
           </p>
           <Button variant="tertiary" onClick={onResume}>
-            {failedId !== null ? "Try again" : "Continue queue"}
+            {failedId !== null ? say("Try again") : say("Continue queue")}
           </Button>
         </div>
       )}

@@ -5,6 +5,8 @@
 // feature with one set of sentences, written for Google Calendar; for an Outlook or iCloud event the
 // same sentence names that service. The backend rewords its own the same way (`service.rs`).
 
+import { say } from "../../kit/lib/words";
+
 /** Rewords a sentence for the service it is about. */
 export type Say = (sentence: string) => string;
 
@@ -29,13 +31,19 @@ const inWordsOf =
         i % 2 === 1
           ? part
           : part
-              .replace(/, as Google Calendar does\b/g, "")
-              .replace(/Connectors › Google Calendar/g, `Connectors › ${connector}`)
-              .replace(
-                /Your (reply, )?notifications, colour and busy or free/g,
-                (_, reply?: string) => `Your ${reply ?? ""}notifications and busy or free`,
+              .replace(say("This removes every occurrence, as Google Calendar does."), () =>
+                say("This removes every occurrence."),
               )
-              .replace(/Google needs you to sign in again/g, signIn)
+              .replace(/› Google Calendar/g, `› ${connector}`)
+              .replace(
+                say("Your notifications, colour and busy or free are yours to change."),
+                () => say("Your notifications and busy or free are yours to change."),
+              )
+              .replace(
+                say("Your reply, notifications, colour and busy or free are yours to change."),
+                () => say("Your reply, notifications and busy or free are yours to change."),
+              )
+              .replace(say("Google needs you to sign in again"), () => signIn)
               .replace(/Google Calendar/g, name)
               .replace(/Google/g, name),
       )
@@ -44,15 +52,15 @@ const inWordsOf =
 /** A sentence written for Google Calendar, as it reads about Outlook. */
 export const inOutlook = inWordsOf({
   name: "Outlook",
-  connector: "Outlook Calendar",
-  signIn: "Microsoft needs you to sign in again",
+  connector: say("Outlook Calendar"),
+  signIn: say("Microsoft needs you to sign in again"),
 });
 
 /** And as it reads about iCloud. */
 export const inIcloud = inWordsOf({
   name: "iCloud",
   connector: "Apple (iCloud)",
-  signIn: "Apple needs a new app-specific password",
+  signIn: say("Apple needs a new app-specific password"),
 });
 
 /** Whether PM's id of an event, a calendar or an account is an Outlook account's: each begins with

@@ -17,7 +17,8 @@ import { addModNote, runModAction, type ModActionResult } from "../../lib/modAct
 import { pruneAfterUninstall } from "../../lib/modFolds";
 import { failureText, type MapLeft, type ModUninstalled } from "../../lib/modsTypes";
 import { modText, quoteName } from "./modText";
-import { mapLeftWords, plural, uninstallNote } from "./uninstallNote";
+import { mapLeftWords, uninstallNote } from "./uninstallNote";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** The busy/error key of "Remove all mods". */
 export const REMOVE_ALL_KEY = "mods:remove-all";
@@ -39,8 +40,8 @@ export function uninstallAction(
 ): Promise<ModActionResult<ModUninstalled>> {
   return runModAction(
     modId,
-    "Uninstalling",
-    "PM couldn't uninstall this mod.",
+    say("Uninstalling"),
+    say("PM couldn't uninstall this mod."),
     () => uninstallMod(modId, alsoDeleteGifts, alsoDeleteMap),
     (done) => {
       // Before anything is drawn again, and whether or not the caller's screen is still there.
@@ -70,26 +71,32 @@ async function heldForNotes(modId: string): Promise<string | null> {
   try {
     const plan = await uninstallNotesPlan(modId);
     if (plan && (plan.toSave.length > 0 || plan.boardBytes > 0)) {
-      return "It holds your notes and board, so it stays. Uninstall it on its own and PM will offer to keep them first.";
+      return say(
+        "It holds your notes and board, so it stays. Uninstall it on its own and PM will offer to keep them first.",
+      );
     }
     return null;
   } catch (e) {
-    return failureText(e, "PM couldn't check whether it holds notes, so it stays.");
+    return failureText(e, say("PM couldn't check whether it holds notes, so it stays."));
   }
 }
 
 /** What "Remove all" says once it has finished. A warning when anything didn't go cleanly. */
 export function removeAllNote(r: RemoveAllResult): { warning: boolean; text: string } {
   const parts: string[] = [];
-  if (r.removed.length > 0) parts.push(`Removed ${plural(r.removed.length, "mod", "mods")}.`);
-  for (const f of r.failed) parts.push(`${quoteName(f.name)} stayed: ${f.error}`);
+  if (r.removed.length > 0)
+    parts.push(say("Removed {n}.", { n: sayCount(r.removed.length, "{n} mod", "{n} mods") }));
+  for (const f of r.failed)
+    parts.push(say("{name} stayed: {error}", { name: quoteName(f.name), error: f.error }));
   if (r.filesLeft.length > 0) {
     parts.push(
-      `PM couldn't delete all the files of ${r.filesLeft.map(quoteName).join(", ")}, and will clear them out itself later.`,
+      say("PM couldn't delete all the files of {join}, and will clear them out itself later.", {
+        join: sayCommas(r.filesLeft.map(quoteName)),
+      }),
     );
   }
   if (r.mapLeft) parts.push(mapLeftWords(r.mapLeft));
-  if (parts.length === 0) parts.push("There were no mods to remove.");
+  if (parts.length === 0) parts.push(say("There were no mods to remove."));
   return {
     warning: r.failed.length > 0 || r.filesLeft.length > 0 || r.mapLeft !== null,
     text: parts.join(" "),
@@ -105,8 +112,8 @@ export function removeAllMods(
 ): Promise<ModActionResult<RemoveAllResult>> {
   return runModAction(
     REMOVE_ALL_KEY,
-    "Removing all mods",
-    "PM couldn't remove the mods.",
+    say("Removing all mods"),
+    say("PM couldn't remove the mods."),
     async () => {
       const result: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: null, failed: [] };
       for (const m of mods) {
@@ -128,7 +135,7 @@ export function removeAllMods(
         } else {
           result.failed.push({
             name,
-            error: r.error ?? "It was busy with something else. Try again in a moment.",
+            error: r.error ?? say("It was busy with something else. Try again in a moment."),
           });
         }
       }

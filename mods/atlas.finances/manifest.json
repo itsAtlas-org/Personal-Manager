@@ -2,7 +2,7 @@
   "id": "atlas.finances",
   "name": "Finances",
   "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "apiVersion": { "min": "1.6", "target": "1.6" },
   "publisher": {
     "tier": "first",

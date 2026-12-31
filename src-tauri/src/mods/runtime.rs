@@ -81,6 +81,7 @@ use super::ids::ModId;
 use super::outbox::{Ending, Outbox};
 use super::package::{self, VerifiedPackage};
 use super::MAIN_LABEL;
+use crate::app_language::AppLanguage;
 use crate::pathguard;
 
 /// How long a minted entry URL (and its session, until the frame loads) stays usable. ModFrame
@@ -208,6 +209,20 @@ pub struct Redeemed {
 pub struct FrameOpened {
     pub entry_url: String,
     pub session: String,
+}
+
+impl FrameOpened {
+    /// With PM's language in the page's address, `?lang=de&entry=…`: the mod's own words are made while its
+    /// script loads, before it could ask PM for anything. An address without it is English.
+    pub fn in_language(mut self, language: AppLanguage) -> Self {
+        if language != AppLanguage::English {
+            let named = format!("?lang={}&{ENTRY_PARAM}=", language.code());
+            self.entry_url = self
+                .entry_url
+                .replacen(&format!("?{ENTRY_PARAM}="), &named, 1);
+        }
+        self
+    }
 }
 
 /// One installed mod: its folder and exactly the files the verified package listed under `app/`.
@@ -1269,7 +1284,14 @@ fn parse_target(path: &str, query: Option<&str>) -> Option<Target> {
     if !file.starts_with(headers::APP_DIR) {
         return None;
     }
+    // The page's language stands before the token when PM isn't in English (`FrameOpened::in_language`).
     let token = query
+        .map(
+            |q| match q.strip_prefix("lang=").and_then(|q| q.split_once('&')) {
+                Some((_, rest)) => rest,
+                None => q,
+            },
+        )
         .and_then(|q| q.strip_prefix(ENTRY_PARAM)?.strip_prefix('='))
         .filter(|t| is_token(t))
         .map(str::to_owned);
@@ -1426,6 +1448,22 @@ mod tests {
 
     fn is_attachment(r: &Response<Vec<u8>>) -> bool {
         r.status() == StatusCode::OK && header(r, "Content-Disposition") == Some("attachment")
+    }
+
+    #[test]
+    fn the_language_stands_in_the_address_beside_the_token() {
+        let s = setup(Platform::Linux);
+        let rt = &s.runtime;
+        let opened = rt.open_frame(&id("atlas.map")).unwrap();
+        let plain = opened.clone().in_language(AppLanguage::English);
+        assert_eq!(plain, opened);
+        let german = opened.in_language(AppLanguage::German);
+        assert!(german
+            .entry_url
+            .starts_with("pmmod://localhost/atlas.map/app/index.html?lang=de&entry="));
+        assert!(rt.is_pending_entry(&Url::parse(&german.entry_url).unwrap()));
+        assert!(is_document(&get(rt, "main", &german.entry_url)));
+        assert_eq!(rt.session_mod(&german.session).unwrap(), id("atlas.map"));
     }
 
     #[test]

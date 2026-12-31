@@ -15,7 +15,7 @@ use mail_parser::decoders::html::add_html_token;
 use serde::Serialize;
 
 use super::shape::sent_name;
-use super::text::{hides, web_address, Tag, VOID};
+use super::text::{hides, web_address, Tag, Tags, VOID};
 
 /// The most of a page PM reads.
 const MAX_PAGE: usize = 2 * 1024 * 1024;
@@ -358,6 +358,7 @@ struct Making {
 
 impl Making {
     fn read(&mut self, html: &str) {
+        let mut tags = Tags::default();
         let mut rest = html;
         while let Some(at) = rest.find('<') {
             self.words(&rest[..at]);
@@ -370,7 +371,7 @@ impl Making {
                 rest = rest[2..].find("-->").map_or("", |end| &rest[end + 5..]);
                 continue;
             }
-            let Some(tag) = Tag::read(rest) else {
+            let Some(tag) = tags.read(rest) else {
                 self.words("&lt;");
                 rest = &rest[1..];
                 continue;
@@ -386,7 +387,7 @@ impl Making {
                 }
                 rest = after;
             } else if GONE.contains(&name) || (tag.is_not_shown() && !VOID.contains(&name)) {
-                rest = past(rest, name);
+                rest = past(rest, name, &mut tags);
             } else if !tag.is_not_shown() {
                 self.start(&tag);
             }
@@ -576,7 +577,7 @@ fn to_its_end<'a>(rest: &'a str, name: &str) -> (&'a str, &'a str) {
 }
 
 /// The page after the element called `name` that has just begun.
-fn past<'a>(rest: &'a str, name: &str) -> &'a str {
+fn past<'a>(rest: &'a str, name: &str, tags: &mut Tags) -> &'a str {
     let mut rest = rest;
     let mut open = 1;
     while let Some(at) = rest.find('<') {
@@ -585,7 +586,7 @@ fn past<'a>(rest: &'a str, name: &str) -> &'a str {
             rest = rest[2..].find("-->").map_or("", |end| &rest[end + 5..]);
             continue;
         }
-        let Some(tag) = Tag::read(rest) else {
+        let Some(tag) = tags.read(rest) else {
             rest = &rest[1..];
             continue;
         };

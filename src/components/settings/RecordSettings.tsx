@@ -10,19 +10,25 @@ import { formatDateLocal } from "../../lib/format";
 import type { OwnRecord } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, Explain, SettingRow, Toggle } from "../ui";
 import { RecordReport } from "./RecordReport";
-
-const times = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** What is in the record, in one line. */
 function recordLine(r: OwnRecord): string {
-  if (r.since === null || r.runs === 0) return "Nothing is recorded yet.";
+  if (r.since === null || r.runs === 0) return say("Nothing is recorded yet.");
   const parts = [
-    times(r.failures, "failure", "failures"),
-    times(r.slow, "slow answer", "slow answers"),
-    times(r.froze, "freeze", "freezes"),
-    `${times(r.cut, "start", "starts")} that ended without closing`,
+    sayCount(r.failures, "{n} failure", "{n} failures"),
+    sayCount(r.slow, "{n} slow answer", "{n} slow answers"),
+    sayCount(r.froze, "{n} freeze", "{n} freezes"),
+    sayCount(
+      r.cut,
+      "{n} start that ended without closing",
+      "{n} starts that ended without closing",
+    ),
   ];
-  return `Since ${formatDateLocal(new Date(r.since * 1000))}: ${parts.join(", ")}.`;
+  return say("Since {day}: {what}.", {
+    day: formatDateLocal(new Date(r.since * 1000)),
+    what: sayCommas(parts),
+  });
 }
 
 export function RecordSettings() {
@@ -59,24 +65,26 @@ export function RecordSettings() {
   return (
     <>
       <SettingRow
-        label="Record failures and slow moments"
+        label={say("Record failures and slow moments")}
         emphasis="strong"
         spacing="none"
-        description="Only on this computer. PM never sends it anywhere."
+        description={say("Only on this computer. PM never sends it anywhere.")}
         explain={
-          <Explain title="What does PM record?">
+          <Explain title={say("What does PM record?")}>
             <p>
-              What failed, what took over a second, when the window stood still, and whether PM
-              closed properly. With each: the time, the tab, and the place in PM&rsquo;s code.
+              {say(
+                "What failed, what took over a second, when the window stood still, and whether PM closed properly. With each: the time, the tab, and the place in PM’s code.",
+              )}
             </p>
             <p>
-              Not the words of your mails, documents or chats. An error&rsquo;s own text can name a
-              file, a project or an account, so a report leaves it out unless you tick it.
+              {say(
+                "Not the words of your mails, documents or chats. An error’s own text can name a file, a project or an account, so a report leaves it out unless you tick it.",
+              )}
             </p>
             <p>
-              It is kept in PM&rsquo;s encrypted store for 90 days, then only as a count for each
-              day. A small file beside it says whether PM closed properly. Backups and exports
-              don&rsquo;t have it.
+              {say(
+                "It is kept in PM’s encrypted store for 90 days, then only as a count for each day. A small file beside it says whether PM closed properly. Backups and exports don’t have it.",
+              )}
             </p>
           </Explain>
         }
@@ -94,24 +102,24 @@ export function RecordSettings() {
       {record && <p className="mt-3 text-xs text-ink3">{recordLine(record)}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="secondary" disabled={empty || busy} onClick={() => setReport(true)}>
-          Make a report&hellip;
+          {say("Make a report…")}
         </Button>
         <Button variant="tertiary" disabled={empty || busy} onClick={() => setAsking(true)}>
-          Delete the record&hellip;
+          {say("Delete the record…")}
         </Button>
       </div>
       {report && <RecordReport onClose={() => setReport(false)} />}
       <ConfirmDialog
         open={asking}
-        title="Delete what PM recorded?"
-        confirmLabel="Delete"
+        title={say("Delete what PM recorded?")}
+        confirmLabel={say("Delete")}
         danger
         busy={busy}
         initialFocus="cancel"
         onConfirm={() => void run(deleteOwnRecord)}
         onClose={() => setAsking(false)}
       >
-        Everything PM recorded about itself on this computer goes. Nothing else does.
+        {say("Everything PM recorded about itself on this computer goes. Nothing else does.")}
       </ConfirmDialog>
     </>
   );

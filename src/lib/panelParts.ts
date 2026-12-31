@@ -5,13 +5,14 @@
 // a command carries (`open_anywhere/panel.rs`), such as `briefing+upcoming+assistant-one`.
 
 import type { FocusReplies } from "./focusPrefs";
+import { say } from "../kit/lib/words";
 
 /** In the order they stand in the window. The assistant's box is always under the rest. */
 export const PANEL_PARTS = [
-  { id: "briefing", label: "Today's briefing" },
-  { id: "tasks", label: "Today's tasks" },
-  { id: "upcoming", label: "Upcoming, from your calendar" },
-  { id: "assistant", label: "The assistant" },
+  { id: "briefing", label: say("Today's briefing") },
+  { id: "tasks", label: say("Today's tasks") },
+  { id: "upcoming", label: say("Upcoming, from your calendar") },
+  { id: "assistant", label: say("The assistant") },
 ] as const;
 
 export type PanelPart = (typeof PANEL_PARTS)[number]["id"];
@@ -66,7 +67,7 @@ export const targetOfPanel = (panel: Panel): string => TARGET + writePanel(panel
 /** What the window calls itself, on the strip that moves it. */
 export function panelTitle({ parts }: Panel): string {
   const [only, more] = PANEL_PARTS.filter((p) => p.id !== "assistant" && parts.has(p.id));
-  if (!only) return "Assistant";
-  if (more) return "Today";
-  return only.id === "upcoming" ? "Upcoming" : only.label;
+  if (!only) return say("Assistant");
+  if (more) return say("Today");
+  return only.id === "upcoming" ? say("Upcoming") : only.label;
 }

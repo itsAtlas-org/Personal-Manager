@@ -12,11 +12,12 @@ import { BRIEFING_LEAST, briefingStories, inThisSpan } from "../news/briefing";
 import { sourceOf, topicLabel } from "../news/sources";
 import type { Briefing, NewsState, NewsStore, Span } from "../news/types";
 import { OutLink, QUIET_LINK } from "./OutLink";
-import { ANY_BRIEFING_SOURCE, BRIEFING_SOURCES, count, LAST } from "./words";
+import { ANY_BRIEFING_SOURCE, BRIEFING_SOURCES, LAST } from "./words";
+import { say, sayCount, sayAs } from "../../../../src/kit/lib/words";
 
 const NAME: Readonly<Record<Span, string>> = {
-  day: "today's briefing",
-  week: "this week's briefing",
+  day: say("today's briefing"),
+  week: say("this week's briefing"),
 };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -48,14 +49,16 @@ export function BriefingPanel({
       className="pm-brief space-y-3 rounded-[var(--radius)] border border-border2 bg-surface p-4"
     >
       <h2 id={id} className="pm-h2 font-head text-xl font-semibold text-ink">
-        {briefing && !current ? "The last briefing" : capital(NAME[span])}
+        {briefing && !current ? say("The last briefing") : capital(NAME[span])}
       </h2>
       {briefing ? (
         <Written briefing={briefing} now={now} />
       ) : (
         <p className="text-sm leading-relaxed text-ink3">
-          A few lines on what happened {LAST[span]}, written by your Background model from{" "}
-          {BRIEFING_SOURCES}. Each line links to its stories.
+          {say(
+            "A few lines on what happened {span}, written by your Background model from {briefingsources}. Each line links to its stories.",
+            { span: LAST[span], briefingsources: BRIEFING_SOURCES },
+          )}
         </p>
       )}
       {error !== null && !writing && (
@@ -67,22 +70,68 @@ export function BriefingPanel({
         <p id={`${id}-least`} className="text-sm leading-relaxed text-ink3">
           {state.settings.sources.some((id) => sourceOf(id).briefings) ? (
             <>
-              A {briefing ? "new one" : "briefing"} needs at least {BRIEFING_LEAST} stories from{" "}
-              {ANY_BRIEFING_SOURCE} {LAST[span]}. There {readable === 1 ? "is" : "are"}{" "}
-              {readable === 0 ? "none" : readable} now.
+              {briefing
+                ? readable === 0
+                  ? sayCount(
+                      readable,
+                      "A new one needs at least {briefingleast} stories from {anybriefingsource} {span}. There is none now.",
+                      "A new one needs at least {briefingleast} stories from {anybriefingsource} {span}. There are none now.",
+                      {
+                        briefingleast: BRIEFING_LEAST,
+                        anybriefingsource: ANY_BRIEFING_SOURCE,
+                        span: LAST[span],
+                      },
+                    )
+                  : sayCount(
+                      readable,
+                      "A new one needs at least {briefingleast} stories from {anybriefingsource} {span}. There is {n} now.",
+                      "A new one needs at least {briefingleast} stories from {anybriefingsource} {span}. There are {n} now.",
+                      {
+                        briefingleast: BRIEFING_LEAST,
+                        anybriefingsource: ANY_BRIEFING_SOURCE,
+                        span: LAST[span],
+                      },
+                    )
+                : readable === 0
+                  ? sayCount(
+                      readable,
+                      "A briefing needs at least {briefingleast} stories from {anybriefingsource} {span}. There is none now.",
+                      "A briefing needs at least {briefingleast} stories from {anybriefingsource} {span}. There are none now.",
+                      {
+                        briefingleast: BRIEFING_LEAST,
+                        anybriefingsource: ANY_BRIEFING_SOURCE,
+                        span: LAST[span],
+                      },
+                    )
+                  : sayCount(
+                      readable,
+                      "A briefing needs at least {briefingleast} stories from {anybriefingsource} {span}. There is {n} now.",
+                      "A briefing needs at least {briefingleast} stories from {anybriefingsource} {span}. There are {n} now.",
+                      {
+                        briefingleast: BRIEFING_LEAST,
+                        anybriefingsource: ANY_BRIEFING_SOURCE,
+                        span: LAST[span],
+                      },
+                    )}
             </>
           ) : (
             <>
-              A briefing is written from {ANY_BRIEFING_SOURCE}, and none of them is on. Turn one on
-              under Sources.
+              {say(
+                "A briefing is written from {anybriefingsource}, and none of them is on. Turn one on under Sources.",
+                { anybriefingsource: ANY_BRIEFING_SOURCE },
+              )}
             </>
           )}
         </p>
       )}
       <p role="status" className={cn("text-sm text-ink2", state.writing === null && "sr-only")}>
         {state.writing !== null
-          ? `Writing ${NAME[state.writing]}. It can take a minute, and goes on if you leave this tab.`
-          : asked && current && error === null && `${capital(NAME[span])} is ready.`}
+          ? say("Writing {writing}. It can take a minute, and goes on if you leave this tab.", {
+              writing: NAME[state.writing],
+            })
+          : asked && current && error === null
+            ? say("{capital} is ready.", { capital: capital(NAME[span]) })
+            : ""}
       </p>
       {/* One button from the first press to the last, so the focus stays on it throughout. */}
       <Button
@@ -98,7 +147,11 @@ export function BriefingPanel({
           store.writeBriefing(span);
         }}
       >
-        {writing ? "Writing…" : current ? "Write again" : `Write ${NAME[span]}`}
+        {writing
+          ? say("Writing…")
+          : current
+            ? say("Write again")
+            : say("Write {span}", { span: NAME[span] })}
       </Button>
     </section>
   );
@@ -110,7 +163,7 @@ function Written({ briefing, now }: { briefing: Briefing; now: number }) {
   const day =
     at.toDateString() === new Date(now).toDateString()
       ? ""
-      : ` on ${formatDateFull(at.toISOString())}`;
+      : ` ${sayAs("a day", "on {date}", { date: formatDateFull(at.toISOString()) })}`;
   return (
     <>
       <ul className="space-y-3">
@@ -130,7 +183,7 @@ function Written({ briefing, now }: { briefing: Briefing; now: number }) {
                       {n > 0 && ", "}
                       <OutLink
                         href={ref.url}
-                        label={`${name}: ${ref.title}`}
+                        label={say("{name}: {text}", { name, text: ref.title })}
                         title={ref.title}
                         className={QUIET_LINK}
                       >
@@ -146,13 +199,19 @@ function Written({ briefing, now }: { briefing: Briefing; now: number }) {
       </ul>
       {cutShort && (
         <p className="text-xs leading-relaxed text-ink3">
-          The model ran out of room, so the end of this briefing is missing.
+          {say("The model ran out of room, so the end of this briefing is missing.")}
         </p>
       )}
       <p className="break-words text-xs leading-relaxed text-ink3">
-        Written by AI{model !== "" && ` (${model})`}
-        {day} at {formatClock(at)} from {count(read, "story", "stories")}. It can be wrong, so open
-        the story before you rely on it.
+        {say(
+          "Written by AI{x}{day} at {at} from {read}. It can be wrong, so open the story before you rely on it.",
+          {
+            x: model !== "" && ` (${model})`,
+            day,
+            at: formatClock(at),
+            read: sayCount(read, "{n} story", "{n} stories"),
+          },
+        )}
       </p>
     </>
   );

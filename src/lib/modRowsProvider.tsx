@@ -26,6 +26,7 @@ import { ModRowsContext, type ModRows } from "./modRows";
 import { forgetModSurface, keepOnlyMods } from "./modSurface";
 import { failureText, type ModInfo } from "./modsTypes";
 import { subscribeUntilCleanup } from "./subscribe";
+import { say } from "../kit/lib/words";
 
 interface Read {
   rows: readonly ModInfo[];
@@ -49,7 +50,7 @@ export function ModRowsProvider({ children }: { children: ReactNode }) {
       }
     } catch (e) {
       if (alive.current && mine === asked.current) {
-        const problem = failureText(e, "PM couldn't read the list of mods.");
+        const problem = failureText(e, say("PM couldn't read the list of mods."));
         setRead((prev) => ({ ...prev, problem }));
       }
     }

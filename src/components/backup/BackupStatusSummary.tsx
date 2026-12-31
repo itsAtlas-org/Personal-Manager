@@ -8,6 +8,7 @@ import { Fragment } from "react";
 import type { BackupSchedule } from "../../lib/types";
 import { formatDateTime } from "../../lib/format";
 import { BACKUP_FREQUENCY_LABEL, type ScheduledDestination } from "../../lib/backup";
+import { say, sayCommas } from "../../kit/lib/words";
 
 export interface BackupStatusSummaryProps {
   schedule: BackupSchedule | null;
@@ -28,35 +29,45 @@ export function BackupStatusSummary({ schedule, destinations }: BackupStatusSumm
   );
   return (
     <dl
-      aria-label="Backup status"
+      aria-label={say("Backup status")}
       className="mt-3 grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5 border-y border-border py-3 text-sm text-ink"
     >
       <>
-        <dt className="text-ink3">Automatic</dt>
+        <dt className="text-ink3">{say("Automatic")}</dt>
         <dd className="min-w-0">
-          {schedule.frequency === "off"
-            ? "Off"
-            : `${BACKUP_FREQUENCY_LABEL[schedule.frequency]} → ${
-                named.length ? named.join(", ") : "no destination"
-              }`}
+          {schedule.frequency === "off" ? (
+            say("Off")
+          ) : named.length ? (
+            <>
+              {BACKUP_FREQUENCY_LABEL[schedule.frequency]}
+              {" → "}
+              {sayCommas(named)}
+            </>
+          ) : (
+            say("{frequency} → no destination", {
+              frequency: BACKUP_FREQUENCY_LABEL[schedule.frequency],
+            })
+          )}
         </dd>
       </>
       <>
-        <dt className="text-ink3">Last backup</dt>
+        <dt className="text-ink3">{say("Last backup")}</dt>
         <dd className="font-num">
-          {schedule.last_backup_at ? formatDateTime(schedule.last_backup_at) : "None yet"}
+          {schedule.last_backup_at ? formatDateTime(schedule.last_backup_at) : say("None yet")}
         </dd>
       </>
       {stamped.map((d) => (
         <Fragment key={d.name}>
-          <dt className="pl-3 text-ink3">to {d.name}</dt>
-          <dd className="font-num">{d.lastAt ? formatDateTime(d.lastAt) : "None yet"}</dd>
+          <dt className="pl-3 text-ink3">{say("to {name}", { name: d.name })}</dt>
+          <dd className="font-num">{d.lastAt ? formatDateTime(d.lastAt) : say("None yet")}</dd>
         </Fragment>
       ))}
       {schedule.frequency !== "off" && (
         <>
-          <dt className="text-ink3">Keeping</dt>
-          <dd className="font-num">last {schedule.retention_n}</dd>
+          <dt className="text-ink3">{say("Keeping")}</dt>
+          <dd className="font-num">
+            {say("last {retentionN}", { retentionN: schedule.retention_n })}
+          </dd>
         </>
       )}
     </dl>

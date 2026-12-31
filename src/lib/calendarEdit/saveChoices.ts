@@ -24,6 +24,7 @@ import {
   type ChoiceKind,
 } from "./editReasons";
 import { placedForThisWindow } from "./settingsPlace";
+import { say, sayQuoted, sayAs, sayCount, sayList } from "../../kit/lib/words";
 
 export type { ChoiceKind } from "./editReasons";
 export type ReadyChoices = Extract<SeriesChoices, { outcome: "ready" }>;
@@ -41,7 +42,7 @@ function unreachable(value: never): never {
   throw new Error(`unhandled series choice value: ${JSON.stringify(value)}`);
 }
 
-const quote = (title: string) => `“${title.trim() || "(no title)"}”`;
+const quote = (title: string) => sayQuoted(title.trim() || say("(no title)"));
 
 /** Whether a mirror row is an occurrence of a repeating event (the trigger for asking first). Google
  *  rows are recurring by their series id; `recurring` covers a row read before `series_id` existed. */
@@ -70,9 +71,9 @@ export interface RowView {
 const SCOPES: readonly SeriesScope[] = ["this", "following", "all"];
 
 const LABEL: Record<SeriesScope, string> = {
-  this: "This event",
-  following: "This and following events",
-  all: "All events",
+  this: say("This event"),
+  following: say("This and following events"),
+  all: say("All events"),
 };
 
 /** What an offered row does. `day`: the occurrence's day as the user sees it (DD-MM), for a
@@ -81,18 +82,22 @@ const LABEL: Record<SeriesScope, string> = {
 function offeredDetail(scope: SeriesScope, asAll: boolean, kind: ChoiceKind, day?: string): string {
   switch (scope) {
     case "this":
-      return kind === "delete" && day ? `Only the one on ${day}.` : "Only this occurrence.";
+      return kind === "delete" && day
+        ? say("Only the one on {day}.", { day })
+        : say("Only this occurrence.");
     case "following":
       if (asAll) {
         return kind === "save"
-          ? "This is the first occurrence, so this changes every occurrence, like All events."
-          : "This is the first occurrence, so this deletes every occurrence, like All events.";
+          ? say("This is the first occurrence, so this changes every occurrence, like All events.")
+          : say("This is the first occurrence, so this deletes every occurrence, like All events.");
       }
       return kind === "save"
-        ? "This occurrence and every one after it. Earlier ones stay as they are."
-        : "This occurrence and every one after it. Google Calendar can't restore these from its Trash.";
+        ? say("This occurrence and every one after it. Earlier ones stay as they are.")
+        : say(
+            "This occurrence and every one after it. Google Calendar can't restore these from its Trash.",
+          );
     case "all":
-      return "Every occurrence, earlier ones too.";
+      return say("Every occurrence, earlier ones too.");
     default:
       return unreachable(scope);
   }
@@ -122,10 +127,10 @@ function rowView(scope: SeriesScope, row: ScopeRow, kind: ChoiceKind, day?: stri
       };
     case "conflict": {
       const fields = conflictFields(row.fields);
-      const what = fields.length ? ` (the ${listFields(fields)})` : "";
+      const what = fields.length ? ` ${say("(the {fields})", { fields: listFields(fields) })}` : "";
       return {
         ...base,
-        detail: `Changed in Google since you opened it${what}.`,
+        detail: say("Changed in Google since you opened it{what}.", { what }),
         selectable: false,
         token: null,
         warnings: [],
@@ -134,7 +139,7 @@ function rowView(scope: SeriesScope, row: ScopeRow, kind: ChoiceKind, day?: stri
     case "pending":
       return {
         ...base,
-        detail: "Not until the earlier change below is settled.",
+        detail: say("Not until the earlier change below is settled."),
         selectable: false,
         token: null,
         warnings: [],
@@ -183,20 +188,32 @@ export function pendingText(
   const said = (text: string) => withSettleEmails(text, offers, emails);
   if (finish && remove) {
     return said(
-      `PM couldn't finish an earlier change to this repeating event: it may show twice from ${day}. Finish it or remove the new part first.`,
+      say(
+        "PM couldn't finish an earlier change to this repeating event: it may show twice from {day}. Finish it or remove the new part first.",
+        { day },
+      ),
     );
   }
   if (finish) {
     return said(
-      `An earlier change from ${day} is saved, but PM couldn't finish moving the occurrences you changed on their own. Finish it first.`,
+      say(
+        "An earlier change from {day} is saved, but PM couldn't finish moving the occurrences you changed on their own. Finish it first.",
+        { day },
+      ),
     );
   }
   if (remove) {
     return said(
-      `PM couldn't finish an earlier change to this repeating event: it may show twice from ${day}. Remove the new part, or check again.`,
+      say(
+        "PM couldn't finish an earlier change to this repeating event: it may show twice from {day}. Remove the new part, or check again.",
+        { day },
+      ),
     );
   }
-  return `PM couldn't finish an earlier change to this repeating event from ${day}. Check again; if it still can't, look at that day in Google Calendar.`;
+  return say(
+    "PM couldn't finish an earlier change to this repeating event from {day}. Check again; if it still can't, look at that day in Google Calendar.",
+    { day },
+  );
 }
 
 /** Any row Google changed since the editor opened (the editor rebases instead of asking): the
@@ -217,7 +234,9 @@ export function conflictOf(choices: ReadyChoices): string[] | null {
 export function againText(kind: ChoiceKind): string {
   return kind === "save"
     ? outcomeText({ outcome: "needs_choice", scope: true }).text
-    : "This repeating event changed since you chose which occurrences to delete. Choose again; nothing was deleted.";
+    : say(
+        "This repeating event changed since you chose which occurrences to delete. Choose again; nothing was deleted.",
+      );
 }
 
 const WARNING_ORDER: readonly SeriesWarning["warning"][] = [
@@ -250,7 +269,7 @@ export function warningLines(row: RowView, kind: WarningKind, title: string): st
 /** "a, b and c". */
 function andList(items: readonly string[]): string {
   if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return sayList(items);
 }
 
 /** What the warnings are for: the choices' kinds, or Remove on someone else's event (C14d), which
@@ -272,58 +291,100 @@ export function seriesWarningText(
     case "start_moved":
       // From one occurrence on, only a new repeat moves where the new part starts (C11).
       return scope === "following"
-        ? `From this occurrence on, the new part of ${t} starts on ${formatDateOnly(w.to)}, the first day the new repeat allows.`
-        : `The first occurrence of ${t} moves from ${formatDateOnly(w.from)} to ${formatDateOnly(w.to)}.`;
+        ? say(
+            "From this occurrence on, the new part of {t} starts on {to}, the first day the new repeat allows.",
+            { t, to: formatDateOnly(w.to) },
+          )
+        : say("The first occurrence of {t} moves from {from} to {to}.", {
+            t,
+            from: formatDateOnly(w.from),
+            to: formatDateOnly(w.to),
+          });
     case "becomes_one_event":
       // "Does not repeat" (C11): never "a new repeating event" (C11 critique 2 M2).
       return scope === "following"
-        ? `From this occurrence on, ${t} becomes a separate event that doesn't repeat: this occurrence stays, and every one after it goes.`
-        : `Only the occurrence on ${formatDateOnly(w.day)} stays, as an event that doesn't repeat. Every other occurrence of ${t} goes.`;
+        ? say(
+            "From this occurrence on, {t} becomes a separate event that doesn't repeat: this occurrence stays, and every one after it goes.",
+            { t },
+          )
+        : say(
+            "Only the occurrence on {day} stays, as an event that doesn't repeat. Every other occurrence of {t} goes.",
+            { day: formatDateOnly(w.day), t },
+          );
     case "changes_lost":
       return w.count === 1
-        ? `One occurrence of ${t} you changed on its own falls on a day the new repeat skips, so that change goes.`
-        : `${w.count} occurrences of ${t} you changed on their own fall on days the new repeat skips, so those changes go.`;
+        ? say(
+            "One occurrence of {t} you changed on its own falls on a day the new repeat skips, so that change goes.",
+            { t },
+          )
+        : say(
+            "{count} occurrences of {t} you changed on their own fall on days the new repeat skips, so those changes go.",
+            { count: w.count, t },
+          );
     case "length_changes":
       return scope === "following"
-        ? "Every occurrence from this one on will last as long as this one."
-        : "Every occurrence will last as long as this one.";
+        ? say("Every occurrence from this one on will last as long as this one.")
+        : say("Every occurrence will last as long as this one.");
     case "exceptions_may_reset":
       if (!w.complete) {
-        return `Some occurrences of ${t} may have been changed on their own (PM couldn't see them all). Google may keep or lose those changes.`;
+        return say(
+          "Some occurrences of {t} may have been changed on their own (PM couldn't see them all). Google may keep or lose those changes.",
+          { t },
+        );
       }
       return w.count === 1
-        ? `One occurrence of ${t} was changed on its own. Google may keep or lose that change.`
-        : `${w.count} occurrences of ${t} were changed on their own. Google may keep or lose those changes.`;
+        ? say(
+            "One occurrence of {t} was changed on its own. Google may keep or lose that change.",
+            { t },
+          )
+        : say(
+            "{count} occurrences of {t} were changed on their own. Google may keep or lose those changes.",
+            { count: w.count, t },
+          );
     case "not_carried": {
       // PM gives the new part no video call, where Google would make a new one (Bobby, 17-10 #3).
       const missing = [
-        ...(w.conference ? ["the video call"] : []),
-        ...(w.attachments ? ["the attachments"] : []),
-        ...(w.label ? ["the label"] : []),
+        ...(w.conference ? [say("the video call")] : []),
+        ...(w.attachments ? [say("the attachments")] : []),
+        ...(w.label ? [say("the label")] : []),
       ];
       if (missing.length === 0) return "";
-      const keeps = missing.length === 1 ? "keeps it" : "keeps them";
       // PM adds a video call from Edit since C18.
-      const call = w.conference ? " Add a video call to it from Edit if you need one." : "";
-      return `The new repeating event this makes won't have ${andList(missing)}. The earlier part ${keeps}.${call}`;
+      const call = w.conference
+        ? ` ${say("Add a video call to it from Edit if you need one.")}`
+        : "";
+      return `${sayCount(
+        missing.length,
+        "The new repeating event this makes won't have {missing}. The earlier part keeps it.",
+        "The new repeating event this makes won't have {missing}. The earlier part keeps them.",
+        { missing: andList(missing) },
+      )}${call}`;
     }
     case "new_identity":
       // The flags' warning (C9 design scope-L9) is the last sentence: they aren't moved, and no
       // question follows the save for them (DECISIONS 17-10 #2).
-      return "From this occurrence on, it becomes a new repeating event in Google. If a milestone linked to it falls on or after this day, PM offers to move it to the new part after saving. Reminders to prepare may show again for the new part.";
+      return say(
+        "From this occurrence on, it becomes a new repeating event in Google. If a milestone linked to it falls on or after this day, PM offers to move it to the new part after saving. Reminders to prepare may show again for the new part.",
+      );
     case "split_sibling": {
-      const head = `Part of ${t} was made into a repeating event of its own by an earlier “this and following” change.`;
+      const head = say(
+        "Part of {t} was made into a repeating event of its own by an earlier “this and following” change.",
+        { t },
+      );
       // What Google does with the other part of someone else's event is L-I4's (I4-8).
       if (kind === "remove") {
-        return `${head} Google may remove that part too. If it stays, you can remove it the same way.`;
+        return say(
+          "{head} Google may remove that part too. If it stays, you can remove it the same way.",
+          { head },
+        );
       }
       return kind === "save"
-        ? `${head} Google may treat that part as this one too.`
-        : `${head} Google may delete that part too.`;
+        ? say("{head} Google may treat that part as this one too.", { head })
+        : say("{head} Google may delete that part too.", { head });
     }
     case "changes_calendar":
       // Another calendar takes the whole repeating event (C18e): only "All events" offers it.
-      return `Every occurrence goes to ${w.to}.`;
+      return say("Every occurrence goes to {to}.", { to: w.to });
     default:
       return unreachable(w);
   }
@@ -339,40 +400,57 @@ export function repeatDayQuestion(
 ): string {
   const t = quote(title);
   const following = scope === "following";
-  const fromOn = following ? ` from ${formatDateOnly(w.to)}` : "";
+  const fromOn = following
+    ? ` ${sayAs("a day onwards", "from {date}", { date: formatDateOnly(w.to) })}`
+    : "";
   const shift = Math.abs(w.shift_days);
-  const dir = w.shift_days > 0 ? "later" : "earlier";
-  const by = shift > 0 ? `${distanceText(shift)} ${dir}` : null;
+  const by =
+    shift === 0
+      ? null
+      : w.shift_days > 0
+        ? say("{distance} later", { distance: distanceText(shift) })
+        : say("{distance} earlier", { distance: distanceText(shift) });
   const { before, after } = w;
   if (before !== null && after !== null && after !== before) {
-    const moves = by !== null && shift >= 7 ? ` Every occurrence moves ${by}.` : "";
-    return `${t} repeats ${before}. Change it to repeat ${after}${fromOn}?${moves}`;
+    const moves =
+      by !== null && shift >= 7 ? ` ${say("Every occurrence moves {by}.", { by })}` : "";
+    return say("{t} repeats {before}. Change it to repeat {after}{fromOn}?{moves}", {
+      t,
+      before,
+      after,
+      fromOn,
+      moves,
+    });
   }
   if (before !== null) {
     // The same day phrase after (or none PM can name): only the distance says what changes.
-    if (by === null) return `${t} repeats ${before}. Change when it repeats${fromOn}?`;
+    if (by === null)
+      return say("{t} repeats {before}. Change when it repeats{fromOn}?", { t, before, fromOn });
     return following
-      ? `${t} repeats ${before}. Move this occurrence and every one after it ${by}?`
-      : `${t} repeats ${before}. Move every occurrence ${by}?`;
+      ? say("{t} repeats {before}. Move this occurrence and every one after it {by}?", {
+          t,
+          before,
+          by,
+        })
+      : say("{t} repeats {before}. Move every occurrence {by}?", { t, before, by });
   }
   if (after !== null) {
-    const moves = by !== null ? ` Every occurrence moves ${by}.` : "";
-    return `Change ${t} to repeat ${after}${fromOn}?${moves}`;
+    const moves = by !== null ? ` ${say("Every occurrence moves {by}.", { by })}` : "";
+    return say("Change {t} to repeat {after}{fromOn}?{moves}", { t, after, fromOn, moves });
   }
-  if (by === null) return `Change when ${t} repeats${fromOn}?`;
+  if (by === null) return say("Change when {t} repeats{fromOn}?", { t, fromOn });
   return following
-    ? `Move this occurrence of ${t} and every one after it ${by}?`
-    : `Move every occurrence of ${t} ${by}?`;
+    ? say("Move this occurrence of {t} and every one after it {by}?", { t, by })
+    : say("Move every occurrence of {t} {by}?", { t, by });
 }
 
 /** "a day", "3 days", "a week", "a week and a day", "2 weeks and 3 days", "30 days" (a move of
  *  four weeks or more is a monthly one, said in days). */
 export function distanceText(days: number): string {
-  if (days === 1) return "a day";
-  if (days < 7 || days >= 28) return `${days} days`;
+  if (days < 7 || days >= 28) return sayCount(days, "a day", "{n} days");
   const weeks = Math.floor(days / 7);
   const rest = days % 7;
-  const head = weeks === 1 ? "a week" : `${weeks} weeks`;
+  const head = sayCount(weeks, "a week", "{n} weeks");
   if (rest === 0) return head;
-  return rest === 1 ? `${head} and a day` : `${head} and ${rest} days`;
+  return sayCount(rest, "{weeks} and a day", "{weeks} and {n} days", { weeks: head });
 }

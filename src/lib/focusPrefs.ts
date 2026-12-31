@@ -17,6 +17,7 @@
 import { useSyncExternalStore } from "react";
 import { parseRangeBounds, type CalendarRange, type RangeBounds } from "./calendarPrefs";
 import { MOD_ID, type ModView } from "./nav";
+import { say } from "../kit/lib/words";
 
 export type FocusLayout = "split" | "vertical";
 
@@ -272,13 +273,13 @@ export type FocusPanel = CoreFocusPanel | ModView;
 
 /** Display order + labels, shared by the Focus header control and any other lister. */
 export const FOCUS_PANELS: { id: CoreFocusPanel; label: string }[] = [
-  { id: "lead", label: "What needs you first" },
-  { id: "briefing", label: "Today's briefing" },
-  { id: "today", label: "Today's tasks" },
-  { id: "meetings", label: "Who did you meet?" },
-  { id: "actions", label: "Focus box" },
-  { id: "upcoming", label: "Upcoming" },
-  { id: "projects", label: "Projects" },
+  { id: "lead", label: say("What needs you first") },
+  { id: "briefing", label: say("Today's briefing") },
+  { id: "today", label: say("Today's tasks") },
+  { id: "meetings", label: say("Who did you meet?") },
+  { id: "actions", label: say("Focus box") },
+  { id: "upcoming", label: say("Upcoming") },
+  { id: "projects", label: say("Projects") },
 ];
 
 const FOCUS_HIDDEN_KEY = "pm.focus.hidden";

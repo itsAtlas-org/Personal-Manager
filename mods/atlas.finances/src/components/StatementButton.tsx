@@ -7,24 +7,26 @@
 import { useRef } from "react";
 import { Button } from "../../../../src/kit";
 import { decode, FILE_MOST, readCsv, ROWS_MOST, type Row } from "../statement/csv";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface StatementFile {
   name: string;
   rows: Row[];
 }
 
-const NO_TABLE =
-  "Finances found no payments table in that file. It reads CSV files, which most banks offer where you download a statement.";
+const NO_TABLE = say(
+  "Finances found no payments table in that file. It reads CSV files, which most banks offer where you download a statement.",
+);
 
 /** The rows of a chosen file, or what is wrong with it, in words. */
 export async function openStatement(file: File): Promise<StatementFile | string> {
   if (file.size > FILE_MOST)
-    return "That file is too large for a statement. Choose a shorter period.";
+    return say("That file is too large for a statement. Choose a shorter period.");
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    return "That file couldn't be opened.";
+    return say("That file couldn't be opened.");
   }
   // A PDF, or a spreadsheet's own file, would be read as gibberish.
   const start = String.fromCharCode(...bytes.slice(0, 4));
@@ -32,7 +34,7 @@ export async function openStatement(file: File): Promise<StatementFile | string>
     return NO_TABLE;
   const rows = readCsv(decode(bytes));
   if (rows.length === 0) return NO_TABLE;
-  if (rows.length > ROWS_MOST) return "That file has too many lines. Choose a shorter period.";
+  if (rows.length > ROWS_MOST) return say("That file has too many lines. Choose a shorter period.");
   return { name: file.name, rows };
 }
 
@@ -47,13 +49,13 @@ export function StatementButton({
   return (
     <>
       <Button data-help="finances-statements" onClick={() => input.current?.click()}>
-        Add a bank statement
+        {say("Add a bank statement")}
       </Button>
       <input
         ref={input}
         type="file"
         accept=".csv,.txt,.tsv,text/csv,text/plain"
-        aria-label="A bank statement file"
+        aria-label={say("A bank statement file")}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0];

@@ -83,6 +83,7 @@ import { useBackupSchedule } from "./backup/useBackupSchedule";
 import { useFolderBackup } from "./backup/useFolderBackup";
 import { useGdriveBackup } from "./backup/useGdriveBackup";
 import { useProtonBackup } from "./backup/useProtonBackup";
+import { say } from "../kit/lib/words";
 
 export function BackupSettings() {
   // Live progress (from the global backup://progress event + a status snapshot on mount).
@@ -351,7 +352,7 @@ export function BackupSettings() {
       await setBackupPassphrase(pass);
       await refreshSchedule();
       setMessage(
-        "Passphrase remembered on this device — automatic backups can now run unattended.",
+        say("Passphrase remembered on this device — automatic backups can now run unattended."),
       );
     } catch (e) {
       setError(String(e));
@@ -370,7 +371,7 @@ export function BackupSettings() {
         // house format) because a colon-free, lexically sortable name is the whole point here.
         // Nothing parses this string — the user can still rename it in the dialog.
         defaultPath: `personal-manager-backup-${localSaveStamp()}.pmbackup`,
-        filters: [{ name: "PM encrypted backup", extensions: ["pmbackup"] }],
+        filters: [{ name: say("PM encrypted backup"), extensions: ["pmbackup"] }],
       });
     } catch (e) {
       setError(String(e));
@@ -384,7 +385,10 @@ export function BackupSettings() {
       // Leave the passphrase in place so the buttons stay live (a common trip-up was them going
       // dead after a save) — you can save again or push the same passphrase to Proton.
       setMessage(
-        `Backup saved to ${dest}. Keep this file and your passphrase together — you need both to restore.`,
+        say(
+          "Backup saved to {dest}. Keep this file and your passphrase together — you need both to restore.",
+          { dest },
+        ),
       );
     } catch (e) {
       setError(String(e));
@@ -405,7 +409,7 @@ export function BackupSettings() {
       setRunning(true);
       setActiveDest(kind);
       await backupNow(kind);
-      setMessage(`Backed up to ${BACKUP_PLACE_NAME[kind]}.`);
+      setMessage(say("Backed up to {kind}.", { kind: BACKUP_PLACE_NAME[kind] }));
       await dest[kind].refresh();
       await refreshSchedule();
     } catch (e) {
@@ -493,31 +497,34 @@ export function BackupSettings() {
       <div className="pm-set-intro">
         <SectionLabel
           explain={
-            <Explain title="What is a backup?">
+            <Explain title={say("What is a backup?")}>
               <p>
-                One encrypted file holding a complete copy of your vault: every note, the database
-                and your settings.
+                {say(
+                  "One encrypted file holding a complete copy of your vault: every note, the database and your settings.",
+                )}
               </p>
               <p>
-                You lock it with a passphrase you choose. To restore it, here or on another
-                computer, you need that file and that passphrase.
+                {say(
+                  "You lock it with a passphrase you choose. To restore it, here or on another computer, you need that file and that passphrase.",
+                )}
               </p>
             </Explain>
           }
         >
-          Encrypted backup
+          {say("Encrypted backup")}
         </SectionLabel>
         {/* The no-recovery sentence stays on the page: the one line whose absence costs a vault. */}
         <p className="mt-1 text-sm text-ink3">
-          There&rsquo;s no way to recover a backup without its passphrase, so keep it somewhere
-          safe.
+          {say(
+            "There’s no way to recover a backup without its passphrase, so keep it somewhere safe.",
+          )}
         </p>
 
         <BackupStatusSummary schedule={schedule} destinations={destinations} />
       </div>
 
       {running && kind === "export" && (
-        <p className="mt-3 text-sm text-ink3">PM is exporting your data.</p>
+        <p className="mt-3 text-sm text-ink3">{say("PM is exporting your data.")}</p>
       )}
       <BackupRunProgress
         running={running}
@@ -540,12 +547,12 @@ export function BackupSettings() {
           {warning && <p>{warning}</p>}
           {liveRetentionNotes.map((n) => (
             <p key={`${n.kind}:${n.message}`} className={warning ? "mt-1" : undefined}>
-              Backed up. {n.message}
+              {say("Backed up. {message}", { message: n.message })}
             </p>
           ))}
           <div className="mt-2 flex justify-end">
             <Button variant="tertiary" onClick={() => void dismissLastReport()}>
-              Dismiss
+              {say("Dismiss")}
             </Button>
           </div>
         </div>
@@ -570,18 +577,16 @@ export function BackupSettings() {
           onForget={() => setConfirmForget(true)}
         />
         <div className="mt-4">
-          <SectionInfo title="How encrypted backup works">
+          <SectionInfo title={say("How encrypted backup works")}>
             <p>
-              A backup bundles your encrypted database, the Markdown vault, and the vault metadata,
-              compresses it with zstd, then encrypts the whole archive with a key stretched from
-              your passphrase (Argon2id). The archive is self-contained: it can be restored on a
-              different computer with only the passphrase.
+              {say(
+                "A backup bundles your encrypted database, the Markdown vault, and the vault metadata, compresses it with zstd, then encrypts the whole archive with a key stretched from your passphrase (Argon2id). The archive is self-contained: it can be restored on a different computer with only the passphrase.",
+              )}
             </p>
             <p>
-              An export (Settings → Data &amp; Security) is something else. A plain .zip of
-              everything stays locked to your vault&rsquo;s key. A plain export of just your
-              documents is readable and not encrypted. Keep your backup passphrase safe: a backup
-              can&rsquo;t be recovered without it.
+              {say(
+                "An export (Settings → Data & Security) is something else. A plain .zip of everything stays locked to your vault’s key. A plain export of just your documents is readable and not encrypted. Keep your backup passphrase safe: a backup can’t be recovered without it.",
+              )}
             </p>
           </SectionInfo>
         </div>

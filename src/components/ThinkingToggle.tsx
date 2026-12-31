@@ -5,11 +5,14 @@ import { useEffect, useState } from "react";
 import type { LocalLlmStatus } from "../lib/types";
 import { readShowThinking, writeShowThinking } from "../lib/chatPrefs";
 import { ComposerToggle } from "./ComposerToggle";
+import { say } from "../kit/lib/words";
 
-export const THINKING_TITLE_OFF =
-  "Show your model's thinking above each reply. On Ollama this also lets the model think before it answers, so replies take longer — often tens of seconds.";
-export const THINKING_TITLE_ON =
-  "Thinking is on: your model's thinking appears above each reply. Click to turn it off — on Ollama, replies come back quicker without it.";
+export const THINKING_TITLE_OFF = say(
+  "Show your model's thinking above each reply. On Ollama this also lets the model think before it answers, so replies take longer — often tens of seconds.",
+);
+export const THINKING_TITLE_ON = say(
+  "Thinking is on: your model's thinking appears above each reply. Click to turn it off — on Ollama, replies come back quicker without it.",
+);
 
 /**
  * The chat composer's Thinking button: when on, the next send asks the local model to think and
@@ -33,7 +36,7 @@ export function ThinkingToggle({ status }: { status: LocalLlmStatus | null }) {
   return (
     <ComposerToggle
       on={on}
-      label="Thinking"
+      label={say("Thinking")}
       title={on ? THINKING_TITLE_ON : THINKING_TITLE_OFF}
       helpId="chat-thinking-toggle"
       onClick={() => {

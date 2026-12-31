@@ -56,6 +56,7 @@ import {
   type SignInState,
   type Whole,
 } from "./signInSteps";
+import { say } from "../../kit/lib/words";
 
 export interface Typed {
   googleId: string;
@@ -237,7 +238,7 @@ export function useSignIns() {
         ? await linkGoogleEverything(wanted)
         : await linkMicrosoftEverything(wanted);
     const linked = out.services.filter((s) => s.came !== "not");
-    if (linked.length === 0) throw new Error(out.services[0]?.says ?? "Nothing was linked.");
+    if (linked.length === 0) throw new Error(out.services[0]?.says ?? say("Nothing was linked."));
     setCame((c) => ({ ...c, [whole]: out }));
     return Object.fromEntries(
       [whole, ...linked.map((s) => parts[s.service])].map((s) => [s, out.email]),
@@ -299,8 +300,8 @@ export function useSignIns() {
       setTyped((t) => ({ ...t, appleId: held }));
       throw new Error(
         out.refused
-          ? "Apple refused the password PM has. Make a new one and paste it here."
-          : "PM can't use the password it had. Make a new one and paste it here.",
+          ? say("Apple refused the password PM has. Make a new one and paste it here.")
+          : say("PM can't use the password it had. Make a new one and paste it here."),
       );
     }
     const { appleId, appleSecret } = typed;

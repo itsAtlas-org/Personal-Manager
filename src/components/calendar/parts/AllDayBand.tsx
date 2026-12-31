@@ -38,6 +38,7 @@ import { declinedName, isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
 import { DragGhost, type GhostView } from "./DragGhost";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   /** Band events only (multi-day, or single all-day) — the view pre-filters. */
@@ -157,7 +158,9 @@ export function AllDayBand({
         style={{ width: gutterWidth }}
       >
         {showLabel && (
-          <span className="pm-cal-hour-label font-num text-[0.5625rem] text-ink3">all-day</span>
+          <span className="pm-cal-hour-label font-num text-[0.5625rem] text-ink3">
+            {say("all-day")}
+          </span>
         )}
       </div>
       <div

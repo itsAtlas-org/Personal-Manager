@@ -24,6 +24,7 @@ import {
 } from "../../lib/ipc";
 import type { BackupPlace, BackupSchedule } from "../../lib/types";
 import { useRegisterPending } from "../../lib/settingsPending";
+import { say } from "../../kit/lib/words";
 
 /** The panel-wide outcome sink this hook writes into. It lives in `BackupSettings` because the tab
  *  renders one message line for every section. */
@@ -78,15 +79,15 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
     "backup",
     scheduleDirty,
     [
-      schedule && freqDraft !== schedule.frequency ? "Backup frequency" : null,
+      schedule && freqDraft !== schedule.frequency ? say("Backup frequency") : null,
       schedule && retentionDraft !== String(schedule.retention_n)
-        ? "How many backups to keep"
+        ? say("How many backups to keep")
         : null,
     ].filter((x): x is string => x !== null),
     async () => {
       // Throws, unlike the field's own commit, so a failed save keeps Settings where its error shows.
       if (!(await saveSchedule(freqDraft, retentionDraft))) {
-        throw new Error("The backup schedule wasn't saved.");
+        throw new Error(say("The backup schedule wasn't saved."));
       }
     },
   );
@@ -102,7 +103,9 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
       // off as well as dropping the secret (deliberately — see `describeForgetConsequences`), and
       // this used to say nothing at all on success: the only feedback was the panel mutating.
       setMessage(
-        "Passphrase forgotten. Automatic backups are off; the backups you already have are unchanged.",
+        say(
+          "Passphrase forgotten. Automatic backups are off; the backups you already have are unchanged.",
+        ),
       );
     } catch (e) {
       setScheduleSaveError(String(e));
@@ -162,8 +165,8 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
         await setBackupSchedule(frequency, retentionN);
         setMessage(
           frequency === "off"
-            ? "Automatic backups turned off."
-            : "Automatic backup schedule saved.",
+            ? say("Automatic backups turned off.")
+            : say("Automatic backup schedule saved."),
         );
         await refreshSchedule();
         return true;

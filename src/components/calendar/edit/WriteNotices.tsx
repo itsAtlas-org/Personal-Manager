@@ -30,6 +30,7 @@ import {
   splitActionLabel,
 } from "../../../lib/calendarEdit/editReasons";
 import { latestUndo, type UndoKind, type WriteNotice } from "./useEventWrites";
+import { say } from "../../../kit/lib/words";
 
 const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
@@ -120,7 +121,7 @@ export function WriteNotices({
                       size="xs"
                       aria-label={
                         partials > 1
-                          ? `${label} (“${n.split!.title.trim() || "(no title)"}”)`
+                          ? `${label} (“${n.split!.title.trim() || say("(no title)")}”)`
                           : undefined
                       }
                       disabled={n.settling}
@@ -136,13 +137,15 @@ export function WriteNotices({
                   size="xs"
                   aria-label={
                     creates > 1
-                      ? `Check again (“${n.create.sent.draft.summary.trim() || "(no title)"}”)`
+                      ? say("Check again (“{x}”)", {
+                          x: n.create.sent.draft.summary.trim() || say("(no title)"),
+                        })
                       : undefined
                   }
                   disabled={n.checking}
                   onClick={() => onCheckCreate(n.id)}
                 >
-                  Check again
+                  {say("Check again")}
                 </Button>
               )}
               {milestone && press && (
@@ -163,7 +166,7 @@ export function WriteNotices({
                     press(n.id);
                   }}
                 >
-                  {n.move ? "Move" : "Move back"}
+                  {n.move ? say("Move") : say("Move back")}
                 </Button>
               )}
               {/* Saying no out loud, so × isn't the only way: nothing is sent. */}
@@ -178,14 +181,18 @@ export function WriteNotices({
                     if (!n.moving) onDismiss(n.id);
                   }}
                 >
-                  Keep it there
+                  {say("Keep it there")}
                 </Button>
               )}
               {/* Every Undo is the same Tooltip > Button, so when the newest goes and an older one
                   becomes it, only its label changes: a focused button isn't swapped for a new one. */}
               {n.undoToken && (
                 <Tooltip
-                  label={n.undoToken === newest ? `Undo · ${UNDO_KEY}` : (n.undoLabel ?? "Undo")}
+                  label={
+                    n.undoToken === newest
+                      ? say("Undo · {undokey}", { undokey: UNDO_KEY })
+                      : (n.undoLabel ?? say("Undo"))
+                  }
                 >
                   <Button
                     variant="secondary"
@@ -194,14 +201,14 @@ export function WriteNotices({
                     aria-keyshortcuts={n.undoToken === newest ? "Control+Z Meta+Z" : undefined}
                     onClick={() => onUndo(n.undoToken!, n.undoKind ?? "delete")}
                   >
-                    Undo
+                    {say("Undo")}
                   </Button>
                 </Tooltip>
               )}
               <button
                 type="button"
                 onClick={() => onDismiss(n.id)}
-                aria-label="Dismiss"
+                aria-label={say("Dismiss")}
                 className="text-ink3 hover:text-ink"
               >
                 ×

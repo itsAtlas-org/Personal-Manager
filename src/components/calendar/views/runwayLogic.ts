@@ -54,6 +54,7 @@ import type {
   TaskStack,
   TaskStatus,
 } from "../../../lib/types";
+import { say } from "../../../kit/lib/words";
 
 /** What the Runway model is built from. CalendarView holds the one model (the Agenda's filters
  *  read it there, as the board does), so these are its inputs, not the boards'. */
@@ -242,7 +243,7 @@ export function stripWhen(ev: CalendarEvent, column: RunwayColumn): string {
   // A one-day column whose day the event starts on; one still running from before says its day.
   if (at && column.start !== null && column.start === column.end) {
     if (dayKey(startOfDay(at)) === column.start) {
-      return ev.all_day ? "all-day" : formatClockIso(ev.start);
+      return ev.all_day ? say("all-day") : formatClockIso(ev.start);
     }
   }
   return eventWhen(ev);
@@ -250,13 +251,13 @@ export function stripWhen(ev: CalendarEvent, column: RunwayColumn): string {
 
 /** Where a stack's task is planned, as its opened card says it: the column's name, or "Parked". */
 export function memberPlace(columns: readonly RunwayColumn[], columnId: string | null): string {
-  if (columnId === null) return "Parked";
+  if (columnId === null) return say("Parked");
   return columns.find((c) => c.id === columnId)?.label ?? "";
 }
 
 /** "Tomorrow", or "Tomorrow, background" for the background lane. */
 export function placeName(column: RunwayColumn, lane: TaskLane): string {
-  return lane === "background" ? `${column.label}, background` : column.label;
+  return lane === "background" ? say("{label}, background", { label: column.label }) : column.label;
 }
 
 /** One choice of the Move… popover, and of the same card's right-click menu: they draw this list
@@ -301,7 +302,7 @@ export function moveChoices({
   const other: TaskLane = lane === "foreground" ? "background" : "foreground";
   const from = parked ? null : (columns.find((c) => c.id === here) ?? null);
   const ids = tasks.map((t) => t.id);
-  const inWords = parked ? "Parked" : from ? placeName(from, lane) : "";
+  const inWords = parked ? say("Parked") : from ? placeName(from, lane) : "";
   const out: MoveChoice[] = [];
   if (laneCards && canReorder) {
     const up = orderAfterStep(laneCards, ids, -1);
@@ -309,21 +310,21 @@ export function moveChoices({
     out.push(
       {
         key: "up",
-        label: "Move up",
+        label: say("Move up"),
         disabled: up === null,
         part: "step",
         act: "reorder",
         order: up,
-        said: `Moved up in ${inWords}`,
+        said: say("Moved up in {inWords}", { inWords }),
       },
       {
         key: "down",
-        label: "Move down",
+        label: say("Move down"),
         disabled: down === null,
         part: "step",
         act: "reorder",
         order: down,
-        said: `Moved down in ${inWords}`,
+        said: say("Moved down in {inWords}", { inWords }),
       },
     );
   }
@@ -344,21 +345,21 @@ export function moveChoices({
   out.push(
     {
       key: "lane",
-      label: other === "background" ? "Background lane" : "Foreground lane",
+      label: other === "background" ? say("Background lane") : say("Foreground lane"),
       disabled: false,
       part: "other",
       act: "replan",
       planFor: (t) => ({ do_start: t.do_start, do_end: t.do_end, lane: other, parked: t.parked }),
-      where: other === "background" ? "the background lane" : "the foreground lane",
+      where: other === "background" ? say("the background lane") : say("the foreground lane"),
     },
     {
       key: "park",
-      label: parked ? "Bring back from Parked" : "Park it",
+      label: parked ? say("Bring back from Parked") : say("Park it"),
       disabled: false,
       part: "other",
       act: "replan",
       planFor: (t) => ({ do_start: t.do_start, do_end: t.do_end, lane: t.lane, parked: !parked }),
-      where: parked ? "the plan" : "Parked",
+      where: parked ? say("the plan") : say("Parked"),
     },
   );
   return out;
@@ -385,7 +386,7 @@ export function useRunwayActions(announce: (text: string) => void) {
   const remove = useCallback(
     async (task: Task) => {
       const ok = await runMutation(() => deleteTask(task.id), setError);
-      if (ok) announce(`Deleted ${task.title}`);
+      if (ok) announce(say("Deleted {title}", { title: task.title }));
       return ok;
     },
     [announce],
@@ -417,7 +418,7 @@ export function useRunwayActions(announce: (text: string) => void) {
           await planTask(t.id, plan.do_start, plan.do_end, plan.lane, plan.parked);
         }
         if (order && order.length > 1) await reorderTasks(order);
-        if (moved) announce(`Moved to ${where}`);
+        if (moved) announce(say("Moved to {where}", { where }));
       }, setError),
     [announce],
   );
@@ -447,7 +448,7 @@ export function eventWhen(ev: CalendarEvent): string {
 export function linkedDue(t: Task): string | null {
   if (t.deadline_from === "date" || t.deadline_missing || !t.effective_deadline) return null;
   const what = t.deadline_from === "event" ? t.event_title : t.milestone_label;
-  const when = `due ${formatDateOnly(t.effective_deadline)}`;
+  const when = say("due {date}", { date: formatDateOnly(t.effective_deadline) });
   return what ? `${when} · ${what}` : when;
 }
 
@@ -456,7 +457,9 @@ export function linkedDue(t: Task): string | null {
  *  says how late it is. */
 export function rolledWords(card: RunwayTaskCard): string | null {
   if (!card.rolled || card.rolledBy !== "plan") return null;
-  return card.daysAgo === 1 ? "planned yesterday" : `planned ${card.daysAgo}d ago`;
+  return card.daysAgo === 1
+    ? say("planned yesterday")
+    : say("planned {daysAgo}d ago", { daysAgo: card.daysAgo });
 }
 
 /** A new task's starting values from the top bar: it starts on `day`. */

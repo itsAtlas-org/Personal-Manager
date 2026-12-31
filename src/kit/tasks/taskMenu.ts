@@ -12,6 +12,7 @@
 import type { Task, TaskStatus } from "../../lib/types";
 import type { MenuItem } from "../lib/contextMenu";
 import { TASK_STATUS_LABEL } from "../lib/tasks";
+import { say } from "../lib/plainWords";
 
 /** To do, Doing, Done as one choice among three, the current one ticked. Choosing the status a task
  *  already has does nothing, so a stray press can't send a write that changes nothing. */
@@ -43,19 +44,19 @@ export interface TaskRowMenuHandlers {
 export function taskRowMenuItems(task: Task, h: TaskRowMenuHandlers): MenuItem[] {
   const move = h.onMove;
   return [
-    { label: "Edit task…", onSelect: h.onEdit },
+    { label: say("Edit task…"), onSelect: h.onEdit },
     ...statusItems(task.status, h.onCycle),
     ...(move
       ? ([
           { kind: "separator" },
-          { label: "Move up", disabled: h.isFirst, onSelect: () => move(-1) },
-          { label: "Move down", disabled: h.isLast, onSelect: () => move(1) },
+          { label: say("Move up"), disabled: h.isFirst, onSelect: () => move(-1) },
+          { label: say("Move down"), disabled: h.isLast, onSelect: () => move(1) },
         ] satisfies MenuItem[])
       : []),
     ...(h.onRemove
       ? ([
           { kind: "separator" },
-          { label: "Delete task…", danger: true, onSelect: h.onRemove },
+          { label: say("Delete task…"), danger: true, onSelect: h.onRemove },
         ] satisfies MenuItem[])
       : []),
   ];

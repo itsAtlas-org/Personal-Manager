@@ -299,7 +299,7 @@ pub async fn choose_map_folder(app: AppHandle) -> Result<Option<String>> {
         let Some(picked) = app
             .dialog()
             .file()
-            .set_title("Choose a folder for map areas")
+            .set_title(crate::app_language::say("Choose a folder for map areas"))
             .blocking_pick_folder()
         else {
             return Ok(None);

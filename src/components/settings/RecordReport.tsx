@@ -7,12 +7,13 @@
 import { useEffect, useState } from "react";
 import { ownRecordReport, saveOwnRecordReport } from "../../lib/ipc";
 import { Button, Callout, Dialog, SegmentedControl } from "../ui";
+import { say, sayCount } from "../../kit/lib/words";
 
 const DAYS = [
-  { value: "1", label: "1 day" },
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-  { value: "90", label: "90 days" },
+  { value: "1", label: sayCount(1, "{n} day", "{n} days") },
+  { value: "7", label: sayCount(7, "{n} day", "{n} days") },
+  { value: "30", label: sayCount(30, "{n} day", "{n} days") },
+  { value: "90", label: sayCount(90, "{n} day", "{n} days") },
 ] as const;
 type Days = (typeof DAYS)[number]["value"];
 
@@ -40,7 +41,7 @@ export function RecordReport({ onClose }: { onClose: () => void }) {
     setNote(null);
     setError(null);
     try {
-      if (await saveOwnRecordReport()) setNote("Saved.");
+      if (await saveOwnRecordReport()) setNote(say("Saved."));
     } catch (e) {
       setError(String(e));
     }
@@ -52,9 +53,9 @@ export function RecordReport({ onClose }: { onClose: () => void }) {
     try {
       if (!navigator.clipboard || text === null) throw new Error("no clipboard");
       await navigator.clipboard.writeText(text);
-      setNote("Copied.");
+      setNote(say("Copied."));
     } catch {
-      setError("PM couldn't copy it. Save it as a file instead.");
+      setError(say("PM couldn't copy it. Save it as a file instead."));
     }
   }
 
@@ -62,8 +63,8 @@ export function RecordReport({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title="A report on PM"
-      subtitle="Read it first. It goes nowhere until you save or copy it."
+      title={say("A report on PM")}
+      subtitle={say("Read it first. It goes nowhere until you save or copy it.")}
       helpId="settings-record"
       widthClassName="max-w-3xl"
       footer={
@@ -74,33 +75,35 @@ export function RecordReport({ onClose }: { onClose: () => void }) {
             </span>
           )}
           <Button variant="tertiary" onClick={onClose}>
-            Close
+            {say("Close")}
           </Button>
           <Button variant="secondary" disabled={text === null} onClick={() => void copy()}>
-            Copy
+            {say("Copy")}
           </Button>
           <Button variant="primary" disabled={text === null} onClick={() => void save()}>
-            Save&hellip;
+            {say("Save…")}
           </Button>
         </>
       }
     >
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <SegmentedControl
-          ariaLabel="How far back"
+          ariaLabel={say("How far back")}
           options={DAYS}
           value={days}
           onChange={(v: Days) => setDays(v)}
         />
         <label className="flex items-center gap-2 text-sm text-ink2">
           <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
-          With the text of errors
+          {say("With the text of errors")}
         </label>
       </div>
       <p className="mt-2 text-xs text-ink3">
         {full
-          ? "That text can name your files, projects and accounts. Look through it before you share it."
-          : "Without it, the report holds only times, counts and names from PM\u2019s code."}
+          ? say(
+              "That text can name your files, projects and accounts. Look through it before you share it.",
+            )
+          : say("Without it, the report holds only times, counts and names from PM’s code.")}
       </p>
       {error && <Callout className="mt-3">{error}</Callout>}
       <pre

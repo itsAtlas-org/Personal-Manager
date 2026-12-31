@@ -10,6 +10,7 @@ import { openUrl } from "../lib/ipc";
 import { dismissLinkFailure } from "../lib/linkFailure";
 import { useSignInPages } from "../lib/signInPages";
 import { Button, cn, CopyLinkButton } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function SignInWait({
   label,
@@ -38,18 +39,21 @@ export function SignInWait({
     <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", className)}>
       <p role="status" className="min-w-0 flex-1 basis-64 text-sm text-ink2">
         {page && !opened
-          ? `PM couldn't open your browser. Copy the link and open it there to let ${provider} ask you.`
-          : `Waiting for ${provider}. Its page has opened in your browser.`}
+          ? say(
+              "PM couldn't open your browser. Copy the link and open it there to let {provider} ask you.",
+              { provider },
+            )
+          : say("Waiting for {provider}. Its page has opened in your browser.", { provider })}
       </p>
       <div className="ml-auto flex flex-wrap justify-end gap-2">
-        {page && <CopyLinkButton url={page.url} to={`the ${label} sign-in`} />}
+        {page && <CopyLinkButton url={page.url} to={say("the {label} sign-in", { label })} />}
         {page && (
           <Button variant="tertiary" size="sm" onClick={() => openAgain(page.url)}>
-            Open again
+            {say("Open again")}
           </Button>
         )}
         <Button variant="secondary" size="sm" onClick={onCancel}>
-          Cancel
+          {say("Cancel")}
         </Button>
       </div>
     </div>

@@ -21,6 +21,7 @@ import { formatDateOnly } from "../lib/format";
 import { PLATFORM } from "../lib/setupGuide";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout, Dialog } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /** The admin fallback recipe for `path`, shown when in-app repair fails. `%USERNAME%`
  *  is expanded by the user's own shell, so the line is copyable as-is. */
@@ -52,7 +53,7 @@ function CommandLine({ command }: { command: string }) {
           });
         }}
       >
-        {copied ? "Copied ✓" : "Copy"}
+        {copied ? say("Copied ✓") : say("Copy")}
       </Button>
     </div>
   );
@@ -93,7 +94,7 @@ export function RepairAccessButton({
   return (
     <div className="flex w-full max-w-sm flex-col items-center gap-2">
       <Button variant={variant} disabled={busy} onClick={() => void repair()}>
-        {busy ? "Repairing…" : "Repair access"}
+        {busy ? say("Repairing…") : say("Repair access")}
       </Button>
       {warnings.map((w, i) => (
         <p key={i} className="break-words text-xs text-ink3">
@@ -108,35 +109,40 @@ export function RepairAccessButton({
           {PLATFORM === "windows" ? (
             <>
               <p className="mt-2 text-xs text-ink3">
-                PM couldn't repair it from this account. If this vault is <strong>yours</strong>,
-                open PowerShell as Administrator (Win+X → Terminal (Admin)), run the line below,
-                then try again:
+                {sayWith(
+                  "PM couldn't repair it from this account. If this vault is <b>yours</b>, open PowerShell as Administrator (Win+X → Terminal (Admin)), run the line below, then try again:",
+                  { b: (c) => <strong>{c}</strong> },
+                )}
               </p>
               {recipe && (
                 <div className="mt-2 space-y-2">
                   <CommandLine command={recipe.grant} />
                   <p className="text-xs text-ink3">
-                    If Windows still says access is denied, take ownership first, then re-run the
-                    line above:
+                    {say(
+                      "If Windows still says access is denied, take ownership first, then re-run the line above:",
+                    )}
                   </p>
                   <CommandLine command={recipe.takeown} />
                 </div>
               )}
               <p className="mt-2 text-xs text-ink3">
-                If someone else set the vault up, ask them to open PM on their account and re-add
-                you: Settings → Data &amp; Security → Manage sharing.
+                {say(
+                  "If someone else set the vault up, ask them to open PM on their account and re-add you: Settings → Data & Security → Manage sharing.",
+                )}
               </p>
             </>
           ) : (
             <>
               <p className="mt-2 text-xs text-ink3">
-                PM couldn't repair it from this account. If this vault is <strong>yours</strong>,
-                give this account read and write access to the vault's folder again, from the
-                account that owns the folder or as an administrator, then try again.
+                {sayWith(
+                  "PM couldn't repair it from this account. If this vault is <b>yours</b>, give this account read and write access to the vault's folder again, from the account that owns the folder or as an administrator, then try again.",
+                  { b: (c) => <strong>{c}</strong> },
+                )}
               </p>
               <p className="mt-2 text-xs text-ink3">
-                If someone else set the vault up, ask them to give your account access to the folder
-                again.
+                {say(
+                  "If someone else set the vault up, ask them to give your account access to the folder again.",
+                )}
               </p>
             </>
           )}
@@ -186,12 +192,16 @@ export function DeletedVaultNotice({
       }
     >
       <div>
-        <h1 className="pm-h1">The shared vault was deleted</h1>
+        <h1 className="pm-h1">{say("The shared vault was deleted")}</h1>
         <p className="mt-1 max-w-sm text-sm text-ink3">
-          The shared vault
-          {when ? ` was deleted by its owner on ${when}` : " was deleted by its owner"}. PM will
-          switch you back to the vault on this account — anything that was only in the shared vault
-          is no longer available here.
+          {when
+            ? say(
+                "The shared vault was deleted by its owner on {when}. PM will switch you back to the vault on this account — anything that was only in the shared vault is no longer available here.",
+                { when },
+              )
+            : say(
+                "The shared vault was deleted by its owner. PM will switch you back to the vault on this account — anything that was only in the shared vault is no longer available here.",
+              )}
         </p>
       </div>
       {error && (
@@ -200,7 +210,7 @@ export function DeletedVaultNotice({
         </Callout>
       )}
       <Button variant="primary" disabled={busy} onClick={() => void acknowledge()}>
-        {busy ? "Switching…" : "Continue"}
+        {busy ? say("Switching…") : say("Continue")}
       </Button>
       <p className="max-w-sm break-all text-xs text-ink3">{notice.folder}</p>
     </GateScreen>
@@ -209,17 +219,15 @@ export function DeletedVaultNotice({
 
 /** What becomes of the copy from before the change, and what it takes to open it. */
 const ABOUT_THE_COPY = {
-  passphrase:
-    "The copy PM made of it before the change stays on this computer, and PM never deletes it by " +
-    "itself. To open it, join its folder in Settings as you would a shared vault, with the " +
-    "passphrase from before the change. Then move the vault to a folder of your own.",
-  device:
-    "The copy PM made of it before the change stays on this computer, and PM never deletes it by " +
-    "itself. But PM can't open it from there yet: its key is only on this device. Don't remove " +
-    "PM's saved keys for as long as you want to keep the copy.",
-  none:
-    "The copy PM made of it before the change isn't in its place. If PM has put it aside before, " +
-    "it stays there.",
+  passphrase: say(
+    "The copy PM made of it before the change stays on this computer, and PM never deletes it by itself. To open it, join its folder in Settings as you would a shared vault, with the passphrase from before the change. Then move the vault to a folder of your own.",
+  ),
+  device: say(
+    "The copy PM made of it before the change stays on this computer, and PM never deletes it by itself. But PM can't open it from there yet: its key is only on this device. Don't remove PM's saved keys for as long as you want to keep the copy.",
+  ),
+  none: say(
+    "The copy PM made of it before the change isn't in its place. If PM has put it aside before, it stays there.",
+  ),
 };
 
 /** Before PM gives up on a vault it can't put right (`leaveVaultKeepCopy`): what stays, and where. */
@@ -240,11 +248,11 @@ export function LeaveConfirm({
       open={open}
       onClose={onClose}
       widthClassName="max-w-md"
-      title="Leave this vault and keep the copy?"
+      title={say("Leave this vault and keep the copy?")}
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -253,35 +261,44 @@ export function LeaveConfirm({
               onConfirm();
             }}
           >
-            Leave this vault
+            {say("Leave this vault")}
           </Button>
         </>
       }
     >
       <p className="mt-2 text-sm text-ink2">
-        PM will stop trying to put this vault right, and{" "}
         {status.has_set_aside_vault
-          ? "switch back to the vault that was set aside on this account."
-          : "start a new, empty vault on this account."}{" "}
-        Nothing is deleted:
+          ? say(
+              "PM will stop trying to put this vault right, and switch back to the vault that was set aside on this account. Nothing is deleted:",
+            )
+          : say(
+              "PM will stop trying to put this vault right, and start a new, empty vault on this account. Nothing is deleted:",
+            )}
       </p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink2">
         <li>
           {folder
-            ? `The vault stays in ${folder}, as the change left it. PM may not be able to open it.`
-            : "The vault is put in a folder of its own on this computer, as the change left it. PM may not be able to open it."}
+            ? say(
+                "The vault stays in {folder}, as the change left it. PM may not be able to open it.",
+                { folder },
+              )
+            : say(
+                "The vault is put in a folder of its own on this computer, as the change left it. PM may not be able to open it.",
+              )}
         </li>
         {folder && (
           <li>
-            If other accounts share this vault, they may not be able to open it either. They can
-            have PM look through it with its passphrase, and get it back if everything in it opens.
+            {say(
+              "If other accounts share this vault, they may not be able to open it either. They can have PM look through it with its passphrase, and get it back if everything in it opens.",
+            )}
           </li>
         )}
         <li>{ABOUT_THE_COPY[status.copy_mode ?? "none"]}</li>
       </ul>
       <p className="mt-3 text-xs text-ink3">
-        PM will say where both are. If you only have to connect a drive, or close PM in another
-        account, do that and choose Try again instead.
+        {say(
+          "PM will say where both are. If you only have to connect a drive, or close PM in another account, do that and choose Try again instead.",
+        )}
       </p>
     </Dialog>
   );
@@ -307,11 +324,11 @@ export function DetachConfirm({
       open={open}
       onClose={onClose}
       widthClassName="max-w-md"
-      title="Switch to a vault on this account?"
+      title={say("Switch to a vault on this account?")}
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -320,19 +337,29 @@ export function DetachConfirm({
               onConfirm();
             }}
           >
-            Switch vault
+            {say("Switch vault")}
           </Button>
         </>
       }
     >
       <p className="mt-2 text-sm text-ink2">
         {setAside
-          ? "PM will switch back to the vault that was set aside on this account when you joined the shared one."
-          : "PM will start a new, empty vault on this account — the shared vault's contents won't be in it."}
+          ? say(
+              "PM will switch back to the vault that was set aside on this account when you joined the shared one.",
+            )
+          : say(
+              "PM will start a new, empty vault on this account — the shared vault's contents won't be in it.",
+            )}
       </p>
       <p className="mt-3 text-xs text-ink3">
-        Nothing{folder ? ` in ${folder}` : " in the shared folder"} is deleted. You can rejoin it
-        any time from Settings → Data &amp; Security with the passphrase.
+        {folder
+          ? say(
+              "Nothing in {folder} is deleted. You can rejoin it any time from Settings → Data & Security with the passphrase.",
+              { folder },
+            )
+          : say(
+              "Nothing in the shared folder is deleted. You can rejoin it any time from Settings → Data & Security with the passphrase.",
+            )}
       </p>
     </Dialog>
   );

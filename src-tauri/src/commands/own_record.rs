@@ -122,7 +122,7 @@ async fn on_store<T: Send + 'static>(
 ) -> Result<T> {
     require_main_window(&window)?;
     let app = window.app_handle().clone();
-    spawn_blocking_result("PM's own record", move || {
+    spawn_blocking_result("reading PM's own record", move || {
         let state = app.state::<AppState>();
         own_record::catch_up(&state);
         let conn = state.conn()?;
@@ -143,7 +143,7 @@ pub async fn own_record_state(window: tauri::Window) -> Result<OwnRecord> {
 #[tauri::command]
 pub async fn set_own_record(window: tauri::Window, on: bool) -> Result<()> {
     require_main_window(&window)?;
-    spawn_blocking_result("PM's own record", move || own_record::turn(on)).await
+    spawn_blocking_result("switching PM's own record", move || own_record::turn(on)).await
 }
 
 #[tauri::command]
@@ -189,7 +189,7 @@ pub async fn save_own_record_report(window: tauri::Window, app: AppHandle) -> Re
         let picked = app
             .dialog()
             .file()
-            .set_title("Save the report")
+            .set_title(crate::app_language::say("Save the report"))
             .set_file_name(name)
             .add_filter("Text", &["txt"])
             .blocking_save_file();

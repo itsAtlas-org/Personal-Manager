@@ -33,6 +33,7 @@ import { AccountDot } from "./MailBoxes";
 import { MailFiles } from "./MailFiles";
 import { MailPage } from "./MailPage";
 import { useMailPage } from "./useMailPage";
+import { say, sayAs, sayCommas } from "../../kit/lib/words";
 
 const LINK =
   "[overflow-wrap:anywhere] text-accent-text underline underline-offset-2 hover:brightness-110";
@@ -49,7 +50,7 @@ const Chip = ({ title, children }: { title?: string; children: ReactNode }) => (
 const People = ({ label, list }: { label: string; list: readonly MailParty[] }) =>
   list.length === 0 ? null : (
     <p className="break-words text-xs text-ink3">
-      {label} {list.map(partyWords).join(", ")}
+      {label} {sayCommas(list.map(partyWords))}
     </p>
   );
 
@@ -63,13 +64,13 @@ const FolderChip = ({ name }: { name: string }) => {
 const TagChip = ({ tag, onOff }: { tag: MailTag; onOff: () => void }) => (
   <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-accent-soft py-0.5 pl-2 pr-1 text-xs text-ink">
     <span className="min-w-0 truncate">
-      <span className="sr-only">Tag: </span>
+      <span className="sr-only">{say("Tag:")} </span>
       {tag.name}
     </span>
     <button
       type="button"
-      aria-label={`Take the tag ${tag.name} off`}
-      title="Take it off"
+      aria-label={say("Take the tag {name} off", { name: tag.name })}
+      title={say("Take it off")}
       onClick={onOff}
       className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-ink3 hover:bg-surface hover:text-ink"
     >
@@ -98,15 +99,15 @@ function WebPictures({
       aria-live="polite"
     >
       {may === "never" ? (
-        "Pictures from the web are off in Spam."
+        say("Pictures from the web are off in Spam.")
       ) : (
         <>
           {!page.pressed && (
             <Button size="xs" onClick={() => void page.showPictures()}>
-              Show pictures
+              {say("Show pictures")}
             </Button>
           )}
-          {page.fetching && "Getting the pictures\u2026"}
+          {page.fetching ? say("Getting the pictures…") : ""}
           <Button
             size="xs"
             variant="tertiary"
@@ -115,7 +116,7 @@ function WebPictures({
               onAlways();
             }}
           >
-            Always show pictures from {from}
+            {say("Always show pictures from {from}", { from })}
           </Button>
         </>
       )}
@@ -159,7 +160,7 @@ export function MailReader({
 }: Props) {
   const { mail, no_text } = opened;
   const { row } = mail;
-  const there = account ? MAIL_PROVIDER[account.provider] : "your mailbox";
+  const there = account ? MAIL_PROVIDER[account.provider] : say("your mailbox");
   const page = useMailPage(row.id, !wordsOnly);
   const { look } = page;
   const [problem, setProblem] = useState<string | null>(null);
@@ -192,20 +193,20 @@ export function MailReader({
               <TagChip key={tag.id} tag={tag} onOff={() => onUntag(tag)} />
             ))}
             {row.flagged && <Chip>{starWord(account?.provider)}</Chip>}
-            {row.answered && <Chip>Replied</Chip>}
+            {row.answered && <Chip>{say("Replied")}</Chip>}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {onWrite && (
               <span className="flex items-center" data-help="mail-write">
-                <IconButton label="Reply" onClick={() => onWrite("reply")}>
+                <IconButton label={say("Reply")} onClick={() => onWrite("reply")}>
                   <ReplyIcon />
                 </IconButton>
                 {others && (
-                  <IconButton label="Reply to all" onClick={() => onWrite("reply_all")}>
+                  <IconButton label={say("Reply to all")} onClick={() => onWrite("reply_all")}>
                     <ReplyAllIcon />
                   </IconButton>
                 )}
-                <IconButton label="Forward" onClick={() => onWrite("forward")}>
+                <IconButton label={say("Forward")} onClick={() => onWrite("forward")}>
                   <ForwardIcon />
                 </IconButton>
               </span>
@@ -213,13 +214,13 @@ export function MailReader({
             {actions}
             {/* Not for a mail that was read at the server: PM can't make that unread. */}
             {!row.read_there && (
-              <IconButton label="Mark unread" onClick={onUnread}>
+              <IconButton label={say("Mark unread")} onClick={onUnread}>
                 <UnreadIcon />
               </IconButton>
             )}
             {(look || wordsOnly) && (
               <IconButton
-                label={wordsOnly ? "Show formatting" : "Words only"}
+                label={wordsOnly ? say("Show formatting") : say("Words only")}
                 onClick={() => onWordsOnly(!wordsOnly)}
               >
                 {wordsOnly ? <FormattedIcon /> : <WordsIcon />}
@@ -227,12 +228,14 @@ export function MailReader({
             )}
             {look && look.on_the_web.length > 0 && look.web_pictures === "always" && (
               <IconButton
-                label="More for this mail"
+                label={say("More for this mail")}
                 aria-haspopup="menu"
                 onClick={(e) =>
-                  openContextMenu(e, "More for this mail", [
+                  openContextMenu(e, say("More for this mail"), [
                     {
-                      label: `Ask before showing pictures from ${partyName(row.from)}`,
+                      label: say("Ask before showing pictures from {from}", {
+                        from: partyName(row.from),
+                      }),
                       onSelect: () => always(false),
                     },
                   ])
@@ -263,8 +266,8 @@ export function MailReader({
             </span>
             <span className="text-xs text-ink3">{formatWhen(row.received_at)}</span>
           </p>
-          <People label="To" list={mail.to} />
-          <People label="Cc" list={mail.cc} />
+          <People label={sayAs("who gets it", "To")} list={mail.to} />
+          <People label={say("Cc")} list={mail.cc} />
         </div>
       </div>
       {look && look.on_the_web.length > 0 && (
@@ -275,9 +278,9 @@ export function MailReader({
         <MailPage nodes={look.nodes} sheet={look.sheet} pictures={page.pictures} />
       ) : no_text !== null ? (
         <Callout>
-          <p>PM couldn&rsquo;t get the text of this mail. {no_text}</p>
+          <p>{say("PM couldn’t get the text of this mail. {noText}", { noText: no_text })}</p>
           <Button className="mt-2" size="sm" onClick={onRetry}>
-            Try again
+            {say("Try again")}
           </Button>
         </Callout>
       ) : mail.text ? (
@@ -293,19 +296,21 @@ export function MailReader({
           )}
         </div>
       ) : (
-        <p className="text-sm text-ink3">This mail has no text.</p>
+        <p className="text-sm text-ink3">{say("This mail has no text.")}</p>
       )}
       {page.failed !== null && no_text === null && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-          Only the words: the formatting didn&rsquo;t come. {page.failed}
+          {say("Only the words: the formatting didn’t come. {failed}", { failed: page.failed })}
           <Button size="xs" variant="tertiary" onClick={page.retry}>
-            Try again
+            {say("Try again")}
           </Button>
         </p>
       )}
       {!look && mail.cut && (
         <p className="text-xs text-ink3">
-          This mail is very long, so PM shows only its start. The rest is in {there}.
+          {say("This mail is very long, so PM shows only its start. The rest is in {there}.", {
+            there,
+          })}
         </p>
       )}
       {mail.files.length > 0 && <MailFiles key={row.id} mail={row.id} files={mail.files} />}
@@ -313,7 +318,7 @@ export function MailReader({
       {!look && mail.links.length > 0 && (
         <details>
           <summary className="cursor-pointer text-xs font-semibold text-ink3">
-            Links in this mail ({mail.links.length})
+            {say("Links in this mail ({n})", { n: mail.links.length })}
           </summary>
           <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-xs">
             {mail.links.map((l, i) => (

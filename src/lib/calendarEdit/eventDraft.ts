@@ -66,6 +66,7 @@ import {
 } from "./recurrenceDraft";
 import { durationLabel, timeChoices } from "./timeSlots";
 import { formatHM } from "../format";
+import { say } from "../../kit/lib/words";
 
 /** One guest as the editor holds it: Google's entry as the editor opened it, or one the user added
  *  (no name or reply yet). */
@@ -172,7 +173,7 @@ export function seedDraft(event: EventForEdit, repeat: RepeatValue = ONCE): Edit
 export function repeatSeed(series: SeriesInfo | null, repeating: boolean): RepeatValue {
   if (series?.rule) return { kind: "rule", rule: copyRule(series.rule) };
   if (series) return { kind: "kept", words: series.repeats };
-  return repeating ? { kind: "kept", words: "Repeats" } : ONCE;
+  return repeating ? { kind: "kept", words: say("Repeats") } : ONCE;
 }
 
 /** A field hands back `\n` whatever Google stored, so `\r\n` and `\n` are the same text: without
@@ -990,21 +991,21 @@ export function fitToOutlook(draft: EditorFields): { draft: EditorFields; left: 
   const next = { ...draft };
   if (draft.colour.kind !== "calendar") {
     next.colour = { kind: "calendar" };
-    left.push("colour");
+    left.push(say("colour"));
   }
   if (draft.visibility === "public") {
     next.visibility = "default";
-    left.push("“Public”");
+    left.push(say("“Public”"));
   }
   if (PERMS.some((p) => draft.guest_perms[p] !== GOOGLE_PERMS[p])) {
     next.guest_perms = { ...GOOGLE_PERMS };
-    left.push("guest permissions");
+    left.push(say("guest permissions"));
   }
   if (!draft.reminders.use_default) {
     const shown = draft.reminders.overrides.filter((r) => r.method === "popup").slice(0, 1);
     if (shown.length < draft.reminders.overrides.length) {
       next.reminders = { use_default: false, overrides: shown };
-      left.push("notifications past the first");
+      left.push(say("notifications past the first"));
     }
   }
   return { draft: left.length > 0 ? next : draft, left };
@@ -1017,27 +1018,27 @@ export function fitToIcloud(draft: EditorFields): { draft: EditorFields; left: s
   const next = { ...draft };
   if (draft.guests.length > 0) {
     next.guests = [];
-    left.push("guests");
+    left.push(say("guests"));
   }
   next.guest_perms = { ...GOOGLE_PERMS };
   if (draft.colour.kind !== "calendar") {
     next.colour = { kind: "calendar" };
-    left.push("colour");
+    left.push(say("colour"));
   }
   if (draft.visibility !== "default") {
     next.visibility = "default";
-    left.push("visibility");
+    left.push(say("visibility"));
   }
   const words = replacementDescription(draft.description);
   if (!sameDescription(words, draft.description)) {
     next.description = words;
-    left.push("the description's formatting");
+    left.push(say("the description's formatting"));
   }
   if (!draft.reminders.use_default) {
     const shown = draft.reminders.overrides.filter((r) => r.method === "popup");
     if (shown.length < draft.reminders.overrides.length) {
       next.reminders = { use_default: false, overrides: shown };
-      left.push("emailed notifications");
+      left.push(say("emailed notifications"));
     }
   }
   return { draft: next, left };
@@ -1105,23 +1106,29 @@ export interface EventCopy {
 
 /** Google's own Duplicate makes no video call ("no video conferencing by default", Workspace admin
  *  help 9898950): one click adds a new one. */
-export const COPY_CALL_NOTE = "The video call isn't copied. Add a new one if you need it.";
+export const COPY_CALL_NOTE = say("The video call isn't copied. Add a new one if you need it.");
 /** `COPY_CALL_NOTE` on a calendar that offers no Meet: there's nothing to add. */
-export const COPY_CALL_OFF_NOTE = "The video call isn't copied.";
-export const COPY_ATTACHMENTS_NOTE = "Attachments aren't copied: PM can't add attachments yet.";
-export const COPY_GUESTS_NOTE =
-  "The original's guests aren't copied. Add them if this is a meeting.";
-export const COPY_OMITTED_NOTE =
-  "Google didn't send the whole guest list, so the copy has only the guests PM could see.";
+export const COPY_CALL_OFF_NOTE = say("The video call isn't copied.");
+export const COPY_ATTACHMENTS_NOTE = say(
+  "Attachments aren't copied: PM can't add attachments yet.",
+);
+export const COPY_GUESTS_NOTE = say(
+  "The original's guests aren't copied. Add them if this is a meeting.",
+);
+export const COPY_OMITTED_NOTE = say(
+  "Google didn't send the whole guest list, so the copy has only the guests PM could see.",
+);
 
 /** Said of a copy of an occurrence, which starts as a one-off: `repeats` is how the original
  *  repeats in Google Calendar's words, null when PM couldn't read it. */
 export const copyRepeatNote = (repeats: string | null): string =>
-  `The original repeats${repeats ? ` (${repeats})` : ""}; the copy doesn't. Choose Repeat to set it.`;
+  say("The original repeats{x}; the copy doesn't. Choose Repeat to set it.", {
+    x: repeats ? ` (${repeats})` : "",
+  });
 
 /** Said when the original has a linked milestone, which stays with it (C18 critique C2-M5). */
 export const copyMilestoneNote = (label: string): string =>
-  `The “${label}” milestone stays linked to the original.`;
+  say("The “{label}” milestone stays linked to the original.", { label });
 
 /** The calendar roles that may add and change events: the backend's `create_block` refuses every
  *  other. */

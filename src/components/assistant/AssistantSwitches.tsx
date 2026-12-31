@@ -8,15 +8,16 @@
 import { useFocusReplies, writeFocusReplies, type FocusReplies } from "../../lib/focusPrefs";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Explain, SegmentedControl, SettingRow, Toggle } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const SMALL: { value: "ask" | "at_once"; label: string }[] = [
-  { value: "ask", label: "Ask first" },
-  { value: "at_once", label: "Just do it" },
+  { value: "ask", label: say("Ask first") },
+  { value: "at_once", label: say("Just do it") },
 ];
 
 const REPLIES: { value: FocusReplies; label: string }[] = [
-  { value: "one", label: "One at a time" },
-  { value: "texting", label: "Like texting" },
+  { value: "one", label: say("One at a time") },
+  { value: "texting", label: say("Like texting") },
 ];
 
 interface AssistantSwitchesProps {
@@ -40,28 +41,27 @@ export function AssistantSwitches({
   return (
     <div className="mt-3 grid gap-5" data-help="assistant-switches">
       <SettingRow
-        label="Assistant"
+        label={say("Assistant")}
         spacing="none"
         emphasis="strong"
         description={
           <span className="text-sm text-ink2">
-            Reads everything in PM, your contacts too, to give to the AI model you chose, which may
-            be in the cloud. Nothing is sent until you press Plan my day, which it then does every
-            day by itself, or type a question in Focus, or an app you allowed to asks it.
+            {say(
+              "Reads everything in PM, your contacts too, to give to the AI model you chose, which may be in the cloud. Nothing is sent until you press Plan my day, which it then does every day by itself, or type a question in Focus, or an app you allowed to asks it.",
+            )}
           </span>
         }
         explain={
-          <Explain title="What does the assistant read?">
+          <Explain title={say("What does the assistant read?")}>
             <p>
-              Your calendar, tasks, projects, milestones, summaries of recent chats, summaries of
-              documents, contacts, Pinboard notes, what other mods have saved, and what PM has
-              learned about how you like things. For a question in Focus it also searches your files
-              and past chats, and takes the parts that fit.
+              {say(
+                "Your calendar, tasks, projects, milestones, summaries of recent chats, summaries of documents, contacts, Pinboard notes, what other mods have saved, and what PM has learned about how you like things. For a question in Focus it also searches your files and past chats, and takes the parts that fit.",
+              )}
             </p>
             <p>
-              It plans your day and answers you from this, and shows you here exactly what it reads
-              for the plan. It never looks on the web, and it changes nothing by itself. The switch
-              is for this computer only.
+              {say(
+                "It plans your day and answers you from this, and shows you here exactly what it reads for the plan. It never looks on the web, and it changes nothing by itself. The switch is for this computer only.",
+              )}
             </p>
           </Explain>
         }
@@ -76,21 +76,22 @@ export function AssistantSwitches({
         )}
       </SettingRow>
       <SettingRow
-        label="Let the assistant read contacts"
+        label={say("Let the assistant read contacts")}
         spacing="none"
         emphasis="strong"
         description={
           <span className="text-sm text-ink2">
-            With their phone numbers, addresses, birthdays and your notes.
+            {say("With their phone numbers, addresses, birthdays and your notes.")}
           </span>
         }
         explain={
-          <Explain title="Whose details does it read?">
+          <Explain title={say("Whose details does it read?")}>
             <p>
-              Those who matter now: guests of your next events, people with a birthday soon, people
-              you met lately, and people on a project that is going on. The others are only counted.
+              {say(
+                "Those who matter now: guests of your next events, people with a birthday soon, people you met lately, and people on a project that is going on. The others are only counted.",
+              )}
             </p>
-            <p>Mods and connected apps get nothing from this.</p>
+            <p>{say("Mods and connected apps get nothing from this.")}</p>
           </Explain>
         }
       >
@@ -104,22 +105,22 @@ export function AssistantSwitches({
         )}
       </SettingRow>
       <SettingRow
-        label="Small changes you ask for"
+        label={say("Small changes you ask for")}
         spacing="none"
         emphasis="strong"
         description={
           <span className="text-sm text-ink2">
-            One task added, moved, changed or ticked off, in your own words.
+            {say("One task added, moved, changed or ticked off, in your own words.")}
           </span>
         }
         explain={
-          <Explain title="When does it ask first?">
+          <Explain title={say("When does it ask first?")}>
             <p>
-              Always, for anything it thought of itself, for more than one thing at once, and for
-              deleting, milestones and reminders. Also when the words come from somewhere else, such
-              as an answer or a document.
+              {say(
+                "Always, for anything it thought of itself, for more than one thing at once, and for deleting, milestones and reminders. Also when the words come from somewhere else, such as an answer or a document.",
+              )}
             </p>
-            <p>Whatever it changes is listed below, and you can undo it at any time.</p>
+            <p>{say("Whatever it changes is listed below, and you can undo it at any time.")}</p>
           </Explain>
         }
       >
@@ -135,12 +136,12 @@ export function AssistantSwitches({
         )}
       </SettingRow>
       <SettingRow
-        label="Answers in Focus"
+        label={say("Answers in Focus")}
         spacing="none"
         emphasis="strong"
         description={
           <span className="text-sm text-ink2">
-            One at a time under the box, or all of them above it, like messages.
+            {say("One at a time under the box, or all of them above it, like messages.")}
           </span>
         }
       >

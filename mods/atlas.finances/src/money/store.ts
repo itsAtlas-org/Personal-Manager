@@ -26,6 +26,7 @@ import type {
   Waiting,
 } from "./types";
 import { newOnes, readWaiting, WAITING_MOST, writeWaiting } from "./waiting";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface StoreEnv {
   today(): Day;
@@ -37,13 +38,20 @@ export interface StoreEnv {
 /** How often an open page looks whether a new day has begun. */
 const LOOK_EVERY = 5 * 60_000;
 
-const NOT_SAVED = "Your change wasn't saved.";
-const NOT_ON_CALENDAR = "The dates on PM's Calendar couldn't be brought up to date.";
-const NOT_VALID = "That subscription can't be kept as it is.";
-const FULL = `You have ${SUBSCRIPTIONS_MOST} subscriptions, which is as many as Finances keeps. Delete one to add another.`;
-const NOT_BROUGHT =
-  "What you brought in couldn't be kept. Open this tab again, or update Finances, to try again.";
-const WAITING_FULL = `Finances keeps ${WAITING_MOST} events waiting at most, so not all of them came in. Finish some first.`;
+const NOT_SAVED = say("Your change wasn't saved.");
+const NOT_ON_CALENDAR = say("The dates on PM's Calendar couldn't be brought up to date.");
+const NOT_VALID = say("That subscription can't be kept as it is.");
+const FULL = say(
+  "You have {subscriptionsmost} subscriptions, which is as many as Finances keeps. Delete one to add another.",
+  { subscriptionsmost: SUBSCRIPTIONS_MOST },
+);
+const NOT_BROUGHT = say(
+  "What you brought in couldn't be kept. Open this tab again, or update Finances, to try again.",
+);
+const WAITING_FULL = say(
+  "Finances keeps {waitingmost} events waiting at most, so not all of them came in. Finish some first.",
+  { waitingmost: WAITING_MOST },
+);
 
 export function createMoneyStore(env: StoreEnv): MoneyStore {
   const listeners = new Set<() => void>();
@@ -224,10 +232,10 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
       set({
         notice:
           picked.length === 1
-            ? "That event is here already."
+            ? say("That event is here already.")
             : here === 1
-              ? "One of them was here already."
-              : `${here} were here already.`,
+              ? say("One of them was here already.")
+              : say("{here} were here already.", { here }),
       });
     }
   };

@@ -19,6 +19,7 @@ import {
 } from "./cells";
 import type { Row } from "./csv";
 import { TEXT_MOST, type Payment } from "./payments";
+import { say } from "../../../../src/kit/lib/words";
 
 /** Columns are counted from 0. */
 export interface Layout {
@@ -50,7 +51,7 @@ export const ABOVE_MOST = 40;
 /** What a file with these names is known by. One without names is known by how many columns it has. */
 export const markOf = (names: Row | null, width: number): string =>
   names === null
-    ? `no names, ${width}`
+    ? say("no names, {width}", { width })
     : names.cells
         .map((c) => c.toLowerCase())
         .join("\u001f")
@@ -186,13 +187,13 @@ export function readStatement(rows: readonly Row[], names: Row | null, layout: L
     const at = (column: number) => cells[column] ?? "";
     const day = readDate(at(layout.date), order);
     if (day === null) {
-      leave("no date");
+      leave(say("no date"));
       continue;
     }
     const currency =
       layout.currencies === null ? layout.currency : readCurrency(at(layout.currencies));
     if (currency === null) {
-      leave("no currency");
+      leave(say("no currency"));
       continue;
     }
     const read = (column: number) => readMoney(at(column), currency, point);
@@ -209,12 +210,12 @@ export function readStatement(rows: readonly Row[], names: Row | null, layout: L
     }
     const fee = layout.fee === null ? 0 : readMoney(at(layout.fee), currency, feePoint);
     if (net === undefined || net === null || fee === null) {
-      leave("no amount");
+      leave(say("no amount"));
       continue;
     }
     if (!layout.feeInside) net -= Math.abs(fee ?? 0);
-    if (net === 0) leave("nothing paid");
-    else if (Math.abs(net) > AMOUNT_MOST) leave("no amount");
+    if (net === 0) leave(say("nothing paid"));
+    else if (Math.abs(net) > AMOUNT_MOST) leave(say("no amount"));
     else {
       found.payments.push({
         day,

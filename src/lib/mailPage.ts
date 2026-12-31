@@ -7,15 +7,13 @@
 
 import type { CSSProperties } from "react";
 import type { MailElement } from "./types";
+import { say } from "../kit/lib/words";
 
 /** The tags that are drawn. */
 const TAGS: ReadonlySet<string> = new Set(
-  (
-    "a abbr address article aside b bdi bdo big blockquote br caption center cite code col colgroup " +
-    "dd del details dfn dir div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i " +
-    "img ins kbd li main mark nav ol p pre q s samp section small span strike strong sub summary sup " +
-    "table tbody td tfoot th thead time tr tt u ul var wbr"
-  ).split(" "),
+  "a abbr address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del details dfn dir div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p pre q s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr".split(
+    " ",
+  ),
 );
 
 export const knownTag = (tag: string) => TAGS.has(tag);
@@ -41,7 +39,7 @@ const ATTRS: ReadonlyMap<string, string> = new Map(
     rowspan: "rowSpan",
     size: "size",
     start: "start",
-    title: "title",
+    title: say("title"),
     type: "type",
     valign: "valign",
     width: "width",

@@ -46,6 +46,7 @@ import { dismissLinkFailure, useLinkFailure } from "../lib/linkFailure";
 import { useTopmostModalDialog } from "../lib/useDialogLayer";
 import { claimFocusReturn } from "../lib/useFocusTrap";
 import { Callout, TONE_MIX, TONE_TOKEN } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** The ×'s `data-focus-return` name. */
 const RETURN_NAME = "link-notice-dismiss";
@@ -87,7 +88,7 @@ export function LinkNotice() {
             type="button"
             onClick={dismiss}
             data-focus-return={RETURN_NAME}
-            aria-label="Dismiss"
+            aria-label={say("Dismiss")}
             className="shrink-0 text-ink4 hover:text-ink"
           >
             ×

@@ -12,8 +12,9 @@ import { modsErrorOf } from "../lib/modsTypes";
 import type { ModView } from "../lib/nav";
 import type { FocusLine, FocusLineOpened } from "../lib/types";
 import { ModConfirmDialog } from "./mods/ModConfirmDialog";
+import { say } from "../kit/lib/words";
 
-const FAILED = "Couldn't open that.";
+const FAILED = say("Couldn't open that.");
 
 interface OpenFocusLine {
   /** Opens the mod's tab, when it has one. */
@@ -67,9 +68,12 @@ export function useOpenFocusLine(
     openTab,
     press: (line) => {
       if (line.site) {
-        return { act: () => void open(line.id, null), title: `Open on ${line.site}` };
+        return {
+          act: () => void open(line.id, null),
+          title: say("Open on {site}", { site: line.site }),
+        };
       }
-      return openTab && { act: openTab, title: `Open ${tab}` };
+      return openTab && { act: openTab, title: say("Open {tab}", { tab }) };
     },
     working,
     error,

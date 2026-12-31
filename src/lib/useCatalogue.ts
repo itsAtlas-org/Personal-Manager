@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listCatalogue, onModsChanged } from "./ipc";
 import { failureText, type Catalogue } from "./modsTypes";
 import { subscribeUntilCleanup } from "./subscribe";
+import { say } from "../kit/lib/words";
 
 export interface CatalogueRead {
   catalogue: Catalogue | null;
@@ -36,7 +37,7 @@ export function useCatalogue(): CatalogueRead {
       }
     } catch (e) {
       if (alive.current && mine === asked.current) {
-        setProblem(failureText(e, "PM couldn't read the catalogue."));
+        setProblem(failureText(e, say("PM couldn't read the catalogue.")));
       }
     }
   }, []);

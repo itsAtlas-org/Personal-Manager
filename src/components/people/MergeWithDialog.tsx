@@ -10,6 +10,7 @@ import { searchPeople } from "../../lib/ipc";
 import { errorWords, secondaryLine } from "../../lib/people";
 import type { PersonRow } from "../../lib/types";
 import { Button, Callout, Dialog, Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const SEARCH_DELAY_MS = 200;
 const RESULTS_MAX = 12;
@@ -55,24 +56,24 @@ export function MergeWithDialog({ from, onPick, onClose }: Props) {
     <Dialog
       open
       onClose={onClose}
-      title={`Merge ${from.display_name} with…`}
-      subtitle="Pick the person to merge them with."
+      title={say("Merge {displayName} with…", { displayName: from.display_name })}
+      subtitle={say("Pick the person to merge them with.")}
       helpId="people-merge"
       footer={
         <Button variant="tertiary" onClick={onClose}>
-          Cancel
+          {say("Cancel")}
         </Button>
       }
     >
       <label htmlFor={inputId} className="mt-4 block text-xs text-ink3">
-        Search people
+        {say("Search people")}
       </label>
       <Input
         id={inputId}
         type="search"
         autoFocus
         value={typed}
-        placeholder="A name, email, company or phone number"
+        placeholder={say("A name, email, company or phone number")}
         onChange={(e) => setTyped(e.target.value)}
       />
       {problem && (
@@ -81,10 +82,10 @@ export function MergeWithDialog({ from, onPick, onClose }: Props) {
         </Callout>
       )}
       {typed.trim() !== "" && found.length === 0 && !problem && (
-        <p className="mt-3 text-sm text-ink3">Nobody else matches.</p>
+        <p className="mt-3 text-sm text-ink3">{say("Nobody else matches.")}</p>
       )}
       {found.length > 0 && (
-        <ul aria-label="People to merge with" className="mt-3 flex flex-col gap-1">
+        <ul aria-label={say("People to merge with")} className="mt-3 flex flex-col gap-1">
           {found.map((r) => (
             <li key={r.id}>
               <button

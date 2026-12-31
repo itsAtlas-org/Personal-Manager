@@ -17,6 +17,7 @@ import { allowConnectedEditing, answerQuit, documentEditPolicy, documentEditText
 import { stopSignInsFor } from "../signInPages";
 import type { Document, DocumentElsewhere } from "../types";
 import type { DocumentSession } from "./session";
+import { say } from "../../kit/lib/words";
 
 export type EditorShown =
   | { state: "closed" }
@@ -27,7 +28,7 @@ export type EditorShown =
   | { state: "failed"; title: string; message: string }
   | { state: "open"; session: DocumentSession };
 
-const FAILED = "Something went wrong, and PM can't say what.";
+const FAILED = say("Something went wrong, and PM can't say what.");
 
 const words = (e: unknown): string =>
   typeof e === "string" ? e : e instanceof Error ? e.message : FAILED;
@@ -120,7 +121,7 @@ export const providerOf = (home: DocumentElsewhere["home"]): string =>
 
 /** What the backend calls the sign-in that asks to change files there (`ask_for_it` in connected_edit.rs). */
 export const editingSignIn = (home: DocumentElsewhere["home"]): string =>
-  home === "one_drive" ? "OneDrive editing" : "Google Drive editing";
+  home === "one_drive" ? say("OneDrive editing") : say("Google Drive editing");
 
 const openConnected = async (doc: Document): Promise<EditorShown> => {
   const connected = await import("./connected");
@@ -171,7 +172,7 @@ export function editDocument(doc: Document): Promise<void> {
 
 /** A new, empty document, to be filed in `project` ("" for Unsorted) unless that is changed. */
 export function newDocument(project = ""): Promise<void> {
-  return open("New document", async () => {
+  return open(say("New document"), async () => {
     const { DocumentSession } = await import("./session");
     return { state: "open", session: DocumentSession.blank(place(project)) };
   });

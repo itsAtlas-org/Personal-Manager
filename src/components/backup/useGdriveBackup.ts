@@ -19,6 +19,7 @@ import {
   restoreFromGdrive,
 } from "../../lib/ipc";
 import type { BackupEntry, GdriveBackupStatus, RestoreSummary } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 /** The panel-wide sinks these handlers write into, plus the schedule reload a manual backup owes
  *  (it stamps "last backup" too). All owned by `BackupSettings`. */
@@ -90,7 +91,7 @@ export function useGdriveBackup({
       await backupGdriveConnect(email); // opens the browser; resolves once consent completes
       await refreshGdrive();
       await refreshSchedule();
-      setMessage("Google Drive is set up for backup.");
+      setMessage(say("Google Drive is set up for backup."));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -121,7 +122,7 @@ export function useGdriveBackup({
       setRunning(true);
       await backupToGdrive(passphrase);
       setMessage(
-        "Backup uploaded to Google Drive. Keep your passphrase safe — you need it to restore.",
+        say("Backup uploaded to Google Drive. Keep your passphrase safe — you need it to restore."),
       );
       await refreshGdrive();
       await refreshSchedule(); // a manual backup stamps "last backup" too

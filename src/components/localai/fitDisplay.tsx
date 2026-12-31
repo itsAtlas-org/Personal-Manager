@@ -7,6 +7,7 @@ import { tintedBadge } from "../../kit/ui/tone";
 import type { LocalFitResult, LocalFitVerdict } from "../../lib/types";
 import { formatGib } from "../../lib/format";
 import { speedShort } from "./speedWords";
+import { say } from "../../kit/lib/words";
 
 /**
  * How a fit VERDICT is shown, wherever it is shown.
@@ -16,11 +17,11 @@ import { speedShort } from "./speedWords";
  * machine rather than one.
  */
 const VERDICT: Record<LocalFitVerdict, { label: string; token: string }> = {
-  comfortable: { label: "Comfortable", token: "--st-quick" },
-  tight: { label: "Tight fit", token: "--st-look" },
-  halved_context: { label: "Reduced context", token: "--st-look" },
-  stay_on_cloud: { label: "Too big — stay on cloud", token: "--st-due" },
-  unknown: { label: "Unknown", token: "--ink4" },
+  comfortable: { label: say("Comfortable"), token: "--st-quick" },
+  tight: { label: say("Tight fit"), token: "--st-look" },
+  halved_context: { label: say("Reduced context"), token: "--st-look" },
+  stay_on_cloud: { label: say("Too big — stay on cloud"), token: "--st-due" },
+  unknown: { label: say("Unknown"), token: "--ink4" },
 };
 
 /**
@@ -55,8 +56,10 @@ function ConfigMetrics({ fit }: { fit: LocalFitResult }) {
   return (
     <>
       {fit.quant && <span>{fit.quant}</span>}
-      {fit.context != null && <span>{(fit.context / 1024).toFixed(0)}k ctx</span>}
-      {fit.kv === "q8_0" && <span>q8_0 KV</span>}
+      {fit.context != null && (
+        <span>{say("{x}k ctx", { x: (fit.context / 1024).toFixed(0) })}</span>
+      )}
+      {fit.kv === "q8_0" && <span>{say("q8_0 KV")}</span>}
       {speed && <span>{speed}</span>}
       {fit.est_memory_gb != null && <span>{formatGib(fit.est_memory_gb)}</span>}
     </>

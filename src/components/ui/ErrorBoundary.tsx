@@ -26,6 +26,7 @@ import { beforeLosingText } from "../../lib/docEditor/shown";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Collapsible } from "./Collapsible";
+import { say } from "../../kit/lib/words";
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -61,17 +62,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
     // div in the middle of it silently changes every view's layout.
     if (!error) return this.props.children;
 
-    const what = this.props.what ?? "This view";
+    const what = this.props.what ?? say("This view");
     const message = String(error.message || error);
     return (
       <div role="alert" className="flex h-full min-w-0 flex-1 items-center justify-center p-6">
         <Card className="max-w-md p-5 text-sm">
-          <p className="font-head text-base text-ink">{what} stopped working</p>
+          <p className="font-head text-base text-ink">{say("{what} stopped working", { what })}</p>
           <p className="mt-2 text-ink3">
-            Nothing was lost — your vault is untouched. Pick another section in the sidebar, or
-            reload PM.
+            {say(
+              "Nothing was lost — your vault is untouched. Pick another section in the sidebar, or reload PM.",
+            )}
           </p>
-          <Collapsible className="mt-3" title="Technical details" defaultOpen={false}>
+          <Collapsible className="mt-3" title={say("Technical details")} defaultOpen={false}>
             <p className="mt-2 font-mono text-xs break-words text-ink3">{message}</p>
             {stack !== null && (
               <pre className="mt-2 max-h-48 overflow-auto font-mono text-xs whitespace-pre-wrap text-ink4">
@@ -84,7 +86,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
             variant="primary"
             onClick={() => beforeLosingText("restart", () => window.location.reload())}
           >
-            Reload PM
+            {say("Reload PM")}
           </Button>
         </Card>
       </div>

@@ -18,8 +18,9 @@ import type { ModSource } from "./modPageHooks";
 import { modText } from "./modText";
 import { repeatWords } from "./PickEventsWindow";
 import { useModCalendarSync } from "./useModCalendarSync";
+import { say, sayCount, sayWith } from "../../kit/lib/words";
 
-const events = (n: number) => (n === 1 ? "1 event" : `${n} events`);
+const events = (n: number) => sayCount(n, "{n} event", "{n} events");
 
 /** The accounts that have a Google calendar, each with its calendars. */
 function byAccount(
@@ -59,7 +60,7 @@ export function SyncCalendarWindow({ from, onClose }: { from: ModSource; onClose
     if (!on) {
       return (
         <Button variant="primary" disabled={!ready || held || busy} onClick={() => void turnOn()}>
-          {busy ? "Writing…" : `Write ${events(view.items.length)}`}
+          {busy ? say("Writing…") : say("Write {n}", { n: events(view.items.length) })}
         </Button>
       );
     }
@@ -68,11 +69,11 @@ export function SyncCalendarWindow({ from, onClose }: { from: ModSource; onClose
         <>
           {!view.leaving && (
             <Button disabled={busy} onClick={() => void turnOff(false)}>
-              Leave them there
+              {say("Leave them there")}
             </Button>
           )}
           <Button variant="primary" disabled={busy} onClick={() => void turnOff(true)}>
-            {busy ? "Removing…" : "Remove PM's events"}
+            {busy ? say("Removing…") : say("Remove PM's events")}
           </Button>
         </>
       );
@@ -80,10 +81,10 @@ export function SyncCalendarWindow({ from, onClose }: { from: ModSource; onClose
     return (
       <>
         <Button disabled={busy} onClick={() => setLeaving(true)}>
-          Turn off
+          {say("Turn off")}
         </Button>
         <Button variant="primary" disabled={busy} onClick={() => void sync.run(false)}>
-          {busy ? "Syncing…" : "Sync now"}
+          {busy ? say("Syncing…") : say("Sync now")}
         </Button>
       </>
     );
@@ -94,14 +95,14 @@ export function SyncCalendarWindow({ from, onClose }: { from: ModSource; onClose
       open
       chrome="bar"
       widthClassName="max-w-lg"
-      title={`${name} in Google Calendar`}
-      closeLabel={on ? "Close" : "Cancel"}
+      title={say("{name} in Google Calendar", { name })}
+      closeLabel={on ? say("Close") : say("Cancel")}
       onClose={onClose}
       footer={footer()}
     >
       {view === null && !wrong && (
         <p role="status" className="text-sm text-ink3">
-          Looking at your calendars…
+          {say("Looking at your calendars…")}
         </p>
       )}
       {(wrong ?? view?.problem) && (
@@ -111,7 +112,9 @@ export function SyncCalendarWindow({ from, onClose }: { from: ModSource; onClose
       )}
       {changed && !wrong && !on && (
         <Callout tone="warning" className="mb-3">
-          The list changed while this was open, so nothing was written. Look at it again below.
+          {say(
+            "The list changed while this was open, so nothing was written. Look at it again below.",
+          )}
         </Callout>
       )}
       {view !== null && !on && (
@@ -161,18 +164,19 @@ function Off({
   return (
     <>
       <p className="text-sm text-ink2">
-        PM can keep this list in a Google calendar of yours, so it is on your phone too. PM writes
-        the events; {name} can't, and isn't told which calendar you choose. What you see below then
-        goes to Google.
+        {say(
+          "PM can keep this list in a Google calendar of yours, so it is on your phone too. PM writes the events; {name} can't, and isn't told which calendar you choose. What you see below then goes to Google.",
+          { name },
+        )}
       </p>
       {view.calendars.length === 0 ? (
         <p className="mt-4 text-sm text-ink3">
-          PM has no Google calendar yet. Connect one in Settings, under Connectors.
+          {say("PM has no Google calendar yet. Connect one in Settings, under Connectors.")}
         </p>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <label htmlFor={calendarId} className="text-sm font-medium text-ink">
-            Calendar
+            {say("Calendar")}
           </label>
           <Select
             id={calendarId}
@@ -182,7 +186,7 @@ function Off({
             onChange={(e) => sync.choose(e.target.value)}
           >
             <option value="" disabled>
-              Choose a calendar
+              {say("Choose a calendar")}
             </option>
             {byAccount(view.calendars).map(([account, of]) => (
               <optgroup key={account} label={account}>
@@ -203,16 +207,17 @@ function Off({
       )}
       {view.items.length === 0 ? (
         <p role="status" className="mt-4 text-sm text-ink3">
-          There is nothing on the list yet.
+          {say("There is nothing on the list yet.")}
         </p>
       ) : (
         <>
-          <h3 className="mt-5 text-sm font-medium text-ink">What PM will write</h3>
+          <h3 className="mt-5 text-sm font-medium text-ink">{say("What PM will write")}</h3>
           <p className="mt-1 text-xs text-ink3">
-            One repeating all-day event each, shown as free, with these words in its description.
-            Nobody is invited.
+            {say(
+              "One repeating all-day event each, shown as free, with these words in its description. Nobody is invited.",
+            )}
           </p>
-          <ul aria-label="What PM will write" className="mt-2 divide-y divide-border">
+          <ul aria-label={say("What PM will write")} className="mt-2 divide-y divide-border">
             {view.items.map((i) => (
               <WillWrite
                 key={i.key}
@@ -241,7 +246,10 @@ function WillWrite({
     <li className="py-3">
       <p className="break-words text-sm font-medium text-ink">{item.title}</p>
       <p className="text-xs text-ink3">
-        {repeatWords(item.repeat)}, from {formatDateOnly(item.start)}
+        {say("{repeat}, from {start}", {
+          repeat: repeatWords(item.repeat),
+          start: formatDateOnly(item.start),
+        })}
       </p>
       <p className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-xs text-ink2">
         {item.text}
@@ -255,8 +263,10 @@ function WillWrite({
             className="mt-0.5 accent-[var(--accent)]"
           />
           <span className="min-w-0 break-words">
-            Put it in your own event “{item.own || "(No title)"}”, which is in this calendar
-            already. PM adds its words to the description and leaves the rest as it is.
+            {say(
+              "Put it in your own event “{x}”, which is in this calendar already. PM adds its words to the description and leaves the rest as it is.",
+              { x: item.own || say("(No title)") },
+            )}
           </span>
         </label>
       )}
@@ -282,35 +292,62 @@ function On({
     return (
       <p className="text-sm text-ink2">
         {view.leaving
-          ? `${events(view.events)} still to go. PM tries again by itself, or press the button.`
-          : `PM can take out the ${events(view.events)} it keeps there, or leave them as they are and stop. From an event of your own it only takes its words.`}
+          ? say("{events} still to go. PM tries again by itself, or press the button.", {
+              events: events(view.events),
+            })
+          : say(
+              "PM can take out the {events} it keeps there, or leave them as they are and stop. From an event of your own it only takes its words.",
+              { events: events(view.events) },
+            )}
       </p>
     );
   }
   return (
     <div className="space-y-3 text-sm text-ink2">
       <p>
-        On. PM keeps {events(view.events)} in{" "}
-        <span className="font-medium text-ink">
-          {calendar ? `${calendar.name} (${calendar.account})` : "a calendar PM doesn't show now"}
-        </span>
-        . A change in {name} goes there by itself.
+        {calendar
+          ? sayWith(
+              "On. PM keeps {events} in <span>{name} ({account})</span>. A change in {name2} goes there by itself.",
+              {
+                events: events(view.events),
+                span: (c) => <span className="font-medium text-ink">{c}</span>,
+                name: calendar.name,
+                account: calendar.account,
+                name2: name,
+              },
+            )
+          : sayWith(
+              "On. PM keeps {events} in <span>a calendar PM doesn't show now</span>. A change in {name} goes there by itself.",
+              {
+                events: events(view.events),
+                span: (c) => <span className="font-medium text-ink">{c}</span>,
+                name,
+              },
+            )}
       </p>
-      {view.last && <p className="text-xs text-ink3">Last synced {formatDateTime(view.last)}.</p>}
+      {view.last && (
+        <p className="text-xs text-ink3">
+          {say("Last synced {last}.", { last: formatDateTime(view.last) })}
+        </p>
+      )}
       {view.changed > 0 && (
         <Callout tone="info">
-          {events(view.changed)} changed in Google Calendar. {name} asks you what to do with it, and
-          PM leaves it alone until then.
+          {say(
+            "{changed} changed in Google Calendar. {name} asks you what to do with it, and PM leaves it alone until then.",
+            { changed: events(view.changed), name },
+          )}
         </Callout>
       )}
       {view.asks > 0 && (
         <Callout tone="warning">
           <p>
-            {name} no longer has {view.asks} of these, so PM would delete {events(view.asks)}. That
-            is a lot at once, so it waits for you.
+            {say(
+              "{name} no longer has {asks} of these, so PM would delete {asks2}. That is a lot at once, so it waits for you.",
+              { name, asks: view.asks, asks2: events(view.asks) },
+            )}
           </p>
           <Button size="sm" className="mt-2" disabled={busy} onClick={onYes}>
-            Delete {events(view.asks)}
+            {say("Delete {asks}", { asks: events(view.asks) })}
           </Button>
         </Callout>
       )}

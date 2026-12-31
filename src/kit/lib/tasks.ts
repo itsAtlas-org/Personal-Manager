@@ -22,6 +22,7 @@ import type {
   TaskStackKind,
   TaskStatus,
 } from "../../lib/types";
+import { say } from "./plainWords";
 
 /** The status cycle the tick button walks: todo → doing → done → todo. */
 export function nextStatus(s: TaskStatus): TaskStatus {
@@ -30,9 +31,9 @@ export function nextStatus(s: TaskStatus): TaskStatus {
 
 /** How each status reads, in the status control and the tick's accessible name. */
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  todo: "To do",
-  doing: "Doing",
-  done: "Done",
+  todo: say("To do"),
+  doing: say("Doing"),
+  done: say("Done"),
 };
 
 export type DeadlineTone = "late" | "soon" | "normal";
@@ -76,23 +77,23 @@ export function deadlineInfo(
   let text: string;
   let tone: DeadlineTone;
   if (days < 0) {
-    text = `${-days}d late`;
+    text = say("{x}d late", { x: -days });
     tone = "late";
   } else if (days === 0) {
-    text = "today";
+    text = say("today");
     tone = "late";
   } else if (days === 1) {
-    text = "tomorrow";
+    text = say("tomorrow");
     tone = "soon";
   } else if (days <= 6) {
-    text = `${days}d · ${formatDateLocal(day)}`;
+    text = say("{days}d · {date}", { days, date: formatDateLocal(day) });
     tone = "soon";
   } else {
     text = formatDateLocal(day);
     tone = "normal";
   }
   if (kind === "soft") {
-    text = `aim ${text}`;
+    text = say("aim {when}", { when: text });
     if (tone === "late") tone = "soon";
   }
   if (done) tone = "normal";
@@ -135,11 +136,11 @@ export const DEFAULT_TASK_SORT: TaskSort = { by: "manual", desc: false };
 
 /** Every sort, in the order the picker lists them, with how each reads. */
 export const TASK_SORTS: readonly { key: TaskSortKey; label: string }[] = [
-  { key: "manual", label: "My order" },
-  { key: "nearest", label: "Nearest date" },
-  { key: "deadline", label: "Deadline" },
+  { key: "manual", label: say("My order") },
+  { key: "nearest", label: say("Nearest date") },
+  { key: "deadline", label: say("Deadline") },
   { key: "alpha", label: "A–Z" },
-  { key: "added", label: "Date added" },
+  { key: "added", label: say("Date added") },
 ];
 
 /** A stored sort, read defensively: anything this build doesn't know is the default. */
@@ -188,17 +189,17 @@ export function sortTasks(list: readonly Task[], sort: TaskSort): Task[] {
 
 /** How each stack kind reads. */
 export const STACK_KIND_LABEL: Record<TaskStackKind, string> = {
-  sequential: "In sequence",
-  in_order: "In order",
-  waiting_on: "Waiting on someone",
+  sequential: say("In sequence"),
+  in_order: say("In order"),
+  waiting_on: say("Waiting on someone"),
 };
 
 /** What each stack kind means, for the pickers. A label for you (and, later, the assistant): PM
  *  doesn't hold a step back because the one before it is open. */
 export const STACK_KIND_MEANING: Record<TaskStackKind, string> = {
-  sequential: "each step waits for the one before",
-  in_order: "a suggested order, nothing waits",
-  waiting_on: "stuck until someone else does their part",
+  sequential: say("each step waits for the one before"),
+  in_order: say("a suggested order, nothing waits"),
+  waiting_on: say("stuck until someone else does their part"),
 };
 
 /** A stack kind as a picker lists it: its name and what it means. */
@@ -207,8 +208,9 @@ export function stackKindOption(kind: TaskStackKind): string {
 }
 
 /** What a stack is, for the editor's Stack field when none is chosen. */
-export const STACK_HINT =
-  "Group tasks that belong to one job, such as the steps of an application. On the Runway they fold into one card that shows how many are left and what's next.";
+export const STACK_HINT = say(
+  "Group tasks that belong to one job, such as the steps of an application. On the Runway they fold into one card that shows how many are left and what's next.",
+);
 
 /** Every stack kind, in the order the pickers list them. */
 export const STACK_KINDS: readonly TaskStackKind[] = ["sequential", "in_order", "waiting_on"];
@@ -236,26 +238,26 @@ export function deadlineSource(
   // The link itself is gone (its milestone was deleted, alone or with its project, and the FK
   // nulled it under the task), not merely undated.
   if (t.deadline_from === "milestone" && t.milestone_id === null)
-    return "The linked milestone was removed, so this is your own date";
+    return say("The linked milestone was removed, so this is your own date");
   if (t.deadline_from === "event" && t.event_uid === null)
-    return "The linked event was removed, so this is your own date";
+    return say("The linked event was removed, so this is your own date");
   if (t.deadline_missing) {
     return t.deadline_from === "milestone"
-      ? "The linked milestone has no date, so this is your own date"
-      : "The linked event isn't in your calendars, so this is your own date";
+      ? say("The linked milestone has no date, so this is your own date")
+      : say("The linked event isn't in your calendars, so this is your own date");
   }
   if (t.deadline_from === "milestone")
-    return `Milestone's date${t.milestone_label ? `: ${t.milestone_label}` : ""}`;
+    return say("Milestone's date{x}", { x: t.milestone_label ? `: ${t.milestone_label}` : "" });
   if (t.deadline_from === "event")
-    return `Event's date${t.event_title ? `: ${t.event_title}` : ""}`;
-  return deadlineKindOf(t) === "soft" ? "A date to aim for" : "Deadline";
+    return say("Event's date{x}", { x: t.event_title ? `: ${t.event_title}` : "" });
+  return deadlineKindOf(t) === "soft" ? say("A date to aim for") : say("Deadline");
 }
 
 /** Where a deadline can come from, as the editor's Deadline row names it. */
 export const DEADLINE_FROM_LABEL: Record<DeadlineFrom, string> = {
-  date: "My own date",
-  milestone: "Milestone's date",
-  event: "Event's date",
+  date: say("My own date"),
+  milestone: say("Milestone's date"),
+  event: say("Event's date"),
 };
 
 /** A blank editor input, with `defaults` laid over it (a list's project, a Runway column's day). */
@@ -339,7 +341,7 @@ export function eventChoices(
     const at = parseLocal(e.start, e.all_day);
     if (!at) continue;
     const day = startOfDay(at);
-    const title = e.summary.trim() || "Untitled event";
+    const title = e.summary.trim() || say("Untitled event");
     if (day >= t0) {
       const cur = next.get(e.uid);
       if (!cur || day < cur.day) next.set(e.uid, { day, title });

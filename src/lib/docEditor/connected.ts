@@ -25,6 +25,7 @@ import {
   projectShown,
   type TextStore,
 } from "./session";
+import { say } from "../../kit/lib/words";
 
 /** What Google Docs or Word has no way to say, or only in a way PM can't reach. */
 const KINDS: Record<"word" | "google_doc", PageKind> = {
@@ -32,10 +33,13 @@ const KINDS: Record<"word" | "google_doc", PageKind> = {
   google_doc: { markdown: false, without: ["checkbox", "quote", "codeBlock", "rule"] },
 };
 
-const TRACKED =
-  "Word is set to record changes in this file. What you change here is saved without being recorded.";
+const TRACKED = say(
+  "Word is set to record changes in this file. What you change here is saved without being recorded.",
+);
 
-const NOT_EXACT = "PM can't show this document well enough to edit it. Edit it where it lives.";
+const NOT_EXACT = say(
+  "PM can't show this document well enough to edit it. Edit it where it lives.",
+);
 
 async function fetchIt(id: number) {
   const got = await openConnectedDocument(id);
@@ -49,10 +53,13 @@ function remark(
   kind: DocumentElsewhere["kind"],
 ) {
   if (done.came_back_different) {
-    const app = kind === "google_doc" ? "Google Docs" : "Word";
-    return `Saved. ${app} shows a few things another way than you made them, so they look that way here now.`;
+    const app = kind === "google_doc" ? say("Google Docs") : say("Word");
+    return say(
+      "Saved. {app} shows a few things another way than you made them, so they look that way here now.",
+      { app },
+    );
   }
-  return done.indexed ? undefined : "Saved. Search finds the new text after the next sync.";
+  return done.indexed ? undefined : say("Saved. Search finds the new text after the next sync.");
 }
 
 /** A Word file or a Google Doc. */

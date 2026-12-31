@@ -8,6 +8,7 @@ import { useId, type ReactNode } from "react";
 import type { MailAccount } from "../../lib/types";
 import { Button } from "../ui";
 import { manyLeft, notAllowedYet } from "./allowMail";
+import { say } from "../../kit/lib/words";
 
 export function EverythingTick({
   checked,
@@ -34,7 +35,7 @@ export function EverythingTick({
           aria-describedby={id}
           onChange={(e) => onChange(e.currentTarget.checked)}
         />
-        Turn on everything
+        {say("Turn on everything")}
       </label>
       <p id={id} className="mt-1 text-xs text-ink3">
         {checked ? ticked : otherwise}
@@ -63,9 +64,9 @@ export function WholeMailRow({
   return (
     <div className="conn-row" data-help="mail-everything">
       <div className="min-w-0 flex-1 basis-56">
-        <span className="text-sm text-ink2">What PM may do</span>
+        <span className="text-sm text-ink2">{say("What PM may do")}</span>
         <p className="text-xs text-ink3">
-          Not yet: {left}. {company(a)} asks you once.
+          {say("Not yet: {left}. {a} asks you once.", { left, a: company(a) })}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -73,10 +74,12 @@ export function WholeMailRow({
           size="sm"
           variant="primary"
           disabled={busy !== null}
-          aria-label={`Turn on everything for ${a.address}`}
+          aria-label={say("Turn on everything for {address}", { address: a.address })}
           onClick={onTurnOn}
         >
-          {busy === `all:${a.owner}` ? `Waiting for ${company(a)}…` : "Turn on everything"}
+          {busy === `all:${a.owner}`
+            ? say("Waiting for {a}…", { a: company(a) })
+            : say("Turn on everything")}
         </Button>
         {children}
       </div>
@@ -99,10 +102,10 @@ export function OrEverything({
     <Button
       size="sm"
       disabled={disabled}
-      title={`Allow ${notAllowedYet(account)} at once`}
+      title={say("Allow {account} at once", { account: notAllowedYet(account) })}
       onClick={onTurnOn}
     >
-      Turn on everything
+      {say("Turn on everything")}
     </Button>
   );
 }

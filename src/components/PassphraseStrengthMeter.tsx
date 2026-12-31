@@ -11,8 +11,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { scorePassphrase } from "../lib/ipc";
 import type { PassphraseScore } from "../lib/types";
+import { say } from "../kit/lib/words";
 
-const SCORE_LABEL = ["Very weak", "Weak", "Fair", "Good", "Strong"];
+const SCORE_LABEL = [say("Very weak"), say("Weak"), say("Fair"), say("Good"), say("Strong")];
 // Tone per score, using design-system status tokens (no raw colour). Weak → due, fair → look,
 // good/strong → quick.
 const SEGMENT_TONE = ["bg-st-due", "bg-st-due", "bg-st-look", "bg-st-quick", "bg-st-quick"];
@@ -63,9 +64,9 @@ export function PassphraseStrengthMeter({
   // Same order as the backend floor: padding first (it's the actionable half, and being told
   // "too short" or "too guessable" would send the user the wrong way), then length, then zxcvbn.
   const hint = score.padded
-    ? "Can't start or end with a space — remove it. Spaces inside are fine."
+    ? say("Can't start or end with a space — remove it. Spaces inside are fine.")
     : score.too_short
-      ? "Use at least 10 characters."
+      ? say("Use at least 10 characters.")
       : (score.warning ?? score.suggestions[0] ?? null);
 
   return (

@@ -11,13 +11,14 @@ import type { DayPlan as Plan, DayPlanRow, Finding } from "../lib/types";
 import { writeDates } from "../lib/format";
 import { onTargetClick } from "../lib/targets";
 import { cn, VisuallyHidden } from "./ui";
+import { say } from "../kit/lib/words";
 
 const FINDINGS: Record<Finding, string> = {
-  clash: "Clash",
-  quiet: "Gone quiet",
-  gap: "Missing",
-  overload: "Too much",
-  resolved: "Settled",
+  clash: say("Clash"),
+  quiet: say("Gone quiet"),
+  gap: say("Missing"),
+  overload: say("Too much"),
+  resolved: say("Settled"),
 };
 
 /** How many findings show while the plan is kept short. */
@@ -45,22 +46,22 @@ export function DayPlan({
     // One listener for every link in it, each a real link, so Enter works too.
     <div className="pm-day-plan text-sm text-ink2" onClick={onTargetClick}>
       {plan.focus.length > 0 && (
-        <ol aria-label="Today's focus">
+        <ol aria-label={say("Today's focus")}>
           {plan.focus.map((row, i) => (
             <Row key={row.key} row={row} number={i + 1} />
           ))}
         </ol>
       )}
       {findings.length > 0 && (
-        <Part title="Worth knowing">
+        <Part title={say("Worth knowing")}>
           {findings.map((row) => (
             <Row key={row.key} row={row} />
           ))}
         </Part>
       )}
-      {changes && <Part title="Suggested changes">{changes}</Part>}
+      {changes && <Part title={say("Suggested changes")}>{changes}</Part>}
       {questions.length > 0 && (
-        <Part title="Only you can say">
+        <Part title={say("Only you can say")}>
           {questions.map((row) => (
             <Row key={row.key} row={row} />
           ))}
@@ -98,20 +99,24 @@ function Row({ row, number }: { row: DayPlanRow; number?: number }) {
         )}
         <span className={cn("pm-plan-text", row.over && "line-through")}>
           {first ? (
-            <a href={first.href} title={`Open ${first.label}`} className="hover:underline">
+            <a
+              href={first.href}
+              title={say("Open {label}", { label: first.label })}
+              className="hover:underline"
+            >
               {writeDates(row.text)}
             </a>
           ) : (
             writeDates(row.text)
           )}
         </span>
-        {row.over && <VisuallyHidden> (done)</VisuallyHidden>}
+        {row.over && <VisuallyHidden> {say("(done)")}</VisuallyHidden>}
         {row.check && (
           <span
             className="ml-1.5 whitespace-nowrap text-xs text-ink3 underline decoration-dotted"
-            title="This rests on something PM can't see, such as opening hours or a price."
+            title={say("This rests on something PM can't see, such as opening hours or a price.")}
           >
-            Check this
+            {say("Check this")}
           </span>
         )}
         {(row.why || others.length > 0) && (
@@ -125,7 +130,11 @@ function Row({ row, number }: { row: DayPlanRow; number?: number }) {
             {others.map((a, i) => (
               <span key={a.href}>
                 {(row.why || i > 0) && " · "}
-                <a href={a.href} title={`Open ${a.label}`} className="hover:underline">
+                <a
+                  href={a.href}
+                  title={say("Open {label}", { label: a.label })}
+                  className="hover:underline"
+                >
                   {a.label}
                 </a>
               </span>

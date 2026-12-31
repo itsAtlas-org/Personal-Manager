@@ -6,6 +6,7 @@ import { getOneDriveScope, listOneDriveFolders, setOneDriveScope } from "../lib/
 import type { OneDriveScope } from "../lib/types";
 import { FolderPicker } from "./FolderPicker";
 import { SegmentedControl } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /**
  * Per-account OneDrive **scope** manager (Connectors → Drive). The personal OneDrive is indexed whole
@@ -54,10 +55,10 @@ export function OneDriveFolders({ email, onSaved }: { email: string; onSaved: ()
   if (loading || scope == null) {
     return (
       <p className="mt-2 text-xs text-ink4">
-        {error ?? "Loading scope…"}
+        {error ?? say("Loading scope…")}
         {error && (
           <button type="button" onClick={load} className="ml-2 underline">
-            Retry
+            {say("Retry")}
           </button>
         )}
       </p>
@@ -94,12 +95,12 @@ export function OneDriveFolders({ email, onSaved }: { email: string; onSaved: ()
   return (
     <div className="mt-2 space-y-3" data-help="settings-onedrive-scope">
       <SegmentedControl
-        ariaLabel="OneDrive scope"
+        ariaLabel={say("OneDrive scope")}
         value={whole ? "whole" : "folders"}
         onChange={(v) => setWhole(v === "whole")}
         options={[
-          { value: "whole", label: "Entire OneDrive" },
-          { value: "folders", label: "Choose folders" },
+          { value: "whole", label: say("Entire OneDrive") },
+          { value: "folders", label: say("Choose folders") },
         ]}
       />
       {!whole && (
@@ -115,8 +116,13 @@ export function OneDriveFolders({ email, onSaved }: { email: string; onSaved: ()
       {error && <p className="text-xs text-st-due">{error}</p>}
 
       <p className="text-[0.6875rem] text-ink4">
-        {saving ? "Saving…" : "Changes saved"}. Applied next time you{" "}
-        <span className="text-ink3">Sync now</span> above.
+        {saving
+          ? sayWith("Saving…. Applied next time you <span>Sync now</span> above.", {
+              span: (c) => <span className="text-ink3">{c}</span>,
+            })
+          : sayWith("Changes saved. Applied next time you <span>Sync now</span> above.", {
+              span: (c) => <span className="text-ink3">{c}</span>,
+            })}
       </p>
     </div>
   );

@@ -17,6 +17,7 @@ import {
 } from "../../lib/docView";
 import { cn } from "../ui/cn";
 import { Runs } from "./Runs";
+import { say, sayAs } from "../../kit/lib/words";
 
 const em = (points: number) => `${Math.round((points / 11) * 1000) / 1000}em`;
 
@@ -32,7 +33,7 @@ export const FlowView = memo(function FlowView({ doc, zoom }: { doc: FlowDoc; zo
     <div className="pm-view-paper pm-view-flow" style={{ fontSize: `${zoom * 0.9375}rem` }}>
       <Blocks blocks={doc.blocks} {...shared} />
       {doc.notes && doc.notes.length > 0 && (
-        <ol className="pm-view-notes" aria-label="Notes">
+        <ol className="pm-view-notes" aria-label={sayAs("under a document's text", "Notes")}>
           {doc.notes.map((blocks, i) => (
             <li key={i} id={shared.noteId(i + 1)}>
               <Blocks blocks={blocks} {...shared} />
@@ -42,7 +43,7 @@ export const FlowView = memo(function FlowView({ doc, zoom }: { doc: FlowDoc; zo
       )}
       {doc.truncated && (
         <p className="pm-view-cut">
-          This document is very long. Only its first part is shown here.
+          {say("This document is very long. Only its first part is shown here.")}
         </p>
       )}
     </div>

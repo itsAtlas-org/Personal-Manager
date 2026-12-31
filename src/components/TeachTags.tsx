@@ -37,6 +37,7 @@ import type { RetagJobState, RetagScope, TagProposalRow, TagSummary } from "../l
 import { Button, Card, Dialog, Explain, Input, SectionLabel, cn } from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
 import { IngestProgress } from "./IngestProgress";
+import { say, sayCount, sayCountWith, sayWith } from "../kit/lib/words";
 
 export function TeachTags() {
   const [tags, setTags] = useState<TagSummary[]>([]);
@@ -210,14 +211,15 @@ export function TeachTags() {
   return (
     <section className="mt-8 border-t border-rule pt-5" data-help="teach-tags">
       <div className="flex items-center gap-1 pb-2">
-        <h2 className="pm-h2">Tags</h2>
-        <Explain title="What are tags for?">
-          <p>Tags are your own labels. They are useful when they group things together.</p>
+        <h2 className="pm-h2">{say("Tags")}</h2>
+        <Explain title={say("What are tags for?")}>
+          <p>{say("Tags are your own labels. They are useful when they group things together.")}</p>
           <p>
-            A tag that only ever lands on one file does nothing. Remove it or fold it into one that
-            fits.
+            {say(
+              "A tag that only ever lands on one file does nothing. Remove it or fold it into one that fits.",
+            )}
           </p>
-          <p>Press a tag to rename it everywhere.</p>
+          <p>{say("Press a tag to rename it everywhere.")}</p>
         </Explain>
       </div>
 
@@ -230,7 +232,9 @@ export function TeachTags() {
       {/* ---------------------------------------------------------------- your tags */}
       <div>
         {tags.length === 0 ? (
-          <p className="text-sm text-ink3">No tags yet. They arrive as PM files your documents.</p>
+          <p className="text-sm text-ink3">
+            {say("No tags yet. They arrive as PM files your documents.")}
+          </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {tags.map((t) => (
@@ -243,7 +247,7 @@ export function TeachTags() {
                   onClick={() => setRenaming({ from: t.name, value: t.name })}
                   disabled={working}
                   className="hover:text-ink disabled:opacity-50"
-                  title={`Rename "${t.name}" everywhere`}
+                  title={say('Rename "{name}" everywhere', { name: t.name })}
                 >
                   {t.name}
                 </button>
@@ -255,8 +259,8 @@ export function TeachTags() {
                   // Persistently visible with hit padding, not a hover-revealed glyph: TeachView's
                   // alias chips learned that the hard way.
                   className="-mr-0.5 px-1 text-ink3 transition hover:text-ink disabled:opacity-50"
-                  aria-label={`Remove the tag ${t.name} from every document`}
-                  title={`Remove "${t.name}" from every document`}
+                  aria-label={say("Remove the tag {name} from every document", { name: t.name })}
+                  title={say('Remove "{name}" from every document', { name: t.name })}
                 >
                   ×
                 </button>
@@ -267,7 +271,7 @@ export function TeachTags() {
 
         {similar.length > 0 && (
           <div className="mt-4">
-            <p className="pb-1.5 text-xs text-ink3">These look like the same tag</p>
+            <p className="pb-1.5 text-xs text-ink3">{say("These look like the same tag")}</p>
             <ul className="flex flex-col gap-1.5">
               {similar.map(([keep, fold]) => (
                 <li key={`${keep.name}-${fold.name}`} className="flex items-center gap-2 text-xs">
@@ -281,7 +285,7 @@ export function TeachTags() {
                     disabled={working}
                     onClick={() => void run(() => renameTag(fold.name, keep.name))}
                   >
-                    Fold
+                    {say("Fold")}
                   </Button>
                 </li>
               ))}
@@ -293,25 +297,27 @@ export function TeachTags() {
       {/* ---------------------------------------------------------------- the pass */}
       <div className="mt-6">
         <div className="flex items-center gap-1">
-          <SectionLabel as="h3">Re-tag everything</SectionLabel>
-          <Explain title="How does re-tagging work?">
-            <p>PM reads your whole library and suggests one list of tags that suits it.</p>
-            <p>You edit the list. PM then labels every document from your version.</p>
-            <p>Nothing changes until you accept it.</p>
+          <SectionLabel as="h3">{say("Re-tag everything")}</SectionLabel>
+          <Explain title={say("How does re-tagging work?")}>
+            <p>{say("PM reads your whole library and suggests one list of tags that suits it.")}</p>
+            <p>{say("You edit the list. PM then labels every document from your version.")}</p>
+            <p>{say("Nothing changes until you accept it.")}</p>
           </Explain>
         </div>
-        <p className="mt-0.5 text-sm text-ink3">Projects and importance are never touched.</p>
+        <p className="mt-0.5 text-sm text-ink3">
+          {say("Projects and importance are never touched.")}
+        </p>
 
         {scope != null && scope.documents > 0 && (
           <p className="mt-2 font-num text-xs text-ink2">
-            {scope.documents} document{scope.documents === 1 ? "" : "s"} · about {scope.calls} model
-            call{scope.calls === 1 ? "" : "s"}
+            {sayCount(scope.documents, "{n} document", "{n} documents")} ·{" "}
+            {sayCount(scope.calls, "about {n} model call", "about {n} model calls")}
           </p>
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={() => void propose()} disabled={working}>
-            {vocabulary ? "Suggest again" : "Suggest tags"}
+            {vocabulary ? say("Suggest again") : say("Suggest tags")}
           </Button>
         </div>
 
@@ -331,11 +337,12 @@ export function TeachTags() {
               processed={0}
               total={null}
               startedAt={startedAt ?? undefined}
-              label="Reading your library"
+              label={say("Reading your library")}
             />
             <p className="mt-1 text-xs text-ink3">
-              Choosing one vocabulary with your whole library in view — usually a few seconds. This
-              keeps going if you leave the tab.
+              {say(
+                "Choosing one vocabulary with your whole library in view — usually a few seconds. This keeps going if you leave the tab.",
+              )}
             </p>
           </div>
         )}
@@ -345,10 +352,12 @@ export function TeachTags() {
               processed={progress?.done ?? 0}
               total={progress?.total ?? null}
               startedAt={startedAt ?? undefined}
-              label="Labelling your library"
+              label={say("Labelling your library")}
             />
             <p className="mt-1 text-xs text-ink3">
-              This keeps going if you leave the tab — come back any time to see where it has got to.
+              {say(
+                "This keeps going if you leave the tab — come back any time to see where it has got to.",
+              )}
             </p>
           </div>
         )}
@@ -359,16 +368,25 @@ export function TeachTags() {
         {lastChanged != null && !proposing && !labelling && (
           <p className="mt-3 text-sm text-ink3" role="status">
             {lastChanged === 0
-              ? "Re-tag finished — every document already had the tags this pass would give it, so there is nothing to review."
-              : `Re-tag finished — ${lastChanged} document${lastChanged === 1 ? "" : "s"} to review below.`}
+              ? say(
+                  "Re-tag finished — every document already had the tags this pass would give it, so there is nothing to review.",
+                )
+              : sayCount(
+                  lastChanged,
+                  "Re-tag finished — {n} document to review below.",
+                  "Re-tag finished — {n} documents to review below.",
+                )}
           </p>
         )}
 
         {vocabulary && (
           <div className="mt-4">
             <p className="pb-1.5 text-xs text-ink3">
-              {vocabulary.length} tag{vocabulary.length === 1 ? "" : "s"} — remove any you
-              don&apos;t want, add any you know you need, then label.
+              {sayCount(
+                vocabulary.length,
+                "{n} tag — remove any you don't want, add any you know you need, then label.",
+                "{n} tags — remove any you don't want, add any you know you need, then label.",
+              )}
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               {vocabulary.map((t) => (
@@ -382,7 +400,7 @@ export function TeachTags() {
                     onClick={() => setVocabulary(vocabulary.filter((x) => x !== t))}
                     disabled={working}
                     className="-mr-0.5 px-1 opacity-70 transition hover:opacity-100 disabled:opacity-40"
-                    aria-label={`Drop ${t} from the vocabulary`}
+                    aria-label={say("Drop {t} from the vocabulary", { t })}
                   >
                     ×
                   </button>
@@ -399,14 +417,16 @@ export function TeachTags() {
                 }}
                 onBlur={addDraftTag}
                 disabled={working}
-                aria-label="Add a tag to the vocabulary"
-                placeholder="add a tag…"
+                aria-label={say("Add a tag to the vocabulary")}
+                placeholder={say("add a tag…")}
                 className={cn("w-32", CHIP_INPUT)}
               />
             </div>
             <div className="mt-3">
               <Button onClick={() => void label()} disabled={working || vocabulary.length === 0}>
-                {labelling ? "Labelling…" : `Label my library from these ${vocabulary.length}`}
+                {labelling
+                  ? say("Labelling…")
+                  : say("Label my library from these {n}", { n: vocabulary.length })}
               </Button>
             </div>
           </div>
@@ -423,7 +443,7 @@ export function TeachTags() {
         <div className="mt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
             <h3 className="text-sm font-semibold text-ink">
-              {rows.length} document{rows.length === 1 ? "" : "s"} would change
+              {sayCount(rows.length, "{n} document would change", "{n} documents would change")}
             </h3>
             <div className="flex gap-2">
               <Button
@@ -431,10 +451,10 @@ export function TeachTags() {
                 onClick={() => void run(() => discardTagProposals())}
                 disabled={working}
               >
-                Discard
+                {say("Discard")}
               </Button>
               <Button onClick={() => void accept()} disabled={working || accepting === 0}>
-                {busy ? "Applying…" : `Apply ${accepting}`}
+                {busy ? say("Applying…") : say("Apply {accepting}", { accepting })}
               </Button>
             </div>
           </div>
@@ -458,7 +478,7 @@ export function TeachTags() {
                           })
                         }
                         className="mt-1 shrink-0"
-                        aria-label={`Apply the new tags for ${r.title}`}
+                        aria-label={say("Apply the new tags for {title}", { title: r.title })}
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-ink2" title={r.title}>
@@ -485,18 +505,21 @@ export function TeachTags() {
       <Dialog
         open={deleting != null}
         onClose={() => (busy ? undefined : setDeleting(null))}
-        title="Remove this tag?"
+        title={say("Remove this tag?")}
       >
         {deleting && (
           <>
             <p className="mt-2 text-sm leading-relaxed text-ink3">
-              <span className="text-ink">{deleting.name}</span> comes off {deleting.documents}{" "}
-              document{deleting.documents === 1 ? "" : "s"}, in your vault as well as here. Nothing
-              else about them changes, and no files are deleted — but this can&apos;t be undone.
+              {sayCountWith(
+                deleting.documents,
+                "<span>{name}</span> comes off {n} document, in your vault as well as here. Nothing else about them changes, and no files are deleted — but this can't be undone.",
+                "<span>{name}</span> comes off {n} documents, in your vault as well as here. Nothing else about them changes, and no files are deleted — but this can't be undone.",
+                { span: (c) => <span className="text-ink">{c}</span>, name: deleting.name },
+              )}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="tertiary" onClick={() => setDeleting(null)} disabled={busy}>
-                Cancel
+                {say("Cancel")}
               </Button>
               <Button
                 onClick={() => {
@@ -506,7 +529,7 @@ export function TeachTags() {
                 }}
                 disabled={busy}
               >
-                Remove it
+                {say("Remove it")}
               </Button>
             </div>
           </>
@@ -516,24 +539,26 @@ export function TeachTags() {
       <Dialog
         open={renaming != null}
         onClose={() => (busy ? undefined : setRenaming(null))}
-        title="Rename this tag"
+        title={say("Rename this tag")}
       >
         {renaming && (
           <>
             <p className="mt-2 text-sm leading-relaxed text-ink3">
-              Changes <span className="text-ink">{renaming.from}</span> on every document that
-              carries it. If the new name is already a tag, the two are folded into one.
+              {sayWith(
+                "Changes <span>{from}</span> on every document that carries it. If the new name is already a tag, the two are folded into one.",
+                { span: (c) => <span className="text-ink">{c}</span>, from: renaming.from },
+              )}
             </p>
             <Input
               value={renaming.value}
               onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
-              aria-label="New tag name"
+              aria-label={say("New tag name")}
               className="mt-3"
               autoFocus
             />
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="tertiary" onClick={() => setRenaming(null)} disabled={busy}>
-                Cancel
+                {say("Cancel")}
               </Button>
               <Button
                 onClick={() => {
@@ -545,7 +570,7 @@ export function TeachTags() {
                 }}
                 disabled={busy}
               >
-                Rename
+                {say("Rename")}
               </Button>
             </div>
           </>
@@ -560,7 +585,7 @@ export function TeachTags() {
  *  often correct outcome for a one-off label the new vocabulary has nothing for. */
 function TagList({ tags, muted }: { tags: string[]; muted?: boolean }) {
   if (tags.length === 0) {
-    return <span className="text-xs italic text-ink3">no tags</span>;
+    return <span className="text-xs italic text-ink3">{say("no tags")}</span>;
   }
   return (
     <>

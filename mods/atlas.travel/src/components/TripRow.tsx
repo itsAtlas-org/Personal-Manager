@@ -9,6 +9,7 @@ import { journeyName } from "../trips/calendar";
 import { parts, towns, tripName } from "../trips/trip";
 import type { Day, Journey, Stay, Trip } from "../trips/types";
 import { awayText, dayText, daysText, endText, placeText } from "./words";
+import { say, sayWith } from "../../../../src/kit/lib/words";
 
 /** What a press on the trip opens. */
 export type Opened =
@@ -44,38 +45,42 @@ export function TripRow({
           <div className="flex flex-wrap gap-1">
             <Button
               size="sm"
-              aria-label={`Add a flight or journey to ${name}`}
+              aria-label={say("Add a flight or journey to {name}", { name })}
               onClick={() => onOpen({ form: "journey", trip, journey: null })}
             >
-              Add a flight
+              {say("Add a flight")}
             </Button>
             <Button
               size="sm"
-              aria-label={`Add a place to ${name}`}
+              aria-label={say("Add a place to {name}", { name })}
               onClick={() => onOpen({ form: "stay", trip, stay: null })}
             >
-              Add a place
+              {say("Add a place")}
             </Button>
             <Button
               size="sm"
               variant="tertiary"
-              aria-label={`Edit the trip ${name}`}
+              aria-label={say("Edit the trip {name}", { name })}
               onClick={() => onOpen({ form: "trip", trip })}
             >
-              Edit
+              {say("Edit")}
             </Button>
           </div>
         </div>
       </div>
       {trip.journeys.length + trip.stays.length > 0 && (
-        <ul aria-label={`In ${name}`} className="space-y-2">
+        <ul aria-label={say("In {name}", { name })} className="space-y-2">
           {parts(trip).map((part) => {
             if (part.kind === "stay") {
               const { stay } = part;
               return (
                 <Line
                   key={stay.id}
-                  title={stay.where === "" ? stay.town : `${stay.where}, ${stay.town}`}
+                  title={
+                    stay.where === ""
+                      ? stay.town
+                      : say("{name}, {text}", { name: stay.where, text: stay.town })
+                  }
                   about={daysText(stay)}
                   reference={stay.reference}
                   onEdit={() => onOpen({ form: "stay", trip, stay })}
@@ -91,7 +96,7 @@ export function TripRow({
                   dayText(journey.day),
                   journey.time === "" ? "" : formatHM(journey.time),
                   journey.number,
-                  `${endText(journey.from)} to ${endText(journey.to)}`,
+                  say("{from} to {to}", { from: endText(journey.from), to: endText(journey.to) }),
                 ])}
                 reference={journey.reference}
                 onEdit={() => onOpen({ form: "journey", trip, journey })}
@@ -122,7 +127,10 @@ function Line({
         <p className="break-words font-num">{about}</p>
         {reference !== "" && (
           <p className="break-words">
-            Booking reference <span className="select-all font-num text-ink2">{reference}</span>
+            {sayWith("Booking reference <span>{reference}</span>", {
+              span: (c) => <span className="select-all font-num text-ink2">{c}</span>,
+              reference,
+            })}
           </p>
         )}
       </div>
@@ -130,10 +138,10 @@ function Line({
         size="sm"
         variant="tertiary"
         className="shrink-0"
-        aria-label={`Edit ${title}`}
+        aria-label={say("Edit {title}", { title })}
         onClick={onEdit}
       >
-        Edit
+        {say("Edit")}
       </Button>
     </li>
   );

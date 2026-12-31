@@ -24,6 +24,7 @@ import {
   TABLE_PICKER_ROWS,
   type TableAction,
 } from "../lib/pinboard/noteTables";
+import { say } from "../../../../src/kit/lib/words";
 
 const CELL_PX = 16;
 const GAP_PX = 3;
@@ -64,13 +65,13 @@ export function NoteTablePicker({
       // A flex box, not Popover's plain block: in a block the button sat on a text line, and the
       // line's descender space under it lifted the icon above its neighbours in the toolbar.
       rootClassName="flex"
-      ariaLabel={table ? "Table options" : "Insert a table"}
+      ariaLabel={table ? say("Table options") : say("Insert a table")}
       panelClassName={table ? "min-w-0 p-1" : "min-w-0 p-2"}
       trigger={({ toggle }) => (
-        <Tooltip label="Table">
+        <Tooltip label={say("Table")}>
           <button
             type="button"
-            aria-label="Table"
+            aria-label={say("Table")}
             aria-expanded={open}
             // Keep the textarea's caret: the table goes where it is.
             onMouseDown={(e) => e.preventDefault()}
@@ -126,7 +127,7 @@ function TableMenu({
     <div
       ref={menuRef}
       role="menu"
-      aria-label="Table"
+      aria-label={say("Table")}
       onKeyDown={onKeyDown}
       className="flex flex-col text-[0.8125rem]"
     >
@@ -203,8 +204,8 @@ function SizeGrid({ onPick }: { onPick: (s: Size) => void }) {
         ref={gridRef}
         tabIndex={0}
         role="slider"
-        aria-label="Table size, columns by rows"
-        aria-valuetext={`${size.cols} columns, ${size.rows} rows`}
+        aria-label={say("Table size, columns by rows")}
+        aria-valuetext={say("{cols} columns, {rows} rows", { cols: size.cols, rows: size.rows })}
         aria-valuenow={size.cols * size.rows}
         onKeyDown={onKeyDown}
         onPointerDown={(e) => {

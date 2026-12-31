@@ -29,6 +29,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
+use crate::app_language::{say, say_with};
 use crate::error::{Error, Result};
 
 /// How long to wait for the browser consent redirect before giving up.
@@ -109,7 +110,10 @@ pub fn wait_for_redirect(
         };
         let request = String::from_utf8_lossy(&buf[..n]);
         let Some(target) = request_target(&request) else {
-            let _ = write_page(&mut stream, &format!("Waiting for {provider}…"));
+            let _ = write_page(
+                &mut stream,
+                &say_with("Waiting for {provider}…", &[("provider", provider)]),
+            );
             continue;
         };
         let params = parse_query(&target);
@@ -117,7 +121,7 @@ pub fn wait_for_redirect(
         if let Some(err) = params.get("error") {
             let _ = write_page(
                 &mut stream,
-                "Sign-in was cancelled. You can close this tab.",
+                &say("Sign-in was cancelled. You can close this tab."),
             );
             return Err(Error::Other(format!(
                 "{provider} sign-in was declined: {err}"
@@ -131,8 +135,9 @@ pub fn wait_for_redirect(
             {
                 let _ = write_page(
                     &mut stream,
-                    &format!(
-                        "PM is connected to {success_label}. You can close this tab and return to PM."
+                    &say_with(
+                        "PM is connected to {service}. You can close this tab and return to PM.",
+                        &[("service", success_label)],
                     ),
                 );
                 return Ok(code.clone());
@@ -140,7 +145,7 @@ pub fn wait_for_redirect(
             Some(_) => {
                 let _ = write_page(
                     &mut stream,
-                    "Sign-in could not be verified. Please try again.",
+                    &say("Sign-in could not be verified. Please try again."),
                 );
                 return Err(Error::Other(
                     "OAuth state mismatch — sign-in aborted for safety.".into(),
@@ -148,7 +153,10 @@ pub fn wait_for_redirect(
             }
             None => {
                 // Not the redirect (e.g. a favicon probe) — keep waiting.
-                let _ = write_page(&mut stream, &format!("Waiting for {provider}…"));
+                let _ = write_page(
+                    &mut stream,
+                    &say_with("Waiting for {provider}…", &[("provider", provider)]),
+                );
             }
         }
     }

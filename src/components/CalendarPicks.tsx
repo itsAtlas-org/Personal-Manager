@@ -10,6 +10,7 @@ import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { setCalendarKind, setCalendarQuiet, setCalendarSelected, syncCalendar } from "../lib/ipc";
 import type { Calendar, CalendarOverview, EventKind } from "../lib/types";
 import { Explain, Select } from "./ui";
+import { say, sayCount } from "../kit/lib/words";
 
 /** An account's calendars out of the overview, its primary first, then by name. */
 export const calendarsOf = (overview: CalendarOverview | null, sourceId: string): Calendar[] =>
@@ -20,8 +21,11 @@ export const calendarsOf = (overview: CalendarOverview | null, sourceId: string)
 /** "3 of 4 shown", for an account's tile. */
 export const shownWords = (calendars: Calendar[]) =>
   calendars.length === 0
-    ? "No calendars"
-    : `${calendars.filter((c) => c.selected).length} of ${calendars.length} shown`;
+    ? say("No calendars")
+    : say("{n} of {n2} shown", {
+        n: calendars.filter((c) => c.selected).length,
+        n2: calendars.length,
+      });
 
 export function useCalendarPicks({
   setOverview,
@@ -57,7 +61,7 @@ export function useCalendarPicks({
       do {
         syncAgain.current = false;
         const n = await syncCalendar();
-        noteSynced(`Synced ${n} event${n === 1 ? "" : "s"}.`);
+        noteSynced(sayCount(n, "Synced {n} event.", "Synced {n} events."));
       } while (syncAgain.current);
     } catch (e) {
       setError(String(e));
@@ -116,25 +120,27 @@ export function CalendarPicks({
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
 }) {
   if (calendars.length === 0) {
-    return <p className="mt-1 text-xs text-ink4">No calendars found on this account.</p>;
+    return <p className="mt-1 text-xs text-ink4">{say("No calendars found on this account.")}</p>;
   }
   return (
     <div className="conn-cals">
       <div className="conn-cals-head">
-        <span>Show</span>
-        <span className="conn-cals-kind">Kind</span>
+        <span>{say("Show")}</span>
+        <span className="conn-cals-kind">{say("Kind")}</span>
         <span className="conn-cals-quiet">
-          Quiet
-          <Explain title="What do Kind and Quiet do?" align="right">
+          {say("Quiet")}
+          <Explain title={say("What do Kind and Quiet do?")} align="right">
             <p>
-              Kind says whether a calendar’s events count as work or personal. Leave it at Untyped
-              if it is both.
+              {say(
+                "Kind says whether a calendar’s events count as work or personal. Leave it at Untyped if it is both.",
+              )}
             </p>
             <p>
-              Quiet keeps a calendar on the Calendar tab but out of reminders, the daily briefing,
-              chat and connected apps.
+              {say(
+                "Quiet keeps a calendar on the Calendar tab but out of reminders, the daily briefing, chat and connected apps.",
+              )}
             </p>
-            <p>Both are PM’s own: nothing changes at the provider.</p>
+            <p>{say("Both are PM’s own: nothing changes at the provider.")}</p>
           </Explain>
         </span>
       </div>
@@ -144,14 +150,14 @@ export function CalendarPicks({
             <label className="conn-cal-name">
               <input
                 type="checkbox"
-                aria-label={`Show ${c.name}`}
+                aria-label={say("Show {name}", { name: c.name })}
                 checked={c.selected}
                 disabled={busy}
                 onChange={(e) => onToggle(c, e.target.checked)}
                 className="accent-[var(--accent)]"
               />
               <span className="truncate">{c.name}</span>
-              {c.is_primary && <span className="text-xs text-ink3">primary</span>}
+              {c.is_primary && <span className="text-xs text-ink3">{say("primary")}</span>}
             </label>
             {c.selected && (
               <>
@@ -159,22 +165,24 @@ export function CalendarPicks({
                   compact
                   value={c.kind ?? ""}
                   disabled={busy}
-                  aria-label={`Is ${c.name} a work or personal calendar?`}
-                  title="Whether this calendar's events count as work or personal."
+                  aria-label={say("Is {name} a work or personal calendar?", { name: c.name })}
+                  title={say("Whether this calendar's events count as work or personal.")}
                   onChange={(e) => onSetKind(c, (e.target.value || null) as EventKind | null)}
                   className="conn-cals-kind text-xs"
                 >
-                  <option value="">Untyped</option>
-                  <option value="work">Work</option>
-                  <option value="personal">Personal</option>
+                  <option value="">{say("Untyped")}</option>
+                  <option value="work">{say("Work")}</option>
+                  <option value="personal">{say("Personal")}</option>
                 </Select>
                 <label
                   className="conn-cals-quiet cursor-pointer"
-                  title="Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, chat, and connected apps."
+                  title={say(
+                    "Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, chat, and connected apps.",
+                  )}
                 >
                   <input
                     type="checkbox"
-                    aria-label={`Quiet ${c.name}`}
+                    aria-label={say("Quiet {name}", { name: c.name })}
                     checked={c.quiet}
                     disabled={busy}
                     onChange={(e) => onToggleQuiet(c, e.target.checked)}

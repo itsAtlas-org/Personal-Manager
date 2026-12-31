@@ -20,6 +20,7 @@ import {
 } from "../../lib/calendar-layout";
 import { cn } from "../ui";
 import { SourceDot } from "./parts/SourceDot";
+import { say } from "../../kit/lib/words";
 
 export interface CalendarSourceListProps {
   accounts: CalendarAccount[];
@@ -112,7 +113,7 @@ export function CalendarSourceList({
     }
     const named = [...bySource.entries()].map(([sourceId, cals]) => ({
       key: sourceId,
-      label: labelFor.get(sourceId) ?? "(calendar)",
+      label: labelFor.get(sourceId) ?? say("(calendar)"),
       calendars: cals,
     }));
     // A Google account and an Apple ID can be at one address: then each says whose it is.
@@ -134,19 +135,19 @@ export function CalendarSourceList({
           independently. The Pinboard's only while there is a Pinboard. */}
       <div className="mb-1">
         <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
-          Personal Manager
+          {say("Personal Manager")}
         </p>
         <ul>
           <SourceRow
             id={MILESTONE_CALENDAR_ID}
-            label="Milestones"
+            label={say("Milestones")}
             hidden={hidden}
             onToggle={onToggle}
             colorOf={colorOf}
           />
           <SourceRow
             id={TASK_CALENDAR_ID}
-            label="Tasks"
+            label={say("Tasks")}
             hidden={hidden}
             onToggle={onToggle}
             colorOf={colorOf}
@@ -154,7 +155,7 @@ export function CalendarSourceList({
           {pinboard && (
             <SourceRow
               id={PINBOARD_CALENDAR_ID}
-              label="Pinboard"
+              label={say("Pinboard")}
               hidden={hidden}
               onToggle={onToggle}
               colorOf={colorOf}
@@ -166,7 +167,9 @@ export function CalendarSourceList({
           itself "Tasks" must not sit among PM's own. */}
       {mods.length > 0 && (
         <div className="mb-1">
-          <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">Mods</p>
+          <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
+            {say("Mods")}
+          </p>
           <ul>
             {mods.map((o) => (
               <SourceRow
@@ -182,7 +185,7 @@ export function CalendarSourceList({
         </div>
       )}
       {shownCalendars.length === 0 ? (
-        <p className="px-2 py-2 text-xs text-ink3">No calendars connected.</p>
+        <p className="px-2 py-2 text-xs text-ink3">{say("No calendars connected.")}</p>
       ) : (
         groups.map((g) => (
           <div key={g.key} className="mb-1 last:mb-0">

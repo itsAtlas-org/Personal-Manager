@@ -43,6 +43,8 @@
 // and Rust resolves the session to its mod (`mod_call`). A message PM can't read is dropped, or, when it
 // carries a usable id, refused with a reason.
 
+import { say } from "../../kit/lib/plainWords";
+
 export const BRIDGE_VERSION = 1;
 
 /** Calls one frame may have waiting at once. A frame that sends one more is flooding PM's page, which
@@ -162,7 +164,7 @@ export function isMethodName(name: unknown): name is string {
 const MAX_ERROR_CHARS = 500;
 
 /** What `internal` always says: what went wrong inside PM stays in PM. */
-export const INTERNAL_MESSAGE = "PM couldn't complete that call.";
+export const INTERNAL_MESSAGE = say("PM couldn't complete that call.");
 
 /** PM's answer to a connect request. Frozen: it is posted to every frame as is. */
 export const PORT_MESSAGE = Object.freeze({ pm: "port", version: BRIDGE_VERSION });
@@ -372,8 +374,12 @@ export function readPortMessage(data: unknown): PortMessage {
 const CODE = /^MOD-\d{4}$/;
 
 /** The backend's answer, checked: anything not in its shape is PM's own failure, never passed on. Raw
- *  bytes are the vectors or a square of the map; everything else is the JSON reply. */
-export function readReply(data: unknown): BackendReply {
+ *  bytes are the vectors or a square of the map; everything else is the JSON reply. `inWords` puts what
+ *  Rust says into PM's language: the page does that, so the mod's own copy of this file needn't. */
+export function readReply(
+  data: unknown,
+  inWords: (text: string) => string = (text) => text,
+): BackendReply {
   const broken: BackendReply = { kind: "error", error: refusal("internal", INTERNAL_MESSAGE) };
   if (isArrayBuffer(data)) return readBinary(data) ?? broken;
   if (!isRecord(data)) return broken;
@@ -384,7 +390,10 @@ export function readReply(data: unknown): BackendReply {
       const action = data.action;
       if (typeof action !== "string") return broken;
       if (!(PAGE_ACTIONS as readonly string[]).includes(action)) {
-        return { kind: "error", error: refusal("unknownMethod", "PM has no call by that name.") };
+        return {
+          kind: "error",
+          error: refusal("unknownMethod", "PM has no call by that name."),
+        };
       }
       return { kind: "page", action: action as PageAction, args: data.args };
     }
@@ -392,7 +401,7 @@ export function readReply(data: unknown): BackendReply {
       const e = data.error;
       if (!isRecord(e) || typeof e.code !== "string" || !CODE.test(e.code)) return broken;
       if (typeof e.message !== "string") return broken;
-      const error: ModError = { code: e.code, message: e.message };
+      const error: ModError = { code: e.code, message: inWords(e.message) };
       if (typeof e.permission === "string") error.permission = e.permission;
       if (typeof e.revision === "number" && Number.isSafeInteger(e.revision)) {
         error.revision = e.revision;

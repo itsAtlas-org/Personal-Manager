@@ -41,6 +41,7 @@ import { problemText } from "../../../lib/calendarEdit/editReasons";
 import type { GuestDraft, GuestPerms } from "../../../lib/calendarEdit/eventDraft";
 import { IconButton, Input } from "../../ui";
 import { useService } from "./service";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   guests: GuestDraft[];
@@ -83,9 +84,9 @@ const PEOPLE_DELAY_MS = 150;
 
 const NOBODY: readonly GuestSuggestion[] = [];
 
-const ALREADY = "Already on the list.";
-const ORGANISER = "That's the organiser, who is on it already.";
-const CUT_SHORT = "Google didn't send this event's whole guest list, so PM can't change it.";
+const ALREADY = say("Already on the list.");
+const ORGANISER = say("That's the organiser, who is on it already.");
+const CUT_SHORT = say("Google didn't send this event's whole guest list, so PM can't change it.");
 
 export function GuestField({
   guests,
@@ -104,7 +105,7 @@ export function GuestField({
   onPerms,
   onReject,
 }: Props) {
-  const { outlook, icloud, say } = useService();
+  const { outlook, icloud, say: worded } = useService();
   const id = useId();
   const listId = `${id}-suggestions`;
   const rejectId = `${id}-refused`;
@@ -368,7 +369,7 @@ export function GuestField({
       className="flex min-w-0 flex-col gap-2"
       aria-describedby={summary ? summaryId : undefined}
     >
-      <legend className="text-sm text-ink2">Guests</legend>
+      <legend className="text-sm text-ink2">{say("Guests")}</legend>
       {summary && (
         <p id={summaryId} className="text-xs text-ink3">
           {summary}
@@ -378,8 +379,8 @@ export function GuestField({
         ref={boxRef}
         value={text}
         disabled={locked}
-        aria-label="Add guests"
-        placeholder="Add guests"
+        aria-label={say("Add guests")}
+        placeholder={say("Add guests")}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={showing}
@@ -407,7 +408,7 @@ export function GuestField({
       <ul
         role="listbox"
         id={listId}
-        aria-label="Suggestions"
+        aria-label={say("Suggestions")}
         hidden={!showing}
         className="rounded-[var(--radius-sm)] border border-ink4 py-1"
       >
@@ -448,7 +449,7 @@ export function GuestField({
         {note ?? notice}
       </div>
       {guests.length > 0 && (
-        <ul ref={listRef} aria-label="Guests" className="flex flex-col gap-1">
+        <ul ref={listRef} aria-label={say("Guests")} className="flex flex-col gap-1">
           {guests.map((g) => {
             const who = g.name?.trim() || g.email;
             const said = responseLabel(g.response);
@@ -462,13 +463,13 @@ export function GuestField({
                   {/* A word, not a mark: an ✗ here read as this row's own remove button. */}
                   {said && <span className="shrink-0 text-xs text-ink3">{said}</span>}
                   {(g.organizer || isOrganiser(g.email)) && (
-                    <span className="shrink-0 text-xs text-ink3">Organiser</span>
+                    <span className="shrink-0 text-xs text-ink3">{say("Organiser")}</span>
                   )}
                   {g.optional && fixed(g) && (
-                    <span className="shrink-0 text-xs text-ink3">Optional</span>
+                    <span className="shrink-0 text-xs text-ink3">{say("Optional")}</span>
                   )}
                   {(g.room || isRoomAddress(g.email)) && (
-                    <span className="shrink-0 text-xs text-ink3">Room</span>
+                    <span className="shrink-0 text-xs text-ink3">{say("Room")}</span>
                   )}
                 </span>
                 {!fixed(g) && (
@@ -482,7 +483,7 @@ export function GuestField({
                     <button
                       type="button"
                       aria-pressed={g.optional}
-                      aria-label={`Optional, ${who}`}
+                      aria-label={say("Optional, {who}", { who })}
                       disabled={locked}
                       onClick={() =>
                         onChange(guests.map((x) => (x === g ? { ...x, optional: !x.optional } : x)))
@@ -493,10 +494,10 @@ export function GuestField({
                           : "inline-flex min-h-[var(--tap-min,24px)] shrink-0 items-center rounded-[var(--radius-sm)] px-1.5 text-xs text-ink2 shadow-[inset_0_0_0_1px_var(--ink4)] transition enabled:hover:text-ink disabled:cursor-not-allowed disabled:text-ink4"
                       }
                     >
-                      Optional
+                      {say("Optional")}
                     </button>
                     <IconButton
-                      label={`Remove ${who}`}
+                      label={say("Remove {who}", { who })}
                       variant="subtle"
                       disabled={locked}
                       data-remove={addressKey(g.email)}
@@ -514,7 +515,7 @@ export function GuestField({
       {/* Outlook and iCloud have none an app can set, one by one. */}
       {!outlook && !icloud && (
         <fieldset className="flex flex-col gap-1">
-          <legend className="text-xs text-ink3">Guest permissions</legend>
+          <legend className="text-xs text-ink3">{say("Guest permissions")}</legend>
           <span className="flex items-center gap-2 text-xs text-ink2">
             <input
               id={permId("modify")}
@@ -530,7 +531,7 @@ export function GuestField({
                 )
               }
             />
-            <label htmlFor={permId("modify")}>Modify event</label>
+            <label htmlFor={permId("modify")}>{say("Modify event")}</label>
           </span>
           {/* With Modify event on, the other two are on as far as guests go, whatever Google stored
             for them (a merge after a conflict, or a list set through Google's API, can hold them
@@ -543,7 +544,7 @@ export function GuestField({
               disabled={locked || perms.modify}
               onChange={(e) => onPerms({ ...perms, invite_others: e.target.checked })}
             />
-            <label htmlFor={permId("invite_others")}>Invite others</label>
+            <label htmlFor={permId("invite_others")}>{say("Invite others")}</label>
           </span>
           <span className="flex items-center gap-2 text-xs text-ink2">
             <input
@@ -553,11 +554,11 @@ export function GuestField({
               disabled={locked || perms.modify}
               onChange={(e) => onPerms({ ...perms, see_others: e.target.checked })}
             />
-            <label htmlFor={permId("see_others")}>See guest list</label>
+            <label htmlFor={permId("see_others")}>{say("See guest list")}</label>
           </span>
         </fieldset>
       )}
-      {omitted && <p className="text-xs text-ink3">{say(CUT_SHORT)}</p>}
+      {omitted && <p className="text-xs text-ink3">{worded(CUT_SHORT)}</p>}
     </fieldset>
   );
 }

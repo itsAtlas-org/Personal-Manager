@@ -44,42 +44,45 @@ import { madeByLine, modText } from "./modText";
 import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
+import { say, sayAs, sayCommas } from "../../kit/lib/words";
 
 /** PM's short label for each standing, and whether it is one the person should look at. A kind PM
  *  doesn't know is "Not running": never blank, never claimed to be fine. */
 const STANDING: Record<ModStandingKind, { label: string; attention: boolean }> = {
-  running: { label: "On", attention: false },
-  "waiting-for-you": { label: "Waiting for you", attention: true },
-  "paused-by-you": { label: "Paused", attention: false },
-  "paused-frozen": { label: "Stopped responding", attention: true },
-  "paused-by-safety-list": { label: "Paused by the safety list", attention: true },
-  "removed-by-safety-list": { label: "Removed by the safety list", attention: true },
+  running: { label: say("On"), attention: false },
+  "waiting-for-you": { label: say("Waiting for you"), attention: true },
+  "paused-by-you": { label: say("Paused"), attention: false },
+  "paused-frozen": { label: say("Stopped responding"), attention: true },
+  "paused-by-safety-list": { label: say("Paused by the safety list"), attention: true },
+  "removed-by-safety-list": { label: say("Removed by the safety list"), attention: true },
   // The reason is the mark beside the name (DevModeOffMark), so this says only that it is paused.
-  "paused-dev-mode": { label: "Paused", attention: true },
-  "files-missing": { label: "Files missing", attention: true },
-  "files-changed": { label: "Files changed", attention: true },
-  "record-unreadable": { label: "Can't be read", attention: true },
-  "api-unsupported": { label: "Doesn't work with this PM", attention: true },
-  parked: { label: "Parked", attention: true },
-  installing: { label: "Installing", attention: false },
-  "paused-other": { label: "Paused", attention: true },
+  "paused-dev-mode": { label: say("Paused"), attention: true },
+  "files-missing": { label: say("Files missing"), attention: true },
+  "files-changed": { label: say("Files changed"), attention: true },
+  "record-unreadable": { label: say("Can't be read"), attention: true },
+  "api-unsupported": { label: say("Doesn't work with this PM"), attention: true },
+  parked: { label: sayAs("a mod", "Parked"), attention: true },
+  installing: { label: say("Installing"), attention: false },
+  "paused-other": { label: say("Paused"), attention: true },
 };
-const UNKNOWN_STANDING = { label: "Not running", attention: true };
+const UNKNOWN_STANDING = { label: say("Not running"), attention: true };
 
 const SOURCE: Record<string, string> = {
-  catalogue: "From the catalogue.",
-  file: "Installed from a file.",
-  folder: "A test mod loaded from a folder. It stays only until PM restarts.",
+  catalogue: say("From the catalogue."),
+  file: say("Installed from a file."),
+  folder: say("A test mod loaded from a folder. It stays only until PM restarts."),
 };
 
 function permissionStanding(p: ModPermission): string {
-  if (p.decision === "denied") return p.offBecause ?? "Off: you said no.";
+  if (p.decision === "denied") return p.offBecause ?? say("Off: you said no.");
   if (p.access === "allowed") {
     // First party's `ai` is allowed with no answer on record, and says what still comes: the money
     // question, at the first request that would cost something.
-    return p.id === "ai" && p.when === "auto" && p.decision == null ? standingLine(p) : "Allowed.";
+    return p.id === "ai" && p.when === "auto" && p.decision == null
+      ? standingLine(p)
+      : say("Allowed.");
   }
-  if (p.access === "asks") return "PM asks you the first time the mod uses it.";
+  if (p.access === "asks") return say("PM asks you the first time the mod uses it.");
   return p.offBecause ?? standingLine(p);
 }
 
@@ -135,14 +138,16 @@ export function ModRow({
               <h3 className="overflow-hidden break-words font-head text-sm font-semibold text-ink">
                 {name}
               </h3>
-              <span className="text-xs text-ink3">version {mod.version}</span>
+              <span className="text-xs text-ink3">
+                {say("version {version}", { version: mod.version })}
+              </span>
               {pausedForDevMode(mod) && <DevModeOffMark />}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <TierBadge tier={mod.tier} />
               {mod.installedFrom === "folder" && (
                 <span className="rounded-full border border-border2 px-2 py-px text-ink2">
-                  Test
+                  {say("Test")}
                 </span>
               )}
               <span
@@ -153,7 +158,7 @@ export function ModRow({
               </span>
               {mod.update && (
                 <span className="rounded-full border border-border2 px-2 py-px text-ink2">
-                  Update waiting
+                  {say("Update waiting")}
                 </span>
               )}
             </div>
@@ -164,61 +169,67 @@ export function ModRow({
               <Button
                 variant="primary"
                 disabled={working !== null}
-                aria-label={`Review and turn on ${name}`}
+                aria-label={say("Review and turn on {name}", { name })}
                 onClick={() => onTurnOn(mod.id)}
               >
-                Review and turn on
+                {say("Review and turn on")}
               </Button>
             )}
             {fix === "resume" && (
               <Button
                 variant="primary"
                 disabled={working !== null}
-                aria-label={`Resume ${name}`}
+                aria-label={say("Resume {name}", { name })}
                 onClick={() =>
-                  act("Resuming", "PM couldn't resume this mod.", () => resumeMod(mod.id))
+                  act(say("Resuming"), say("PM couldn't resume this mod."), () => resumeMod(mod.id))
                 }
               >
-                Resume
+                {say("Resume")}
               </Button>
             )}
             {fix === "repair" && (
               <Button
                 variant="primary"
                 disabled={working !== null}
-                aria-label={`Repair ${name}`}
+                aria-label={say("Repair {name}", { name })}
                 onClick={() =>
-                  act("Repairing", "PM couldn't repair this mod.", () => repairMod(mod.id))
+                  act(say("Repairing"), say("PM couldn't repair this mod."), () =>
+                    repairMod(mod.id),
+                  )
                 }
               >
-                Repair
+                {say("Repair")}
               </Button>
             )}
             {fix === "uninstall" && (
               <Button
                 variant="danger"
                 disabled={working !== null}
-                aria-label={`Uninstall ${name}`}
+                aria-label={say("Uninstall {name}", { name })}
                 onClick={() => onUninstall(mod.id)}
               >
-                Uninstall…
+                {say("Uninstall…")}
               </Button>
             )}
             {mod.state.running && (
               <Button
                 variant="secondary"
                 disabled={working !== null}
-                aria-label={`Pause ${name}`}
+                aria-label={say("Pause {name}", { name })}
                 onClick={() =>
-                  act("Pausing", "PM couldn't pause this mod.", () => pauseMod(mod.id))
+                  act(say("Pausing"), say("PM couldn't pause this mod."), () => pauseMod(mod.id))
                 }
               >
-                Pause
+                {say("Pause")}
               </Button>
             )}
             {tab.state === "hidden" && (
-              <Button variant="secondary" aria-label={`Show tab for ${name}`} onClick={tab.show}>
-                Show tab
+              <Button
+                variant="secondary"
+                aria-label={say("Show tab for {name}", { name })}
+                onClick={tab.show}
+              >
+                {say("Show tab")}
               </Button>
             )}
           </div>
@@ -238,9 +249,9 @@ export function ModRow({
                 <Button
                   variant="primary"
                   disabled={working !== null}
-                  aria-label={`Review update for ${name}`}
+                  aria-label={say("Review update for {name}", { name })}
                   onClick={() =>
-                    act("Getting the update", "PM couldn't get the update.", async () =>
+                    act(say("Getting the update"), say("PM couldn't get the update."), async () =>
                       // `restart` is how its screen is asked for again if it runs out of time.
                       setModScreen(mod.id, await approveUpdate(mod.id), () =>
                         approveUpdate(mod.id),
@@ -248,7 +259,7 @@ export function ModRow({
                     )
                   }
                 >
-                  Review update
+                  {say("Review update")}
                 </Button>
               </div>
             )}
@@ -260,7 +271,7 @@ export function ModRow({
             <p className="break-words">{error}</p>
             <div className="pt-1">
               <Button variant="tertiary" size="sm" onClick={() => clearModError(mod.id)}>
-                Dismiss
+                {say("Dismiss")}
               </Button>
             </div>
           </Callout>
@@ -269,7 +280,7 @@ export function ModRow({
         <Collapsible
           title={
             <>
-              Details <VisuallyHidden>of {name}</VisuallyHidden>
+              {say("Details")} <VisuallyHidden>{say("of {name}", { name })}</VisuallyHidden>
             </>
           }
           open={open}
@@ -278,20 +289,29 @@ export function ModRow({
           <div className="space-y-3 pt-2 text-sm text-ink2">
             {mod.description && <p className="break-words">{modText(mod.description)}</p>}
             <p className="break-words text-xs text-ink3">
-              {madeByLine(mod.authors, mod.author)}
-              {mod.repo ? ` · ${modText(mod.repo)}` : ""}
-              {mod.tier === "second" && mod.commit
-                ? ` · reviewed by Atlas at commit ${modText(mod.commit).slice(0, 12)}`
-                : ""}
-              {" · "}
-              {SOURCE[mod.installedFrom] ?? "Source unknown."}
+              {mod.tier === "second" && mod.commit ? (
+                say("{authors}{x} · reviewed by Atlas at commit {slice} · {x2}", {
+                  authors: madeByLine(mod.authors, mod.author),
+                  x: mod.repo ? ` · ${modText(mod.repo)}` : "",
+                  slice: modText(mod.commit).slice(0, 12),
+                  x2: SOURCE[mod.installedFrom] ?? say("Source unknown."),
+                })
+              ) : (
+                <>
+                  {madeByLine(mod.authors, mod.author)}
+                  {mod.repo ? ` · ${modText(mod.repo)}` : ""}
+                  {" · "}
+                  {SOURCE[mod.installedFrom] ?? say("Source unknown.")}
+                </>
+              )}
             </p>
 
             <div data-help="mods-permissions">
               <Collapsible
                 title={
                   <>
-                    What it can do <VisuallyHidden>for {name}</VisuallyHidden>
+                    {say("What it can do")}{" "}
+                    <VisuallyHidden>{say("for {name}", { name })}</VisuallyHidden>
                   </>
                 }
                 meta={mod.permissions.length}
@@ -299,7 +319,7 @@ export function ModRow({
                 onOpenChange={setPermsOpen}
               >
                 {mod.permissions.length === 0 ? (
-                  <p className="pt-2 text-ink3">It doesn&apos;t ask for anything.</p>
+                  <p className="pt-2 text-ink3">{say("It doesn't ask for anything.")}</p>
                 ) : (
                   <ul className="space-y-2 pt-2">
                     {mod.permissions.map((p) => {
@@ -323,7 +343,7 @@ export function ModRow({
                               <PermissionNote id={p.id} />
                               {p.why && (
                                 <p className="break-words text-xs text-ink3">
-                                  The maker says: &ldquo;{modText(p.why)}&rdquo;
+                                  {say("The maker says: “{why}”", { why: modText(p.why) })}
                                 </p>
                               )}
                               <p className="text-xs text-ink2">{permissionStanding(p)}</p>
@@ -338,28 +358,35 @@ export function ModRow({
                                     variant="secondary"
                                     size="sm"
                                     disabled={working !== null}
-                                    aria-label={`Allow now: ${words} for ${name}`}
+                                    aria-label={say("Allow now: {words} for {name}", {
+                                      words,
+                                      name,
+                                    })}
                                     onClick={() =>
-                                      act("Saving", "PM couldn't change that.", () =>
+                                      act(say("Saving"), say("PM couldn't change that."), () =>
                                         modPermissionDecide(mod.id, p.id, true),
                                       )
                                     }
                                   >
-                                    Allow now
+                                    {say("Allow now")}
                                   </Button>
                                 )}
                                 <Button
                                   variant="secondary"
                                   size="sm"
                                   disabled={working !== null}
-                                  aria-label={`${on ? "Turn off" : "Allow"}: ${words} for ${name}`}
+                                  aria-label={
+                                    on
+                                      ? say("Turn off: {words} for {name}", { words, name })
+                                      : say("Allow: {words} for {name}", { words, name })
+                                  }
                                   onClick={() =>
-                                    act("Saving", "PM couldn't change that.", () =>
+                                    act(say("Saving"), say("PM couldn't change that."), () =>
                                       modPermissionDecide(mod.id, p.id, !on),
                                     )
                                   }
                                 >
-                                  {on ? "Turn off" : "Allow"}
+                                  {on ? say("Turn off") : say("Allow")}
                                 </Button>
                               </div>
                             )}
@@ -371,7 +398,9 @@ export function ModRow({
                 )}
                 {mod.internetHosts.length > 0 && (
                   <p className="break-words pt-2 text-xs text-ink3">
-                    Sites it may reach: {mod.internetHosts.map(modText).join(", ")}
+                    {say("Sites it may reach: {join}", {
+                      join: sayCommas(mod.internetHosts.map(modText)),
+                    })}
                   </p>
                 )}
               </Collapsible>
@@ -385,10 +414,12 @@ export function ModRow({
                 disabled={working !== null}
                 localModelInCloud={localModelInCloud}
                 onSave={(cap) =>
-                  act("Saving", "PM couldn't save that limit.", () => modAiCapSet(mod.id, cap))
+                  act(say("Saving"), say("PM couldn't save that limit."), () =>
+                    modAiCapSet(mod.id, cap),
+                  )
                 }
                 onOwnKey={(provider, forget) =>
-                  act("Saving", "PM couldn't change that.", () =>
+                  act(say("Saving"), say("PM couldn't change that."), () =>
                     modOwnKeyClear(mod.id, provider, forget),
                   )
                 }
@@ -411,10 +442,10 @@ export function ModRow({
                 <Button
                   variant="danger"
                   disabled={working !== null}
-                  aria-label={`Uninstall ${name}`}
+                  aria-label={say("Uninstall {name}", { name })}
                   onClick={() => onUninstall(mod.id)}
                 >
-                  Uninstall…
+                  {say("Uninstall…")}
                 </Button>
               </div>
             )}

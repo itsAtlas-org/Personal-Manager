@@ -24,6 +24,32 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.387.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM keeps a record of its own failures and slow moments, only on your computer. Settings, Data & Security, What PM records makes a report you can hand on.",
+    ],
+  },
+  {
+    version: "3.386.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Mail: a mail made of broken HTML can no longer keep PM busy for minutes."],
+  },
+  {
+    version: "3.385.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The day plan, the briefing and chat titles are written in the language you use PM in.",
+    ],
+  },
+  {
+    version: "3.384.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM speaks German, Hindi and Simplified Chinese: choose it in the setup or in Settings, General.",
+    ],
+  },
+  {
     version: "3.383.0-alpha",
     date: "2026-12-31",
     highlights: [
@@ -59,7 +85,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-31",
     highlights: [
       "Settings › General has a Region format: the same as your computer, British (15:30) or American (3:30 PM). It decides how times, numbers, money and the names of months and weekdays are written, in PM and in its mods.",
-      "Update Finances (1.3.2), News (1.4.1) and the Pinboard (1.6.1) in the Mods tab to have them follow it.",
+      "Update Finances (1.3.2), News (1.4.1) and the Pinboard (1.6.2) in the Mods tab to have them follow it.",
     ],
   },
   {

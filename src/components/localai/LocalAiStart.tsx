@@ -56,6 +56,7 @@ import {
   SettingRow,
   type ButtonVariant,
 } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** What the start card's buttons do. Each is the same write a section control makes. */
 export interface StartActions {
@@ -135,24 +136,32 @@ export function LocalAiStart({
       {betterFit && (
         <Callout tone="info" body="ink" live className="mt-3 flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 text-ink2">
-            <span className="text-ink">{betterFit.display_name}</span>{" "}
+            <span className="text-ink">{betterFit.display_name}</span>
             {betterFit.already_downloaded
-              ? "is already on this device and fits your machine better than"
-              : "would fit your machine better than"}{" "}
-            {betterFit.replaces}.{isPick ? " It's PM's pick for this computer." : ""}
-            {betterFit.changed_by_measurement
-              ? " PM suggests it because of the speeds you measured here."
-              : ""}
+              ? isPick
+                ? betterFit.changed_by_measurement
+                  ? ` ${say("is already on this device and fits your machine better than {replaces}. It's PM's pick for this computer. PM suggests it because of the speeds you measured here.", { replaces: betterFit.replaces })}`
+                  : ` ${say("is already on this device and fits your machine better than {replaces}. It's PM's pick for this computer.", { replaces: betterFit.replaces })}`
+                : betterFit.changed_by_measurement
+                  ? ` ${say("is already on this device and fits your machine better than {replaces}. PM suggests it because of the speeds you measured here.", { replaces: betterFit.replaces })}`
+                  : ` ${say("is already on this device and fits your machine better than {replaces}.", { replaces: betterFit.replaces })}`
+              : isPick
+                ? betterFit.changed_by_measurement
+                  ? ` ${say("would fit your machine better than {replaces}. It's PM's pick for this computer. PM suggests it because of the speeds you measured here.", { replaces: betterFit.replaces })}`
+                  : ` ${say("would fit your machine better than {replaces}. It's PM's pick for this computer.", { replaces: betterFit.replaces })}`
+                : betterFit.changed_by_measurement
+                  ? ` ${say("would fit your machine better than {replaces}. PM suggests it because of the speeds you measured here.", { replaces: betterFit.replaces })}`
+                  : ` ${say("would fit your machine better than {replaces}.", { replaces: betterFit.replaces })}`}
           </span>
           <Button
             variant="tertiary"
             size="sm"
             onClick={() => locate?.(isPick ? "sec-localai-start" : `rec:${betterFit.repo}`)}
           >
-            Show me
+            {say("Show me")}
           </Button>
           <Button variant="tertiary" size="sm" onClick={onDismissBetterFit}>
-            Dismiss
+            {say("Dismiss")}
           </Button>
         </Callout>
       )}
@@ -160,7 +169,7 @@ export function LocalAiStart({
       <Card className="mt-3 p-4">
         {pickBlock}
         {hasPickBlock && <div className="my-3 border-t border-border" />}
-        <ol aria-label="Steps to get it running" className="space-y-3">
+        <ol aria-label={say("Steps to get it running")} className="space-y-3">
           {list.map((s) => (
             <StepRow key={s.id} step={s} input={input} pull={pull} actions={actions} />
           ))}
@@ -174,9 +183,13 @@ export function LocalAiStart({
           {now.holding && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>
-                {now.holding}
-                {now.pmLoaded === true && " PM loaded it, so it can hand it back."}
-                {now.pmLoaded === false && " PM didn't load it, so it leaves it alone."}
+                {now.pmLoaded === true
+                  ? say("{holding} PM loaded it, so it can hand it back.", { holding: now.holding })
+                  : now.pmLoaded === false
+                    ? say("{holding} PM didn't load it, so it leaves it alone.", {
+                        holding: now.holding,
+                      })
+                    : now.holding}
               </span>
               {now.pmLoaded === true && (
                 <Button
@@ -185,7 +198,7 @@ export function LocalAiStart({
                   onClick={actions.release}
                   disabled={actions.releasing}
                 >
-                  {actions.releasing ? "Freeing…" : "Free it now"}
+                  {actions.releasing ? say("Freeing…") : say("Free it now")}
                 </Button>
               )}
             </div>
@@ -194,14 +207,14 @@ export function LocalAiStart({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>{now.battery}</span>
               <Button variant="tertiary" size="sm" onClick={() => locate?.("sec-localai-power")}>
-                Battery options
+                {say("Battery options")}
               </Button>
             </div>
           )}
         </div>
       )}
 
-      <SectionInfo title="How PM picks">
+      <SectionInfo title={say("How PM picks")}>
         <p>{howPmPicks(input.recs?.chat_speed ?? null)}</p>
       </SectionInfo>
     </div>
@@ -225,18 +238,18 @@ function PickCard({
   const checkAgain = (
     <div className="mt-1.5">
       <Button variant="tertiary" size="sm" onClick={actions.rescan} disabled={actions.rescanning}>
-        {actions.rescanning ? "Checking…" : "Check again"}
+        {actions.rescanning ? say("Checking…") : say("Check again")}
       </Button>
     </div>
   );
   if (input.recsLoading) {
-    return <p className="text-xs text-ink4">Sizing PM's models against your machine…</p>;
+    return <p className="text-xs text-ink4">{say("Sizing PM's models against your machine…")}</p>;
   }
   if (!recs) {
     return (
       <div>
         <p className="text-xs text-ink3">
-          PM couldn't read this machine's hardware, so it can't pick a model yet.
+          {say("PM couldn't read this machine's hardware, so it can't pick a model yet.")}
         </p>
         {checkAgain}
       </div>
@@ -340,13 +353,16 @@ function ShownPickCard({
             >
               {rec.licence.name}
             </a>
-            {!rec.licence.open && " · its own terms"}
+            {!rec.licence.open ? ` ${say("· its own terms")}` : ""}
           </span>
         )}
       </div>
       {pick.kind === "owned" && pick.id !== pick.display_name && (
         <p className="mt-0.5 text-xs text-ink4">
-          as <span className="break-all font-mono">{pick.id}</span>
+          {sayWith("as <span>{id}</span>", {
+            span: (c) => <span className="break-all font-mono">{c}</span>,
+            id: pick.id,
+          })}
         </p>
       )}
       <p className="mt-2 text-xs text-ink3">{why(pick, recs.chat_speed)}</p>
@@ -376,11 +392,11 @@ function ShownPickCard({
 }
 
 const STATE_CHIP: Record<Exclude<StepState, "waiting">, { label: string; token: string }> = {
-  done: { label: "Done", token: "--st-quick" },
-  next: { label: "Do this next", token: "--accent" },
-  attention: { label: "Needs attention", token: "--st-due" },
-  optional: { label: "Optional", token: "--ink4" },
-  checking: { label: "Checking…", token: "--ink4" },
+  done: { label: say("Done"), token: "--st-quick" },
+  next: { label: say("Do this next"), token: "--accent" },
+  attention: { label: say("Needs attention"), token: "--st-due" },
+  optional: { label: say("Optional"), token: "--ink4" },
+  checking: { label: say("Checking…"), token: "--ink4" },
 };
 
 function StepRow({
@@ -431,15 +447,21 @@ function StepRow({
     switch (a.kind) {
       case "connect":
         return {
-          label: actions.connecting === a.url ? "Connecting…" : a.label,
+          label: actions.connecting === a.url ? say("Connecting…") : a.label,
           disabled: actions.connecting !== null,
         };
       case "assign":
-        return { label: actions.assigning ? "Saving…" : a.label, disabled: actions.assigning };
+        return { label: actions.assigning ? say("Saving…") : a.label, disabled: actions.assigning };
       case "detect":
-        return { label: actions.detecting ? "Looking…" : a.label, disabled: actions.detecting };
+        return {
+          label: actions.detecting ? say("Looking…") : a.label,
+          disabled: actions.detecting,
+        };
       case "release":
-        return { label: actions.releasing ? "Freeing…" : a.label, disabled: actions.releasing };
+        return {
+          label: actions.releasing ? say("Freeing…") : a.label,
+          disabled: actions.releasing,
+        };
       case "download":
         return { label: a.label, disabled: pull.pulling !== null };
       case "test":
@@ -459,7 +481,7 @@ function StepRow({
     prog && prog.total_bytes
       ? Math.min(100, Math.round((100 * (prog.completed_bytes ?? 0)) / prog.total_bytes))
       : null;
-  const pickName = shownPick(input.recs)?.display_name ?? "PM's pick";
+  const pickName = shownPick(input.recs)?.display_name ?? say("PM's pick");
 
   return (
     <li
@@ -487,20 +509,20 @@ function StepRow({
               <IngestProgress
                 processed={pct ?? 0}
                 total={pct != null ? 100 : null}
-                label={`Downloading ${pickName}`}
+                label={say("Downloading {pickName}", { pickName })}
                 mode="percent"
                 startedAt={pull.startedAt ?? undefined}
               />
               <div className="mt-1 flex items-center justify-between gap-2">
                 {/* The status word at every Depth; the byte counts are detail. */}
                 <p className="min-w-0 truncate font-mono text-[0.625rem] text-ink4">
-                  {prog?.status ?? "starting…"}
+                  {prog?.status ?? say("starting…")}
                   {showMeta && prog?.total_bytes
                     ? ` · ${formatBytes(prog.completed_bytes)} / ${formatBytes(prog.total_bytes)}`
                     : ""}
                 </p>
                 <Button variant="tertiary" size="sm" onClick={pull.cancel}>
-                  Cancel
+                  {say("Cancel")}
                 </Button>
               </div>
             </div>
@@ -570,7 +592,7 @@ function RunnerSetup({
           </li>
         ))}
       </ul>
-      <SettingRow label="Server to install">
+      <SettingRow label={say("Server to install")}>
         {(a11y) => (
           <SegmentedControl
             {...a11y}
@@ -587,11 +609,20 @@ function RunnerSetup({
           rel="noreferrer noopener"
           className="text-accent-text underline decoration-dotted underline-offset-2"
         >
-          Get {g.name} at {g.url.replace(/^https:\/\//, "")} →
+          {say("Get {name} at {replace} →", {
+            name: g.name,
+            replace: g.url.replace(/^https:\/\//, ""),
+          })}
         </a>
       </p>
-      {g.caveat && <p className="mt-1 text-ink3">Worth knowing: {withCode(g.caveat)}</p>}
-      <p className="mt-1 text-ink3">Staying running: {withCode(g.lifecycle)}</p>
+      {g.caveat && (
+        <p className="mt-1 text-ink3">
+          {sayWith("Worth knowing: {caveat}", { caveat: withCode(g.caveat) })}
+        </p>
+      )}
+      <p className="mt-1 text-ink3">
+        {sayWith("Staying running: {lifecycle}", { lifecycle: withCode(g.lifecycle) })}
+      </p>
       <ol className="ml-4 mt-1.5 list-decimal space-y-1">
         {g.steps.map((s, k) => (
           <li key={k}>{withCode(s)}</li>

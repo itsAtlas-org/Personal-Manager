@@ -11,11 +11,12 @@ import { Button } from "../../../../src/kit";
 import { labelOf, lineOf, type Spot } from "../lib/people";
 import { PinIcon } from "./icons";
 import { whenHere, type Wish } from "./keyboard";
+import { say } from "../../../../src/kit/lib/words";
 
 /** How many rows are drawn at first, and how many more each time the person asks. */
 export const ROWS_AT_ONCE = 200;
 
-export const nameOf = ({ name }: Spot): string => name.trim() || "No name";
+export const nameOf = ({ name }: Spot): string => name.trim() || say("No name");
 
 const rowsOf = (list: HTMLElement): HTMLElement[] => [...list.querySelectorAll("button")];
 
@@ -132,7 +133,7 @@ export function PlaceList({
             setMost(most + ROWS_AT_ONCE);
           }}
         >
-          Show more ({spots.length - most} left)
+          {say("Show more ({x} left)", { x: spots.length - most })}
         </Button>
       )}
     </>

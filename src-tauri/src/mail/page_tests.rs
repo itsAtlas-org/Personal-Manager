@@ -358,3 +358,23 @@ fn a_page_with_nothing_to_see_is_empty() {
     assert!(!read("<p>a").is_empty());
     assert!(!read("<img src=\"cid:x\">").is_empty());
 }
+
+#[test]
+fn a_page_of_nothing_but_broken_tags_is_read_at_once() {
+    for (first, again) in [
+        ("", "<a"),
+        ("", "</a"),
+        ("", "<a \">\""),
+        ("", "<x '>'"),
+        ("<div hidden>", "<a"),
+        ("<svg>", "<a \">\""),
+        ("<svg>", "<a \""),
+    ] {
+        let html = format!("{first}{}", again.repeat(512 * 1024 / again.len()));
+        let began = std::time::Instant::now();
+        let _ = read(&html);
+        // It takes a fraction of a second. Looking through the rest for each tag took minutes.
+        let took = began.elapsed().as_secs();
+        assert!(took < 20, "{first}{again} took {took} s");
+    }
+}

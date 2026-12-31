@@ -8,6 +8,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { link, pictureUrl, type PageDrawn, type PagesDoc } from "../../lib/docView";
 import { viewDocumentPages } from "../../lib/ipc";
+import { say } from "../../kit/lib/words";
 
 /** Pages asked for in one go: the engine does one thing at a time, and the first is wanted soon. */
 const AT_ONCE = 2;
@@ -138,9 +139,9 @@ export const PagesView = memo(function PagesView({
     <div ref={box} className="pm-view-pages">
       {failed && (
         <p role="status" className="mb-2 text-xs text-st-due">
-          PM couldn&apos;t draw this page.{" "}
+          {say("PM couldn't draw this page.")}{" "}
           <button type="button" className="underline" onClick={() => void draw()}>
-            Try again
+            {say("Try again")}
           </button>
         </p>
       )}
@@ -149,7 +150,7 @@ export const PagesView = memo(function PagesView({
           key={n}
           data-page={n}
           role="group"
-          aria-label={`Page ${n + 1} of ${doc.pages.length}`}
+          aria-label={say("Page {x} of {n}", { x: n + 1, n: doc.pages.length })}
           className="pm-view-paper pm-view-page"
           style={{ width: `${zoom * 100}%`, aspectRatio: `${w || 1} / ${h || 1}` }}
         >
@@ -160,7 +161,7 @@ export const PagesView = memo(function PagesView({
       ))}
       {doc.truncated && (
         <p className="text-xs text-ink3">
-          This PDF is very long. Only its first part is shown here.
+          {say("This PDF is very long. Only its first part is shown here.")}
         </p>
       )}
     </div>
@@ -206,7 +207,7 @@ const Page = memo(function Page({
               type="button"
               className="pm-view-link"
               style={style}
-              aria-label={`Go to page ${to + 1}`}
+              aria-label={say("Go to page {x}", { x: to + 1 })}
               onClick={() => goTo(to)}
             />
           );

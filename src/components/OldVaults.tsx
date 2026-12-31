@@ -16,6 +16,7 @@ import { deleteOldVault, showOldVault } from "../lib/ipc";
 import type { OldVault, SizedVault } from "../lib/types";
 import { formatBytes, formatDateOnly } from "../lib/format";
 import { Button, Callout, ConfirmDialog, SectionInfo } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 // Which ones the person has been told about, or has deleted. For this window only: what PM says about a
 // fresh start it says until it is closed, and a reload of the page isn't another one.
@@ -62,8 +63,8 @@ function DeleteOldVault({
   return (
     <ConfirmDialog
       open
-      title={vault.is_copy ? "Delete this copy?" : "Delete this old vault?"}
-      confirmLabel="Delete"
+      title={vault.is_copy ? say("Delete this copy?") : say("Delete this old vault?")}
+      confirmLabel={say("Delete")}
       danger
       initialFocus="cancel"
       busy={busy}
@@ -72,8 +73,10 @@ function DeleteOldVault({
     >
       <div className="space-y-2">
         <p>
-          PM deletes this folder{size}, with every note in it. This can&apos;t be undone. If a note
-          in there is nowhere else, copy it out first.
+          {say(
+            "PM deletes this folder{size}, with every note in it. This can't be undone. If a note in there is nowhere else, copy it out first.",
+            { size },
+          )}
         </p>
         <p className="break-all text-xs text-ink4">{vault.folder}</p>
         {error && <Callout>{error}</Callout>}
@@ -93,8 +96,10 @@ function useShow(): [string | null, (id: string) => void] {
 }
 
 const ABOUT = {
-  vault: "PM couldn't open this vault or put it right, so it made room for another one.",
-  copy: "PM made this copy before a change to a vault, and kept it because the change was interrupted.",
+  vault: say("PM couldn't open this vault or put it right, so it made room for another one."),
+  copy: say(
+    "PM made this copy before a change to a vault, and kept it because the change was interrupted.",
+  ),
 };
 
 /** The list in Settings → Storage. */
@@ -113,7 +118,10 @@ export function OldVaults({
       {error && <Callout className="mb-3">{error}</Callout>}
       <ul className="divide-y divide-border border-y border-border">
         {vaults.map((vault) => {
-          const name = `${vault.is_copy ? "Copy of a vault" : "Old vault"}, ${formatDateOnly(vault.put_there)}`;
+          const name = say("{name}, {text}", {
+            name: vault.is_copy ? say("Copy of a vault") : say("Old vault"),
+            text: formatDateOnly(vault.put_there),
+          });
           return (
             <li
               key={vault.id}
@@ -135,33 +143,32 @@ export function OldVaults({
                 <Button
                   variant="secondary"
                   onClick={() => show(vault.id)}
-                  aria-label={`Show in folder: ${name}`}
+                  aria-label={say("Show in folder: {name}", { name })}
                 >
-                  Show in folder
+                  {say("Show in folder")}
                 </Button>
                 <Button
                   variant="secondary"
                   onClick={() => setAsked(vault)}
-                  aria-label={`Delete… ${name}`}
+                  aria-label={say("Delete… {name}", { name })}
                 >
-                  Delete…
+                  {say("Delete…")}
                 </Button>
               </div>
             </li>
           );
         })}
       </ul>
-      <SectionInfo title="What are these, and can I still open one?">
+      <SectionInfo title={say("What are these, and can I still open one?")}>
         <p>
-          PM never deletes one of these by itself, and doesn&apos;t put them in backups or exports.
-          Each can hold notes that are nowhere else. If you don&apos;t need one, delete it here.
+          {say(
+            "PM never deletes one of these by itself, and doesn't put them in backups or exports. Each can hold notes that are nowhere else. If you don't need one, delete it here.",
+          )}
         </p>
         <p>
-          Notes that aren&apos;t encrypted are ordinary files, in the folder called vault inside. If
-          the vault had a passphrase and its database isn&apos;t damaged, you can open it: join its
-          folder in Settings → Data &amp; Security, as you would a shared vault. PM can&apos;t open
-          one without a passphrase from there. If its key was in this computer&apos;s keychain, it
-          stays there until you remove PM&apos;s saved keys.
+          {say(
+            "Notes that aren't encrypted are ordinary files, in the folder called vault inside. If the vault had a passphrase and its database isn't damaged, you can open it: join its folder in Settings → Data & Security, as you would a shared vault. PM can't open one without a passphrase from there. If its key was in this computer's keychain, it stays there until you remove PM's saved keys.",
+          )}
         </p>
       </SectionInfo>
 
@@ -202,21 +209,25 @@ export function FreshStartStrip({ vault }: { vault: OldVault | null }) {
     >
       <div className="min-w-0 flex-1 basis-80">
         <p>
-          PM has started a new vault. Your old one is in{" "}
-          <span className="break-all font-medium">{vault.folder}</span>. PM won&apos;t delete it by
-          itself. You can do that here, or any time in Settings → Storage.
+          {sayWith(
+            "PM has started a new vault. Your old one is in <span>{folder}</span>. PM won't delete it by itself. You can do that here, or any time in Settings → Storage.",
+            {
+              span: (c) => <span className="break-all font-medium">{c}</span>,
+              folder: vault.folder,
+            },
+          )}
         </p>
         {error && <p className="mt-1 text-st-due">{error}</p>}
       </div>
       <div className="flex shrink-0 gap-2">
         <Button variant="secondary" size="sm" onClick={() => show(vault.id)}>
-          Show in folder
+          {say("Show in folder")}
         </Button>
         <Button variant="secondary" size="sm" onClick={() => setAsking(true)}>
-          Delete it…
+          {say("Delete it…")}
         </Button>
         <Button variant="tertiary" size="sm" onClick={() => said(vault.id)}>
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </div>
       {asking && (
