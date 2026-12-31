@@ -2190,7 +2190,7 @@ mod tests {
         // OneDrive too, for the save and the account's row.
         let connectors = include_str!("commands/connectors.rs");
         in_order(
-            body(connectors, "pub async fn connect_onedrive("),
+            body(connectors, "async fn do_connect_onedrive("),
             &[
                 "let _refresh = crate::oauth_loopback::refresh_lock(",
                 "let conn = state.conn()?;",

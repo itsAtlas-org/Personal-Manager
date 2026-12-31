@@ -938,7 +938,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 22] = [
+        const MAY: [&str; 23] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
@@ -950,6 +950,8 @@ mod tests {
             "commands/mail_send.rs",
             "commands/mail_files.rs",
             "commands/connectors.rs",
+            // Links an account's mail with the rest of it, and asks which mailboxes may do what. No mail.
+            "commands/everything.rs",
             "commands/mail_page.rs",
             "commands/mail_rules.rs",
             "commands/mail_server.rs",

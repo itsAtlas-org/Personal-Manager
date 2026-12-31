@@ -109,7 +109,8 @@ model's path and nothing on a mod's side names any of it, and the path calls no 
   only the difference, a text file keeps its encoding and line ends.
 - What would lose formatting is said before anything is written, and what can't be carried over at all is
   refused. After a save the file is read again, and the page takes over what is really there.
-- An account is asked for the permission to write on the first Edit, never at sign-in. The permission
+- An account is asked for the permission to write on the first Edit, or when the person links everything
+  at once (I-22), never by linking its files alone. The permission
   isn't enough: the person's own yes is kept beside it (`document_editing_allowed`) and goes when the
   account goes.
 
@@ -986,8 +987,16 @@ Calendar tab moves it back as a drop, or asks its own delete question for a new 
 time by then is left as it is, with no way round, and the row is marked undone only once the calendar's change
 has landed. `changes.rs` refuses such a change from anywhere else: suggested, revised, or by a connected app.
 
+**Everything at once.** A person can choose to link an account's calendar, contacts, files and mail with
+one page at Google or Microsoft, and that choice, which says so where it is pressed, is their yes for each
+of them: editing, sending and filing are on afterwards (`commands/everything.rs`). It widens nothing else.
+Each service keeps a token of its own that renews with its own permissions only (`one_sign_in.rs`), every
+write still takes the one path and the checks its own rule names (this one, I-40, I-43, I-47), and what
+waited to be sent to Google Contacts from before stays held. No model, mod or app can start it.
+
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
-Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
+Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing", or everything at
+once, asks for
 `Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
 that permission. The rules a write follows (a fresh copy first, a version compared before it is sent,
 who is emailed, what Undo may put back) are written once, against Google's event shape;
@@ -1746,7 +1755,7 @@ build offers the section only on an operating system whose live test passed
 ### I-40 · Contact writes to a linked account have one path per provider, and nothing on a model path reaches it — **Enforced**
 
 **Per provider, one path each.** Google's is the next paragraph, Apple's the one after it, and what they
-share follows: both are off until the user turns sending on for the account, both send only what the
+share follows: both are off until the user turns sending, or everything at once (I-22), on for the account, both send only what the
 outbound pass finds marked, and one fence holds them.
 
 PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
@@ -2239,7 +2248,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   whoever wasn't on the mail it answers. What was shown has a seal (`outbox::Look`), and `outbox::claim`
   refuses a mail that isn't the one with that seal. No setting skips this. `commands/mail_send.rs` alone calls
   `mail/send.rs`, which alone hands a mail over; no sync, schedule, model, mod or connected app does either.
-- **Sending is turned on for each account**, when the person first wants to send and never when they link it.
+- **Sending is turned on for each account** by the person: when they first want to send, or when they choose
+  to turn everything on (I-22). Linking the mail alone never does.
   They can take it back in Settings. A provider that refuses turns it off.
 - **No mail goes twice, and none goes later.** One step takes a draft to send it, and only one press can win.
   If it surely didn't go it is a draft again and says why. If nobody can know, since the line went dead or PM

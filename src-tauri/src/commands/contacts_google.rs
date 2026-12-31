@@ -68,6 +68,9 @@ pub struct LinkedContacts {
     /// The account had sending on or paused before this link, which asked for reading only, so
     /// sending is off now and the page says so ("Connecting again gave PM reading only…").
     pub sending_turned_off: bool,
+    /// Sending was allowed with everything else and is left paused, because changes wait to be sent.
+    #[serde(skip)]
+    pub held: bool,
 }
 
 /// What Forget this account's links did: the sign-in it let go of, and the links it deleted.
@@ -121,14 +124,33 @@ pub async fn link_google_contacts(
     let expected = email
         .map(|e| contacts_accounts::key_of(&e))
         .filter(|e| !e.is_empty());
+    link_account(&app, own, expected, mode, None).await
+}
+
+/// [`link_google_contacts`] once the window and the owner are checked. `part` is this service's part of a
+/// page that asked for everything (`commands::everything`): nobody is asked again, and sending is turned
+/// on if it holds the permission. With changes waiting it is left paused, because turning it on sends them
+/// and nobody was asked about that (I-16).
+pub(super) async fn link_account(
+    app: &AppHandle,
+    own: Option<(String, String)>,
+    expected: Option<String>,
+    mode: SyncMode,
+    part: Option<google::Token>,
+) -> Result<LinkedContacts> {
     let state = app.state::<AppState>();
     // The store the user linked from: Google's page can stay open for minutes.
     let epoch = state.store_epoch();
     let scopes = google::contacts_link_scopes();
-    let token = match (&own, &expected) {
-        (Some((id, secret)), _) => {
+    let sends = part
+        .as_ref()
+        .and_then(|t| t.scope.as_deref())
+        .is_some_and(|s| google::scope_set_has(s, google::CONTACTS_SCOPE));
+    let token = match (part, &own, &expected) {
+        (Some(part), ..) => part,
+        (None, Some((id, secret)), _) => {
             google::run_consent_with_client(
-                &app,
+                app,
                 &scopes,
                 "Google Contacts",
                 id.clone(),
@@ -138,9 +160,9 @@ pub async fn link_google_contacts(
         }
         // Reconnecting a known account: through the client that minted its token, starting Google's
         // chooser on it.
-        (None, Some(known)) => {
+        (None, None, Some(known)) => {
             google::run_consent_for_key(
-                &app,
+                app,
                 &contacts_accounts::token_key(known),
                 known,
                 &scopes,
@@ -148,7 +170,7 @@ pub async fn link_google_contacts(
             )
             .await?
         }
-        (None, None) => google::run_consent(&app, &scopes, "Google Contacts").await?,
+        (None, None, None) => google::run_consent(app, &scopes, "Google Contacts").await?,
     };
     let granted = token.scope.clone().unwrap_or_default();
     // Which account signed in is asked only once the read box was ticked: without it nothing is
@@ -170,7 +192,7 @@ pub async fn link_google_contacts(
                 &signed_in_as,
             ))
         }
-        // A link never asks for the write scope, so both mean the right account read-granted.
+        // Both mean the right account, and that PM may read there.
         ConsentVerdict::Enabled | ConsentVerdict::WriteDeclined => {}
     }
     let Some(email) = signed_in_as else {
@@ -196,15 +218,21 @@ pub async fn link_google_contacts(
         // Checked again under the guard: the save above awaited.
         require_same_store(&state, epoch)?;
         let had_sending = record_link(&conn, &email, mode)?;
-        Ok::<_, Error>((AccountsRead::read(&conn)?, had_sending))
+        let held = sends && send_with_everything(&conn, &email)? == Choice::Paused;
+        Ok::<_, Error>((AccountsRead::read(&conn)?, had_sending && !sends, held))
     }
     .await;
-    let (read, sending_turned_off) = sign_in.settle_locked(&state, written).await?;
+    let (read, sending_turned_off, held) = sign_in.settle_locked(&state, written).await?;
     let account = account_from(&read, &email)?;
-    contacts_sync::start_first_sync(&app, &email);
+    if sends {
+        // As after the sending consent: the duplicates report counts who sends (I-16).
+        people::announce_changed(app);
+    }
+    contacts_sync::start_first_sync(app, &email);
     Ok(LinkedContacts {
         account,
         sending_turned_off,
+        held,
     })
 }
 
@@ -229,6 +257,21 @@ fn record_link(conn: &rusqlite::Connection, email: &str, mode: SyncMode) -> Resu
         contacts_accounts::set_full_sync(conn, email, None)?;
     }
     Ok(had_sending)
+}
+
+/// Sending, allowed with everything else: on, or paused while changes from before wait to be sent.
+fn send_with_everything(conn: &rusqlite::Connection, email: &str) -> Result<Choice> {
+    let waiting = contacts_sync::outbound::waiting_counts(conn, Acct::google(email))?;
+    let none = [
+        waiting.changes,
+        waiting.deletes,
+        waiting.labels_renamed,
+        waiting.labels_deleted,
+    ] == [0; 4];
+    let choice = if none { Choice::On } else { Choice::Paused };
+    contacts_accounts::set_writing_choice(conn, email, Some(choice))?;
+    contacts_accounts::mark_write_granted(conn, email)?;
+    Ok(choice)
 }
 
 /// The read box was unticked on Google's screen.
@@ -2041,6 +2084,25 @@ mod tests {
         }
     }
 
+    /// Sending allowed with everything else is on at once, unless something would go with it.
+    #[test]
+    fn everything_turns_sending_on_unless_changes_wait() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let me = "me@example.com";
+        record_link(&conn, me, SyncMode::Live).unwrap();
+        assert_eq!(send_with_everything(&conn, me).unwrap(), Choice::On);
+        assert!(contacts_accounts::write_granted(&conn, me).unwrap());
+        conn.execute_batch(
+            "INSERT INTO people(id, uid, display_name, sort_key) VALUES (1, 'u1', 'Ann', 'ann');
+             INSERT INTO person_sources(person_id, provider, account, external_id, state, dirty_at)
+             VALUES (1, 'google', 'me@example.com', 'c1', 'linked', '2026-12-30T10:00:00Z');",
+        )
+        .unwrap();
+        assert_eq!(send_with_everything(&conn, me).unwrap(), Choice::Paused);
+        let choice = contacts_accounts::writing_choice(&conn, me).unwrap();
+        assert_eq!(choice, Some(Choice::Paused));
+    }
+
     /// The words the page reads.
     #[test]
     fn a_link_and_a_forget_serialize_to_the_shapes_the_page_names() {
@@ -2059,6 +2121,7 @@ mod tests {
         let json = serde_json::to_value(LinkedContacts {
             account,
             sending_turned_off: true,
+            held: false,
         })
         .unwrap();
         assert_eq!(json["sending_turned_off"], true);
