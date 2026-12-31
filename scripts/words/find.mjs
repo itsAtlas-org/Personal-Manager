@@ -34,7 +34,7 @@ const NAMES =
   /\b(Google Calendar|Google Contacts|Microsoft Teams|Microsoft 365|Google Drive|Proton Drive|llama-server|Google Meet|ElevenLabs|OpenRouter|SharePoint|llama\.cpp|Anthropic|LM Studio|Microsoft|DeepSeek|Fastmail|OneDrive|Parakeet|Android|Mistral|Outlook|Whisper|Windows|CalDAV|Claude|Gemini|GitHub|Google|Ollama|OpenAI|Proton|iCloud|iPhone|Apple|Gmail|Linux|Yahoo|macOS|Groq|IMAP|JSON|API|CSV|PDF|URL|xAI|PM)\b/g;
 const letters = (s) => (s.match(/\p{L}/gu) ?? []).length;
 const UNITS = /\b(px|em|rem|ms|dppx|cqw|kbd|KB|MB|GB|TB)\b/g;
-const hasWords = (s) => /\p{L}{2}/u.test(s.replace(NAMES, "").replace(UNITS, ""));
+const hasWords = (s) => /\p{L}{2}/u.test(s.replace(NAMES, " ").replace(UNITS, " "));
 
 /** Whether a string in the code reads like something PM says. */
 export function prose(text) {
@@ -837,8 +837,10 @@ function addImport(text, file, names) {
   let to = relative(dirname(file), WORDS_FILE).split(sep).join("/").replace(/\.ts$/, "");
   if (!to.startsWith(".")) to = `./${to}`;
   // A file without React, such as a worker's, has them from plainWords.
-  const either = to.replace(/[.]/g, "\\.").replace(/words$/, "(words|plainWords)");
-  const have = new RegExp(`import \\{([^}]*)\\} from "${either}";`).exec(text);
+  const either = [to, to.replace(/words$/, "plainWords")];
+  const have = [...text.matchAll(/import \{([^}]*)\} from "([^"\n]*)";/g)].find((m) =>
+    either.includes(m[2]),
+  );
   if (have) {
     const all = new Set([
       ...have[1]
@@ -849,7 +851,7 @@ function addImport(text, file, names) {
     ]);
     return text.replace(
       have[0],
-      `import { ${[...all].sort().join(", ")} } from "${to.replace(/words$/, have[2])}";`,
+      () => `import { ${[...all].sort().join(", ")} } from "${have[2]}";`,
     );
   }
   const line = `import { ${[...names].sort().join(", ")} } from "${to}";\n`;
