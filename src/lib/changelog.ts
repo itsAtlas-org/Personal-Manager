@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.374.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Asked what a day holds, the assistant names each task instead of counting them, and a chat's sources start folded.",
+    ],
+  },
+  {
     version: "3.373.0-alpha",
     date: "2026-12-31",
     highlights: [

@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import type {
@@ -44,7 +45,7 @@ import {
   recordCitationClick,
   setRetrievalConfidenceThreshold,
 } from "../lib/ipc";
-import { Button, IconButton, VisuallyHidden } from "./ui";
+import { Button, Collapsible, IconButton, VisuallyHidden } from "./ui";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
 import { SOURCE_LINK, WebSource } from "./WebSource";
 
@@ -253,6 +254,38 @@ function StreamAnnouncer({ streaming }: { streaming: string | null }) {
   );
 }
 
+/** As long as the fold takes to open (`Collapsible`): a jump into it waits, or it would scroll inside the
+ *  half-open box. */
+const FOLD_MS = 220;
+
+/** Where an answer comes from, behind one line that starts folded (Atlas, 30-12-2026: the list "takes up a
+ *  lot of vertical room"): what it cites, and which parts of PM were looked in for it. */
+function SourcesFold({
+  title,
+  open,
+  onOpenChange,
+  children,
+}: {
+  title: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex justify-start" data-help="chat-sources">
+      <div className="w-full min-w-0 max-w-[80%] px-1 text-xs text-ink3">
+        <Collapsible
+          open={open}
+          onOpenChange={onOpenChange}
+          title={<span className="text-xs text-ink3">{title}</span>}
+        >
+          <div className="flex flex-col gap-1.5 pt-1">{children}</div>
+        </Collapsible>
+      </div>
+    </div>
+  );
+}
+
 /** What stands in for the list under an answer that cited nothing: how much PM looked through, so
  *  "none cited" can't be read as "nothing was searched". */
 function uncitedLine(citations: Citation[]): string {
@@ -294,80 +327,72 @@ function Sources({
   // can see what the answer drew from without leaving the conversation.
   const { openReaderById } = useReader();
   if (cited.length === 0) {
-    return (
-      <p className="px-1 text-xs text-ink3" data-help="chat-sources">
-        {uncitedLine(citations)}
-      </p>
-    );
+    return <p>{uncitedLine(citations)}</p>;
   }
   return (
-    <div className="flex justify-start" data-help="chat-sources">
-      <div className="min-w-0 text-xs text-ink3">
-        <span className="px-1 font-semibold text-ink2">Sources</span>
-        <ol className="mt-1 flex flex-wrap gap-1.5">
-          {cited.map((n) => {
-            const i = n - 1;
-            const c = citations[i];
-            // A chat citation reads "from [chat], DATE" and opens the archived conversation at the
-            // cited turn; a document citation opens that document in the reader (card 7E PR3); a web
-            // page opens in the system browser.
-            const chat =
-              c.kind === "chat" && c.conversation_id !== null && onOpenChatCitation
-                ? {
-                    dated: c.dated,
-                    open: onOpenChatCitation.bind(null, c.conversation_id, c.turn_id),
-                  }
-                : null;
-            return (
-              <li
-                key={n}
-                // The list's own numbering, as read aloud, is the one shown.
-                value={n}
-                ref={(el) => {
-                  itemRefs.current[i] = el;
+    <ol className="flex flex-wrap gap-1.5">
+      {cited.map((n) => {
+        const i = n - 1;
+        const c = citations[i];
+        // A chat citation reads "from [chat], DATE" and opens the archived conversation at the
+        // cited turn; a document citation opens that document in the reader (card 7E PR3); a web
+        // page opens in the system browser.
+        const chat =
+          c.kind === "chat" && c.conversation_id !== null && onOpenChatCitation
+            ? {
+                dated: c.dated,
+                open: onOpenChatCitation.bind(null, c.conversation_id, c.turn_id),
+              }
+            : null;
+        return (
+          <li
+            key={n}
+            // The list's own numbering, as read aloud, is the one shown.
+            value={n}
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
+            title={
+              c.kind === "web"
+                ? (c.url ?? undefined)
+                : chat
+                  ? "Open this chat at the cited turn"
+                  : (c.source_path ?? c.vault_path)
+            }
+            className="pm-source max-w-full break-words rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1 transition-colors duration-500 motion-reduce:transition-none"
+            // A ring, and not a tint: some styles write a source in dark on paper in a dark window.
+            style={flash === n ? { outline: "2px solid var(--accent)" } : undefined}
+          >
+            <span className="font-num text-ink3">[{n}]</span>{" "}
+            {c.kind === "web" ? (
+              <WebSource source={c} />
+            ) : chat ? (
+              <button type="button" onClick={() => chat.open()} className={SOURCE_LINK}>
+                from {c.title}
+                {chat.dated ? `, ${formatDate(chat.dated)}` : ""}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onCitationOpened?.(c.document_id);
+                  openReaderById(c.document_id);
                 }}
-                title={
-                  c.kind === "web"
-                    ? (c.url ?? undefined)
-                    : chat
-                      ? "Open this chat at the cited turn"
-                      : (c.source_path ?? c.vault_path)
-                }
-                className="pm-source max-w-full break-words rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1 transition-colors duration-500 motion-reduce:transition-none"
-                style={flash === n ? { background: "var(--accent-soft)" } : undefined}
+                className={SOURCE_LINK}
               >
-                <span className="font-num text-ink3">[{n}]</span>{" "}
-                {c.kind === "web" ? (
-                  <WebSource source={c} />
-                ) : chat ? (
-                  <button type="button" onClick={() => chat.open()} className={SOURCE_LINK}>
-                    from {c.title}
-                    {chat.dated ? `, ${formatDate(chat.dated)}` : ""}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onCitationOpened?.(c.document_id);
-                      openReaderById(c.document_id);
-                    }}
-                    className={SOURCE_LINK}
-                  >
-                    {c.title}
-                  </button>
-                )}
-                {c.kind === "document" && c.replaced_by && (
-                  <span className="text-ink3" title={`Replaced by “${c.replaced_by}”`}>
-                    {" "}
-                    (old version)
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    </div>
+                {c.title}
+              </button>
+            )}
+            {c.kind === "document" && c.replaced_by && (
+              <span className="text-ink3" title={`Replaced by “${c.replaced_by}”`}>
+                {" "}
+                (old version)
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -751,10 +776,12 @@ const MessageBlock = memo(function MessageBlock({
       : !provider && namesACloudModel(message.model ?? "");
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [flash, setFlash] = useState<number | null>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
 
   // What retrieval gave this answer (everything PM looked through), and which of it was cited.
   const citations = message.role === "assistant" ? (message.citations ?? []) : [];
   const grounded = atLeast("standard") && citations.length > 0;
+  const looked = message.role === "assistant" ? lookedIn : undefined;
   const ratable = grounded && citations.some((c) => c.kind !== "web");
   const { cited } = useMemo(
     () => readCitations(message.content, citations.length),
@@ -782,11 +809,18 @@ const MessageBlock = memo(function MessageBlock({
   };
 
   const jumpToSource = (n: number) => {
-    const el = itemRefs.current[n - 1];
-    if (!el) return;
-    el.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
-    setFlash(n);
-    window.setTimeout(() => setFlash((cur) => (cur === n ? null : cur)), 1500);
+    if (!itemRefs.current[n - 1]) return;
+    const show = () => {
+      itemRefs.current[n - 1]?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+      setFlash(n);
+      window.setTimeout(() => setFlash((cur) => (cur === n ? null : cur)), 1500);
+    };
+    if (sourcesOpen) {
+      show();
+    } else {
+      setSourcesOpen(true);
+      window.setTimeout(show, FOLD_MS);
+    }
   };
 
   return (
@@ -820,30 +854,44 @@ const MessageBlock = memo(function MessageBlock({
           {webNote}
         </p>
       )}
-      {/* At every Depth: which of the person's own things went to the model for this. */}
-      {lookedIn && message.role === "assistant" && (
-        <div className="px-1 text-xs text-ink3" data-help="chat-looked-in">
-          <p>Looked in PM: {lookedIn.parts.join(", ")}</p>
-          {lookedIn.mails.length > 0 && <MailLinks mails={lookedIn.mails} />}
-        </div>
-      )}
       {/* At every Depth: what left for Brave without the person pressing Web. */}
       {message.web_searched && message.role === "assistant" && (
         <p className="px-1 text-xs text-ink3" data-help="chat-web-searched">
           {message.web_searched}
         </p>
       )}
-      {grounded && (
-        <Sources
-          citations={citations}
-          cited={cited}
-          itemRefs={itemRefs}
-          flash={flash}
-          onOpenChatCitation={onOpenChatCitation}
-          onCitationOpened={(documentId) => {
-            void recordCitationClick(message.id, documentId).catch(() => {});
-          }}
-        />
+      {(grounded || looked) && (
+        <SourcesFold
+          title={
+            !grounded
+              ? "Sources"
+              : cited.length > 0
+                ? `Sources (${cited.length})`
+                : "Sources (none cited)"
+          }
+          open={sourcesOpen}
+          onOpenChange={setSourcesOpen}
+        >
+          {grounded && (
+            <Sources
+              citations={citations}
+              cited={cited}
+              itemRefs={itemRefs}
+              flash={flash}
+              onOpenChatCitation={onOpenChatCitation}
+              onCitationOpened={(documentId) => {
+                void recordCitationClick(message.id, documentId).catch(() => {});
+              }}
+            />
+          )}
+          {/* At every Depth: which of the person's own things went to the model for this. */}
+          {looked && (
+            <div data-help="chat-looked-in">
+              <p>Looked in PM: {looked.parts.join(", ")}</p>
+              {looked.mails.length > 0 && <MailLinks mails={looked.mails} />}
+            </div>
+          )}
+        </SourcesFold>
       )}
       {(ratable || keepable) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
