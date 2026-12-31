@@ -135,6 +135,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-storage-mods": "plug",
   "sec-storage-old": "bin",
   "sec-dev-mode": "code",
+  "sec-dev-languages": "globe",
   "sec-dev-api": "file",
   "sec-dev-endpoints": "link",
   "sec-dev-limits": "gauge",

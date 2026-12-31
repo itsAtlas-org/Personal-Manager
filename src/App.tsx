@@ -249,17 +249,21 @@ export default function App() {
   // A change of PM's language loads this page again: the screen it was made on is opened again.
   const [languageFrom] = useState(takeLanguagePlace);
   const [runningSetup, setRunningSetup] = useState(languageFrom === "setup-again");
-  const [showSettings, setShowSettings] = useState(languageFrom === "settings");
+  const languageSection =
+    languageFrom === "settings"
+      ? "sec-general-language"
+      : languageFrom === "developer"
+        ? "sec-dev-languages"
+        : null;
+  const [showSettings, setShowSettings] = useState(languageSection !== null);
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
-    languageFrom === "settings" ? "general" : "look",
+    languageFrom === "settings" ? "general" : languageFrom === "developer" ? "developer" : "look",
   );
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
-  const [settingsSection, setSettingsSection] = useState<string | null>(
-    languageFrom === "settings" ? "sec-general-language" : null,
-  );
+  const [settingsSection, setSettingsSection] = useState<string | null>(languageSection);
   const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);

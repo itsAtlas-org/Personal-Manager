@@ -106,6 +106,15 @@ describe("Settings search", () => {
     expect(found("indexing", byKind)).toContain("sec-connectors-speed");
   });
 
+  it("offers PM's language only while more languages are tested, and the switch for it always", () => {
+    expect(found("sprache")).toEqual(["sec-dev-languages"]);
+    const testing = { localAi: true, apps: true, voice: true, languages: true };
+    expect(searchSettings("sprache", testing).map((h) => h.section)).toEqual([
+      "sec-general-language",
+      "sec-dev-languages",
+    ]);
+  });
+
   it("offers nothing for words no setting answers to, or for nothing typed", () => {
     expect(found("aardvark")).toEqual([]);
     expect(found("   ")).toEqual([]);

@@ -1463,6 +1463,7 @@
   "Too many of this mod's web requests are running at once.": "इस मॉड के बहुत ज़्यादा वेब अनुरोध एक साथ चल रहे हैं।",
   "Train from {from} to {to}": "{from} से {to} की ट्रेन",
   "Train {number} from {from} to {to}": "{from} से {to} की ट्रेन {number}",
+  "Turn on \"Test more languages\" in Settings, Developer first.": "पहले सेटिंग में डेवलपर के अंतर्गत “और भाषाएँ परखें” चालू करें।",
   "Turn on Calendar for this Apple account first.": "पहले इस Apple खाते के लिए कैलेंडर चालू करें।",
   "Turn on sending for this account first.": "पहले इस खाते के लिए भेजना चालू करें।",
   "Turn on sending to {place} for that account first.": "पहले उस खाते के लिए {place} को भेजना चालू करें।",
