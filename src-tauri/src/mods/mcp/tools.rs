@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The tools the MCP server offers, and the registry that says which scope each needs (Mods spec 1.16):
-//! five that read, and two that go to the assistant ([`super::to_assistant`]). None of these changes anything of
-//! the person's: `suggest` leaves a line that waits for their yes. The four that change a task or a milestone are
+//! five that read, two that go to the assistant ([`super::to_assistant`]) and PM's own report ([`super::report`]).
+//! None of these changes anything of the person's: `suggest` leaves a line that waits for their yes. The four that change a task or a milestone are
 //! in [`writes`], with scopes of their own. Tests hold both lists to these names.
 //!
 //! | tool         | scope            | answers with                                              |
@@ -15,6 +15,7 @@
 //! | `milestones` | `projects.read`  | milestones (a milestone always names its project)          |
 //! | `ask_assistant` | `assistant.ask` | the assistant's answer, from what the app may read itself |
 //! | `suggest`    | `assistant.suggest` | that the suggestion waits                               |
+//! | `pm_report`  | `record.read`    | PM's report on itself (its words only with `record.words`) |
 //!
 //! **One core per question.** Each reading tool asks the core the mods' frame calls ask (`task_calls::list_core`,
 //! `milestone_calls::list_core`, `calendar_calls::agenda`, `project_calls::names`,
@@ -85,7 +86,7 @@ pub struct Tool {
 }
 
 /// The tools that change nothing, in the order they are listed.
-pub const TOOLS: [Tool; 7] = [
+pub const TOOLS: [Tool; 8] = [
     Tool {
         name: "search",
         scope: "documents.text",
@@ -145,6 +146,7 @@ pub const TOOLS: [Tool; 7] = [
                       Nothing changes until the user says yes in PM, so never tell them it is done. \
                       Leave few, and none they said no to.",
     },
+    super::report::TOOL,
 ];
 
 /// Every tool: those, then what changes something ([`writes`]).
@@ -245,6 +247,7 @@ pub fn input_schema(tool: &Tool, client: &VerifiedClient) -> Value {
             json!(["question"]),
         ),
         "suggest" => super::to_assistant::suggest_schema(client),
+        "pm_report" => (super::report::arguments(client), json!([])),
         _ if writes::is(tool) => writes::arguments(tool, client),
         _ => (json!({}), json!([])),
     };

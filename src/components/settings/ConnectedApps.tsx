@@ -46,7 +46,9 @@ import {
   DO_CHOICES,
   NAME_MAX,
   NEEDS_PROJECTS,
+  NEEDS_REPORT,
   NOTE_UNTRUSTED,
+  REPORT_CHOICES,
   SCOPE_CHOICES,
   SCOPE_LABEL,
   WARN_CONFIG,
@@ -180,10 +182,19 @@ function Section() {
   }
 
   const trimmed = name.trim();
-  const readsNothing = !SCOPE_CHOICES.some((s) => scopes.has(s.id));
+  // An app that is only there for PM's report needs none of the person's data. What an app does is on top of
+  // some of that data, never instead of it.
+  const any = (of: typeof SCOPE_CHOICES) => of.some((s) => scopes.has(s.id));
+  const readsNothing = !any(SCOPE_CHOICES) && (any(DO_CHOICES) || !any(REPORT_CHOICES));
   const needsProjects = scopes.has("milestones.write") && !scopes.has("projects.read");
+  const needsReport = scopes.has("record.words") && !scopes.has("record.read");
   const canCreate =
-    trimmed.length > 0 && trimmed.length <= NAME_MAX && !readsNothing && !needsProjects && !busy;
+    trimmed.length > 0 &&
+    trimmed.length <= NAME_MAX &&
+    !readsNothing &&
+    !needsProjects &&
+    !needsReport &&
+    !busy;
   const ticks = (legend: string, choices: typeof SCOPE_CHOICES, below?: ReactNode) => (
     <fieldset className="space-y-1.5" disabled={busy}>
       <legend className="text-sm text-ink2">{legend}</legend>
@@ -378,6 +389,11 @@ function Section() {
             say("What it may do"),
             DO_CHOICES,
             needsProjects && <p className="text-xs text-ink3">{NEEDS_PROJECTS}</p>,
+          )}
+          {ticks(
+            say("To help fix PM"),
+            REPORT_CHOICES,
+            needsReport && <p className="text-xs text-ink3">{NEEDS_REPORT}</p>,
           )}
           <Button type="submit" variant="primary" disabled={!canCreate}>
             {busy ? say("Connecting…") : say("Connect")}
