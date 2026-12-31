@@ -2,7 +2,7 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places and booking references, on PM's Calendar, and where you have been each year, also from your calendar, mail, Google Photos and Timeline.",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "apiVersion": {
     "min": "1.13",
     "target": "1.13"
@@ -58,7 +58,12 @@
       {
         "id": "travel-google",
         "title": "Google Photos and Timeline",
-        "body": "Bring in from Google reads two kinds of files that Google gives you, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights more than 60 km from home, and home is the town you were in or near in the most months. Untick what isn't right. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those; nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
+        "body": "Bring in past trips reads two kinds of files that Google gives you, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights more than 60 km from home, and home is the town you were in or near in the most months. Untick what isn't right. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those; nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
+      },
+      {
+        "id": "travel-flight-logs",
+        "title": "OpenFlights and myFlightradar24",
+        "body": "Bring in past trips also reads the .csv file of a flight log. In OpenFlights it is Backup to CSV, in the settings. In myFlightradar24 it is under Export, in the settings. Any other table works too if its first line names the columns, with Date (such as 2026-03-01), From and To among them, and airports as their three letters.\nTravel takes the day, the time, the airports and the flight number of each flight. Seats, aircraft and notes aren't kept.\nA flight log knows no trips, so Travel puts them together: a trip goes on until you are back in the town it began in. Untick what isn't right, and put the rest right with Edit. A flight on the days of a trip you have goes in that trip, and one that Travel has already isn't added again.\nA line is left out when it has only a year or a month, or an airport Travel doesn't know. The window says how many there were.\nThe file is read on this computer, and nothing is sent anywhere."
       },
       {
         "id": "travel-tickets",

@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Bringing in a Google Photos or Timeline export: how exact, which files, and then what was found, of which
+// Bringing in a Google Photos or Timeline export, or a flight log: how exact, which files, and then what was found, of which
 // the person ticks what is right. Nothing is kept before they say so.
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Callout, Dialog } from "../../../../src/kit";
 import { formatNumber } from "../../../../src/kit/lib/format";
+import type { FlightLog } from "../exports/flightLog";
+import { tripsOfLog } from "../exports/logTrips";
 import { readExport, type Reading } from "../exports/read";
 import { merged, seenFrom, type Seen } from "../exports/seen";
 import { suggest, type Suggestions } from "../exports/suggest";
@@ -16,7 +18,7 @@ import { journeyName } from "../trips/calendar";
 import type { FoundTrip, JourneyDraft, TravelStore } from "../trips/types";
 import { Choice } from "./Choice";
 import { countText, dayText, daysText, endText } from "./words";
-import { say, sayWith } from "../../../../src/kit/lib/words";
+import { say, sayCommas, sayCount, sayWith } from "../../../../src/kit/lib/words";
 
 const FAILED = say("That file couldn't be read. Choose it again.");
 
@@ -25,12 +27,20 @@ interface Result {
   /** Only what was in the files. */
   seen: Seen;
   found: Suggestions;
+  /** The flight log, and how many of its flights Travel has already. */
+  log: { read: FlightLog; known: number } | null;
 }
 
 type Stage =
   | { is: "choosing"; problem: string | null }
   | { is: "reading"; done: number; all: number }
   | { is: "found"; result: Result };
+
+/** So many of the airports it doesn't know are named. */
+const UNKNOWN_SHOWN = 10;
+
+const isEmpty = ({ seen, found }: Result): boolean =>
+  seen.size === 0 && found.trips.length + found.flights.length === 0;
 
 const named = ({ from, to, stays, journeys }: FoundTrip): string =>
   tripName({
@@ -76,10 +86,19 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
       const fresh = found.trips.filter((t) =>
         [...seen.keys()].some((d) => d >= t.from && d <= t.to),
       );
+      const logged = got.log && tripsOfLog(got.log.flights, trips);
       setWithout(new Set());
       setStage({
         is: "found",
-        result: { photos: got.photos, seen, found: { ...found, trips: fresh } },
+        result: {
+          photos: got.photos,
+          seen,
+          found: {
+            trips: [...fresh, ...(logged?.trips ?? [])],
+            flights: [...found.flights, ...(logged?.flights ?? [])],
+          },
+          log: got.log && { read: got.log, known: logged?.known ?? 0 },
+        },
       });
     } catch (error) {
       if (stopped.current) return;
@@ -91,7 +110,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
   };
 
   const keep = ({ seen, found }: Result) => {
-    store.addSeen(seen);
+    if (seen.size > 0) store.addSeen(seen);
     store.addFound(
       found.trips.filter((t) => !without.has(t)),
       found.flights.filter((f) => !without.has(f)),
@@ -108,7 +127,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
     <Dialog
       open
       onClose={onClose}
-      title={say("Bring in your places from Google")}
+      title={say("Bring in your past trips")}
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
@@ -117,7 +136,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
           {stage.is === "found" ? (
             <Button
               variant="primary"
-              disabled={stage.result.seen.size === 0 && stage.result.found.flights.length === 0}
+              disabled={isEmpty(stage.result)}
               onClick={() => keep(stage.result)}
             >
               {say("Keep them")}
@@ -138,8 +157,8 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
         ref={input}
         type="file"
         multiple
-        accept=".zip,.json,.tgz"
-        aria-label={say("Files from Google")}
+        accept=".zip,.json,.tgz,.csv"
+        aria-label={say("Files to bring in")}
         className="hidden"
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
@@ -181,7 +200,7 @@ function HowTo() {
     <>
       <p>
         {say(
-          "Travel reads when and where your photos were taken, and finds your trips in it. The files are read on this computer, and nothing is sent anywhere.",
+          "Travel finds your trips in what Google or a flight log knows of them. The files are read on this computer, and nothing is sent anywhere.",
         )}
       </p>
       <ul className="list-disc space-y-2 pl-5">
@@ -194,6 +213,12 @@ function HowTo() {
         <li>
           {sayWith(
             "<b>Timeline:</b> on an Android phone, open Settings, Location, Location services, Timeline, and choose Export Timeline data. Copy that file to this computer.",
+            { b: (c) => <strong className="font-semibold text-ink">{c}</strong> },
+          )}
+        </li>
+        <li data-help="travel-flight-logs">
+          {sayWith(
+            "<b>OpenFlights or myFlightradar24:</b> both give you your flights as a .csv file. In OpenFlights it is Backup to CSV, in the settings. In myFlightradar24 it is under Export, in the settings.",
             { b: (c) => <strong className="font-semibold text-ink">{c}</strong> },
           )}
         </li>
@@ -214,7 +239,9 @@ function Exactness({ exact, onChange }: { exact: boolean; onChange: (exact: bool
   ];
   return (
     <fieldset className="space-y-2">
-      <legend className="mb-1 text-xs font-medium text-ink2">{say("What to remember")}</legend>
+      <legend className="mb-1 text-xs font-medium text-ink2">
+        {say("What to remember from Google")}
+      </legend>
       {options.map(([value, label, about]) => (
         <Choice
           key={label}
@@ -231,7 +258,7 @@ function Exactness({ exact, onChange }: { exact: boolean; onChange: (exact: bool
 }
 
 function Findings({
-  result: { photos, seen, found },
+  result: { photos, seen, found, log },
   without,
   onTick,
 }: {
@@ -240,7 +267,7 @@ function Findings({
   onTick: (one: FoundTrip | JourneyDraft) => void;
 }) {
   const towns = new Set([...seen.values()].flat().map((s) => `${s.country}:${s.town}`));
-  if (seen.size === 0 && found.flights.length === 0) {
+  if (log === null && seen.size === 0 && found.flights.length === 0) {
     return (
       <p role="status">
         {say("None of the {photos} says where it was taken.", {
@@ -249,34 +276,43 @@ function Findings({
       </p>
     );
   }
+  // A log alone has no days, only flights.
+  const fromGoogle = photos > 0 || seen.size > 0;
   return (
     <>
-      <p role="status">
-        {photos > 0
-          ? found.trips.length + found.flights.length === 0
-            ? say(
-                "Found {size} in {size2}, from {photos}. There is no trip in them that isn't in Travel already.",
-                {
+      {log !== null && (
+        <div role="status" className="space-y-1">
+          <LogFindings {...log} />
+        </div>
+      )}
+      {fromGoogle && (
+        <p role="status">
+          {photos > 0
+            ? found.trips.length + found.flights.length === 0
+              ? say(
+                  "Found {size} in {size2}, from {photos}. There is no trip in them that isn't in Travel already.",
+                  {
+                    size: countText(seen.size, "day"),
+                    size2: countText(towns.size, "town"),
+                    photos: countText(photos, "photo"),
+                  },
+                )
+              : say("Found {size} in {size2}, from {photos}. Untick what isn't right.", {
                   size: countText(seen.size, "day"),
                   size2: countText(towns.size, "town"),
                   photos: countText(photos, "photo"),
-                },
-              )
-            : say("Found {size} in {size2}, from {photos}. Untick what isn't right.", {
-                size: countText(seen.size, "day"),
-                size2: countText(towns.size, "town"),
-                photos: countText(photos, "photo"),
-              })
-          : found.trips.length + found.flights.length === 0
-            ? say(
-                "Found {size} in {size2}. There is no trip in them that isn't in Travel already.",
-                { size: countText(seen.size, "day"), size2: countText(towns.size, "town") },
-              )
-            : say("Found {size} in {size2}. Untick what isn't right.", {
-                size: countText(seen.size, "day"),
-                size2: countText(towns.size, "town"),
-              })}
-      </p>
+                })
+            : found.trips.length + found.flights.length === 0
+              ? say(
+                  "Found {size} in {size2}. There is no trip in them that isn't in Travel already.",
+                  { size: countText(seen.size, "day"), size2: countText(towns.size, "town") },
+                )
+              : say("Found {size} in {size2}. Untick what isn't right.", {
+                  size: countText(seen.size, "day"),
+                  size2: countText(towns.size, "town"),
+                })}
+        </p>
+      )}
       <Ticks title={say("Trips")} of={found.trips} without={without} onTick={onTick}>
         {(trip) => [
           named(trip),
@@ -288,12 +324,7 @@ function Findings({
             .join(" · "),
         ]}
       </Ticks>
-      <Ticks
-        title={say("Flights on their own")}
-        of={found.flights}
-        without={without}
-        onTick={onTick}
-      >
+      <Ticks title={say("More flights")} of={found.flights} without={without} onTick={onTick}>
         {(flight) => [
           journeyName(flight),
           say("{day} · {from} to {to}", {
@@ -303,6 +334,52 @@ function Findings({
           }),
         ]}
       </Ticks>
+    </>
+  );
+}
+
+function LogFindings({ read, known }: { read: FlightLog; known: number }) {
+  const { flights, undated, unplaced, unknown } = read;
+  const all = countText(flights.length, "flight");
+  return (
+    <>
+      <p>
+        {flights.length === 0
+          ? say("The flight log has no flight that Travel can read.")
+          : known === flights.length
+            ? say("Travel has every flight in the flight log already.")
+            : known > 0
+              ? say(
+                  "Found {flights} in the flight log. Travel has {known} of them already. Untick what isn't right.",
+                  { flights: all, known: formatNumber(known) },
+                )
+              : say("Found {flights} in the flight log. Untick what isn't right.", {
+                  flights: all,
+                })}
+      </p>
+      {undated > 0 && (
+        <p>
+          {sayCount(
+            undated,
+            "{n} line without a whole date was left out.",
+            "{n} lines without a whole date were left out.",
+            { n: formatNumber(undated) },
+          )}
+        </p>
+      )}
+      {unplaced > 0 && (
+        <p>
+          {sayCount(
+            unplaced,
+            "{n} line has an airport Travel doesn't know, so it was left out: {airports}.",
+            "{n} lines have an airport Travel doesn't know, so they were left out: {airports}.",
+            {
+              n: formatNumber(unplaced),
+              airports: sayCommas([...unknown].slice(0, UNKNOWN_SHOWN)),
+            },
+          )}
+        </p>
+      )}
     </>
   );
 }

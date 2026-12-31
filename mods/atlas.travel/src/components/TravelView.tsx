@@ -58,7 +58,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           {say("Add a flight or journey")}
         </Button>
         <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
-          {say("Bring in from Google")}
+          {say("Bring in past trips")}
         </Button>
         <Button data-help="travel-tickets" onClick={store.askForTickets}>
           {say("Bring in tickets")}
@@ -71,7 +71,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("No trips yet")}</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
             {say(
-              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos or Timeline, and the flights, trains and hotels in your calendar and your mail.",
+              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos, Timeline, OpenFlights or myFlightradar24, and the flights, trains and hotels in your calendar and your mail.",
             )}
           </p>
           {add}

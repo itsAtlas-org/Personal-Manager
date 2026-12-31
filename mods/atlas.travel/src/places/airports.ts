@@ -21,6 +21,11 @@ export interface Airport {
   words: string;
 }
 
+interface Listed extends Airport {
+  /** What it is called, in whole. */
+  names: readonly string[];
+}
+
 /** Letters alike however they are written: no accents, no capitals. */
 export const fold = (text: string): string =>
   text
@@ -30,12 +35,49 @@ export const fold = (text: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-let all: readonly Airport[] | null = null;
+let all: readonly Listed[] | null = null;
 let byCode: ReadonlyMap<string, Airport> = new Map();
 /** By the town's name, and by each name that is whole, folded, the largest first: "london", "lisboa". */
 const byTown = new Map<string, Airport[]>();
 const byName = new Map<string, Airport[]>();
+// Airports that closed or got other letters, as the lines of AIRPORTS are, by hand. A flight from years ago says
+// these. They are known by their letters alone and never offered, so that a town isn't in the list twice.
+const GONE = `ADA|Şakirpaşa|Adana|TR|3698|3528|0
+DOK||Donetsk|UA|4807|3774|0
+DSA|Robin Hood|Doncaster|GB|5347|-100|0
+ETH||Eilat|IL|2956|3496|0
+FBU|Oslo Fornebu|Oslo|NO|5990|1062|0
+FRU|Manas|Bishkek|KG|4306|7448|0
+KIV||Chişinău|MD|4693|2893|0
+MJV|San Javier|Murcia|ES|3778|-81|0
+MLH|EuroAirport Basel-Mulhouse-Freiburg|Mulhouse|FR|4760|752|0
+NAY|Beijing Nanyuan|Beijing|CN|3978|11639|0
+PBI||West Palm Beach|US|2668|-8010|0
+REP||Siem Reap|KH|1341|10381|0
+RYG|Moss Rygge|Moss|NO|5938|1079|0
+SDV|Sde Dov|Tel Aviv|IL|3211|3478|0
+SXF|Berlin Schönefeld|Berlin|DE|5238|1352|0
+THF|Berlin Tempelhof|Berlin|DE|5247|1340|0
+TIP||Tripoli|LY|3266|1316|0
+TSE|Nursultan Nazarbayev|Astana|KZ|5102|7147|0
+TXL|Berlin Tegel|Berlin|DE|5256|1329|0
+ZQW||Zweibrücken|DE|4921|740|0`;
+
 const largest = (a: Airport, b: Airport): number => b.size - a.size;
+
+function airportIn(line: string): Listed {
+  const [code, name, town, country, north, east, size, also = ""] = line.split("|");
+  return {
+    code,
+    name: name || town,
+    town,
+    country,
+    at: [Number(east) / 100, Number(north) / 100],
+    size: Number(size),
+    words: ` ${fold(`${town} ${name} ${also}`)}`,
+    names: [name, ...also.split(",")],
+  };
+}
 
 function airports(): readonly Airport[] {
   if (all === null) {
@@ -44,23 +86,13 @@ function airports(): readonly Airport[] {
       if (list) list.push(one);
       else map.set(name, [one]);
     };
-    all = AIRPORTS.split("\n").map((line) => {
-      const [code, name, town, country, north, east, size, also = ""] = line.split("|");
-      const one = {
-        code,
-        name: name || town,
-        town,
-        country,
-        at: [Number(east) / 100, Number(north) / 100] as Position,
-        size: Number(size),
-        words: ` ${fold(`${town} ${name} ${also}`)}`,
-      };
-      into(byTown, fold(town), one);
-      for (const whole of [name, ...also.split(",")]) if (whole) into(byName, fold(whole), one);
-      return one;
-    });
+    all = AIRPORTS.split("\n").map(airportIn);
+    for (const one of all) {
+      into(byTown, fold(one.town), one);
+      for (const whole of one.names) if (whole) into(byName, fold(whole), one);
+    }
     for (const list of [...byTown.values(), ...byName.values()]) list.sort(largest);
-    byCode = new Map(all.map((a) => [a.code, a]));
+    byCode = new Map([...GONE.split("\n").map(airportIn), ...all].map((a) => [a.code, a]));
   }
   return all;
 }
