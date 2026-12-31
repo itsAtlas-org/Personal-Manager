@@ -454,6 +454,26 @@ pub(super) fn temp_db() -> (tempfile::TempDir, Connection) {
     (dir, conn)
 }
 
+/// For the tests of the connects: `function` refuses an account PM has before anything of the new sign-in is
+/// kept, the account's own project included.
+#[cfg(test)]
+pub(super) fn asks_before_it_saves(source: &str, function: &str) {
+    let body = &source[source.find(function).unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let asked = body
+        .find("only_new(")
+        .unwrap_or_else(|| panic!("{function}"));
+    // So does the one for signing in as another account than the one to sign in again.
+    let checked = body.find("Err(wrong_").unwrap_or(0);
+    if function.contains("do_connect") {
+        assert!(checked > 0, "{function}");
+    }
+    for kept in ["set_google_client_for_account(", "NewSignIn::before_save("] {
+        let first = body.find(kept).unwrap_or(usize::MAX);
+        assert!(first > asked && first > checked, "{function}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -919,7 +939,7 @@ mod tests {
         assert!(ask(false, true).is_ok());
     }
 
-    /// The refusal comes before anything of the new sign-in is kept, the account's own project included.
+    /// Mail's two connects ask the same in their own files: this one may not name the mail (I-47).
     #[test]
     fn every_connect_asks_whether_the_account_is_new_before_it_saves() {
         for (source, function) in [
@@ -941,23 +961,8 @@ mod tests {
                 include_str!("contacts_microsoft.rs"),
                 "async fn link_account(",
             ),
-            (include_str!("mail_google.rs"), "async fn link("),
-            (include_str!("mail_outlook.rs"), "async fn link("),
         ] {
-            let body = &source[source.find(function).unwrap()..];
-            let body = &body[..body.find("\n}\n").unwrap()];
-            let asked = body
-                .find("only_new(")
-                .unwrap_or_else(|| panic!("{function}"));
-            // So does the one for signing in as another account than the one to sign in again.
-            let checked = body.find("Err(wrong_").unwrap_or(0);
-            if function.contains("do_connect") {
-                assert!(checked > 0, "{function}");
-            }
-            for kept in ["set_google_client_for_account(", "NewSignIn::before_save("] {
-                let first = body.find(kept).unwrap_or(usize::MAX);
-                assert!(first > asked && first > checked, "{function}");
-            }
+            asks_before_it_saves(source, function);
         }
     }
 

@@ -24,6 +24,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.398.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Adding an account in Settings → Connectors can no longer turn off editing for one you have linked already.",
+      "Calendar, Drive and OneDrive accounts that need a new sign-in have a Reconnect button.",
+    ],
+  },
+  {
+    version: "3.397.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The light under the mouse, the click ripples and the rows that lift move smoothly in every look, most of all in Skylight.",
+    ],
+  },
+  {
     version: "3.396.0-alpha",
     date: "2026-12-31",
     highlights: [

@@ -457,6 +457,42 @@ describe("look stylesheets leave a screen's signals alone", () => {
   });
 });
 
+// What WebKit draws again for nothing, on Linux with the processor. Both cost PM its smooth pointer once.
+describe("what follows the pointer isn't drawn again at each step", () => {
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+  const sheets = ["src/kit/looks.css", "src/styles/focus.css", "src/styles/setup.css"].map(read);
+  /** Every rule whose last selector is `start`, one after another. */
+  const block = (css, start) =>
+    css
+      .split(`\n${start} {`)
+      .slice(1)
+      .map((rest) => rest.slice(0, rest.indexOf("\n}")))
+      .join("\n");
+
+  it("say the still place of everything that lifts from a layer of its own", () => {
+    // From no `transform` to one, the whole of it is drawn again.
+    const lifts = sheets
+      .slice(1)
+      .flatMap((css) => [...css.matchAll(/\{([^{}]*will-change: transform;[^{}]*)\}/g)])
+      .map((m) => m[1]);
+    expect(lifts).toHaveLength(2);
+    for (const rule of lifts) expect(rule).toContain("transform: translate(0, 0);");
+  });
+
+  it("keep the light and a click's marks on layers that stay", () => {
+    expect(block(sheets[0], ".pm-glow")).toContain("will-change: transform, opacity;");
+    expect(block(sheets[0], ".pm-press")).toContain("will-change: transform, opacity;");
+  });
+
+  it("paint Skylight's sky as the window's own background, and never a fixed one", () => {
+    expect(block(sheets[0], ':root[data-system="sky"] .pm-shell')).toContain("var(--sky0)");
+    for (const css of [...sheets, read("mods/look.css")]) {
+      expect(css).not.toMatch(/background-attachment: fixed;/);
+      expect(css).not.toMatch(/\[data-system="sky"\][^{]*::before \{[^}]*position: fixed/);
+    }
+  });
+});
+
 // The light that follows the pointer (kit/lib/pointerFeedback.ts) lies over a panel and its words alike,
 // unblended, so it takes from both. Measured at its middle, with the share the stylesheet gives it.
 describe("words under the pointer's light clear 4.5:1", () => {
