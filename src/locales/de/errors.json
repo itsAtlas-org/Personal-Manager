@@ -2005,6 +2005,7 @@
   "{company} didn't answer. Try again in a moment.": "{company} hat nicht geantwortet. Versuche es gleich noch einmal.",
   "{company} doesn't accept your key. Look at it in Settings, under AI & Models.": "{company} nimmt deinen Schlüssel nicht an. Sieh ihn dir in den Einstellungen unter KI & Modelle an.",
   "{company} no longer offers this speech model. Choose another one in Settings, under Voice.": "{company} bietet dieses Sprachmodell nicht mehr an. Wähle in den Einstellungen unter Sprache ein anderes.",
+  "{email} is already linked, so nothing changed. To add another account, pick that one on {company}'s page.": "{email} ist schon verknüpft, deshalb hat sich nichts geändert. Um ein weiteres Konto hinzuzufügen, wähle es auf der Seite von {company}.",
   "{failed} item(s) failed to transfer to/from Proton Drive{reason}": "Übertragung von oder zu Proton Drive fehlgeschlagen: {failed} Element(e){reason}",
   "{host} answered, but not as a mail server PM can read from. PM needs the one for IMAP.": "{host} hat geantwortet, aber nicht als Mailserver, von dem PM lesen kann. PM braucht den für IMAP.",
   "{host} didn't answer on port {port}. Check the server's name, and your internet connection.": "{host} hat auf Port {port} nicht geantwortet. Prüfe den Namen des Servers und deine Internetverbindung.",

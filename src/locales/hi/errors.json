@@ -2005,6 +2005,7 @@
   "{company} didn't answer. Try again in a moment.": "{company} ने जवाब नहीं दिया। थोड़ी देर में फिर से कोशिश करें।",
   "{company} doesn't accept your key. Look at it in Settings, under AI & Models.": "{company} आपकी कुंजी स्वीकार नहीं करता। इसे सेटिंग में AI और मॉडल के अंतर्गत देखें।",
   "{company} no longer offers this speech model. Choose another one in Settings, under Voice.": "{company} अब यह वॉइस मॉडल नहीं देता। सेटिंग में वॉइस के अंतर्गत कोई और चुनें।",
+  "{email} is already linked, so nothing changed. To add another account, pick that one on {company}'s page.": "{email} पहले से जुड़ा है, इसलिए कुछ नहीं बदला। एक और खाता जोड़ने के लिए {company} के पेज पर उसे चुनें।",
   "{failed} item(s) failed to transfer to/from Proton Drive{reason}": "Proton Drive से या उस पर {failed} आइटम नहीं भेजे जा सके{reason}",
   "{host} answered, but not as a mail server PM can read from. PM needs the one for IMAP.": "{host} ने जवाब दिया, लेकिन ऐसे मेल सर्वर की तरह नहीं जिससे PM पढ़ सके। PM को IMAP वाला सर्वर चाहिए।",
   "{host} didn't answer on port {port}. Check the server's name, and your internet connection.": "{host} ने पोर्ट {port} पर जवाब नहीं दिया। सर्वर का नाम और अपना इंटरनेट कनेक्शन जाँचें।",

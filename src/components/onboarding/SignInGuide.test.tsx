@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Linking accounts from setup. What matters most: a guide asks only for what is left to do, a sign-in is
-// never started by walking past it, and an account already linked is never offered again (connecting it a
-// second time would turn off editing or sending). The mock is Tauri's `invoke`, holding a small backend.
+// never started by walking past it, and an account already linked is never connected again (that would turn
+// off editing or sending): each sign-in says that it adds one. The mock is Tauri's `invoke`, holding a small backend.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,8 @@ const { world } = vi.hoisted(() => ({
     listeners: {} as Record<string, (event: object) => void>,
     /** What a command fails with, the next time it is called. */
     fail: {} as Record<string, string>,
+    /** Commands that fail each time. */
+    broken: [] as string[],
     /** What the held Apple password is good for. */
     applePassword: "good" as "good" | "refused",
   },
@@ -40,6 +42,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       delete world.fail[cmd];
       return Promise.reject(why);
     }
+    if (world.broken.includes(cmd)) return Promise.reject("The store is busy.");
     const person = (provider: string, email: string, mode: unknown) => ({
       provider,
       email,
@@ -100,7 +103,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       set_google_client: () => void (world.google = true),
       set_microsoft_client: () => void (world.microsoft = true),
       connect_google_calendar_account: () => {
-        const a = { id: "gcal:sam@example.com", email: "sam@example.com", state: "ok" };
+        const email = world.people.shift() ?? "sam@example.com";
+        if (args.adding && world.calendars.some((c) => c.email === email))
+          return Promise.reject(`${email} is already linked, so nothing changed.`);
+        const a = { id: `gcal:${email}`, email, state: "ok" };
         world.calendars.push(a);
         return a;
       },
@@ -190,6 +196,7 @@ beforeEach(() => {
     mail: [],
     people: ["sam@example.com"],
     fail: {},
+    broken: [],
     applePassword: "good",
   });
 });
@@ -266,7 +273,7 @@ describe("the list", () => {
     );
     await settle();
     expect(called("link_outlook_contacts").map((c) => c.args)).toEqual([
-      { email: undefined, mode: "live" },
+      { email: undefined, mode: "live", adding: true },
     ]);
     expect(screen.getByText(/sam@example.com is linked/)).toBeTruthy();
     expect(screen.getByText(/PM is reading your contacts now/)).toBeTruthy();
@@ -280,6 +287,49 @@ describe("the list", () => {
     expect(screen.queryByRole("button", { name: "Link Google Calendar" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Link Google Drive" })).toBeNull();
     expect(screen.getByText(/Sign in again in Settings/)).toBeTruthy();
+  });
+
+  it("shows what is linked above what can be added", async () => {
+    world.calendars = [{ id: "outlook:sam@example.com", email: "sam@example.com", state: "ok" }];
+    await openList(true);
+    const rows = Array.from(
+      screen.getByRole("heading", { name: "Calendar" }).closest("section")!.querySelectorAll("li"),
+    ).map((li) => li.querySelector(".font-medium")!.textContent);
+    expect(rows).toEqual([
+      "Outlook Calendar",
+      "A calendar link",
+      "Google Calendar",
+      "iCloud Calendar",
+    ]);
+  });
+
+  it("offers nothing it couldn't check, and checks again when asked", async () => {
+    world.google = true;
+    world.calendars = [{ id: "gcal:sam@example.com", email: "sam@example.com", state: "ok" }];
+    world.broken = ["calendar_overview"];
+    await openList(true);
+    expect(screen.queryByRole("button", { name: "Link Google Calendar" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Link everything from Google" })).toBeNull();
+    // What could be read is offered as always.
+    expect(screen.getByRole("button", { name: "Link Google Contacts" })).toBeTruthy();
+    expect(screen.getByText("PM couldn’t check what is linked.")).toBeTruthy();
+    const again = /^Check Google Calendar, .* again$/;
+    await press(again);
+    expect(screen.getByRole("button", { name: again })).toBeTruthy();
+    world.broken = [];
+    await press(again);
+    expect(screen.queryByText("PM couldn’t check what is linked.")).toBeNull();
+    expect(screen.getByText("sam@example.com")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Link Outlook Calendar" })).toBeTruthy();
+  });
+
+  it("says so for contacts too, which are read elsewhere", async () => {
+    world.broken = ["contacts_google_status"];
+    await openList();
+    expect(screen.queryByRole("button", { name: "Link Google Contacts" })).toBeNull();
+    world.broken = [];
+    await press(/^Check Google Contacts, .* again$/);
+    expect(screen.getByRole("button", { name: "Link Google Contacts" })).toBeTruthy();
   });
 
   it("does not take a calendar link for a signed-in account", async () => {
@@ -443,6 +493,7 @@ describe("Google", () => {
       filing: true,
       sending: true,
       rules: true,
+      adding: true,
     });
   });
 
@@ -459,6 +510,30 @@ describe("Google", () => {
     world.fail.link_google_mail = "Google didn't give PM permission to read your mail";
     await press("Link another account's Gmail");
     expect(screen.getByText(/didn't give PM permission/)).toBeTruthy();
+  });
+
+  it("adds an account to a service that is linked, and leaves the first alone", async () => {
+    world.google = true;
+    world.calendars = [{ id: "gcal:sam@example.com", email: "sam@example.com", state: "ok" }];
+    world.people = ["sam@example.com", "work@example.com", "club@example.com"];
+    await openList(true);
+    await press("Link another account's Google Calendar");
+    expect(heading()).toBe("Link another account's Google Calendar");
+    expect(steps()).toEqual(["Sign in with Google"]);
+    expect(screen.getByText(/^Already linked: sam@example.com\./)).toBeTruthy();
+    expect(called("connect_google_calendar_account")).toHaveLength(0);
+    // The one PM has, picked by mistake.
+    await signIn();
+    expect(screen.getByText(/sam@example.com is already linked, so nothing changed/)).toBeTruthy();
+    expect(steps()).toEqual(["Sign in with Google"]);
+    await signIn();
+    expect(heading()).toBe("Google Calendar is linked");
+    expect(screen.getByText("✓ work@example.com is linked.")).toBeTruthy();
+    await press("Link another account's Google Calendar");
+    expect(screen.getByText("✓ work@example.com, club@example.com are linked.")).toBeTruthy();
+    expect(called("connect_google_calendar_account").every((c) => c.args.adding)).toBe(true);
+    await press("Back to the list");
+    expect(screen.getByText("sam@example.com, work@example.com, club@example.com")).toBeTruthy();
   });
 
   it("says when the first read finds the Gmail API off", async () => {
@@ -538,6 +613,7 @@ describe("Microsoft", () => {
       reconnect: null,
       sending: false,
       rules: false,
+      adding: true,
     });
     expect(screen.getByText(/sam@outlook.example is linked/)).toBeTruthy();
     expect(screen.getByText(/copying your mail now/)).toBeTruthy();
@@ -604,6 +680,43 @@ describe("Apple", () => {
       calendar: false,
       mail: { address: null },
     });
+  });
+
+  it("adds another Apple account, and not the same one again", async () => {
+    await openList();
+    await linkCalendar();
+    await press("Back to the list");
+    await press("Link another account's iCloud Calendar");
+    expect(steps()).toEqual(["Make a password for PM", "Link your Apple account"]);
+    await press("Done, next");
+    const email = () => screen.getByLabelText("Apple Account email") as HTMLInputElement;
+    expect(email().value).toBe("");
+    type("Apple Account email", "Sam@example.com");
+    type("App-specific password", "made-up");
+    await press("Link");
+    expect(screen.getByText(/^sam@example.com is already linked, so nothing changed/)).toBeTruthy();
+    expect(called("link_icloud_account")).toHaveLength(1);
+    type("Apple Account email", "mia@example.com");
+    type("App-specific password", "made-up");
+    await press("Link");
+    expect(screen.getByText("✓ mia@example.com is linked.")).toBeTruthy();
+  });
+
+  it("offers the account PM has a password for, or another one", async () => {
+    world.contacts = [
+      { provider: "icloud", email: "mia@example.com", mode: "live", signed_in: true },
+    ];
+    await openList();
+    await linkCalendar();
+    await press("Back to the list");
+    await press("Link another account's iCloud Contacts");
+    expect(steps()).toEqual(["Add your contacts"]);
+    await press("Use another Apple account");
+    expect(steps()).toEqual(["Make a password for PM", "Link your Apple account"]);
+    // Only for this once.
+    await press("Back to the list");
+    await press("Link another account's iCloud Contacts");
+    expect(steps()).toEqual(["Add your contacts"]);
   });
 
   it("asks for a new password when Apple refuses the one PM has", async () => {

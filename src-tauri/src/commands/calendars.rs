@@ -40,7 +40,7 @@ use super::shared::own_client;
 use super::shared::resolve_zone;
 use super::shared::{
     caller_may_write, forget_write_grants, google_account_emails, google_grant_token_keys,
-    google_grant_users, pin_existing_grants, release_plan, require_calendar_window,
+    google_grant_users, only_new, pin_existing_grants, release_plan, require_calendar_window,
     saved_project_account, store_unchanged, wrong_account, GoogleDisconnect, GoogleUse, NewSignIn,
 };
 use super::vaults::require_vault_owner;
@@ -386,6 +386,7 @@ pub(super) async fn do_connect_google_calendar(
     app: &AppHandle,
     own: Option<(String, String)>,
     saved_account: Option<String>,
+    adding: bool,
     part: Option<google::Token>,
 ) -> Result<calendar::CalendarAccount> {
     let state = app.state::<AppState>();
@@ -437,6 +438,12 @@ pub(super) async fn do_connect_google_calendar(
     }
     let account = calendar::google_account_id(&email);
     store_unchanged(&state, epoch, "Google")?;
+    only_new(
+        adding,
+        || calendar_linked(&*state.conn()?, "google", &account),
+        &email,
+        "Google",
+    )?;
     if let Some((id, secret)) = &own {
         let keys = google_grant_token_keys(&*state.conn()?, &email)?;
         pin_existing_grants(&keys).await?;
@@ -488,19 +495,35 @@ pub(super) async fn do_connect_google_calendar(
     sign_in.settle_locked(&state, written).await
 }
 
+/// Whether a calendar account has a row.
+fn calendar_linked(conn: &rusqlite::Connection, provider: &str, account: &str) -> Result<bool> {
+    Ok(calendar::list_sources(conn, Some(provider))?
+        .iter()
+        .any(|a| a.id == account))
+}
+
 /// Connect a Google Calendar account (multi-account). Optionally signs in with the account's OWN
 /// Cloud project (`client_id`/`client_secret`) — the Advanced-Protection path, mirroring `connect_drive`
-/// — or with the project already saved for `account` (from [`google_saved_projects`]).
+/// — or with the project already saved for `account` (from [`google_saved_projects`]). `adding` refuses an
+/// account that is linked already.
 #[tauri::command]
 pub async fn connect_google_calendar_account(
     app: AppHandle,
     client_id: Option<String>,
     client_secret: Option<String>,
     account: Option<String>,
+    adding: Option<bool>,
 ) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
     let own = own_client(client_id, client_secret)?;
-    do_connect_google_calendar(&app, own, saved_project_account(account), None).await
+    do_connect_google_calendar(
+        &app,
+        own,
+        saved_project_account(account),
+        adding == Some(true),
+        None,
+    )
+    .await
 }
 
 /// Disconnect one Google Calendar account: drop its registry source (cascading its calendars +
@@ -733,16 +756,21 @@ async fn migrate_legacy_google_calendar(app: &AppHandle) -> Result<()> {
 // --- Outlook Calendar (Microsoft Graph OAuth, per-account) ---
 
 /// Connect an Outlook / Microsoft 365 calendar account: consent (Graph `Calendars.Read`), learn the
-/// account via `/me`, store the token, and register the account + its calendars (all selected).
+/// account via `/me`, store the token, and register the account + its calendars (all selected). `adding`
+/// refuses an account that is linked already.
 #[tauri::command]
-pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::CalendarAccount> {
+pub async fn connect_outlook_calendar(
+    app: AppHandle,
+    adding: Option<bool>,
+) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
-    do_connect_outlook_calendar(&app, None).await
+    do_connect_outlook_calendar(&app, adding == Some(true), None).await
 }
 
 /// `part` as for Google ([`do_connect_google_calendar`]).
 pub(super) async fn do_connect_outlook_calendar(
     app: &AppHandle,
+    adding: bool,
     part: Option<microsoft::Token>,
 ) -> Result<calendar::CalendarAccount> {
     let state = app.state::<AppState>();
@@ -761,6 +789,13 @@ pub(super) async fn do_connect_outlook_calendar(
     let email = email.trim().to_lowercase();
     let token_key = outlook_calendar::account_token_key(&email);
     store_unchanged(&state, epoch, "Microsoft")?;
+    let account = outlook_calendar::account_id(&email);
+    only_new(
+        adding,
+        || calendar_linked(&*state.conn()?, "microsoft", &account),
+        &email,
+        "Microsoft",
+    )?;
     let sign_in = NewSignIn::before_save(
         &*state.conn()?,
         &token_key,
@@ -770,7 +805,6 @@ pub(super) async fn do_connect_outlook_calendar(
     microsoft::save_consented_token(&token_key, &token).await?;
     let written = async {
         let (raw, _) = outlook_calendar::list_calendars(&token_key).await?;
-        let account = outlook_calendar::account_id(&email);
         // As `connect_onedrive`: the key's refresh lock, then the DB guard, so no Disconnect can land
         // between the check that the sign-in is still saved and the row.
         let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;

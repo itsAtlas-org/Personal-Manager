@@ -37,7 +37,7 @@ use crate::people::{self, sources::ForgottenLinks};
 use crate::{google, oauth_loopback, secrets, AppState};
 
 use super::shared::{
-    forget_write_grants, google_grant_token_keys, google_grant_users, own_client,
+    forget_write_grants, google_grant_token_keys, google_grant_users, only_new, own_client,
     pin_existing_grants, release_plan, require_people_main_window, store_unchanged, wrong_account,
     GoogleDisconnect, GoogleUse, GrantRelease, NewSignIn,
 };
@@ -108,7 +108,8 @@ fn require_same_store(state: &AppState, epoch: u64) -> Result<()> {
 ///
 /// A read-only link turns sending off even when the account had it: only the sending consent
 /// ([`ask_contacts_sending_consent`]) turns it on. The people in PM and their links to Google are
-/// never touched, so linking an account again matches by Google's id and creates nobody twice.
+/// never touched, so linking an account again matches by Google's id and creates nobody twice. `adding`
+/// refuses an account that is linked already.
 #[tauri::command]
 pub async fn link_google_contacts(
     window: tauri::Window,
@@ -117,6 +118,7 @@ pub async fn link_google_contacts(
     mode: SyncMode,
     client_id: Option<String>,
     client_secret: Option<String>,
+    adding: Option<bool>,
 ) -> Result<LinkedContacts> {
     require_people_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -124,7 +126,7 @@ pub async fn link_google_contacts(
     let expected = email
         .map(|e| contacts_accounts::key_of(&e))
         .filter(|e| !e.is_empty());
-    link_account(&app, own, expected, mode, None).await
+    link_account(&app, own, expected, mode, adding == Some(true), None).await
 }
 
 /// [`link_google_contacts`] once the window and the owner are checked. `part` is this service's part of a
@@ -136,6 +138,7 @@ pub(super) async fn link_account(
     own: Option<(String, String)>,
     expected: Option<String>,
     mode: SyncMode,
+    adding: bool,
     part: Option<google::Token>,
 ) -> Result<LinkedContacts> {
     let state = app.state::<AppState>();
@@ -200,6 +203,13 @@ pub(super) async fn link_account(
     };
     // Before any keychain write: no token or client is kept for a store that is gone.
     require_same_store(&state, epoch)?;
+    // One with no mode was let go of and only has its links left, so it can be linked anew.
+    only_new(
+        adding,
+        || Ok(contacts_accounts::sync_mode(&*state.conn()?, &email)?.is_some()),
+        &email,
+        "Google",
+    )?;
     if let Some((id, secret)) = &own {
         let keys = google_grant_token_keys(&*state.conn()?, &email)?;
         pin_existing_grants(&keys).await?;

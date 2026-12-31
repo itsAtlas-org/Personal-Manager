@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.395.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Setup can link more accounts of a service you have linked already."],
+  },
+  {
     version: "3.394.0-alpha",
     date: "2026-12-31",
     highlights: [

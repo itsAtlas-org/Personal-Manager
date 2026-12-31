@@ -122,12 +122,22 @@ export const COMPANY: Record<Provider, string> = {
   apple: "Apple",
 };
 
-/** The page's groups, by kind of thing. */
-export const GROUPS: { title: string; services: Service[] }[] = [
-  { title: say("Calendar"), services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
-  { title: say("Contacts"), services: ["google-contacts", "outlook-contacts", "apple-contacts"] },
-  { title: say("Mail"), services: ["google-mail", "outlook-mail", "apple-mail"] },
-  { title: say("Files"), services: ["google-drive", "onedrive"] },
+export type Kind = "calendar" | "contacts" | "mail" | "files";
+
+/** The page's groups, by kind of thing. The title is in the person's language, so nothing is looked up by it. */
+export const GROUPS: { kind: Kind; title: string; services: Service[] }[] = [
+  {
+    kind: "calendar",
+    title: say("Calendar"),
+    services: ["google-calendar", "outlook-calendar", "apple-calendar"],
+  },
+  {
+    kind: "contacts",
+    title: say("Contacts"),
+    services: ["google-contacts", "outlook-contacts", "apple-contacts"],
+  },
+  { kind: "mail", title: say("Mail"), services: ["google-mail", "outlook-mail", "apple-mail"] },
+  { kind: "files", title: say("Files"), services: ["google-drive", "onedrive"] },
 ];
 
 /** What each thing of an account is called here. */
@@ -163,6 +173,15 @@ export const linkedName = (s: Service): string =>
  *  linked for the rest of it is Settings' to do, where its choices are. */
 export const canLinkWhole = (whole: Whole, state: SignInState): boolean =>
   Object.values(PART_OF[whole]).every((s) => state.linked[s].length === 0);
+
+/** The accounts linked since `had` were: those a guide for another one has added. */
+export const addedSince = (had: string[], accounts: LinkedAccount[]): LinkedAccount[] =>
+  accounts.filter((a) => !had.includes(a.name));
+
+/** Whether an account more can be linked from here. A Google project made for one account, on this run, lets
+ *  no other one sign in. */
+export const takesAnother = (service: Service, state: SignInState): boolean =>
+  SERVICES[service].provider !== "google" || state.googleAccounts !== "one";
 
 /** One account a service is linked to. `ok` is false when it has to be signed in to again. */
 export interface LinkedAccount {

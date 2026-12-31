@@ -78,7 +78,7 @@ import {
   type OwnStep,
 } from "./setupScreens";
 import { SignInGuide } from "./SignInGuide";
-import { isWhole, linkedName, SERVICES, SINGLES, type Service } from "./signInSteps";
+import { addedSince, isWhole, linkedName, SERVICES, SINGLES, type Service } from "./signInSteps";
 import { ThinkStep, type Thinker } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
@@ -170,6 +170,8 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
   // The page over "What should PM look after?" that links one thing: an account, or a calendar link.
   const [linking, setLinking] = useState<Service | "link" | null>(null);
+  // The accounts it was linked to already, when the page is for another one.
+  const [had, setHad] = useState<string[]>([]);
   const signIns = useSignIns();
   const [owner, setOwner] = useState(true);
 
@@ -308,12 +310,21 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     move(to);
   }
 
-  function openLinking(next: Service | "link" | null) {
+  function openLinking(next: Service | "link" | null, another = false) {
     moved.current = true;
     setError(null);
-    signIns.clearError();
+    signIns.begin();
+    setHad(
+      another && next !== null && next !== "link"
+        ? signIns.state.linked[next].map((a) => a.name)
+        : [],
+    );
     setLinking(next);
   }
+  const nowLinked =
+    linking !== null &&
+    linking !== "link" &&
+    addedSince(had, signIns.state.linked[linking]).length > 0;
   async function addFolderNow(path: string) {
     const folder = await addLocalFolder(path);
     void syncLocalFolder(folder).catch(() => {});
@@ -463,11 +474,13 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
         ? say("What should PM look after?")
         : linking === "link"
           ? say("Add a calendar link")
-          : signIns.state.linked[linking].length > 0
+          : nowLinked
             ? say("{service} is linked", { service: linkedName(linking) })
             : isWhole(linking)
               ? say("Link everything from {company}", { company: linkedName(linking) })
-              : say("Link {service}", { service: linkedName(linking) }),
+              : had.length > 0
+                ? say("Link another account's {name}", { name: linkedName(linking) })
+                : say("Link {service}", { service: linkedName(linking) }),
     projects: found > 0 ? say("What PM has found") : say("Your projects"),
     think: say("Who should do the thinking?"),
     vault: joinedVault ? say("What is yours alone here?") : say("How should PM keep your files?"),
@@ -538,6 +551,9 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
             pending.length + folders.length > 0 &&
               sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
             feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
+            signIns.loaded &&
+              !SINGLES.every(signIns.known) &&
+              say("PM couldn’t check every account"),
           ].filter(Boolean),
         ) || say("Nothing yet. Settings → Connectors, any time."),
     },
@@ -692,6 +708,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 signIns={signIns}
                 owner={owner}
                 onOpen={openLinking}
+                onAddAnother={(service) => openLinking(service, true)}
                 onAddLink={() => openLinking("link")}
                 onAddFolder={addFolderNow}
                 onError={setError}
@@ -703,6 +720,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               <SignInGuide
                 key={linking}
                 service={linking}
+                had={had}
                 signIns={signIns}
                 again={again}
                 onOpen={openLinking}
@@ -787,14 +805,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
           )}
           {linking !== null ? (
             // One way out, whether it was linked or left for later: a sign-in still waiting goes on.
-            <Button
-              variant={
-                linking !== "link" && signIns.state.linked[linking].length > 0
-                  ? "primary"
-                  : "secondary"
-              }
-              onClick={() => openLinking(null)}
-            >
+            <Button variant={nowLinked ? "primary" : "secondary"} onClick={() => openLinking(null)}>
               {say("Back to the list")}
             </Button>
           ) : (

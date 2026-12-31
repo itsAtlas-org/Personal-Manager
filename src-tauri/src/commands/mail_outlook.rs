@@ -19,7 +19,7 @@ use crate::error::{Error, Result};
 use crate::mail::{self, outlook, store};
 use crate::{microsoft, oauth_loopback, secrets, AppState};
 
-use super::shared::{store_unchanged, NewSignIn};
+use super::shared::{only_new, store_unchanged, NewSignIn};
 use super::vaults::require_vault_owner;
 
 const LABEL: &str = "Outlook mail";
@@ -107,7 +107,8 @@ fn check_account(meant: Option<&str>, is: &str) -> Result<()> {
 
 /// Link a Microsoft account's mail, and read it in the background. `reconnect` is the account to sign in
 /// again. `sending` turns sending on for it, and `rules` lets rules run in Outlook: Microsoft is asked for that
-/// too, as it is each time an account where it is on is reconnected. Answers with the address.
+/// too, as it is each time an account where it is on is reconnected. `adding` refuses an account that is linked already.
+/// Answers with the address.
 #[tauri::command]
 pub async fn link_outlook_mail(
     window: tauri::Window,
@@ -115,6 +116,7 @@ pub async fn link_outlook_mail(
     reconnect: Option<String>,
     sending: Option<bool>,
     rules: Option<bool>,
+    adding: Option<bool>,
 ) -> Result<String> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
@@ -123,7 +125,7 @@ pub async fn link_outlook_mail(
         send: sending == Some(true),
         rules: rules == Some(true),
     };
-    link(&app, known, more, None).await
+    link(&app, known, more, adding == Some(true), None).await
 }
 
 /// Link the mail of an account from Mail's part of a page that asked for everything
@@ -133,7 +135,7 @@ pub(super) async fn link_part(app: &AppHandle, part: microsoft::Token) -> Result
         send: true,
         rules: true,
     };
-    link(app, None, all, Some(part)).await
+    link(app, None, all, false, Some(part)).await
 }
 
 /// [`link_outlook_mail`] once the window and the owner are checked. `more` is what to turn on beside what is
@@ -142,6 +144,7 @@ async fn link(
     app: &AppHandle,
     known: Option<String>,
     more: Lets,
+    adding: bool,
     part: Option<microsoft::Token>,
 ) -> Result<String> {
     let state = app.state::<AppState>();
@@ -170,6 +173,12 @@ async fn link(
 
     // Before the keychain write: nothing is kept for a store that is gone.
     store_unchanged(&state, epoch, "Microsoft")?;
+    only_new(
+        adding,
+        || Ok(store::account(&*state.conn()?, &store::outlook_source_id(&email))?.is_some()),
+        &email,
+        "Microsoft",
+    )?;
     let token_key = outlook::token_key(&email);
     let sign_in = NewSignIn::before_save(
         &*state.conn()?,
@@ -396,6 +405,14 @@ mod tests {
             let at = rest.find(step).unwrap_or_else(|| panic!("{step}"));
             rest = &rest[at + step.len()..];
         }
+    }
+
+    #[test]
+    fn it_asks_whether_the_account_is_new_before_it_saves() {
+        crate::commands::shared::asks_before_it_saves(
+            include_str!("mail_outlook.rs"),
+            "async fn link(",
+        );
     }
 
     #[test]
