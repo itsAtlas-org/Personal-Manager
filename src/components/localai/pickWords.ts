@@ -35,6 +35,15 @@ import { isLoopback, serverIgnoresCard, spillsOffCard } from "./readiness";
 import { sectionLabel } from "./sections";
 import { speedShort } from "./speedWords";
 
+const LANGUAGES: Record<string, string> = { de: "German", hi: "Hindi", zh: "Chinese" };
+
+/** Which languages a model was made for, of those PM speaks. The publisher's word, not a measurement. */
+export function languagesLine(codes: string[]): string {
+  const names = codes.map((c) => LANGUAGES[c]).filter((n) => n !== undefined);
+  if (names.length === 0) return "made for English";
+  return `also for ${names.join(", ").replace(/, ([^,]+)$/, " and $1")}`;
+}
+
 export type ShownPick = Exclude<LocalPick, { kind: "nothing" }>;
 export type NothingPick = Extract<LocalPick, { kind: "nothing" }>;
 export type CataloguePick = Extract<LocalPick, { kind: "catalogue" }>;

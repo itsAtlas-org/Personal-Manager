@@ -16,6 +16,7 @@ import { IngestProgress } from "../IngestProgress";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import { ConfigRow, FitBadge, TokenChip } from "./fitDisplay";
 import { recCardId, TUNING_TITLE, useLocate } from "./locate";
+import { languagesLine } from "./pickWords";
 import { hfServeCommand } from "./readiness";
 import { sectionHelp, sectionLabel } from "./sections";
 import { speedListNote, speedShort } from "./speedWords";
@@ -669,6 +670,7 @@ function RecommendationCard({
             {showMeta && rec.role_hint && (
               <span className="text-[0.625rem] text-ink4">suits {rec.role_hint}</span>
             )}
+            <span className="text-[0.625rem] text-ink4">{languagesLine(rec.languages)}</span>
             {/* Every row says what its weights are under, in the same quiet ink: a restricted
                 licence is said in words beside the link, not by colouring the link like an error. */}
             <span className="text-[0.625rem] text-ink4">

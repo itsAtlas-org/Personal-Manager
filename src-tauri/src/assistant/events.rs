@@ -28,6 +28,7 @@ use super::orders::{capital, day_meant, days, said};
 use super::question::{fold, Question};
 use crate::calendar::{self, CalendarEvent};
 use crate::error::Result;
+use crate::lang;
 use crate::openrouter::ChatMessage;
 use crate::reply_shape::{object, ReplyShape};
 
@@ -88,7 +89,7 @@ pub enum Outcome {
 
 /// Lines that can only be for the calendar, so they needn't be sorted first.
 pub fn plainly_calendar(line: &str) -> bool {
-    let line = fold(line);
+    let line = lang::in_english(&fold(line));
     [
         "add an event ",
         "add a new event ",
@@ -319,10 +320,17 @@ fn shared_words(line: &str, title: &str) -> usize {
     const SMALL: [&str; 12] = [
         "the", "and", "with", "for", "from", "move", "event", "day", "time", "next", "week", "you",
     ];
+    let other = lang::in_english(&fold(line)) != fold(line);
     let words = |text: &str| -> HashSet<String> {
-        fold(text)
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.chars().count() > 2 && !DAYS.contains(w) && !SMALL.contains(w))
+        let is_small = |w: &str| match w.chars().any(lang::is_unspaced) {
+            true => false,
+            false => w.chars().count() < 3 || DAYS.contains(&w) || SMALL.contains(&w),
+        };
+        // What a German or Hindi word means shows whether it names anything: "mit", "Freitag".
+        let says = |w: &str| !is_small(w) && !(other && lang::one_word(w).is_some_and(is_small));
+        lang::pieces(&fold(text))
+            .iter()
+            .filter(|w| says(w))
             .map(|w| w.trim_end_matches('s').to_owned())
             .collect()
     };
@@ -367,9 +375,9 @@ fn speaks_of_a_time(line: &str) -> bool {
         "eleven",
         "twelve",
     ];
-    let line = fold(line);
-    line.split(|c: char| !c.is_alphanumeric())
-        .any(|w| w.starts_with(|c: char| c.is_ascii_digit()) || WORDS.contains(&w))
+    let line = lang::in_english(&fold(line));
+    let mut words = lang::words(&line);
+    words.any(|w| w.starts_with(|c: char| c.is_ascii_digit()) || WORDS.contains(&w))
 }
 
 /// The reply [`HOW`] asks for.

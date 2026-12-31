@@ -1077,7 +1077,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-voice-model": {
     title: "Speech model on this computer",
-    body: "The program and the model that turn speech into words on this computer. Nothing is downloaded until you press Download, and you can remove it all again. Kept on this computer only: another computer asks again.",
+    body: "The program and the model that turn speech into words on this computer. Nemotron knows 28 languages; X-ASR knows Chinese and English, is the better one for Chinese, and asks less of your computer. Nothing is downloaded until you press Download, and you can remove it all again. Kept on this computer only: another computer asks again.",
   },
   "settings-voice-try": {
     title: "Try it on this computer",

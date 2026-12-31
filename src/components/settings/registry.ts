@@ -470,7 +470,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             id: "sec-voice-model",
             label: "Speech model on this computer",
             hint: "The model that turns speech into words",
-            keywords: "download nemotron nvidia offline private remove",
+            keywords:
+              "download nemotron nvidia x-asr chinese german hindi language offline private remove",
           },
           {
             id: "sec-voice-try",

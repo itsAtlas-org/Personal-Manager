@@ -4759,7 +4759,7 @@ export interface RetrievalStamp {
   embedder_id: string;
   dimension: number;
   index_params: string;
-  /** chunks_fts tokenisation mode — cjk-bigram-v1 on a multilingual vault, or none otherwise (F-33). */
+  /** How passages are cut into words for the keyword search (F-33). */
   fts_segmentation: string;
 }
 
@@ -4982,6 +4982,9 @@ export interface LocalRecommendation {
   display_name: string;
   architecture: string;
   role_hint: string | null;
+  /** Which of the languages PM speaks beside English (`de`, `hi`, `zh`) its publisher says it was made
+   *  for. Empty: English only, or no other named. */
+  languages: string[];
   parameters_b: number;
   active_parameters_b: number;
   context_length: number;

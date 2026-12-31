@@ -205,7 +205,7 @@ fn asks_calendar(typed: &str) -> bool {
         "available",
         "suggest times",
     ];
-    let spaced = spaced(typed);
+    let spaced = spaced(&crate::lang::in_english(&fold(typed)));
     SPEAKS.iter().any(|s| spaced.contains(&format!(" {s} ")))
 }
 
@@ -213,7 +213,7 @@ fn asks_calendar(typed: &str) -> bool {
 fn spaced(text: &str) -> String {
     let folded = fold(text);
     let words: Vec<&str> = folded
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| !w.is_empty())
         .collect();
     format!(" {} ", words.join(" "))

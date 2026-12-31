@@ -63,7 +63,7 @@ fn paragraphs(words: &[Said]) -> Vec<Paragraph> {
                     && said.start - last.at < PARAGRAPH
                     && said.start - end < LONG_PAUSE =>
             {
-                last.line.push(' ');
+                last.line.push_str(crate::lang::between(&last.line, &text));
                 last.line.push_str(&text);
             }
             _ => all.push(Paragraph {
@@ -235,6 +235,12 @@ mod tests {
             plain(&words[..3]),
             "[0:00] Good morning. Shall we begin?\n[0:20] First the garden."
         );
+        let words = [
+            said(0.5, 3.0, "早上好。"),
+            said(4.0, 6.0, "我们"),
+            said(7.0, 8.0, "开始"),
+        ];
+        assert_eq!(plain(&words), "[0:00] 早上好。我们开始");
     }
 
     #[test]

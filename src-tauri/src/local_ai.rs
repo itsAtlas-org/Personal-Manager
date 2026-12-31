@@ -3249,6 +3249,7 @@ fn size_for_machine(
             display_name: e.display_name.clone(),
             architecture: e.architecture.clone(),
             role_hint: e.role_hint.clone(),
+            languages: e.languages.clone(),
             parameters_b: e.parameters_b,
             active_parameters_b: e.active_parameters_b,
             context_length: e.context_length,
@@ -4118,6 +4119,8 @@ pub struct Recommendation {
     pub display_name: String,
     pub architecture: String,
     pub role_hint: Option<String>,
+    /// `CatalogEntry::languages`.
+    pub languages: Vec<String>,
     pub parameters_b: f64,
     pub active_parameters_b: f64,
     pub context_length: u32,

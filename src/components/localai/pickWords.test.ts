@@ -25,6 +25,7 @@ import type {
 } from "../../lib/types";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import {
+  languagesLine,
   alsoHaveLine,
   diskLine,
   eyebrow,
@@ -145,6 +146,7 @@ const rec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation => ({
   display_name: "Qwen2.5 7B Instruct",
   architecture: "qwen2",
   role_hint: null,
+  languages: [],
   parameters_b: 7.62,
   active_parameters_b: 7.62,
   context_length: 32768,
@@ -819,6 +821,15 @@ describe("howPmPicks — the explainer under the start card", () => {
     expect(without).toBe(
       "PM looks for the largest model in its list that runs entirely on your graphics card with the room PM keeps free, at the context PM sizes it for — 32k tokens, less for a model made for less, and more for one your server already runs with more — because a model that spills into system memory replies many times slower. On a computer without a separate graphics card, it only considers models its cautious estimate says are quick enough for PM's background work. If you already have a model that passes the same tests and nothing in the list is at least 15% larger, PM points at the one you have. It never downloads or switches anything for you.",
     );
+  });
+});
+
+describe("languagesLine — what a model was made for", () => {
+  it("names PM's languages, and English alone when the publisher names no other", () => {
+    expect(languagesLine([])).toBe("made for English");
+    expect(languagesLine(["hi"])).toBe("also for Hindi");
+    expect(languagesLine(["de", "zh"])).toBe("also for German and Chinese");
+    expect(languagesLine(["de", "hi", "zh"])).toBe("also for German, Hindi and Chinese");
   });
 });
 

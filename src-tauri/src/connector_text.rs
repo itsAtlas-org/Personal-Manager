@@ -469,7 +469,6 @@ mod tests {
             k,
             filters: Filters::default(),
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         retrieval::retrieve_fused(conn, &query).unwrap()
     }

@@ -392,3 +392,22 @@ fn a_reminder_is_only_meant_by_its_own_words() {
         "Paint for the boat, tomorrow"
     ));
 }
+
+#[test]
+fn an_order_in_german_hindi_or_chinese_gets_its_day() {
+    let (_d, conn) = store();
+    let written = json!([{"kind": "add", "title": "Milk", "day": "2027-01-09", "due": ""}]);
+    for typed in [
+        "Erinnere mich am Freitag daran, Milch zu kaufen",
+        "शुक्रवार को दूध खरीदने की याद दिलाना",
+        "提醒我周五买牛奶",
+    ] {
+        assert!(plainly_adds(typed), "{typed}");
+        let made = changes(&asked(&conn, typed, None), written.clone());
+        assert_eq!(made[0]["do_start"], "2027-01-01", "{typed}");
+    }
+    for typed in ["Was steht heute an?", "आज क्या है?", "今天有什么安排？"]
+    {
+        assert!(!plainly_adds(typed), "{typed}");
+    }
+}
