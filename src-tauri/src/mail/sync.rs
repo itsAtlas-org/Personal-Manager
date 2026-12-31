@@ -37,6 +37,14 @@ pub trait Store {
     fn announce(&self) {}
     /// How far the first copy of the mailbox is.
     fn copied(&self, _: Progress) {}
+    /// Whether the person asked for new mail since PM last began to look for it.
+    fn is_asked(&self) -> bool {
+        false
+    }
+    /// PM begins to look for new mail, in the middle of a pass.
+    fn looking(&self) {}
+    /// What had come when PM last began to look is here.
+    fn looked(&self) {}
 }
 
 /// What a pass came to.
@@ -154,7 +162,8 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
     }
 
     fn time_is_up(&mut self) -> bool {
-        self.report.more |= Instant::now() >= self.until;
+        // The next pass follows at once and begins with the inbox.
+        self.report.more |= Instant::now() >= self.until || self.store.is_asked();
         self.report.more
     }
 
@@ -220,7 +229,11 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
         if changed {
             self.changed();
         }
-        for batch in missing.chunks(HEADS_AT_ONCE) {
+        let is_inbox = folder.role == Role::Inbox;
+        if is_inbox && missing.is_empty() {
+            self.store.looked();
+        }
+        for (n, batch) in missing.chunks(HEADS_AT_ONCE).enumerate() {
             if self.time_is_up() {
                 return Ok(());
             }
@@ -238,6 +251,10 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
                     .with(|c| store::put_messages(c, folder.id, found))?;
                 self.copied(more);
                 self.changed();
+            }
+            // The newest come first: what is new is here, however much more there is.
+            if is_inbox && n == 0 {
+                self.store.looked();
             }
         }
         Ok(())

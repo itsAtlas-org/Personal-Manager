@@ -6,8 +6,11 @@
 //! Google answers a refusal with a page of JSON meant for a developer, and PM used to show the start
 //! of it. The reply is kept here for the code that has to tell one refusal from another
 //! ([`crate::error::Error::technical`]); the person reads [`GoogleRefusal::sentence`], and the log
-//! gets [`GoogleRefusal::log_line`]: the status and Google's reason codes, never the reply itself,
-//! which can repeat an address, a file's name or an account.
+//! gets [`GoogleRefusal::log_line`]: which of Google's services it was, the status and Google's reason codes,
+//! never the reply itself, which can repeat an address, a file's name or an account.
+//!
+//! Only the start of a reply is kept, and Google's newer replies give the reason last. So everything PM
+//! wants to know of one is read from the whole of it, before it is cut.
 
 use reqwest::StatusCode;
 
@@ -23,8 +26,20 @@ pub struct GoogleRefusal {
     status: StatusCode,
     /// The start of Google's reply. Read by PM's own checks only, never shown and never logged.
     detail: String,
+    /// Boxed, so that every `Result` in PM stays small.
+    codes: Box<Codes>,
+    usage_limit: bool,
     api_disabled: bool,
     enable_link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Codes {
+    /// Google's reason codes, and its word for the status (`PERMISSION_DENIED`).
+    reasons: Vec<String>,
+    word: Option<String>,
+    /// Which service it was, in PM's words. Empty where nobody said.
+    service: &'static str,
 }
 
 impl GoogleRefusal {
@@ -33,35 +48,68 @@ impl GoogleRefusal {
         Self {
             status,
             detail: crate::error::truncate_detail(reply),
+            codes: Box::new(Codes {
+                reasons: reason_codes(reply),
+                word: codes_of(reply, "status").into_iter().next(),
+                service: "",
+            }),
+            usage_limit: is_usage_limit(status, reply),
             api_disabled,
             enable_link: api_disabled.then(|| enable_link(reply)).flatten(),
         }
+    }
+
+    /// The same, with the service that was asked. Nothing else of the address is kept.
+    pub fn asked_of(mut self, asked: &reqwest::Url) -> Self {
+        self.codes.service = service(asked);
+        self
     }
 
     pub fn status(&self) -> StatusCode {
         self.status
     }
 
-    /// The status and the start of Google's reply, as the checks in `drive.rs` read them.
+    /// The status, the start of Google's reply and all its reason codes, as the checks in `drive.rs` read
+    /// them.
     pub fn technical(&self) -> String {
+        let cut_off: Vec<&str> = self
+            .codes
+            .reasons
+            .iter()
+            .map(String::as_str)
+            .filter(|code| !self.detail.contains(code))
+            .collect();
+        let more = match cut_off.is_empty() {
+            true => String::new(),
+            false => format!(" [{}]", cut_off.join(", ")),
+        };
         format!(
-            "Google API request failed ({}): {}",
+            "Google API request failed ({}): {}{more}",
             self.status, self.detail
         )
     }
 
-    /// For the log: the status, and Google's reason codes where it gave any.
+    /// For the log: the service, the status, and Google's codes where it gave any.
     pub fn log_line(&self) -> String {
-        let reasons = reason_codes(&self.detail);
-        if reasons.is_empty() {
-            format!("google: request refused ({})", self.status.as_u16())
-        } else {
-            format!(
-                "google: request refused ({}: {})",
-                self.status.as_u16(),
-                reasons.join(", ")
-            )
-        }
+        let service = match self.codes.service {
+            "" => String::new(),
+            service => format!("{service} "),
+        };
+        let codes: Vec<&str> = self
+            .codes
+            .word
+            .iter()
+            .chain(&self.codes.reasons)
+            .map(String::as_str)
+            .collect();
+        let codes = match codes.is_empty() {
+            true => String::new(),
+            false => format!(": {}", codes.join(", ")),
+        };
+        format!(
+            "google: {service}request refused ({}{codes})",
+            self.status.as_u16()
+        )
     }
 
     /// What the person reads. The number stays, in brackets at the end: it is what someone helping
@@ -79,11 +127,12 @@ impl GoogleRefusal {
                  error {code}). Turn it on, wait a few minutes, then try again{link}"
             );
         }
-        let words = if is_usage_limit(self.status, &self.detail) {
-            "Google asked PM to slow down. Wait a few minutes, then try again."
-        } else {
-            match code {
-                403 if self.detail.contains("exportSizeLimitExceeded") => {
+        let words =
+            if self.usage_limit {
+                "Google asked PM to slow down. Wait a few minutes, then try again."
+            } else {
+                match code {
+                403 if self.codes.reasons.iter().any(|r| r == "exportSizeLimitExceeded") => {
                     "This file is too large for Google to hand over as text."
                 }
                 401 => {
@@ -104,7 +153,7 @@ impl GoogleRefusal {
                 }
                 _ => "Google couldn't do what PM asked. Try again in a few minutes.",
             }
-        };
+            };
         format!("{words} (Google error {code})")
     }
 }
@@ -157,11 +206,32 @@ pub(crate) fn is_reason_code(word: &str) -> bool {
         && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Which of Google's services an address belongs to.
+fn service(asked: &reqwest::Url) -> &'static str {
+    let path = asked.path();
+    let path = path.strip_prefix("/upload").unwrap_or(path);
+    match asked.host_str().unwrap_or_default() {
+        "docs.googleapis.com" => "Docs",
+        "sheets.googleapis.com" => "Sheets",
+        "gmail.googleapis.com" => "Gmail",
+        "people.googleapis.com" => "Contacts",
+        "oauth2.googleapis.com" | "openidconnect.googleapis.com" => "sign-in",
+        _ if path.starts_with("/drive/") => "Drive",
+        _ if path.starts_with("/calendar/") => "Calendar",
+        _ if path.starts_with("/oauth2/") => "sign-in",
+        _ => "another service's",
+    }
+}
+
 /// The `"reason": "…"` codes in a reply. A code is one short word of letters, digits and `_`;
 /// anything else isn't a code, and is left out of the log.
 pub fn reason_codes(reply: &str) -> Vec<String> {
+    codes_of(reply, "reason")
+}
+
+fn codes_of(reply: &str, name: &str) -> Vec<String> {
     let mut codes: Vec<String> = Vec::new();
-    for after in reply.split("\"reason\"").skip(1) {
+    for after in reply.split(&format!("\"{name}\"")).skip(1) {
         let value = after.trim_start().strip_prefix(':').map(str::trim_start);
         let Some(code) = value
             .and_then(|v| v.strip_prefix('"'))
@@ -209,6 +279,63 @@ mod tests {
             "google: request refused (403: insufficientPermissions)"
         );
         assert_eq!(refused(500, "").log_line(), "google: request refused (500)");
+    }
+
+    /// The shape of Google's newer replies: a long sentence first, and the reason after it.
+    #[test]
+    fn a_reason_at_the_end_of_a_long_reply_is_still_read() {
+        let long = |reason: &str| {
+            let words = "me@example.com is told at length what to do about it. ".repeat(12);
+            let reply = format!(
+                r#"{{"error":{{"code":403,"message":"{words}","status":"PERMISSION_DENIED","details":[{{"reason":"{reason}"}}]}}}}"#
+            );
+            refused(403, &reply)
+        };
+        let docs = "https://docs.googleapis.com/v1/documents/1AbC?includeTabsContent=true";
+        let off = long("SERVICE_DISABLED").asked_of(&docs.parse().unwrap());
+        assert!(!off.detail.contains("SERVICE_DISABLED"), "it was cut off");
+        assert_eq!(
+            off.log_line(),
+            "google: Docs request refused (403: PERMISSION_DENIED, SERVICE_DISABLED)"
+        );
+        assert!(off.sentence().contains("isn't turned on"));
+        assert!(says_api_disabled(&off.technical()));
+        let limited = long("rateLimitExceeded");
+        assert!(limited.sentence().contains("slow down"));
+        assert!(names_a_usage_limit(&limited.technical()));
+        assert!(long("exportSizeLimitExceeded")
+            .sentence()
+            .contains("too large"));
+    }
+
+    #[test]
+    fn the_log_names_the_service_and_nothing_else_of_the_address() {
+        for (asked, says) in [
+            ("https://www.googleapis.com/drive/v3/files/1AbC", "Drive"),
+            (
+                "https://www.googleapis.com/upload/drive/v3/files/1AbC",
+                "Drive",
+            ),
+            (
+                "https://www.googleapis.com/calendar/v3/calendars/me%40example.com/events",
+                "Calendar",
+            ),
+            (
+                "https://sheets.googleapis.com/v4/spreadsheets/1AbC",
+                "Sheets",
+            ),
+            (
+                "https://people.googleapis.com/v1/people/me/connections",
+                "Contacts",
+            ),
+            ("https://www.googleapis.com/oauth2/v3/userinfo", "sign-in"),
+            ("https://www.googleapis.com/1AbC", "another service's"),
+        ] {
+            let line = refused(403, "")
+                .asked_of(&asked.parse().unwrap())
+                .log_line();
+            assert_eq!(line, format!("google: {says} request refused (403)"));
+        }
     }
 
     #[test]

@@ -257,7 +257,8 @@ release remain the open post-v1 work.
     needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
     `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
-    changes filing can make), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
+    changes filing can make; everything PM asks an account goes through its one `pace.rs`, which keeps it under
+    Google's budget and lets the person go before the copying), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
     asks), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with
     `store/gmail.rs` and `store/outlook.rs` (the mail, its folders and labels), `sync.rs` (one iCloud
     account's pass, and one of a server the person named: `server.rs` finds it and keeps its password to it, I-49)
@@ -277,7 +278,8 @@ release remain the open post-v1 work.
     join the answer's sources after their own files, behind the same fences (`send_message` is its only
     caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
-    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
+    in the keychain; what only reads shares a connection through `shared_http.rs`, what changes something or
+    signs in never does), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
     too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
     computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
