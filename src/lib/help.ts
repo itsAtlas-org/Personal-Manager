@@ -1973,6 +1973,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Browse the database, newest first, without changing it. Only some columns show, and personal or long content is cut short or hidden.",
     ),
   },
+  "dev-assistant-log": {
+    title: say("Assistant log"),
+    body: say(
+      "Off until you turn it on. It keeps each line you type in the Focus box word for word, with what the model wrote, what PM suggested or answered, and whether you said yes, no or changed it. Use it to show why the assistant read something wrongly: copy one line, or tick it in a report. It stays in PM's encrypted store on this computer for 90 days, isn't in backups, and stops while developer mode is off.",
+    ),
+  },
   "dev-work-log": {
     title: say("Work in other AI apps"),
     body: say(

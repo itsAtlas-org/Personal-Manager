@@ -12,6 +12,7 @@ import {
   askAboutPm,
   changeFromFocus,
   devModeState,
+  noteAsked,
   pickFocusChange,
   resolveFlag,
   routeFocusInput,
@@ -20,7 +21,7 @@ import {
 } from "../lib/ipc";
 import { ask, startLookup, useFocusTalk, withOurDates } from "../lib/focusTalk";
 import { useFocusReplies, type FocusReplies } from "../lib/focusPrefs";
-import type { AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
+import type { AskedStep, AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { announceWebSearchChanged } from "../lib/webSearch";
 import { useTheme } from "../theme";
@@ -68,6 +69,9 @@ const EMPTY: Draft = { text: "", pending: null, note: null, busy: false };
 // be dropped. Remembered until the window reloads. Each window has its own: two half-typed lines are two
 // lines.
 let draft = EMPTY;
+/** The line that was sent last, for the assistant's log: by the time of a press the box may hold another. */
+let sent = "";
+const tell = (what: AskedStep, said?: string) => noteAsked(sent, what, said);
 const readers = new Set<() => void>();
 
 function set(next: Partial<Draft>) {
@@ -150,6 +154,7 @@ export function FocusBox({
       await work();
     } catch (e) {
       set({ note: String(e) });
+      tell("failed", String(e));
     } finally {
       set({ busy: false });
     }
@@ -159,6 +164,7 @@ export function FocusBox({
     const line = text.trim();
     if (!line || busy || answering) return;
     set({ note: null, pending: null });
+    sent = line;
     let mine: (() => Promise<void>) | null = null;
     await run(async () => {
       const route = await routeFocusInput(line);
@@ -195,11 +201,13 @@ export function FocusBox({
           break;
         case "ask":
           await onAsk(route.text); // a fresh, flag-grounded chat
+          tell("handed", "chat");
           set({ text: "" });
           break;
         case "edit":
           if (route.project) {
             await onOpenProject(route.project); // the project's view
+            tell("handed", "project");
             set({ text: "" });
           } else {
             set({ note: say("Open the project to edit its milestones.") });
@@ -211,6 +219,7 @@ export function FocusBox({
         case "mail":
           if (onMail) {
             set({ text: "" });
+            tell("handed", "mail");
             onMail(route.text);
           } else
             set({
@@ -266,8 +275,15 @@ export function FocusBox({
     }
   }
 
+  /** The person doesn't want what PM asks about. */
+  const refuse = () => {
+    tell("no");
+    set({ pending: null });
+  };
+
   const confirmPending = () =>
     run(async () => {
+      tell("yes");
       if (pending?.kind === "resolve") {
         await resolveFlag(pending.flag_id);
         set({ note: say("Marked done: {label}", { label: pending.label }) });
@@ -283,6 +299,7 @@ export function FocusBox({
   const askInChat = (line: string) =>
     run(async () => {
       await onAsk(line);
+      tell("handed", "chat");
       set({ pending: null, text: "" });
     });
 
@@ -293,6 +310,7 @@ export function FocusBox({
         await setWebSearchAuto(true);
         announceWebSearchChanged();
       }
+      tell("handed", words === null ? "web" : `web: ${words}`);
       await startLookup(line, words, true);
       set({ pending: null, text: "" });
     });
@@ -357,7 +375,7 @@ export function FocusBox({
           }
           yes={{ label: say("Mark done") }}
           onYes={() => void confirmPending()}
-          onNo={() => set({ pending: null })}
+          onNo={refuse}
           busy={busy}
           compact={compact}
         />
@@ -433,7 +451,7 @@ export function FocusBox({
           }
           yes={{ label: say("Save") }}
           onYes={() => void confirmPending()}
-          onNo={() => set({ pending: null })}
+          onNo={refuse}
           busy={busy}
           compact={compact}
         />
@@ -461,12 +479,7 @@ export function FocusBox({
                 {withOurDates(option.label)}
               </Button>
             ))}
-            <Button
-              variant="tertiary"
-              size="sm"
-              disabled={busy}
-              onClick={() => set({ pending: null })}
-            >
+            <Button variant="tertiary" size="sm" disabled={busy} onClick={refuse}>
               {say("None of these")}
             </Button>
           </div>
@@ -486,10 +499,13 @@ export function FocusBox({
             asked={pending.asked}
             said={pending.said}
             onGo={(ask) => {
+              // With an event picked from several, that one.
+              const which = ask.kind === "add" ? ask.title : ask.event.summary;
+              tell("yes", `"${which}" ${"at" in ask ? JSON.stringify(ask.at) : ""}`.trim());
               set(EMPTY);
               onCalendar?.(ask);
             }}
-            onNo={() => set({ pending: null })}
+            onNo={refuse}
             compact={compact}
           />
         </Suspense>
@@ -540,12 +556,7 @@ export function FocusBox({
             >
               {say("Answer from PM")}
             </Button>
-            <Button
-              variant="tertiary"
-              size="sm"
-              disabled={busy}
-              onClick={() => set({ pending: null })}
-            >
+            <Button variant="tertiary" size="sm" disabled={busy} onClick={refuse}>
               {say("Cancel")}
             </Button>
           </div>

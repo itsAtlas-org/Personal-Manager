@@ -32,6 +32,7 @@ const NEW: OwnRecord = {
   froze: 0,
   did: 0,
   minutes: 0,
+  asked: 0,
 };
 const question = () => screen.queryByText("May PM record what you do in it?");
 const open = async (r: OwnRecord, hidden = false) => {

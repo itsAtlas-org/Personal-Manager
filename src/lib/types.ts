@@ -6931,4 +6931,27 @@ export interface OwnRecord {
   /** What the person did, and the minutes PM was in use, if they had that recorded. */
   did: number;
   minutes: number;
+  /** How many lines the assistant's log holds. */
+  asked: number;
 }
+
+/** The assistant's log; mirrors `commands::own_record::AskedLog`. */
+export interface AskedLog {
+  on: boolean;
+  /** All there are; `lines` is only the newest. */
+  count: number;
+  lines: AskedLine[];
+}
+
+export interface AskedLine {
+  id: number;
+  /** Unix seconds, as in each step. */
+  at: number;
+  line: string;
+  steps: { at: number; label: string; said: string }[];
+  /** The whole of it as text, to hand over just this one. */
+  text: string;
+}
+
+/** What the page tells of a line in the Focus box; mirrors `asked::Step::from_page`. */
+export type AskedStep = "picked" | "yes" | "no" | "handed" | "failed";

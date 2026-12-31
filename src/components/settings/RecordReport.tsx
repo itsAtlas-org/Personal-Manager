@@ -19,15 +19,19 @@ type Days = (typeof DAYS)[number]["value"];
 
 export function RecordReport({
   hasActions,
+  hasAsked,
   onClose,
 }: {
   /** Whether anything the person did is recorded, so that there is something to leave out. */
   hasActions: boolean;
+  /** Whether the assistant's log holds anything. */
+  hasAsked: boolean;
   onClose: () => void;
 }) {
   const [days, setDays] = useState<Days>("7");
   const [full, setFull] = useState(false);
   const [actions, setActions] = useState(hasActions);
+  const [asked, setAsked] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,13 +41,13 @@ export function RecordReport({
     setText(null);
     setNote(null);
     setError(null);
-    ownRecordReport(Number(days), full, actions)
+    ownRecordReport(Number(days), full, actions, asked)
       .then((t) => !gone && setText(t))
       .catch((e) => !gone && setError(String(e)));
     return () => {
       gone = true;
     };
-  }, [days, full, actions]);
+  }, [days, full, actions, asked]);
 
   async function save() {
     setNote(null);
@@ -115,14 +119,31 @@ export function RecordReport({
             {say("With what you did")}
           </label>
         )}
+        {hasAsked && (
+          <label className="flex items-center gap-2 text-sm text-ink2">
+            <input type="checkbox" checked={asked} onChange={(e) => setAsked(e.target.checked)} />
+            {say("With what you asked the assistant")}
+          </label>
+        )}
       </div>
       <p className="mt-2 text-xs text-ink3">
         {full
           ? say(
               "That text can name your files, projects and accounts. Look through it before you share it.",
             )
-          : say("Without that text, the report holds only times, counts and names from PM’s code.")}
+          : asked
+            ? null
+            : say(
+                "Without that text, the report holds only times, counts and names from PM’s code.",
+              )}
       </p>
+      {asked && (
+        <p className="mt-2 text-xs text-ink3">
+          {say(
+            "What you typed to the assistant and what it answered is in it word for word, with any names, mails and events in it.",
+          )}
+        </p>
+      )}
       {error && <Callout className="mt-3">{error}</Callout>}
       <pre
         tabIndex={0}

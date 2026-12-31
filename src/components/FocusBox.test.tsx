@@ -45,10 +45,13 @@ const m = vi.hoisted(() => ({
   decide: vi.fn(),
   endLookup: vi.fn(),
   again: vi.fn(),
+  /** What the assistant's log hears of the person's presses. */
+  note: vi.fn(),
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,
   resolveFlag: m.resolveFlag,
+  noteAsked: m.note,
   addPreference: vi.fn(async () => {}),
   getPref: async () => null,
   setPref: async () => {},
@@ -371,6 +374,7 @@ describe("the Focus box", () => {
       await act(async () => void fireEvent.click(screen.getByRole("button", { name: "No" })));
       expect(screen.queryByText("Garden meeting")).toBeNull();
       expect(onCalendar).not.toHaveBeenCalled();
+      expect(m.note).toHaveBeenLastCalledWith("move the meeting", "no", undefined);
     });
 
     it("opens a new event in the Calendar, and saves nothing itself", async () => {
@@ -385,6 +389,11 @@ describe("the Focus box", () => {
         at,
         said: "add an event lunch",
       });
+      expect(m.note).toHaveBeenLastCalledWith(
+        "add an event lunch",
+        "yes",
+        `"Lunch" ${JSON.stringify(at)}`,
+      );
     });
 
     it("shows a time on another clock with its place, and when that is here", async () => {

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.400.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Developer tab: a log of what you ask the assistant, off until you turn it on, and the debugging log's switches beside it.",
+    ],
+  },
+  {
     version: "3.399.0-alpha",
     date: "2026-12-31",
     highlights: [
