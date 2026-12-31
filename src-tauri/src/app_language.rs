@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::openrouter::ChatMessage;
 
 const FILE: &str = "language.json";
 const VERSION: u32 = 1;
@@ -60,13 +61,73 @@ impl AppLanguage {
     }
 
     /// Its name in English, as a prompt says it.
-    #[allow(dead_code)] // The prompts will: "Write in German."
     pub fn english_name(self) -> &'static str {
         match self {
             Self::English => "English",
             Self::German => "German",
             Self::Hindi => "Hindi",
             Self::SimplifiedChinese => "Simplified Chinese",
+        }
+    }
+
+    /// Its code in the lists that say which languages a model knows (`de`, `hi`, `zh`).
+    pub fn model_code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::German => "de",
+            Self::Hindi => "hi",
+            Self::SimplifiedChinese => "zh",
+        }
+    }
+
+    /// `messages`, asking for an answer in this language: for words that stand in PM beside its own, not for
+    /// an answer to a line of the user, which is in the language of that line. It is said last, where a small
+    /// model minds it most. English asks for nothing, so a model writes as it always did.
+    pub fn asked_for(self, mut messages: Vec<ChatMessage>) -> Vec<ChatMessage> {
+        let manner = match self {
+            Self::English => return messages,
+            Self::German => "informal, with du",
+            Self::Hindi => "polite, with आप",
+            Self::SimplifiedChinese => "with 你",
+        };
+        if let Some(last) = messages.last_mut() {
+            last.content.push_str(&format!(
+                " Write your words in {name} ({manner}), whatever language the material is in. The names of people, \
+                 projects, tasks and documents and the ids stay in the letters they have, and so do the keys and \
+                 fixed values of a JSON form.",
+                name = self.english_name(),
+            ));
+        }
+        messages
+    }
+
+    /// ` in German`, to stand right behind what is asked for ("a title in German"). A small model puts a short
+    /// answer in English when the wish only stands behind the whole request. Nothing in English.
+    pub fn in_it(self) -> String {
+        match self {
+            Self::English => String::new(),
+            other => format!(" in {}", other.english_name()),
+        }
+    }
+
+    /// A JSON form with its placeholders (`"<what to do>"`) in this language: beside [`Self::asked_for`], for
+    /// the same reason.
+    pub fn within(self, form: &str) -> String {
+        match self {
+            Self::English => form.to_owned(),
+            other => form.replace('>', &format!(",{}>", other.in_it())),
+        }
+    }
+
+    /// A JSON form in which `field`, a reason the user reads, is a `string`: a placeholder in this language
+    /// instead, as in [`Self::within`].
+    pub fn reason_within(self, form: &str, field: &str) -> String {
+        match self {
+            Self::English => form.to_owned(),
+            other => form.replace(
+                &format!("\"{field}\": string"),
+                &format!("\"{field}\": \"<why,{}>\"", other.in_it()),
+            ),
         }
     }
 
@@ -305,6 +366,65 @@ mod tests {
         for language in AppLanguage::ALL {
             let word = serde_json::to_string(&language).unwrap();
             assert_eq!(word, format!("\"{}\"", language.code()));
+        }
+    }
+
+    #[test]
+    fn an_answer_is_asked_for_in_pms_language_and_english_asks_for_nothing() {
+        let asked = |language: AppLanguage| {
+            let messages = ["system", "user"].map(|role| ChatMessage {
+                role: role.into(),
+                content: "Reply with a list.".into(),
+            });
+            let asked = language.asked_for(messages.into());
+            assert_eq!(asked[0].content, "Reply with a list.", "{language:?}");
+            asked[1].content.clone()
+        };
+        assert_eq!(asked(AppLanguage::English), "Reply with a list.");
+        for (language, name, you) in [
+            (AppLanguage::German, " in German (", "with du)"),
+            (AppLanguage::Hindi, " in Hindi (", "with आप)"),
+            (
+                AppLanguage::SimplifiedChinese,
+                " in Simplified Chinese (",
+                "with 你)",
+            ),
+        ] {
+            let asked = asked(language);
+            assert!(asked.contains(name) && asked.contains(you), "{asked}");
+        }
+    }
+
+    #[test]
+    fn a_form_names_the_language_where_the_words_go_and_in_english_stays_as_it_is() {
+        let form = r#"{"about":["T1"],"why":"<why today>"}"#;
+        assert_eq!(AppLanguage::English.within(form), form);
+        assert_eq!(
+            AppLanguage::German.within(form),
+            r#"{"about":["T1"],"why":"<why today, in German>"}"#
+        );
+        let form = r#"{"size": string, "reasoning": string}"#;
+        assert_eq!(AppLanguage::English.reason_within(form, "reasoning"), form);
+        assert_eq!(
+            AppLanguage::Hindi.reason_within(form, "reasoning"),
+            r#"{"size": string, "reasoning": "<why, in Hindi>"}"#
+        );
+    }
+
+    /// A language's `model_code` is one the lists of models use, or its models never come first.
+    #[test]
+    fn the_lists_of_models_know_every_language() {
+        let known = crate::local_catalog::catalog()
+            .entries
+            .iter()
+            .flat_map(|e| e.languages.clone())
+            .collect::<Vec<_>>();
+        for language in AppLanguage::ALL {
+            let code = language.model_code().to_owned();
+            assert!(
+                language == AppLanguage::English || known.contains(&code),
+                "{code}"
+            );
         }
     }
 }

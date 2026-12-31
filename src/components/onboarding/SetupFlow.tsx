@@ -58,12 +58,14 @@ import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPick
 import type { SettingsTab } from "../settings/registry";
 import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
+import { appLanguage } from "../../kit/lib/words";
 import { AddStep } from "./AddStep";
 import { foundProjects } from "./foundProjects";
 import { HowMuchStep } from "./HowMuchStep";
 import { ProjectsStep } from "./ProjectsStep";
 import { SettingsStep } from "./SettingsStep";
 import { SetupProgress } from "./SetupProgress";
+import { suggestedSearch } from "./suggestedSearch";
 import {
   chaptersOf,
   LEVEL_NAMES,
@@ -182,7 +184,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       try {
         const lo = await languageOptions();
         setLangOpts(lo);
-        setEmbedderId(lo.selected);
+        setEmbedderId(suggestedSearch(lo, appLanguage()));
       } catch {
         /* the question simply isn't shown */
       }

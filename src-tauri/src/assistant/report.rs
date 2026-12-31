@@ -27,6 +27,7 @@ use super::bundle::{data_line, Gathered, Item, Kind};
 use super::changes::Draft;
 use super::cite::{self, Cited, Target};
 use super::drafts;
+use crate::app_language::{self, AppLanguage};
 use crate::context_budget::est_tokens_upper;
 use crate::error::{Error, Result};
 use crate::openrouter::{background_user_message, ChatMessage};
@@ -127,7 +128,12 @@ say yes or no to each. The kinds: ";
 const HOW_AFTER: &str = ". \"why\" is one sentence. What is no use for a kind stays \"\".\n\
 - questions: what only they can answer and you need for the plan, 3 at most.\n\
 Say only what the lines say, with the names and dates that matter, and make each point once. A list with \
-nothing worth saying stays empty. Speak to them as \"you\", plainly, in the language of their own lines. \
+nothing worth saying stays empty. Speak to them as \"you\", plainly";
+
+/// While PM is in English. In another language the plan is in PM's ([`AppLanguage::asked_for`]).
+const HOW_IN_THEIRS: &str = ", in the language of their own lines";
+
+const HOW_CHECK: &str = ". \
 \"check\" is \"yes\" when a finding rests on a fact about the world that no line states, such as opening hours \
 or a price.";
 
@@ -171,12 +177,23 @@ fn ask(how: &str, bundle: &str, form: &str) -> Vec<ChatMessage> {
 /// also which one of them is the line of the day.
 pub fn ask_for_the_day(bundle: &str, lines: Option<&str>) -> Vec<ChatMessage> {
     let (how_pick, form_pick) = lines.map_or(("", ""), |_| (HOW_PICK, FORM_PICK));
-    let how = format!("{HOW_BEFORE}{}{HOW_AFTER}{how_pick}", drafts::HOW);
-    let form = format!("{FORM_BEFORE}{}{FORM_AFTER}{form_pick}}}.", drafts::FORM);
-    match lines {
+    let language = app_language::current();
+    let theirs = match language {
+        AppLanguage::English => HOW_IN_THEIRS,
+        _ => "",
+    };
+    let how = format!(
+        "{HOW_BEFORE}{}{HOW_AFTER}{theirs}{HOW_CHECK}{how_pick}",
+        drafts::HOW
+    );
+    let form = language.within(&format!(
+        "{FORM_BEFORE}{}{FORM_AFTER}{form_pick}}}.",
+        drafts::FORM
+    ));
+    language.asked_for(match lines {
         Some(lines) => ask(&how, &format!("{bundle}\n{lines}"), &form),
         None => ask(&how, bundle, &form),
-    }
+    })
 }
 
 /// What [`ask_for_the_day`] says more with `lines` than without, in tokens.
@@ -186,7 +203,8 @@ pub fn pick_tokens(lines: &str) -> i64 {
 
 /// The request of a first look: one project.
 pub fn ask_for_a_project(bundle: &str) -> Vec<ChatMessage> {
-    ask(HOW_ONE, bundle, FORM_ONE)
+    let language = app_language::current();
+    language.asked_for(ask(HOW_ONE, bundle, &language.within(FORM_ONE)))
 }
 
 fn ids() -> serde_json::Value {
