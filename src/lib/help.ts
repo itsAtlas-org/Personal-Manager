@@ -792,7 +792,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-sources": {
     title: "Sources",
-    body: "What this answer cites, numbered as in the text; open one to check it. A web page opens in your browser under the site's own title. PM doesn't store its title or link, because Brave doesn't allow it, so once PM closes or locks the answer only says it used a web page, and when. With nothing cited, PM says how many files it looked through; unless you turn the confidence gate off in Developer mode, some short messages like “hi” are sent without your files. Copy, Save as note and the thumbs are under the answer, or right-click it (Shift+F10 on one of them).",
+    body: "What this answer cites, numbered as in the text, and which parts of PM were looked in. Click the line to unfold it, or a number in the text to go to its source; open one to check it. A web page opens in your browser under the site's own title. PM doesn't store its title or link, because Brave doesn't allow it, so once PM closes or locks the answer only says it used a web page, and when. With nothing cited, PM says how many files it looked through; unless you turn the confidence gate off in Developer mode, some short messages like “hi” are sent without your files. Copy, Save as note and the thumbs are under the answer, or right-click it (Shift+F10 on one of them).",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {
