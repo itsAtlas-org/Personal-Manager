@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A picture a mod drew, kept as a file (API 1.14): `ui.savePicture`.
+//! A picture a mod drew, kept as a file (API 1.15): `ui.savePicture`.
 //!
 //! A mod's frame can write no file and start no download. PM opens the system's own window for saving, the person
 //! says where the picture goes or closes it, and the mod learns only whether it was saved. It names the picture, as

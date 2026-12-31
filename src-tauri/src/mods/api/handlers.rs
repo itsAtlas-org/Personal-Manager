@@ -86,7 +86,7 @@ pub enum Method {
     UiPickBookings,
     UiPickDocuments,
     UiOpenPickedDocument,
-    // A picture a mod drew, kept as a file, API 1.14.
+    // A picture a mod drew, kept as a file, API 1.15.
     UiSavePicture,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.

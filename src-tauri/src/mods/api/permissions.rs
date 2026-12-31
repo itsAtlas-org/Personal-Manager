@@ -9,7 +9,7 @@
 //! directions. The first sixteen are API 1.0's. Then two, `map.tiles` and `people.places`, are
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
-//! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, and 1.14's `pictures.save`.
+//! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, and 1.15's `pictures.save`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};

@@ -203,7 +203,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.14.
+This PM serves mod API 1.15.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -238,7 +238,7 @@ This PM serves mod API 1.14.
 - **1.13** added the person's own pick of the flights, trains and stays in their calendars and mail (`ui.pickBookings` and
   `bookings.picked`, [below](#picking-flights-trains-and-stays)), and of documents (`ui.pickDocuments`, `documents.picked` and
   `ui.openPickedDocument`, [below](#picking-documents)), for PM's own mods.
-- **1.14** added saving a picture your page drew (`ui.savePicture`, [below](#saving-a-picture)), for PM's own mods.
+- **1.15** added saving a picture your page drew (`ui.savePicture`, [below](#saving-a-picture)), for PM's own mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked

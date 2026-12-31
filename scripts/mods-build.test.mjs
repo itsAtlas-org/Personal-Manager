@@ -309,7 +309,7 @@ describe("the real mods/atlas.map", () => {
     // 1.12 moved it by three: `map.layer.set`, `map.layers` and `map.layersDone` among the map's calls.
     // 1.13 moved it by four: `ui.pickBookings` and `ui.pickDocuments` in PAGE_ACTIONS, `bookings.picked` and
     // `documents.picked` in MOD_EVENTS.
-    // 1.14 moved it by one: `ui.savePicture` in PAGE_ACTIONS.
+    // 1.15 moved it by one: `ui.savePicture` in PAGE_ACTIONS.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
