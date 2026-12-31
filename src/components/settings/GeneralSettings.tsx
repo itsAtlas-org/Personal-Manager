@@ -67,7 +67,14 @@ import { zoneOption } from "../../lib/zoneLabel";
 /** The General Settings tab: Focus, the key that opens PM, the sidebar and calendar, time zone, help
  *  mode and the way back into setup. Everything here persists as it changes, so there is nothing to
  *  batch. Errors surface inline. How PM looks is on the Look page. */
-export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
+export function GeneralSettings({
+  onRunSetup,
+  onWalk,
+}: {
+  onRunSetup: () => void;
+  /** Start "Go through all settings"; not said while that is what is going on. */
+  onWalk?: () => void;
+}) {
   const help = useHelp();
   // Where the Calendar tab opens. Stored as a mode string; surfaced as a plain on/off because
   // "today" is the default and "where I left it" is the opt-in.
@@ -671,6 +678,17 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
           </p>
           <Button onClick={onRunSetup}>Run setup again</Button>
         </div>
+        {onWalk && (
+          <div
+            className="mt-3 flex flex-wrap items-center justify-between gap-3"
+            data-help="settings-walk"
+          >
+            <p className="min-w-0 max-w-prose flex-1 text-sm text-ink3">
+              Or go through every page of Settings, one thing at a time.
+            </p>
+            <Button onClick={onWalk}>Go through all settings</Button>
+          </div>
+        )}
       </div>
 
       <TabResetSection

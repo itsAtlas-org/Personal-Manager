@@ -114,7 +114,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-file-gmail": {
     title: "Turn on filing for Gmail",
-    body: "PM only reads a Gmail account until you turn this on. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail with this.",
+    body: "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail with this.",
   },
   "mail-sort": {
     title: "Sort what you've read",
@@ -151,6 +151,10 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-send-check": {
     title: "Before it goes",
     body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, every word and every file. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
+  },
+  "mail-everything": {
+    title: "Turn on everything for mail",
+    body: "Asks Google or Microsoft once for all PM can do with this mailbox: filing (Gmail), sending, and rules that run there. Without it PM only reads the mail, and asks again for each as you turn it on. Nothing is sent until you press Send, and rules are only the ones you make. PM can't delete mail either way.",
   },
   "mail-send-on": {
     title: "Turn on sending",
@@ -254,7 +258,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-gmail": {
     title: "Gmail",
-    body: "Reads a Google account's mail into the Mail tab. PM only reads it until you press Turn on filing: then it moves a mail to a label, or makes one, when you press it in the Mail tab. It never deletes or sends anything. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+    body: "Reads a Google account's mail into the Mail tab. PM only reads it until you turn on filing, sending or rules, or everything at once: then it moves a mail to a label when you press it in the Mail tab, and sends what you press Send on. It never deletes anything. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
   },
   "settings-outlook-mail": {
     title: "Outlook Mail",
@@ -1119,6 +1123,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Mods notice",
     body: "You ticked 'Don't show this again', so the Mods notice is folded to one line. 'Show it again' brings it back. What a mod asks to do is always listed.",
   },
+  "settings-walk": {
+    title: "Go through all settings",
+    body: "Shows Settings one thing at a time, page after page, with the same switches as always. Tick the pages you want first. Next goes on, Skip this page leaves the rest of a page, and Show all of Settings stops. PM remembers where you stopped, and you can start again whenever you like, at the end of setup or under General, Run setup again. Nothing changes unless you change it.",
+  },
   "settings-help-mode": {
     title: "Help mode",
     body: "While this is on, hover any highlighted section to see an explanation like this one.",
@@ -1138,6 +1146,10 @@ export const HELP: Record<string, HelpEntry> = {
   "connectors-google-multiaccount": {
     title: "More than one Google account",
     body: "Your saved Google credentials work for every account, unless you made the project as Personal: that one only lets in the account that made it, so give another account its own project. If your app is still in Testing, add the new email under Audience → Test users in Google Cloud Console. Then press Add a Google account and pick the account. Testing mode signs you out after 7 days; publishing the app avoids that.",
+  },
+  "connectors-everything": {
+    title: "Everything at once",
+    body: "Links an account's calendar, contacts, files and mail with one sign-in at Google or Microsoft, and lets PM change them too: edit events and documents, send contact changes to Google, file and send mail and make rules. Untick what you don't want. Leave every box Google shows ticked. PM still changes and sends only what you tell it to. An account you linked before shows Allow everything for what it doesn't let PM do yet. Turn any of it off again in its own settings.",
   },
   "connectors-google-client": {
     title: "Google sign-in (one-time setup)",

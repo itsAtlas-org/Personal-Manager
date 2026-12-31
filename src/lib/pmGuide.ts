@@ -76,6 +76,7 @@ const BY_KIND: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-icloud-drive", connector(CONNECTOR_ANCHORS.files)],
   ["settings-local-", connector(CONNECTOR_ANCHORS.files)],
   ["connectors-google-", connector(CONNECTOR_ANCHORS.signIns)],
+  ["connectors-everything", connector(CONNECTOR_ANCHORS.signIns)],
   ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.signIns)],
   ["connectors-ics", connector(CONNECTOR_ANCHORS.calendars)],
 ];
@@ -131,6 +132,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-indexing-speed", connector(CONNECTOR_ANCHORS.speed)],
   ["settings-connectors", "settings/connectors"],
   ["connectors-google-", connector(CONNECTOR_ANCHORS.google)],
+  ["connectors-everything", connector(CONNECTOR_ANCHORS.google)],
   ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.microsoft)],
   ["connectors-ics", connector(CONNECTOR_ANCHORS.links)],
 
@@ -144,6 +146,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-open-anywhere", "settings/general/sec-general-open"],
   ["settings-timezone", "settings/general/sec-general-timezone"],
   ["settings-help-mode", "settings/general/sec-general-help"],
+  ["settings-walk", "settings/general/sec-general-setup"],
 
   ["settings-appearance", "settings/look/sec-general-appearance"],
   ["settings-models-footer", "settings/look/sec-look-level"],

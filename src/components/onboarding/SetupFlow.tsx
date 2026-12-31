@@ -58,6 +58,8 @@ import { VaultStep } from "./VaultStep";
 export interface SetupFlowProps {
   /** Leave setup: PM opens on Focus (first run), or goes back to what was behind it (`again`). */
   onDone: () => void;
+  /** After that, go through all of Settings. */
+  onWalk?: () => void;
   /** Run from Settings, over a vault in use. It then changes only what the person changes on its way
    *  through: it never touches the vault, its language, its encryption or anything saved. */
   again?: boolean;
@@ -76,7 +78,7 @@ const STEP_NAMES: Record<Step, string> = {
 
 const MODE_NAMES = { light: "Light", dark: "Dark", system: "Computer", auto: "Sunrise" } as const;
 
-export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
+export function SetupFlow({ onDone, onWalk, again = false }: SetupFlowProps) {
   const [projects, setProjects] = useState<ProjectOverview[]>([]);
   const found = foundProjects(projects).length;
   const steps: Step[] = [
@@ -278,10 +280,11 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       ? "To continue, add a key that covers chat and background work, or choose another option."
       : "Connect a server and pick a model to continue, or choose another option.";
 
-  async function finish() {
+  async function finish(then?: () => void) {
     if (again) {
       window.dispatchEvent(new Event("pm:settings-changed"));
       onDone();
+      then?.();
       return;
     }
     setSaving(true);
@@ -326,6 +329,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       // launch (#295).
       await setOnboardingDone();
       onDone();
+      then?.();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -633,6 +637,16 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                   disabled={step === "think" && !ready}
                 >
                   Continue
+                </Button>
+              )}
+              {step === "done" && onWalk && (
+                <Button
+                  size="lg"
+                  title="Every page of Settings, one thing at a time"
+                  onClick={() => void finish(onWalk)}
+                  disabled={saving || !ready}
+                >
+                  Go through all settings
                 </Button>
               )}
               {step === "add" && !again && nothingAdded && (

@@ -280,6 +280,57 @@
   }
 }
 
+/* "Go through all settings": one section at a time, and the way on in a bar below it. */
+.pm-settings-page[data-walk][data-layout] {
+  display: block !important;
+  max-width: 80rem;
+}
+.pm-settings-page[data-walk][data-layout] :is(.pm-set-list, .pm-set-back) {
+  display: none !important;
+}
+.pm-settings-page[data-walk][data-layout] :is(.pm-set-title, .pm-set-content) {
+  display: block !important;
+}
+.walk-stops {
+  display: flex;
+  flex-direction: column;
+  margin: 0.125rem 0 0.375rem 1.25rem;
+  border-left: 1px solid var(--border2);
+}
+.walk-stops button {
+  width: 100%;
+  padding: 0.1875rem 0.75rem;
+  color: var(--ink3);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+.walk-stops button:hover {
+  color: var(--ink);
+}
+.walk-stops button[aria-current] {
+  margin-left: -1px;
+  border-left: 2px solid var(--accent);
+  color: var(--ink);
+  font-weight: 500;
+}
+.walk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1.5rem;
+}
+.walk-goon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+}
+
 /* The board. What isn't a section (a status, an error) and the sections with a lot in them go across. */
 .pm-settings-page[data-layout="board"] .pm-set-content:has(> [data-settings-section]),
 .pm-settings-page[data-layout="board"] .pm-set-content > div:has(> [data-settings-section]) {

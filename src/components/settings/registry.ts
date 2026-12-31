@@ -132,6 +132,8 @@ export interface SettingsSectionDef {
   keywords: string;
   /** On the Connectors page: the grouping this section belongs to; both, where it isn't said. */
   by?: ConnectorGrouping;
+  /** `false`: nothing to choose there, so "Go through all settings" goes past it. */
+  walk?: false;
 }
 
 export interface SettingsTabDef {
@@ -143,6 +145,8 @@ export interface SettingsTabDef {
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** The page's sections, in order. Empty: the page is one self-contained surface. */
   sections: readonly SettingsSectionDef[];
+  /** `false`: not ticked to begin with in "Go through all settings". */
+  walk?: false;
 }
 
 export interface SettingsGroupDef {
@@ -290,8 +294,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-general-setup",
             label: "Run setup again",
-            hint: "Walk through the setup steps once more",
-            keywords: "onboarding setup wizard first run start again tour welcome",
+            hint: "The setup steps once more, or all settings one by one",
+            keywords:
+              "onboarding setup wizard first run start again tour welcome go through all settings walk guide",
+            walk: false,
           },
         ],
       },
@@ -364,6 +370,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Waiting for your yes",
             hint: "Changes it or an app suggests",
             keywords: "suggestions suggested changes approve yes no apps claude code",
+            walk: false,
           },
           {
             id: "sec-assistant-plan",
@@ -376,12 +383,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "What it changed",
             hint: "Every change, with Undo",
             keywords: "undo log history changes changed tasks",
+            walk: false,
           },
           {
             id: "sec-assistant-apps",
             label: "What apps asked it",
             hint: "Questions from other apps, and the answers",
             keywords: "asked questions answers claude code",
+            walk: false,
           },
           {
             id: "sec-assistant-watching",
@@ -406,6 +415,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Try the changes",
             hint: "Developer mode only",
             keywords: "developer try test suggest",
+            walk: false,
           },
         ],
       },
@@ -622,12 +632,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Remove data",
             hint: "Take PM's data off this computer",
             keywords: "remove uninstall erase delete everything",
+            walk: false,
           },
           {
             id: "sec-data-license",
             label: "License",
             hint: "The terms PM is under",
             keywords: "license licence agpl open source copyright",
+            walk: false,
           },
         ],
       },
@@ -674,6 +686,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Restore a backup",
             hint: "Bring a backup back",
             keywords: "restore recover import backup file",
+            walk: false,
           },
         ],
       },
@@ -681,6 +694,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "storage",
         label: "Storage",
         Icon: StorageIcon,
+        walk: false,
         hint: "What takes up space",
         keywords:
           "storage disk space size big delete free up old vaults copies cache mods downloads",
@@ -714,6 +728,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "developer",
         label: "Developer",
         Icon: DeveloperIcon,
+        walk: false,
         hint: "Developer mode and tools for mods",
         keywords: "advanced developer dev mods debug",
         sections: [

@@ -248,14 +248,21 @@ export default function App() {
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
+  /** Whether it opens with "Go through all settings", as at the end of setup. */
+  const [settingsWalk, setSettingsWalk] = useState(false);
   const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);
+    setSettingsWalk(false);
     setShowSettings(true);
   };
   useEffect(() => readPreviewFontsWhenQuiet(), []);
   // Voice input in a text box, without a speech model yet: the way to where one is downloaded.
   useEffect(() => offerVoiceSettings(() => openSettings("voice")), []);
+  const walkSettings = () => {
+    openSettings();
+    setSettingsWalk(true);
+  };
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();
@@ -1328,6 +1335,7 @@ export default function App() {
               setAiReady(true);
               void refreshConversations(true);
             }}
+            onWalk={walkSettings}
           />
         </div>
       </div>
@@ -1791,6 +1799,7 @@ export default function App() {
                     }}
                     initialTab={settingsTab}
                     initialSection={settingsSection}
+                    initialWalk={settingsWalk}
                     onClose={() => {
                       setShowSettings(false);
                       refreshSettings();
@@ -1829,7 +1838,7 @@ export default function App() {
                   style={{ position: "fixed", top: "2.25rem", right: 0, bottom: 0, left: 0 }}
                   label="Run setup again"
                 >
-                  <SetupFlow again onDone={closeSetupAgain} />
+                  <SetupFlow again onDone={closeSetupAgain} onWalk={walkSettings} />
                 </Modal>
               )}
 

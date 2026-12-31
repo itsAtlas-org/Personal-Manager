@@ -44,6 +44,8 @@ import {
 import { useSettingsPending } from "../lib/settingsPending";
 import { ChosenSection } from "./settings/chosenSection";
 import { useConnectorGrouping } from "../lib/connectorGrouping";
+import { WalkBar, WalkEnd, WalkPages, WalkStart } from "./settings/SettingsWalk";
+import { pageBeside, pageToShow, readWalk, stopsOf, writeWalk, type Walk } from "./settings/walk";
 import { SectionList, useSectionsHere } from "./settings/SectionList";
 import { sectionIconStyles } from "./settings/sectionIcons";
 import { SavedTick } from "./settings/SavedTick";
@@ -66,6 +68,8 @@ interface Props {
   initialSection?: string | null;
   /** Jump to the Dev tab (issue #78) — closes Settings and navigates. */
   onOpenDev?: () => void;
+  /** Open with "Go through all settings", as the end of setup does. Read once, when Settings opens. */
+  initialWalk?: boolean;
   /** Jump to the Teach tab — closes Settings and navigates (after an AI-memory import). */
   onOpenTeach?: () => void;
   /** Hand the undo of a change to an event to the Calendar tab (#1447) — closes Settings and navigates. */
@@ -86,6 +90,7 @@ export function SettingsView({
   onRunSetup,
   initialTab,
   initialSection,
+  initialWalk = false,
   onOpenDev,
   onOpenTeach,
   onCalendar,
@@ -126,13 +131,19 @@ export function SettingsView({
   }, []);
   // How a page shows its sections. Beside: the list of them, and the open one to its right (in a narrow
   // window, the list and then the section). Board: all of them at once, as panels.
-  const layout = useSettingsLayout();
+  // "Go through all settings": its start, a walk under way, or its end; null while Settings is itself.
+  const [walk, setWalk] = useState<"start" | Walk | "end" | null>(initialWalk ? "start" : null);
+  const walking = walk !== null && typeof walk === "object" ? walk : null;
+  const asChosen = useSettingsLayout();
+  const layout = walking ? "beside" : asChosen;
   const sections = useSectionsHere(page, tab);
   const beside = layout === "beside" && sections.length > 1;
   // The section picked, if one was. Where the list and the section both fit, the first is open until then.
   const [picked, setPicked] = useState<string | null>(null);
   const chosen = sections.find((s) => s.id === picked)?.id ?? null;
-  const open = beside ? (chosen ?? sections[0].id) : null;
+  const stops = stopsOf(sections);
+  const returnTo = walking && pageToShow(walking, features);
+  const open = beside ? (chosen ?? (walking && stops[0]?.id) ?? sections[0].id) : null;
   const listRef = useRef<HTMLDivElement>(null);
   const toListRef = useRef<HTMLButtonElement>(null);
   // Edits on the current tab that save when you're done with them rather than per keystroke
@@ -162,7 +173,38 @@ export function SettingsView({
   }
 
   function selectTab(next: SettingsTab) {
-    void leaveTab(() => applyTab(next));
+    void leaveTab(() => {
+      applyTab(next);
+      if (walking?.pages.includes(next)) keepWalk({ ...walking, page: next });
+    });
+  }
+
+  function keepWalk(next: Walk) {
+    setWalk(next);
+    writeWalk(next);
+  }
+
+  /** A stop of the walk: a page, and a section of it (the first, where none is said). */
+  function walkTo(on: Walk, page: SettingsTab, section: string | null) {
+    void leaveTab(() => {
+      if (page !== chosenTab) applyTab(page);
+      setPicked(section);
+      contentRef.current?.scrollTo({ top: 0 });
+      keepWalk({ ...on, page, seen: section ? { ...on.seen, [page]: section } : on.seen });
+    });
+  }
+
+  function walkOn(step: 1 | -1, wholePage = false) {
+    if (!walking) return;
+    const next = stops[stops.findIndex((s) => s.id === open) + step];
+    if (next && open && !wholePage) return walkTo(walking, tab, next.id);
+    const page = pageBeside(walking, features, step);
+    // Back lands where the page was left.
+    if (page) return walkTo(walking, page, step < 0 ? (walking.seen[page] ?? null) : null);
+    void leaveTab(() => {
+      if (step > 0) writeWalk(null);
+      setWalk(step > 0 ? "end" : "start");
+    });
   }
 
   /** Done, Escape or clicking outside: a tab switch that lands nowhere. */
@@ -332,54 +374,76 @@ export function SettingsView({
             <h1 id={titleId} className="pm-h2 mt-2 px-2 font-head text-lg font-semibold text-ink">
               Settings
             </h1>
+            {walking && (
+              <Button
+                variant="tertiary"
+                size="sm"
+                className="mt-1"
+                onClick={() => void leaveTab(() => setWalk(null))}
+              >
+                Show all of Settings
+              </Button>
+            )}
           </div>
-          <SettingsSearch features={features} onPick={pickHit}>
-            <nav aria-label="Settings pages" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-              {visibleGroups(SETTINGS_GROUPS, features).map((group) => {
-                const headerId = `settings-group-${group.header.toLowerCase().replace(/ /g, "-")}`;
-                return (
-                  <div
-                    key={group.header}
-                    className="mt-3 first:mt-1"
-                    role="group"
-                    aria-labelledby={headerId}
-                  >
-                    <div id={headerId} className="px-3 pb-1 text-xs font-semibold text-ink3">
-                      {group.header}
+          {walking && (
+            <WalkPages
+              walk={walking}
+              features={features}
+              stops={tab === walking.page ? stops : []}
+              open={open}
+              onPage={(page) => walkTo(walking, page, null)}
+              onSection={(id) => walkTo(walking, tab, id)}
+            />
+          )}
+          {!walking && (
+            <SettingsSearch features={features} onPick={pickHit}>
+              <nav aria-label="Settings pages" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+                {visibleGroups(SETTINGS_GROUPS, features).map((group) => {
+                  const headerId = `settings-group-${group.header.toLowerCase().replace(/ /g, "-")}`;
+                  return (
+                    <div
+                      key={group.header}
+                      className="mt-3 first:mt-1"
+                      role="group"
+                      aria-labelledby={headerId}
+                    >
+                      <div id={headerId} className="px-3 pb-1 text-xs font-semibold text-ink3">
+                        {group.header}
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        {group.tabs.map((t) => {
+                          return (
+                            <div key={t.id}>
+                              <NavItem
+                                active={tab === t.id}
+                                onClick={() => selectTab(t.id)}
+                                leading={<t.Icon className="h-4 w-4" />}
+                                trailing={
+                                  // The same quiet dot the sidebar's Settings row carries (#437), so
+                                  // following one leads to the other rather than to a dead end.
+                                  appSuggested && t.id === "assistant" ? (
+                                    <AttentionDot label={APP_SUGGESTED} />
+                                  ) : betterFit && t.id === "localai" ? (
+                                    <AttentionDot label="A better-fitting local model is available" />
+                                  ) : sheetsNudge && t.id === "connectors" ? (
+                                    <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+                                  ) : contactsNudge && t.id === "connectors" ? (
+                                    <AttentionDot label="A contacts account needs reconnecting" />
+                                  ) : undefined
+                                }
+                              >
+                                {t.label}
+                              </NavItem>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex flex-col gap-0.5">
-                      {group.tabs.map((t) => {
-                        return (
-                          <div key={t.id}>
-                            <NavItem
-                              active={tab === t.id}
-                              onClick={() => selectTab(t.id)}
-                              leading={<t.Icon className="h-4 w-4" />}
-                              trailing={
-                                // The same quiet dot the sidebar's Settings row carries (#437), so
-                                // following one leads to the other rather than to a dead end.
-                                appSuggested && t.id === "assistant" ? (
-                                  <AttentionDot label={APP_SUGGESTED} />
-                                ) : betterFit && t.id === "localai" ? (
-                                  <AttentionDot label="A better-fitting local model is available" />
-                                ) : sheetsNudge && t.id === "connectors" ? (
-                                  <AttentionDot label="A Google account needs reconnecting to index Sheets" />
-                                ) : contactsNudge && t.id === "connectors" ? (
-                                  <AttentionDot label="A contacts account needs reconnecting" />
-                                ) : undefined
-                              }
-                            >
-                              {t.label}
-                            </NavItem>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </nav>
-          </SettingsSearch>
+                  );
+                })}
+              </nav>
+            </SettingsSearch>
+          )}
           {/* No Save button: every setting saves as it changes, this tick confirms each one, and
               leaving a page commits whatever was still being typed (see `leaveTab`). */}
           <div className="mt-auto shrink-0 px-4 py-3">
@@ -394,99 +458,136 @@ export function SettingsView({
         <div className="flex min-w-0 flex-1 flex-col">
           <div ref={onPage} className="pm-page pm-set min-h-0 flex-1 overflow-y-auto">
             <style>{pageStyles}</style>
-            <div
-              className="pm-settings-page"
-              data-layout={sections.length > 1 ? layout : undefined}
-              data-picked={chosen !== null || undefined}
-            >
-              <h2
-                id={PAGE_TITLE_ID}
-                tabIndex={-1}
-                className="pm-h1 pm-set-title font-head text-ink"
+            {walk === "start" && (
+              <WalkStart
+                features={features}
+                stopped={readWalk()}
+                onStart={(pages) => walkTo({ pages, page: pages[0], seen: {} }, pages[0], null)}
+                onGoOn={(kept) => {
+                  const page = pageToShow(kept, features);
+                  if (page) walkTo(kept, page, kept.seen[page] ?? null);
+                }}
+                onCancel={() => setWalk(null)}
+              />
+            )}
+            {walk === "end" && <WalkEnd onClose={requestClose} onSettings={() => setWalk(null)} />}
+            {(walk === null || walking) && (
+              <div
+                className="pm-settings-page"
+                data-walk={walking !== null || undefined}
+                data-layout={sections.length > 1 ? layout : undefined}
+                data-picked={chosen !== null || undefined}
               >
-                {title}
-              </h2>
-              {beside && (
-                <div ref={listRef} className="pm-set-list">
-                  <SectionList
-                    title={title ?? ""}
-                    sections={sections}
-                    open={open}
-                    onPick={pickSection}
-                  />
-                </div>
-              )}
-              <ChosenSection value={open}>
-                <div className="pm-set-content">
-                  {beside && (
-                    <button
-                      ref={toListRef}
-                      type="button"
-                      onClick={() => pickSection(null)}
-                      className="pm-set-back text-sm text-ink2"
-                    >
-                      <span aria-hidden>‹ </span>All of {title}
-                    </button>
-                  )}
-                  {tab === "look" && (
-                    <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
-                  )}
-
-                  {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
-
-                  {tab === "accessibility" && <AccessibilitySettings />}
-
-                  {tab === "ai" && (
-                    <AiModelsSettings
-                      onOpenTeach={onOpenTeach}
-                      onOpenLocalAi={() => selectTab("localai")}
+                <h2
+                  id={PAGE_TITLE_ID}
+                  tabIndex={-1}
+                  className="pm-h1 pm-set-title font-head text-ink"
+                >
+                  {title}
+                </h2>
+                {beside && (
+                  <div ref={listRef} className="pm-set-list">
+                    <SectionList
+                      title={title ?? ""}
+                      sections={sections}
+                      open={open}
+                      onPick={pickSection}
                     />
-                  )}
+                  </div>
+                )}
+                <ChosenSection value={open}>
+                  <div className="pm-set-content">
+                    {beside && (
+                      <button
+                        ref={toListRef}
+                        type="button"
+                        onClick={() => pickSection(null)}
+                        className="pm-set-back text-sm text-ink2"
+                      >
+                        <span aria-hidden>‹ </span>All of {title}
+                      </button>
+                    )}
+                    {tab === "look" && (
+                      <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
+                    )}
 
-                  {tab === "assistant" && (
-                    <AssistantSettings
-                      onCalendar={onCalendar}
-                      onOpenModels={() => {
-                        selectTab("ai");
-                        setTarget({ id: "sec-ai-route-assistant", focus: "heading" });
-                      }}
-                    />
-                  )}
+                    {tab === "general" && (
+                      <GeneralSettings
+                        onRunSetup={onRunSetup}
+                        onWalk={walking ? undefined : () => void leaveTab(() => setWalk("start"))}
+                      />
+                    )}
 
-                  {tab === "localai" && features.localAi && (
-                    <LocalAiSettings
-                      onBetterFitChange={onBetterFitChange}
-                      onLocate={(id) => setTarget({ id })}
-                      onOpenAiModels={() => selectTab("ai")}
-                    />
-                  )}
+                    {tab === "accessibility" && <AccessibilitySettings />}
 
-                  {tab === "search" && <SearchSettings />}
+                    {tab === "ai" && (
+                      <AiModelsSettings
+                        onOpenTeach={onOpenTeach}
+                        onOpenLocalAi={() => selectTab("localai")}
+                      />
+                    )}
 
-                  {tab === "voice" && features.voice && <VoiceSettings />}
+                    {tab === "assistant" && (
+                      <AssistantSettings
+                        onCalendar={onCalendar}
+                        onOpenModels={() => {
+                          selectTab("ai");
+                          setTarget({ id: "sec-ai-route-assistant", focus: "heading" });
+                        }}
+                      />
+                    )}
 
-                  {tab === "connectors" && (
-                    <ConnectorsSettings
-                      indexingSpeed={indexingSpeed}
-                      onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
-                    />
-                  )}
+                    {tab === "localai" && features.localAi && (
+                      <LocalAiSettings
+                        onBetterFitChange={onBetterFitChange}
+                        onLocate={(id) => setTarget({ id })}
+                        onOpenAiModels={() => selectTab("ai")}
+                      />
+                    )}
 
-                  {tab === "apps" && features.apps && <ConnectedApps />}
+                    {tab === "search" && <SearchSettings />}
 
-                  {tab === "data" && <DataSecuritySettings />}
+                    {tab === "voice" && features.voice && <VoiceSettings />}
 
-                  {tab === "backup" && <BackupSettings />}
+                    {tab === "connectors" && (
+                      <ConnectorsSettings
+                        indexingSpeed={indexingSpeed}
+                        onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
+                      />
+                    )}
 
-                  {tab === "storage" && (
-                    <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
-                  )}
+                    {tab === "apps" && features.apps && <ConnectedApps />}
 
-                  {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
-                </div>
-              </ChosenSection>
-            </div>
+                    {tab === "data" && <DataSecuritySettings />}
+
+                    {tab === "backup" && <BackupSettings />}
+
+                    {tab === "storage" && (
+                      <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
+                    )}
+
+                    {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
+                  </div>
+                </ChosenSection>
+              </div>
+            )}
           </div>
+          {walking && (
+            <div className="shrink-0 border-t border-rule">
+              <WalkBar
+                walk={walking}
+                features={features}
+                stops={stops}
+                open={open}
+                returnTo={tab === walking.page ? null : returnTo}
+                waiting={sectionsFor(tab).length > 0 && sections.length === 0}
+                onBack={() => walkOn(-1)}
+                onSkip={() => walkOn(1, true)}
+                onNext={() => walkOn(1)}
+                onReturn={(page) => walkTo(walking, page, walking.seen[page] ?? null)}
+              />
+            </div>
+          )}
           {error && (
             <div className="shrink-0 border-t border-border bg-bg px-6 py-3">
               <Callout as="p" size="md">
