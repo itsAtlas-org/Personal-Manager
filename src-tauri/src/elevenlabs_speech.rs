@@ -18,6 +18,7 @@ use crate::error::{Error, FailureClass, Result};
 use crate::llm_gateway::{attempt_on, CloudProvider};
 use crate::openrouter::{Completion, Usage};
 use crate::speech::line::{self, Event, Line, Protocol};
+use crate::speech::Word;
 
 const FILES_ENDPOINT: &str = "https://api.elevenlabs.io/v1/speech-to-text";
 const LIVE_ENDPOINT: &str = "https://api.elevenlabs.io/v1/speech-to-text/realtime";
@@ -62,13 +63,14 @@ pub(crate) async fn check(key: &str) -> Result<()> {
         .map(drop)
 }
 
-/// The words in a recording of `seconds`. ONE request; the caller has asked the daily limit.
+/// The words in a recording of `seconds`, and when each was said. ONE request; the caller has asked the daily
+/// limit.
 pub(crate) async fn transcribe(
     key: &str,
     wav: &[u8],
     seconds: f64,
     language: Option<&str>,
-) -> Result<Completion> {
+) -> Result<(Completion, Vec<Word>)> {
     transcribe_at(FILES_ENDPOINT, key, wav, seconds, language).await
 }
 
@@ -78,12 +80,12 @@ async fn transcribe_at(
     wav: &[u8],
     seconds: f64,
     language: Option<&str>,
-) -> Result<Completion> {
+) -> Result<(Completion, Vec<Word>)> {
     let mut settings = vec![
         ("model_id", FILES_MODEL),
         // The words, and not "(laughter)".
         ("tag_audio_events", "false"),
-        ("timestamps_granularity", "none"),
+        ("timestamps_granularity", "word"),
     ];
     settings.extend(language.map(|l| ("language_code", l)));
     let (kind, body) = line::form(&settings, wav);
@@ -102,7 +104,8 @@ async fn transcribe_at(
     let text = value["text"]
         .as_str()
         .ok_or_else(|| Error::Other("ElevenLabs' answer had no words in it".into()))?;
-    Ok(Completion {
+    let words = words_of(text, &value["words"]);
+    let answer = Completion {
         text: text.to_owned(),
         model: Some(FILES_MODEL.to_owned()),
         usage: usage(
@@ -110,7 +113,32 @@ async fn transcribe_at(
             value["audio_duration_secs"].as_f64().unwrap_or(seconds),
         ),
         truncated: false,
-    })
+    };
+    Ok((answer, words))
+}
+
+/// The words of `text` as [`Passage`](crate::speech::Passage) has them, each with the space before it. Its
+/// list has the spaces between them too. None when the list isn't the text.
+fn words_of(text: &str, list: &Value) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
+    let mut gap = "";
+    for item in list.as_array().into_iter().flatten() {
+        match (item["type"].as_str(), item["start"].as_f64()) {
+            (Some("word"), Some(start)) => {
+                let piece = item["text"].as_str().unwrap_or_default();
+                words.push(Word(format!("{}{piece}", std::mem::take(&mut gap)), start));
+            }
+            (Some("spacing"), _) if !words.is_empty() => gap = " ",
+            _ => {}
+        }
+    }
+    let letters = |text: &str| text.split_whitespace().collect::<String>();
+    let joined: String = words.iter().map(|w| w.0.as_str()).collect();
+    if letters(&joined) == letters(text) {
+        words
+    } else {
+        Vec::new()
+    }
 }
 
 // ---- Words while somebody speaks ------------------------------------------------------------------

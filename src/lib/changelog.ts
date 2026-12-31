@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.377.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Meetings: the document says who spoke. A model on your computer tells the voices apart, and you give each speaker their name once, with the people of the calendar event to choose from.",
+    ],
+  },
+  {
     version: "3.376.0-alpha",
     date: "2026-12-31",
     highlights: [

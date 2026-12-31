@@ -49,7 +49,7 @@ does, and so which area you asked for; once one of those mods has asked where yo
 no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
 `download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
 addresses up in them on your computer and sends none), the speech model you press Download for in
-Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
+Settings → Voice, and the one that tells voices apart in Meetings (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
 you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
 you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
 record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
@@ -169,6 +169,12 @@ A recorded meeting goes the same way, by the same choice, in pieces while it is 
 your computer, encrypted, until its document is there, and then deleted unless you chose to keep it. If you ask
 for a summary, your Background AI model is sent all of the words, like any other background task. Saving the
 sound makes an ordinary file where you say, which isn't encrypted.
+
+The document of a meeting can say who spoke. A model that you download in Meetings tells the voices apart, always
+on your computer, also when a company turns the speech into words. It calls them Speaker 1, Speaker 2 and so on.
+PM keeps nothing about a voice once the document is there, so it can't recognise anybody in another meeting. The
+names are yours to give: PM offers the people on the calendar event of that time and whoever said their own name,
+and writes down only what you save.
 
 **Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
 web, one message at a time: you switch it on beside the message box, and it is off again once the

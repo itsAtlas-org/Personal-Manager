@@ -86,10 +86,11 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
-PM, an imported `.md` or `.txt`). A note's document is written from its note
+PM, a meeting PM wrote down once, an imported `.md` or `.txt`). A note's document is written from its note
 (`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file has
 no text here to write (it is changed where it lives, below); the others can only be saved as a new document. A new title goes in the same write as the
-text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
+text; the project is filed after it, as Documents files one. The names a person gives the speakers of a
+meeting above its text (`components/meetings/SpeakerNames.tsx`) go the same way, as a save of the whole text. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
 
 **A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
@@ -2389,6 +2390,14 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   is missing there. The page says whether PM hears any, and what to do while it hears none
   (`speech/system_sound.rs`). It goes into the same sound as the microphone's and is kept or deleted with it.
   `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same test. No text box and no mod gets it.
+- **PM tells voices apart, and knows nobody by theirs.** A meeting's document has "You" and "Others", or Speaker 1,
+  Speaker 2 and so on, when the switch beside Record is on. During a call that is only which side was louder. For the
+  rest a model listens to the whole recording once more after it ended, always on this computer, also when a company
+  wrote the words down (`speech/speakers.rs`, `sidecar/pm_speakers.py`, in the document engine's sandbox). What it
+  makes of a voice stays in that engine's memory and goes when the meeting is written down: PM keeps no voice, no
+  number for one, and can't tell that two meetings had the same person. A name is in the document only when the
+  person saved it there. PM offers those on the calendar event and what was said ("I'm Sam"), works that out on the
+  page without any model, and shows why (`lib/speakers.ts`, `people/at_meeting.rs`).
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2398,10 +2407,11 @@ the program that has it.
 
 **Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/tidy.rs`, `speech/cloud.rs`, `speech/line.rs`,
 `openai_speech.rs`, `elevenlabs_speech.rs`,
-`speech/recorder.rs`, `speech/tape.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
+`speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
+`people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
-Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
-the same pull request.
+Whatever comes to listen for another reason, sends sound to another service, or keeps anything about a voice,
+changes this entry on purpose, in the same pull request.
 
 ---
 

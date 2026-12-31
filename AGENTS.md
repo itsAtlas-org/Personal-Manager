@@ -506,7 +506,11 @@ release remain the open post-v1 work.
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
   so the others in an online call, goes in with the microphone's sound (`system_sound.rs`, with the way each
   system gives it in `system_sound/`: the sound server's monitor on Linux, loopback on Windows, a Core Audio tap
-  on a Mac from 14.2 on). The tab
+  on a Mac from 14.2 on). **Who spoke:** `speech/speakers.rs` gives each word to a side of the call or to a
+  voice. The voices come from a model on this computer that the document engine runs
+  (`sidecar/pm_speakers.py`), once the recording has ended; `speech/spread.rs` guesses the times of the words where a
+  company gives none. Their names are given in the reader (`components/meetings/SpeakerNames.tsx`,
+  `lib/speakers.ts`), which offers the people of the calendar event (`people/at_meeting.rs`). The tab
   (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
   (`voice.meetings`).
 

@@ -157,7 +157,9 @@ export function VoiceSettings() {
   if (!status) return error ? <Callout tone="danger">{error}</Callout> : null;
   const { job, models } = status;
   const chosen = models.find((m) => m.id === status.model) ?? models[0]!;
-  const trouble = error ?? status.trouble;
+  // The model that tells voices apart is Meetings' matter.
+  const others = (id: string | null | undefined) => id === status.speakers.id;
+  const trouble = error ?? (others(status.troubleWith) ? null : status.trouble);
   const hasKey = key?.key === "present";
   // Where the keychain answers late, the key was there all along.
   const asking = asked ?? (keyWanted && hasKey && status.by !== "elevenlabs" ? "elevenlabs" : null);
@@ -296,6 +298,11 @@ export function VoiceSettings() {
         data-help="settings-voice-model"
       >
         <SectionLabel>Speech model on this computer</SectionLabel>
+        {others(job?.model) && (
+          <p role="status" className="text-xs text-ink3">
+            PM is busy with the model that tells voices apart in Meetings. This waits for it.
+          </p>
+        )}
         {models.map((m) => (
           <ModelRow
             key={m.id}

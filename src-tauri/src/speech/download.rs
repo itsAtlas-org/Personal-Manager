@@ -21,7 +21,7 @@ use reqwest::{redirect, StatusCode};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
-use super::catalogue::{Model, ModelFile};
+use super::catalogue::{ModelFile, Weights};
 
 const USER_AGENT: &str = "PM-speech/1";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -101,7 +101,7 @@ impl Source {
         }
     }
 
-    fn url(&self, model: &Model, file: &ModelFile) -> String {
+    fn url(&self, model: &Weights, file: &ModelFile) -> String {
         format!(
             "{}/{}/resolve/{}/{}",
             self.base, model.repo, model.revision, file.path
@@ -142,7 +142,7 @@ fn is_hub(host: &str) -> bool {
 /// bytes have come. **Run it on a thread that may block**: it writes and hashes as it reads.
 pub async fn fetch(
     source: &Source,
-    model: &Model,
+    model: &Weights,
     models: &Path,
     here: &AtomicU64,
     stop: &mut watch::Receiver<bool>,
@@ -411,7 +411,7 @@ mod tests {
         answer("200 OK", "", body.len(), body)
     }
 
-    async fn run(source: &Source, model: &Model, models: &Path) -> (Result<(), Fault>, u64) {
+    async fn run(source: &Source, model: &Weights, models: &Path) -> (Result<(), Fault>, u64) {
         let here = AtomicU64::new(0);
         let (_keep, mut stop) = watch::channel(false);
         let went = fetch(source, model, models, &here, &mut stop).await;

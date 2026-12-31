@@ -32,8 +32,11 @@ const RECORDING: Meeting = {
   level: 0,
   heard: 0.6,
   computer: { is: "heard" },
-  words: ["Good morning."],
-  saying: "Shall we",
+  words: [
+    { who: "You", text: "Good morning." },
+    { who: "You", text: "How are you?" },
+  ],
+  saying: [{ who: "Others", text: "Fine, and" }],
   why: null,
   document: null,
   sound: false,
@@ -83,12 +86,15 @@ describe("the pill while PM records", () => {
 
   it("shows the words only when they are asked for", async () => {
     await open();
-    expect(screen.queryByText("Good morning.")).toBeNull();
+    expect(screen.queryByText(/Good morning\./)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show the words" }));
     expect(ipc.setMeetingPill).toHaveBeenCalledWith(true, true);
-    expect(screen.getByText("Good morning.")).toBeTruthy();
-    expect(screen.getByText("Shall we")).toBeTruthy();
-    act(() => showMeeting({ ...RECORDING, words: [], saying: "" }));
+    const line = (text: RegExp) => screen.getByText(text).textContent;
+    expect(line(/Good morning/)).toBe("You Good morning.");
+    // Whoever goes on isn't named again.
+    expect(line(/How are you/)).toBe("How are you?");
+    expect(line(/Fine, and/)).toBe("Others Fine, and");
+    act(() => showMeeting({ ...RECORDING, words: [], saying: [] }));
     expect(screen.getByText("The words appear here as they are said.")).toBeTruthy();
   });
 

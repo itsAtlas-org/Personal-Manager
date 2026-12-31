@@ -22,7 +22,8 @@ use super::dictation::Listener;
 use super::line::{Event, Line, News, Protocol, Tokens};
 use super::pauses::Pauses;
 use super::resample::Resampler;
-use super::{Heard, Passage, Trouble, SAMPLE_RATE};
+use super::spread::spread;
+use super::{Heard, Passage, Trouble, Word, SAMPLE_RATE};
 use crate::error::{Billing, Error, FailureClass};
 use crate::llm_gateway::{speech_call, CallMeta, CloudProvider, Provider};
 use crate::openrouter::{self, Completion, Usage};
@@ -101,7 +102,14 @@ fn bill(provider: CloudProvider, model: &str, usage: Usage, took: Duration) -> B
 
 // ---- A piece at a time ----------------------------------------------------------------------------
 
-type Words = Pin<Box<dyn Future<Output = Result<String, Trouble>> + Send>>;
+/// What a company heard in a recording, and the same once more in its words when it says when each was said.
+#[derive(Debug, Default)]
+struct Answer {
+    text: String,
+    words: Vec<Word>,
+}
+
+type Words = Pin<Box<dyn Future<Output = Result<Answer, Trouble>> + Send>>;
 /// Turns a WAV file, and how many seconds it lasts, into words.
 type Send1 = Arc<dyn Fn(Vec<u8>, f64) -> Words + Send + Sync>;
 
@@ -151,9 +159,10 @@ impl Way {
         })
     }
 
-    async fn once(&self, wav: &[u8], seconds: f64, book: &Book) -> crate::error::Result<String> {
+    async fn once(&self, wav: &[u8], seconds: f64, book: &Book) -> crate::error::Result<Answer> {
         let began = Instant::now();
         let (key, language) = (self.key.expose(), self.language.as_deref());
+        let mut words = Vec::new();
         let answer: Completion = match self.by {
             CloudProvider::OpenAi => {
                 speech_call(
@@ -164,12 +173,14 @@ impl Way {
                 .await?
             }
             CloudProvider::ElevenLabs => {
-                speech_call(
+                let (answer, its_words) = speech_call(
                     self.by,
                     elevenlabs_speech::FILES_MODEL,
                     elevenlabs_speech::transcribe(key, wav, seconds, language),
                 )
-                .await?
+                .await?;
+                words = its_words;
+                answer
             }
             _ => {
                 speech_call(
@@ -182,7 +193,10 @@ impl Way {
         };
         let model = answer.model.as_deref().unwrap_or(&self.model);
         book(bill(self.by, model, answer.usage, began.elapsed()));
-        Ok(answer.text)
+        Ok(Answer {
+            text: answer.text,
+            words,
+        })
     }
 }
 
@@ -239,7 +253,10 @@ pub(crate) fn said(by: CloudProvider, e: &Error) -> Trouble {
 /// Two minutes are quick to answer; five are far below what each service takes.
 const ENOUGH: usize = 120 * SAMPLE_RATE;
 const MOST: usize = 300 * SAMPLE_RATE;
-/// A pause long enough to cut in, in seconds.
+/// The same where PM has to guess when each word was said ([`spread`]): the shorter, the better the guess.
+const ENOUGH_TO_GUESS: usize = 20 * SAMPLE_RATE;
+const MOST_TO_GUESS: usize = 45 * SAMPLE_RATE;
+/// A pause long enough to cut in, in seconds. Halfway to the most a [`GAP`] will do.
 const CUT_IN: f64 = 0.5;
 
 /// Records, and sends each piece when it is done. Nothing in it is ever written to the disk.
@@ -256,13 +273,17 @@ pub struct Pieces {
     /// Never more than one under way, for sound that waits by itself: a piece that fails then takes no
     /// other with it that was paid for.
     one_by_one: bool,
+    /// Whether the words need times.
+    timed: bool,
+    enough: usize,
+    most: usize,
 }
 
 /// A piece that is under way. The sound stays until its words are there.
 struct Sent {
     passage: Passage,
     sound: Vec<i16>,
-    words: Receiver<Result<String, Trouble>>,
+    words: Receiver<Result<Answer, Trouble>>,
 }
 
 impl Pieces {
@@ -270,11 +291,27 @@ impl Pieces {
         Self::with(way.sender(book))
     }
 
-    /// For a recording, whose sound is kept until it is written down.
-    pub fn one_by_one(way: Way, book: Book) -> Self {
-        Self {
+    /// For a recording, whose sound is kept until it is written down. `timed` when somebody asks who said
+    /// which words.
+    pub fn one_by_one(way: Way, book: Book, timed: bool) -> Self {
+        let tells = way.by == CloudProvider::ElevenLabs;
+        let pieces = Self {
             one_by_one: true,
+            timed,
             ..Self::new(way, book)
+        };
+        if timed && !tells {
+            pieces.in_short()
+        } else {
+            pieces
+        }
+    }
+
+    fn in_short(self) -> Self {
+        Self {
+            enough: ENOUGH_TO_GUESS,
+            most: MOST_TO_GUESS,
+            ..self
         }
     }
 
@@ -288,6 +325,9 @@ impl Pieces {
             unsent: Vec::new(),
             trouble: None,
             one_by_one: false,
+            timed: false,
+            enough: ENOUGH,
+            most: MOST,
         }
     }
 
@@ -303,9 +343,9 @@ impl Pieces {
         }
         let seconds = |samples: usize| samples as f64 / SAMPLE_RATE as f64;
         let passage = Passage {
-            text: String::new(),
             start: seconds(from),
             end: seconds(self.from),
+            ..Passage::default()
         };
         let answer = (self.send)(wav(&sound), seconds(sound.len()));
         let (give, words) = std::sync::mpsc::channel();
@@ -337,7 +377,7 @@ impl Pieces {
     /// others are told first, and why it failed is there for [`Listener::trouble`].
     fn answers(
         &mut self,
-        take: impl Fn(&Receiver<Result<String, Trouble>>) -> Option<Result<String, Trouble>>,
+        take: impl Fn(&Receiver<Result<Answer, Trouble>>) -> Option<Result<Answer, Trouble>>,
     ) -> Result<Heard, Trouble> {
         let mut heard = Heard::default();
         while let Some(answer) = self.under_way.front().and_then(|sent| take(&sent.words)) {
@@ -345,10 +385,19 @@ impl Pieces {
                 break;
             };
             match answer {
-                Ok(words) => {
-                    words.trim().clone_into(&mut sent.passage.text);
-                    if !sent.passage.text.is_empty() {
-                        heard.done.push(sent.passage);
+                Ok(Answer { text, words }) => {
+                    let mut passage = sent.passage;
+                    text.trim().clone_into(&mut passage.text);
+                    if self.timed {
+                        passage.guessed = words.is_empty();
+                        passage.words = match passage.guessed {
+                            true => spread(&passage.text, &sent.sound),
+                            false => words,
+                        };
+                        passage.words.iter_mut().for_each(|w| w.1 += passage.start);
+                    }
+                    if !passage.text.is_empty() {
+                        heard.done.push(passage);
                     }
                 }
                 Err(trouble) => {
@@ -368,8 +417,10 @@ impl Listener for Pieces {
     fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble> {
         self.piece.extend_from_slice(sound);
         self.pauses.take(sound);
-        let done = self.piece.len() >= ENOUGH && self.pauses.quiet_for() >= CUT_IN;
-        if done || self.piece.len() >= MOST {
+        let long = self.piece.len() >= (self.enough + self.most) / 2;
+        let pause = if long { GAP } else { CUT_IN };
+        let done = self.piece.len() >= self.enough && self.pauses.quiet_for() >= pause;
+        if done || self.piece.len() >= self.most {
             self.cut();
         }
         if self.one_by_one {
@@ -524,6 +575,7 @@ impl Told {
                     text: text.to_owned(),
                     start: at,
                     end: at,
+                    ..Passage::default()
                 });
             }
         }

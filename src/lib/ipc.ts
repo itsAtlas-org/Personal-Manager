@@ -272,6 +272,7 @@ import type {
   PeopleCountry,
   PeopleGuestMatch,
   ExpectedGuest,
+  AtMeeting,
   MeetingToFill,
   PersonRef,
   TimelineCursor,
@@ -1834,6 +1835,11 @@ export const peopleGuestMatches = (query: string, limit: number) =>
 export const expectedGuests = (meeting: MeetingToFill) =>
   invoke<ExpectedGuest[]>("expected_guests", { meeting });
 
+/** Who was at the meeting a document was made from, which lasted `seconds`, as far as the calendar knows.
+ *  Null when it knows nothing. For the user's own eyes. */
+export const peopleAtMeeting = (document: number, seconds: number) =>
+  invoke<AtMeeting | null>("people_at_meeting", { document, seconds });
+
 /** The text an address's parts make, the way its country writes it (Rust composes it: the page never
  *  writes an address). Reads and writes nothing. */
 export const composeAddress = (parts: Record<string, string>) =>
@@ -3118,6 +3124,10 @@ export const installVoice = (model: string) => invoke<VoiceStatus>("install_voic
 /** Delete this model from this computer, and the engine with the last one. */
 export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
 
+/** Download the model that tells a meeting's voices apart. */
+export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
+export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3201,15 +3211,17 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
- *  is recorded too, and your microphone turned down meanwhile unless you wear `headphones`. */
-export const startMeeting = (
-  name: string,
-  keepSound: boolean,
-  summary: boolean,
-  computer: boolean,
-  headphones: boolean,
-) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer, headphones });
+/** Opens the microphone. An empty name becomes the date and time. With `speakers` the document says who
+ *  spoke. With `computer` what this computer plays is recorded too, and your microphone turned down meanwhile
+ *  unless you wear `headphones`. */
+export const startMeeting = (as: {
+  name: string;
+  keepSound: boolean;
+  summary: boolean;
+  speakers: boolean;
+  computer: boolean;
+  headphones: boolean;
+}) => invoke<Meeting>("start_meeting", as);
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */

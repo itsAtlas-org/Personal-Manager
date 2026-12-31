@@ -31,7 +31,9 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { MeetingLines } from "./MeetingLines";
 import { PillSwitches } from "./PillSwitches";
+import { SpeakerSwitch } from "./SpeakerSwitch";
 
 /** Words that are this many seconds behind are worth saying. */
 const LATE = 30;
@@ -93,9 +95,7 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
             </Callout>
           )}
           {meeting?.stage === "recording" && <Recording meeting={meeting} busy={busy} run={run} />}
-          {(meeting?.stage === "writing" ||
-            meeting?.stage === "summing" ||
-            meeting?.stage === "saving") && <Writing meeting={meeting} run={run} />}
+          {meeting && meeting.stage in DOING && <Writing meeting={meeting} run={run} />}
           {meeting?.stage === "stuck" && <Stuck meeting={meeting} busy={busy} run={run} />}
           {meeting?.stage === "done" && <Done meeting={meeting} busy={busy} run={run} />}
           {(meeting?.stage === "none" || (meeting?.stage === "done" && !meeting.sound)) && (
@@ -122,6 +122,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
   const [name, setName] = useState("");
   const [summary, setSummary] = useState(false);
   const [keep, setKeep] = useState(false);
+  const [speakers, setSpeakers] = useState(true);
   const [computer, setComputer] = useState(true);
   // PM can't tell, and with loudspeakers a wrong yes writes the others down twice.
   const [headphones, setHeadphones] = useState(false);
@@ -150,8 +151,15 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
       data-help="meetings-record"
       onSubmit={(e) => {
         e.preventDefault();
-        const both = computer && headphones;
-        run(() => startMeeting(name, keep, summary && backgroundModel !== null, computer, both));
+        const as = {
+          name,
+          keepSound: keep,
+          summary: summary && backgroundModel !== null,
+          speakers,
+          computer,
+          headphones: computer && headphones,
+        };
+        run(() => startMeeting(as));
       }}
     >
       {missing && (
@@ -193,6 +201,13 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
             {(a11y) => <Toggle {...a11y} checked={headphones} onChange={setHeadphones} />}
           </SettingRow>
         )}
+        <SpeakerSwitch
+          on={speakers}
+          onChange={setSpeakers}
+          computer={computer}
+          voice={voice}
+          onVoice={setVoice}
+        />
         <SettingRow
           label="Write a summary too"
           description={
@@ -310,6 +325,7 @@ const SAME_OUTPUT =
 
 const DOING = {
   writing: "Writing down the rest…",
+  voices: "Telling the voices apart…",
   summing: "Writing the summary…",
   saving: "Making the document…",
 } as const;
@@ -330,7 +346,7 @@ function Writing({ meeting, run }: { meeting: Meeting; run: Run }) {
       </p>
       <Progress
         label={DOING[stage]}
-        value={stage === "writing" ? done : null}
+        value={stage === "writing" || stage === "voices" ? done : null}
         valueText={`${clock(meeting.seconds - meeting.behind)} of ${clock(meeting.seconds)}`}
       />
       {meeting.why && (
@@ -443,16 +459,12 @@ function Delete({ run }: { run: Run }) {
 }
 
 function Words({ meeting, empty }: { meeting: Meeting; empty?: ReactNode }) {
-  const { words, saying } = meeting;
-  if (words.length === 0 && !saying) {
+  if (meeting.words.length === 0 && meeting.saying.length === 0) {
     return empty ? <p className="text-sm text-ink3">{empty}</p> : null;
   }
   return (
     <div className="flex select-text flex-col gap-2 text-sm text-ink [overflow-wrap:anywhere]">
-      {words.map((passage, i) => (
-        <p key={i}>{passage}</p>
-      ))}
-      {saying && <p className="text-ink3">{saying}</p>}
+      <MeetingLines meeting={meeting} />
     </div>
   );
 }

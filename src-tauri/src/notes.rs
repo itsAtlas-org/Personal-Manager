@@ -15,6 +15,8 @@
 //! document engine is ready, and hand the rest to [`crate::ingest::ingest_note_document`], which
 //! embeds, writes the vault file (refusing one that isn't this note's own) and indexes.
 
+use rusqlite::{Connection, OptionalExtension};
+
 use crate::error::{Error, Result};
 use crate::ingest::{self, Document};
 use crate::mods::ids::ModId;
@@ -67,6 +69,18 @@ impl Arrival {
     pub fn reviewed(self) -> bool {
         self == Self::Reviewed
     }
+}
+
+/// The document that the note `key` is, if it has been saved.
+pub fn saved(conn: &Connection, namespace: &Namespace, key: &str) -> Result<Option<Document>> {
+    let id = conn
+        .query_row(
+            "SELECT id FROM documents WHERE source_id = ?1",
+            [namespace.source_id(key)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    id.map(|id| ingest::load_document(conn, id)).transpose()
 }
 
 /// Save a note as a vault document, creating it or updating it in place (an unchanged note is a

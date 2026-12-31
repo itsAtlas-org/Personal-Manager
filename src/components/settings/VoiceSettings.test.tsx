@@ -56,6 +56,7 @@ const model: VoiceModel = {
 const nothing: VoiceStatus = {
   models: [model],
   model: "m-1",
+  speakers: { ...model, id: "s-1", name: "Nemotron 3 Diarization" },
   language: "auto",
   by: "here",
   cloudModel: null,
@@ -63,6 +64,7 @@ const nothing: VoiceStatus = {
   ready: false,
   job: null,
   trouble: null,
+  troubleWith: null,
   trial: null,
 };
 const here: VoiceStatus = {
@@ -302,11 +304,23 @@ describe("Settings → Voice", () => {
   });
 
   it("says what went wrong, from the job and from a press", async () => {
-    await open({ ...nothing, trouble: "Hugging Face is busy." });
+    await open({ ...nothing, trouble: "Hugging Face is busy.", troubleWith: "m-1" });
     expect(screen.getByRole("alert").textContent).toBe("Hugging Face is busy.");
     ipc.installVoice.mockRejectedValue("The speech engine is already busy.");
     await press("Download");
     expect(screen.getByRole("alert").textContent).toBe("The speech engine is already busy.");
+  });
+
+  it("leaves to Meetings what went wrong there, and says what it waits for", async () => {
+    const { id } = nothing.speakers;
+    await open({
+      ...nothing,
+      job: job({ model: id }),
+      trouble: "The disk is full.",
+      troubleWith: id,
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(words()).toContain("PM is busy with the model that tells voices apart in Meetings.");
   });
 
   it("takes no other choice until PM has the last one", async () => {
