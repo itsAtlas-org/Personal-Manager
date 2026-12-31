@@ -2276,6 +2276,8 @@ export interface MailRow {
   answered: boolean;
   /** How many files it has. */
   files: number;
+  /** In a stacked list, the older mails of its conversation that the list has too, the newest first. */
+  rest?: MailRow[];
 }
 
 export interface MailPage {
@@ -2352,6 +2354,8 @@ export interface MailFiled {
 }
 export interface OpenedMail {
   mail: MailMessage;
+  /** Its whole conversation, the oldest first, with what the person sent. Left out when it is alone. */
+  talk?: MailRow[];
   no_text: string | null;
 }
 

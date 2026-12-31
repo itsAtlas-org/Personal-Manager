@@ -167,6 +167,8 @@ const DECORATIVE_FAINT: ReadonlySet<string> = new Set([
   // The document editor's toolbar, the same two: a tool that does nothing where the cursor stands is
   // `aria-disabled`, so the arrow keys can stop on it and move on.
   "src/components/docEditor/EditorToolbar.tsx ×2",
+  // Mail's way through a conversation, the same two: Older and Newer keep focus at its ends.
+  "src/components/mail/MailTalk.tsx ×2",
 ]);
 
 describe("`text-faint` is decorative, never informational text", () => {

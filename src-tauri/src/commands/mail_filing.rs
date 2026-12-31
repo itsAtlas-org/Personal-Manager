@@ -16,10 +16,10 @@ use crate::AppState;
 
 use super::mail::require_own_mail;
 
-/// The most mails one press may name: a page asks for far fewer.
+/// The most mails one press may name.
 const AT_ONCE: usize = 500;
 
-fn not_too_many(count: usize) -> Result<()> {
+pub(super) fn not_too_many(count: usize) -> Result<()> {
     if count > AT_ONCE {
         return Err(Error::Other("That is too many mails at once.".into()));
     }

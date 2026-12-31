@@ -2182,7 +2182,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 
 - **Reading changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
-  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
+  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM, or marked read there, is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
   sync's tests talk to panics on anything that isn't reading.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.373.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail: select several mails and archive, move, tag or mark them together, and stack a conversation in one row if you like. Unread mail is bolder.",
+    ],
+  },
+  {
     version: "3.372.0-alpha",
     date: "2026-12-31",
     highlights: [

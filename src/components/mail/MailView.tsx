@@ -42,6 +42,16 @@ import {
 } from "../../lib/mailFolders";
 import { hasOthers, startsFrom } from "../../lib/mailDraft";
 import {
+  between,
+  mailLines,
+  mailsOf,
+  MOST_PICKED,
+  pick as pickMails,
+  unfold,
+  without,
+  type MailLine,
+} from "../../lib/mailStacks";
+import {
   ALL_FOLDERS,
   foldersEntry,
   inboxEntry,
@@ -79,16 +89,19 @@ import {
   Tooltip,
   VisuallyHidden,
 } from "../ui";
-import { ArchiveIcon, RefreshIcon } from "../ui/ActionIcons";
+import { ArchiveIcon, RefreshIcon, StackIcon } from "../ui/ActionIcons";
+import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { useUndoShortcut } from "../people/UndoStrip";
 import { AssistantLeave } from "./AssistantLeave";
 import { Composer } from "./Composer";
 import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
+import { MailPicked } from "./MailPicked";
 import { MailReader } from "./MailReader";
 import { NotSent } from "./NotSent";
 import { MailRules } from "./MailRules";
+import { MailTalk } from "./MailTalk";
 import { MailTidy } from "./MailTidy";
 import { SortRead } from "./SortRead";
 import { TagPick } from "./TagPick";
@@ -147,14 +160,20 @@ export function MailView({
     scope: searching ? { kind: "everything" } : scope,
     words,
     unreadOnly,
+    stacked: prefs.stacked,
   });
   const [openId, setOpenId] = useState<number | null>(null);
   const [opened, setOpened] = useState<OpenedMail | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [sorting, setSorting] = useState(false);
-  /** The mail that was just taken off a waiting list, for its Undo. */
-  const [settled, setSettled] = useState<number | null>(null);
+  /** The conversation the open mail is in, kept while the next mail of it loads. */
+  const [talk, setTalk] = useState<readonly MailRow[]>([]);
+  /** The mails that are picked in the list, and the one the last press picked or let go of. */
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  const lastPicked = useRef<number | null>(null);
+  /** The conversations whose mails are shown one by one: a mail of each. */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
   const [deleting, setDeleting] = useState<MailTag | null>(null);
   /** The rules are open: the list, or a new one to begin with. */
   const [ruling, setRuling] = useState<boolean | RuleForm>(false);
@@ -175,12 +194,12 @@ export function MailView({
 
   const { system, accent, colorblind } = useTheme();
   const { accounts } = data;
-  const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
+  const every = useMemo(() => data.rows?.flatMap(mailsOf) ?? null, [data.rows]);
+  const filing = useFiling({ accounts, rows: every, openId, reload: data.reload });
   const writing = useDrafts();
   const tidy = useTidying(accounts);
   useUndoShortcut(() => {
-    if (settled !== null) void unsettle(settled);
-    else void filing.undo();
+    void filing.undo();
     return true;
   });
   const colors = useMemo(
@@ -251,8 +270,28 @@ export function MailView({
       if (account) setOnly(account.source_id);
     }
     filing.setNote(null);
-    setSettled(null);
+    pickNone();
     close();
+  }
+
+  function pickNone() {
+    setPicked(new Set());
+    lastPicked.current = null;
+  }
+
+  /** Pick a row of the list or let go of it; with `range` everything from the last one to it. */
+  function pickLine(line: MailLine, range: boolean) {
+    const from = range ? lastPicked.current : null;
+    const ids = from === null ? [] : between(lines, from, line.mail.id);
+    setPicked(
+      ids.length > 0
+        ? pickMails(picked, ids, true)
+        : pickMails(
+            picked,
+            line.stack.map((m) => m.id),
+          ),
+    );
+    lastPicked.current = line.mail.id;
   }
 
   /** Open a mail. One being written waits in the list, but for the one that is about this mail. */
@@ -268,7 +307,11 @@ export function MailView({
       const mail = await openMail(id);
       if (n !== asked.current) return;
       setOpened(mail);
-      data.patchRow(id, { unread: false });
+      setTalk(mail.talk ?? []);
+      // A conversation that is one row is read as one, as in Gmail.
+      const also = standsFor(id).flatMap((m) => (m.unread && m.id !== id ? [m.id] : []));
+      if (also.length > 0) await markMailOpened(also, true);
+      data.patch([id, ...also], { unread: false });
       void data.reloadAccounts();
     } catch (e) {
       if (n === asked.current) setOpenError(String(e));
@@ -338,10 +381,10 @@ export function MailView({
 
   async function markUnread(row: MailRow) {
     try {
-      await markMailOpened(row.id, false);
+      await markMailOpened([row.id], false);
       // Left open it would look read.
       close();
-      data.patchRow(row.id, { unread: true });
+      data.patch([row.id], { unread: true });
       void data.reloadAccounts();
     } catch (e) {
       setOpenError(String(e));
@@ -378,11 +421,25 @@ export function MailView({
     return folders.find((f) => f.role === "other" && f.name === row.labels[0])?.id;
   }
 
-  /** When the mail that leaves the list is the one being read, go on to the next. */
-  function goOnFrom(row: MailRow) {
-    if (row.id !== openId) return;
-    const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
-    const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
+  /** The mails a mail of the list stands for: all of a conversation that is one row. */
+  const standsFor = (id: number): readonly MailRow[] =>
+    lines.find((l) => l.mail.id === id)?.stack ?? [];
+  /** The same of the mail that is open, which needn't be in the list. */
+  const allOf = (row: MailRow): readonly MailRow[] => {
+    const stack = standsFor(row.id);
+    return stack.length > 1 ? stack : [row];
+  };
+
+  /** When the mail that leaves the list is the one being read, go on to the next that stays. */
+  function goOnFrom(leaving: readonly MailRow[]) {
+    const ids = new Set(leaving.map((m) => m.id));
+    if (openId === null || !ids.has(openId)) return;
+    const at = lines.findIndex((l) => l.stack.some((m) => m.id === openId));
+    const stays = (l: MailLine) => l.stack.find((m) => !ids.has(m.id));
+    const next =
+      at < 0
+        ? undefined
+        : [...lines.slice(at), ...lines.slice(0, at).reverse()].map(stays).find((m) => m);
     if (next) void open(next.id);
     else close();
   }
@@ -391,42 +448,34 @@ export function MailView({
   async function settle(row: MailRow) {
     try {
       await putMailWaiting(row.id, false);
-      goOnFrom(row);
-      filing.setNote(null);
-      setSettled(row.id);
+      goOnFrom(allOf(row));
+      filing.could("Off the list until a newer mail comes.", () => putMailWaiting(row.id, true));
       void data.reload();
     } catch (e) {
       setOpenError(String(e));
     }
   }
 
-  async function unsettle(id: number) {
-    try {
-      await putMailWaiting(id, true);
-      setSettled(null);
-      void data.reload();
-    } catch (e) {
-      setOpenError(String(e));
-    }
-  }
-
-  /** Put a tag on a mail, or take it off: at once here, and back again if PM can't keep it. */
-  async function putTag(row: MailRow, tag: MailTag, on: boolean) {
+  /** Put a tag on mails, or take it off: at once here, and back again if PM can't keep it. */
+  async function putTag(mails: readonly MailRow[], tag: MailTag, on: boolean) {
+    // Those that are that way already stay so if it has to go back.
+    const ids = mails.filter((m) => m.tags.some((t) => t.id === tag.id) !== on).map((m) => m.id);
+    if (ids.length === 0) return;
     const show = (put: boolean) => {
       const change = (tags: MailTag[]) => {
         const rest = tags.filter((t) => t.id !== tag.id);
         return put ? [...rest, tag].sort((a, b) => a.name.localeCompare(b.name)) : rest;
       };
       setOpened((o) =>
-        o?.mail.row.id === row.id
+        o && ids.includes(o.mail.row.id)
           ? { ...o, mail: { ...o.mail, row: { ...o.mail.row, tags: change(o.mail.row.tags) } } }
           : o,
       );
-      data.patchRow(row.id, (r) => ({ tags: change(r.tags) }));
+      data.patch(ids, (r) => ({ tags: change(r.tags) }));
     };
     show(on);
     try {
-      await putMailTag(row.id, tag.id, on);
+      await putMailTag(ids, tag.id, on);
       if (scope.kind === "tag") void data.reload();
       else void data.reloadAccounts();
     } catch (e) {
@@ -446,12 +495,51 @@ export function MailView({
     }
   }
 
-  /** File one mail. */
-  function fileOne(row: MailRow, folder: { id: number; name: string }, archive = false) {
-    goOnFrom(row);
-    setSettled(null);
-    const from = archive ? undefined : leaves(row, folder.id);
-    void filing.file([{ id: row.id, folder: folder.id, from }], folder.name, archive);
+  /** Whether a mail lies where it can be moved from. What was sent stays with what was sent, and what was
+   *  thrown away is only looked at. */
+  function movable(row: MailRow) {
+    const role = placeOf(row)?.role;
+    return !role || FILED_FROM.includes(role);
+  }
+
+  /** File mails in one folder. Of a conversation, those that aren't there and can be moved. */
+  function fileIn(rows: readonly MailRow[], folder: { id: number; name: string }) {
+    const mails = rows.filter((r) => movable(r) && r.folder !== folder.name);
+    goOnFrom(rows);
+    pickNone();
+    void filing.file(
+      mails.map((r) => ({ id: r.id, folder: folder.id, from: leaves(r, folder.id) })),
+      folder.name,
+    );
+  }
+
+  /** Out of the inbox, each into the archive of its own account. */
+  function archive(rows: readonly MailRow[]) {
+    const mails = rows.flatMap((r) => {
+      const to = placeOf(r)?.role === "inbox" ? archiveOf(accountOf(r.source_id)) : undefined;
+      return to ? [{ id: r.id, folder: to.id }] : [];
+    });
+    goOnFrom(rows);
+    pickNone();
+    void filing.file(mails, null, true);
+  }
+
+  /** Mark the picked mails read, or unread, in PM. */
+  async function mark(rows: readonly MailRow[], read: boolean) {
+    const ids = rows.filter((r) => (read ? r.unread : !r.unread && !r.read_there)).map((r) => r.id);
+    pickNone();
+    try {
+      await markMailOpened(ids, read);
+      // Left open it would look read.
+      if (!read && openId !== null && ids.includes(openId)) close();
+      data.patch(ids, { unread: !read });
+      filing.could(`Marked ${ids.length} ${read ? "read" : "unread"}.`, () =>
+        markMailOpened(ids, !read),
+      );
+      void data.reload();
+    } catch (e) {
+      filing.setNote({ text: String(e), trouble: true });
+    }
   }
 
   const status = accounts ? statusLine(accounts) : "";
@@ -470,12 +558,23 @@ export function MailView({
   // The first copy of a big mailbox takes a while.
   const copying = copyingNow(accounts ?? []);
   const { leaving } = filing;
-  const shown = useMemo(
-    () => data.rows?.filter((r) => !leaving.has(r.id)) ?? null,
-    [data.rows, leaving],
-  );
-  const rows = useDeferredValue(shown);
-  const listed = (id: number) => shown?.some((r) => r.id === id) === true;
+  const shown = useMemo(() => data.rows && without(data.rows, leaving), [data.rows, leaving]);
+  const lines = useMemo(() => mailLines(shown ?? [], unfolded), [shown, unfolded]);
+  const drawn = useDeferredValue(shown && lines);
+  const onScreen = useMemo(() => shown?.flatMap(mailsOf) ?? [], [shown]);
+  const chosen = onScreen.filter((m) => picked.has(m.id));
+  const picks = chosen.length > 0;
+  useEffect(() => {
+    if (!picks) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || isAnyDialogOpen()) return;
+      setPicked(new Set());
+      lastPicked.current = null;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picks]);
+  const listed = (id: number) => onScreen.some((r) => r.id === id);
   const ready = filing.ready.filter((m) => !leaving.has(m.id));
   const tidiable = accounts?.filter((a) => a.can_file && !a.needs_reconnect) ?? [];
   const tidyWords = (move: MailMove) =>
@@ -486,10 +585,9 @@ export function MailView({
       : undefined;
 
   const filingButtons = (row: MailRow) => {
-    // What was sent stays with what was sent, and what was thrown away is only looked at.
     const account = accountOf(row.source_id);
     const role = placeOf(row)?.role;
-    if (!account || (role && !FILED_FROM.includes(role))) return null;
+    if (!account || !movable(row)) return null;
     if (!account.can_file)
       return account.provider === "gmail" && !account.needs_reconnect ? (
         <TurnOnFiling key={account.source_id} account={account} />
@@ -497,18 +595,21 @@ export function MailView({
     const folder = folderFor(row);
     const inbox = account.folders.find((f) => f.role === "inbox");
     const inInbox = role === "inbox";
-    const archive = archiveOf(account);
+    const away = archiveOf(account);
+    // A conversation that is one row goes as one, and the buttons say so.
+    const all = allOf(row);
+    const many = all.length > 1 ? `${all.length} ` : "";
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-help="mail-file">
-        {inInbox && archive && (
+        {inInbox && away && (
           <IconButton
-            label="Archive"
+            label={many ? `Archive all ${many.trim()}` : "Archive"}
             title={
-              archive.role === "all"
-                ? "Archive: out of the inbox. It stays in All mail."
-                : `Archive: out of the inbox, into ${archive.name}.`
+              away.role === "all"
+                ? `Archive${many && ` all ${many.trim()}`}: out of the inbox. It stays in All mail.`
+                : `Archive${many && ` all ${many.trim()}`}: out of the inbox, into ${away.name}.`
             }
-            onClick={() => fileOne(row, archive, true)}
+            onClick={() => archive(all)}
           >
             <ArchiveIcon />
           </IconButton>
@@ -518,27 +619,27 @@ export function MailView({
             size="xs"
             variant="primary"
             title={folder.title}
-            aria-label={`Move to ${folder.name}`}
+            aria-label={`Move ${many}to ${folder.name}`}
             className="max-w-[14rem] truncate"
-            onClick={() => fileOne(row, folder)}
+            onClick={() => fileIn(all, folder)}
           >
-            Move to {folderEnd(folder.name)}
+            Move {many}to {folderEnd(folder.name)}
           </Button>
         )}
         {!inInbox && inbox && (
-          <Button size="xs" onClick={() => fileOne(row, inbox)}>
-            Move to inbox
+          <Button size="xs" onClick={() => fileIn(all, inbox)}>
+            Move {many}to inbox
           </Button>
         )}
         <FolderPick
           key={row.id}
           size="xs"
-          label={folder ? "Other folder" : "Move to a folder"}
+          label={folder ? "Other folder" : `Move ${many}to a folder`}
           folders={[...(inInbox || !inbox ? [] : [inbox]), ...filingFolders(account)].filter(
             (f) => f.name !== row.folder,
           )}
           likely={filing.expected[row.id]?.likely}
-          onPick={(to) => fileOne(row, to)}
+          onPick={(to) => fileIn(all, to)}
           onMake={(name) => filing.make(row.source_id, name)}
         />
       </div>
@@ -621,6 +722,7 @@ export function MailView({
                 value={typed}
                 onChange={(e) => {
                   setTyped(e.target.value);
+                  pickNone();
                   close();
                 }}
               />
@@ -806,28 +908,101 @@ export function MailView({
           aria-label={searching ? "Found mail" : "Mail"}
           className="pm-people-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
-          <div className="flex items-center justify-end border-b border-border px-3 py-1">
-            <Button
-              size="xs"
-              variant={unreadOnly ? "secondary" : "tertiary"}
-              aria-pressed={unreadOnly}
-              onClick={() => {
-                setUnreadOnly((on) => !on);
-                close();
-              }}
-            >
-              Unread only
-            </Button>
+          {/* One line, always there, so that nothing moves when it has something to say. */}
+          <div className="flex min-h-9 items-center gap-2 border-b border-border px-3 py-1">
+            {picks ? (
+              <MailPicked
+                mails={chosen}
+                accounts={accounts}
+                tags={data.lists?.tags ?? []}
+                expected={filing.expected}
+                roleOf={(m) => placeOf(m)?.role}
+                movable={movable}
+                onAll={
+                  chosen.length < Math.min(onScreen.length, MOST_PICKED)
+                    ? () =>
+                        setPicked(
+                          pickMails(
+                            picked,
+                            onScreen.map((m) => m.id),
+                            true,
+                          ),
+                        )
+                    : undefined
+                }
+                onNone={pickNone}
+                onArchive={() => archive(chosen)}
+                onMove={(folder) => fileIn(chosen, folder)}
+                onMakeFolder={filing.make}
+                onTag={(tag, on) => void putTag(chosen, tag, on)}
+                onMakeTag={async (name) => (await makeMailTag(name)).id}
+                onRead={(read) => void mark(chosen, read)}
+              />
+            ) : (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-1 text-xs text-ink2">
+                  {filing.note && (
+                    <>
+                      <p
+                        role="status"
+                        title={filing.note.title ?? filing.note.text}
+                        className={filing.note.trouble ? "min-w-0 break-words" : "min-w-0 truncate"}
+                      >
+                        {filing.note.text}
+                      </p>
+                      {filing.note.undo && (
+                        <Button
+                          size="xs"
+                          variant="tertiary"
+                          title={`Undo (${UNDO_KEY})`}
+                          aria-keyshortcuts="Control+Z Meta+Z"
+                          className="shrink-0 underline"
+                          onClick={() => void filing.undo()}
+                        >
+                          Undo
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+                <IconButton
+                  label="Stack conversations"
+                  title={prefs.stacked ? "One row for each mail" : "One row for each conversation"}
+                  data-help="mail-stack"
+                  aria-pressed={prefs.stacked}
+                  variant={prefs.stacked ? "pressed" : "ghost"}
+                  onClick={() => {
+                    prefs.setStacked(!prefs.stacked);
+                    setUnfolded(new Set());
+                  }}
+                >
+                  <StackIcon />
+                </IconButton>
+                <Button
+                  size="xs"
+                  variant={unreadOnly ? "secondary" : "tertiary"}
+                  aria-pressed={unreadOnly}
+                  className="shrink-0"
+                  onClick={() => {
+                    setUnreadOnly((on) => !on);
+                    pickNone();
+                    close();
+                  }}
+                >
+                  Unread only
+                </Button>
+              </>
+            )}
           </div>
           {data.listError !== null ? (
             <Callout className="m-4">PM couldn&rsquo;t list your mail: {data.listError}</Callout>
-          ) : rows === null ? (
+          ) : drawn === null ? (
             <div className="flex flex-col gap-3 p-4">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
-          ) : rows.length === 0 ? (
+          ) : drawn.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-ink3">
               {searching
                 ? "No mail has all of those words."
@@ -846,7 +1021,7 @@ export function MailView({
             </p>
           ) : (
             <MailList
-              rows={rows}
+              lines={drawn}
               accounts={accounts}
               colors={colors}
               openId={openId}
@@ -858,11 +1033,17 @@ export function MailView({
               loadingMore={data.loadingMore}
               now={new Date()}
               folderFor={folderFor}
-              onFile={(row) => {
-                const folder = folderFor(row);
-                if (folder) fileOne(row, folder);
+              onFile={(line) => {
+                const folder = folderFor(line.mail);
+                if (folder) fileIn(line.stack, folder);
               }}
-              onOpen={(row) => void open(row.id)}
+              onOpen={(line) => void open(line.mail.id)}
+              picked={picked}
+              onPick={pickLine}
+              onUnfold={({ mail, open }) => {
+                const row = shown?.find((r) => r.id === mail.id);
+                if (row) setUnfolded((was) => unfold(was, row, !open));
+              }}
               onMore={data.loadMore}
             />
           )}
@@ -873,36 +1054,6 @@ export function MailView({
           aria-busy={openId !== null && opened === null && openError === null}
           className="pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto"
         >
-          {filing.note && (
-            <p role="status" className="flex items-center gap-3 px-6 pt-4 text-sm text-ink2">
-              {filing.note.text}
-              {filing.note.press !== null && (
-                <Button
-                  size="sm"
-                  variant="tertiary"
-                  title={`Undo (${UNDO_KEY})`}
-                  aria-keyshortcuts="Control+Z Meta+Z"
-                  onClick={() => void filing.undo()}
-                >
-                  Undo
-                </Button>
-              )}
-            </p>
-          )}
-          {settled !== null && (
-            <p role="status" className="flex items-center gap-3 px-6 pt-4 text-sm text-ink2">
-              Off the list until a newer mail comes.
-              <Button
-                size="sm"
-                variant="tertiary"
-                title={`Undo (${UNDO_KEY})`}
-                aria-keyshortcuts="Control+Z Meta+Z"
-                onClick={() => void unsettle(settled)}
-              >
-                Undo
-              </Button>
-            </p>
-          )}
           {openError !== null && <Callout className="m-6">{openError}</Callout>}
           {writing.error !== null && <Callout className="m-6">{writing.error}</Callout>}
           {writing.starting !== null && (
@@ -949,9 +1100,12 @@ export function MailView({
               onChanged={() => void writing.reload()}
               onClose={(said) => {
                 writing.show(null);
-                if (said) filing.setNote({ text: said, press: null });
+                if (said) filing.setNote({ text: said });
               }}
             />
+          )}
+          {prefs.stacked && !sorting && openId !== null && (
+            <MailTalk mails={talk} openId={openId} onOpen={(id) => void open(id)} />
           )}
           {sorting ? (
             <SortRead
@@ -981,7 +1135,7 @@ export function MailView({
                 [...opened.mail.to, ...opened.mail.cc],
                 accounts,
               )}
-              onUntag={(tag) => void putTag(opened.mail.row, tag, false)}
+              onUntag={(tag) => void putTag(allOf(opened.mail.row), tag, false)}
               actions={
                 <>
                   {!["junk", "trash", "drafts"].includes(placeOf(opened.mail.row)?.role ?? "") && (
@@ -989,7 +1143,7 @@ export function MailView({
                       key={opened.mail.row.id}
                       tags={data.lists?.tags ?? []}
                       on={opened.mail.row.tags}
-                      onPut={(tag, on) => void putTag(opened.mail.row, tag, on)}
+                      onPut={(tag, on) => void putTag(allOf(opened.mail.row), tag, on)}
                       onMake={async (name) => (await makeMailTag(name)).id}
                     />
                   )}

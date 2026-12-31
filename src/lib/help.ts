@@ -106,7 +106,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-list": {
     title: "The mail list",
-    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+    body: "Newest first. A mail you haven't read is in bold with a dot. The other coloured dot, beside the address, says which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-select": {
+    title: "Several mails at once",
+    body: "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
+  },
+  "mail-stack": {
+    title: "Conversations in one row",
+    body: "The button with the sheets puts all mails of a conversation in one row, as Gmail does, with who wrote in it and how many mails it has. PM remembers it. Opening the row shows the newest and counts the others as read; Older and Newer over the mail go through the whole conversation, with what you sent. Archiving, moving, tagging or selecting the row does it to all its mails in this list. The arrow with the number shows them one by one, each to be dealt with alone.",
   },
   "mail-file": {
     title: "Filing a mail",
