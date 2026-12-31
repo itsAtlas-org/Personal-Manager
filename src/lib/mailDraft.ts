@@ -6,12 +6,13 @@
 
 import { partyName, subjectWords } from "./mail";
 import type { MailAccount, MailDraft, MailDraftEdit, MailDraftKind, MailParty } from "./types";
+import { say } from "../kit/lib/words";
 
 export const KIND_WORDS: Record<MailDraftKind, string> = {
-  new: "New mail",
-  reply: "Reply",
-  reply_all: "Reply to all",
-  forward: "Forward",
+  new: say("New mail"),
+  reply: say("Reply"),
+  reply_all: say("Reply to all"),
+  forward: say("Forward"),
 };
 
 export const editOf = (d: MailDraft): MailDraftEdit => ({
@@ -45,8 +46,10 @@ export function draftWords(d: MailDraft): { who: string; what: string } {
   const all = [...d.to, ...d.cc, ...d.bcc];
   const who =
     all.length === 0
-      ? "To nobody yet"
-      : `To ${partyName(all[0])}${all.length > 1 ? ` and ${all.length - 1} more` : ""}`;
+      ? say("To nobody yet")
+      : all.length === 1
+        ? say("To {name}", { name: partyName(all[0]) })
+        : say("To {name} and {x} more", { name: partyName(all[0]), x: all.length - 1 });
   return { who, what: subjectWords(d.subject.trim()) };
 }
 

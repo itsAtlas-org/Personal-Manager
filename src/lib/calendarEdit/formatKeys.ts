@@ -7,6 +7,7 @@
 // order research F12 and the Pinboard give (probe E11-0 records Google's own).
 
 import { IS_MAC, MOD, SHIFT } from "../setupGuide";
+import { say } from "../../kit/lib/words";
 
 export type FormatKeyName =
   "bold" | "italic" | "underline" | "bulleted" | "numbered" | "link" | "clear";
@@ -23,30 +24,36 @@ export interface FormatButton {
   readonly toggle: boolean;
 }
 
-const ARIA_MOD = IS_MAC ? "Meta" : "Control";
+const ARIA_MOD = IS_MAC ? say("Meta") : say("Control");
 
 export const FORMAT_BUTTONS: readonly FormatButton[] = [
-  { key: "bold", label: "Bold", hint: `${MOD}B`, keys: `${ARIA_MOD}+B`, toggle: true },
-  { key: "italic", label: "Italic", hint: `${MOD}I`, keys: `${ARIA_MOD}+I`, toggle: true },
-  { key: "underline", label: "Underline", hint: `${MOD}U`, keys: `${ARIA_MOD}+U`, toggle: true },
+  { key: "bold", label: say("Bold"), hint: `${MOD}B`, keys: `${ARIA_MOD}+B`, toggle: true },
+  { key: "italic", label: say("Italic"), hint: `${MOD}I`, keys: `${ARIA_MOD}+I`, toggle: true },
+  {
+    key: "underline",
+    label: say("Underline"),
+    hint: `${MOD}U`,
+    keys: `${ARIA_MOD}+U`,
+    toggle: true,
+  },
   {
     key: "bulleted",
-    label: "Bulleted list",
+    label: say("Bulleted list"),
     hint: `${MOD}${SHIFT}8`,
     keys: `${ARIA_MOD}+Shift+8`,
     toggle: true,
   },
   {
     key: "numbered",
-    label: "Numbered list",
+    label: say("Numbered list"),
     hint: `${MOD}${SHIFT}7`,
     keys: `${ARIA_MOD}+Shift+7`,
     toggle: true,
   },
-  { key: "link", label: "Link", hint: `${MOD}K`, keys: `${ARIA_MOD}+K`, toggle: false },
+  { key: "link", label: say("Link"), hint: `${MOD}K`, keys: `${ARIA_MOD}+K`, toggle: false },
   {
     key: "clear",
-    label: "Remove formatting",
+    label: say("Remove formatting"),
     hint: `${MOD}\\`,
     keys: `${ARIA_MOD}+\\`,
     toggle: false,

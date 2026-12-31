@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DateField } from "../../../../src/kit";
 import type { Day } from "../trips/types";
 import { Field } from "./Field";
+import { say } from "../../../../src/kit/lib/words";
 
 export function DayField({
   label,
@@ -24,7 +25,10 @@ export function DayField({
   const [refused, setRefused] = useState(false);
   const missing = tried && value === "";
   return (
-    <Field label={label} fault={refused || missing ? "Type a date, such as 14-02-2027." : null}>
+    <Field
+      label={label}
+      fault={refused || missing ? say("Type a date, such as 14-02-2027.") : null}
+    >
       {({ id, "aria-describedby": describedBy }) => (
         <DateField
           id={id}

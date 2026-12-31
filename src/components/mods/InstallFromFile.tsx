@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useModActions } from "../../lib/modActions";
 import { FILE_KEY, startFileInstall } from "../../lib/modInstall";
 import { Button, Callout, SectionInfo } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 export function InstallFromFile() {
   const { busy, errors } = useModActions();
@@ -29,10 +30,10 @@ export function InstallFromFile() {
     try {
       picked = await open({
         multiple: false,
-        filters: [{ name: "PM mod", extensions: ["pmmod"] }],
+        filters: [{ name: say("PM mod"), extensions: ["pmmod"] }],
       });
     } catch {
-      setPickError("PM couldn't open the file picker.");
+      setPickError(say("PM couldn't open the file picker."));
       return;
     }
     if (typeof picked === "string") void startFileInstall(picked);
@@ -41,20 +42,28 @@ export function InstallFromFile() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-ink2">
-        Install a mod from a <code className="font-mono">.pmmod</code> file. This is the only place
-        to do that. PM checks the file first, then shows what it asks to do, and nothing is
-        installed until you say so.
+        {sayWith(
+          "Install a mod from a <code>.pmmod</code> file. This is the only place to do that. PM checks the file first, then shows what it asks to do, and nothing is installed until you say so.",
+          { code: (c) => <code className="font-mono">{c}</code> },
+        )}
       </p>
-      <SectionInfo title="Which files can I install?">
+      <SectionInfo title={say("Which files can I install?")}>
         <p>
-          A file signed by Atlas installs the way a mod from the catalogue does. A file nobody has
-          signed can&apos;t be checked by anyone, so PM only takes one when developer mode is on
-          (Settings, then Developer), and then asks you to type the mod&apos;s id to confirm.
+          {say(
+            "A file signed by Atlas installs the way a mod from the catalogue does. A file nobody has signed can't be checked by anyone, so PM only takes one when developer mode is on (Settings, then Developer), and then asks you to type the mod's id to confirm.",
+          )}
         </p>
       </SectionInfo>
       <div>
         <Button variant="secondary" onClick={() => void choose()} disabled={working !== null}>
-          {working ? `${working}…` : "Choose a mod file…"}
+          {working ? (
+            <>
+              {working}
+              {"…"}
+            </>
+          ) : (
+            say("Choose a mod file…")
+          )}
         </Button>
       </div>
       {error && <Callout size="md">{error}</Callout>}

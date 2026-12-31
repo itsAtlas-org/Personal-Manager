@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { devKitInfo, onModsChanged } from "./ipc";
 import { failureText, type DevKitInfo } from "./modsTypes";
 import { subscribeUntilCleanup } from "./subscribe";
+import { say } from "../kit/lib/words";
 
 interface Read {
   kit: DevKitInfo | null;
@@ -44,7 +45,7 @@ export function useDevKit(on: boolean): DevKit {
       if (alive.current && mine === asked.current) setRead({ kit, problem: null });
     } catch (e) {
       if (alive.current && mine === asked.current) {
-        const problem = failureText(e, "PM couldn't read the developer kit.");
+        const problem = failureText(e, say("PM couldn't read the developer kit."));
         setRead((prev) => ({ ...prev, problem }));
       }
     }

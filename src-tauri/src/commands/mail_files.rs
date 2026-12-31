@@ -58,7 +58,7 @@ pub async fn save_mail_file(
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app2.dialog()
             .file()
-            .set_title("Save this file")
+            .set_title(crate::app_language::say("Save this file"))
             .set_file_name(name)
             .blocking_save_file()
     })

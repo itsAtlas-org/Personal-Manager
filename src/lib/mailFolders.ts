@@ -7,6 +7,7 @@
 
 import { allEntry, folderEntry, listEntry, starredEntry } from "./mailPrefs";
 import type { MailAccount, MailFolder, MailLists, MailScope } from "./types";
+import { say, sayAs } from "../kit/lib/words";
 
 export interface FolderNode {
   /** The name it is hidden and unfolded by. */
@@ -47,7 +48,7 @@ const one = (account: MailAccount, f: MailFolder, name: string): FolderNode => (
 
 /** What the provider calls a mail that was marked. */
 export const starWord = (provider?: MailAccount["provider"]) =>
-  provider === "gmail" ? "Starred" : "Flagged";
+  provider === "gmail" ? say("Starred") : say("Flagged");
 
 /** What stands under an account, without its inbox. What is hidden is left out, with what is in it. */
 export function folderNodes(
@@ -98,11 +99,11 @@ export function folderNodes(
 }
 
 const ALL_NAMES: [MailFolder["role"], string][] = [
-  ["drafts", "Drafts"],
-  ["sent", "Sent"],
-  ["archive", "Archive"],
-  ["junk", "Spam"],
-  ["trash", "Bin"],
+  ["drafts", say("Drafts")],
+  ["sent", say("Sent")],
+  ["archive", sayAs("a place", "Archive")],
+  ["junk", say("Spam")],
+  ["trash", say("Bin")],
 ];
 
 /** The folders every mailbox has, each for all accounts together. None with a single account: its own
@@ -128,9 +129,9 @@ export function allNodes(
     return [node(allEntry(role), name, { kind: "role", role }, unread)];
   });
   return [
-    node(allEntry("starred"), "Starred", { kind: "flagged" }),
+    node(allEntry("starred"), say("Starred"), { kind: "flagged" }),
     ...usual,
-    node(allEntry("everything"), "All mail", { kind: "everything" }),
+    node(allEntry("everything"), say("All mail"), { kind: "everything" }),
   ].filter((n) => !hidden.has(n.entry));
 }
 
@@ -145,21 +146,21 @@ export const OWN_LISTS: {
 }[] = [
   {
     entry: listEntry("you"),
-    name: "Waiting on you",
+    name: say("Waiting on you"),
     scope: { kind: "waiting", list: "you" },
     counts: "mails",
     of: (l) => l.you,
   },
   {
     entry: listEntry("others"),
-    name: "Waiting on others",
+    name: say("Waiting on others"),
     scope: { kind: "waiting", list: "others" },
     counts: "mails",
     of: (l) => l.others,
   },
   {
     entry: listEntry("newsletters"),
-    name: "Newsletters",
+    name: say("Newsletters"),
     scope: { kind: "newsletters" },
     counts: "unread",
     of: (l) => l.newsletters,

@@ -13,6 +13,7 @@ import { whenText } from "./calendar/parts/whenText";
 import { dayKey } from "../lib/calendar-layout";
 import { ConfirmRow } from "./ConfirmRow";
 import { Button } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 export type AskedOfCalendar = Extract<FocusOrdered, { result: "new_event" | "move_event" }>;
 
@@ -47,12 +48,18 @@ export function FocusEvent({
       <ConfirmRow
         prompt={
           <>
-            New event <span className="font-medium text-ink2">{asked.title}</span>, {when}. You
-            check it in the Calendar before it is saved.
+            {sayWith(
+              "New event <span>{title}</span>, {when}. You check it in the Calendar before it is saved.",
+              {
+                span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                title: asked.title,
+                when,
+              },
+            )}
           </>
         }
-        yes={{ label: "Open in Calendar" }}
-        no={{ label: "No" }}
+        yes={{ label: say("Open in Calendar") }}
+        no={{ label: say("No") }}
         onYes={() => onGo({ kind: "add", title: asked.title, at: asked.at, said })}
         onNo={onNo}
         compact={compact}
@@ -62,8 +69,12 @@ export function FocusEvent({
 
   if (several && !chosen) {
     return (
-      <div className="mt-2 text-sm text-ink3" role="group" aria-label="Which event do you mean?">
-        <p role="status">Which event do you mean?</p>
+      <div
+        className="mt-2 text-sm text-ink3"
+        role="group"
+        aria-label={say("Which event do you mean?")}
+      >
+        <p role="status">{say("Which event do you mean?")}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {asked.events.map((event, i) => (
             <Button
@@ -75,11 +86,11 @@ export function FocusEvent({
                 setChosen(true);
               }}
             >
-              {event.summary.trim() || "(no title)"}, {whenText(event)}
+              {event.summary.trim() || say("(no title)")}, {whenText(event)}
             </Button>
           ))}
           <Button variant="tertiary" size="sm" onClick={onNo}>
-            None of these
+            {say("None of these")}
           </Button>
         </div>
       </div>
@@ -89,12 +100,12 @@ export function FocusEvent({
   const event = asked.events[picked];
   const to = movedTo(event, asked.at);
   const title = (
-    <span className="font-medium text-ink2">{event.summary.trim() || "(no title)"}</span>
+    <span className="font-medium text-ink2">{event.summary.trim() || say("(no title)")}</span>
   );
   if (!to) {
     return (
       <p role="status" className="mt-2 text-sm text-ink3">
-        {title} is there already: {whenText(event)}.
+        {sayWith("{title} is there already: {event}.", { title, event: whenText(event) })}
       </p>
     );
   }
@@ -102,14 +113,14 @@ export function FocusEvent({
     <ConfirmRow
       prompt={
         <>
-          Move {title}
+          {sayWith("Move {title}", { title })}
           <span className="block text-xs">
             {whenText(event)} → <span className="text-ink2">{whenText(ghostEvent(event, to))}</span>
           </span>
         </>
       }
-      yes={{ label: "Move it" }}
-      no={{ label: "No" }}
+      yes={{ label: say("Move it") }}
+      no={{ label: say("No") }}
       onYes={() => onGo({ kind: "move", event, at: asked.at, said })}
       onNo={onNo}
       compact={compact}

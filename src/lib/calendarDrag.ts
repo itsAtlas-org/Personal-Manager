@@ -30,6 +30,7 @@ import { isRepeating } from "./calendarEdit/saveChoices";
 import { formatDateOnly, pad2 } from "./format";
 import type { CalendarEvent, GuestNotice, MoveTo, SeenTimes } from "./types";
 import { resolveWallTime } from "./wallTime";
+import { say } from "../kit/lib/words";
 
 // --- types -----------------------------------------------------------------------------------------
 
@@ -189,22 +190,30 @@ const LAST_SLOT = DAY_MIN - SNAP_MIN;
 /** Minutes since midnight as 24-hour `HH:MM`. */
 const clockOf = (min: number) => `${pad2(Math.floor(min / 60))}:${pad2(Math.floor(min % 60))}`;
 
-export const SAVING = "Saving…";
-export const NO_ZONE =
-  "PM can't tell this computer's time zone, so it can't move timed events. Set it in your system settings.";
-export const NO_END = "This event has no end time, so it can only be changed in Edit.";
+export const SAVING = say("Saving…");
+export const NO_ZONE = say(
+  "PM can't tell this computer's time zone, so it can't move timed events. Set it in your system settings.",
+);
+export const NO_END = say("This event has no end time, so it can only be changed in Edit.");
 /** A milestone whose date a calendar event gives (#1362); Unlink is its button on the project's page. */
-export const MILESTONE_LINKED =
-  "This date comes from a calendar event. Unlink it on the project's page to move it here.";
+export const MILESTONE_LINKED = say(
+  "This date comes from a calendar event. Unlink it on the project's page to move it here.",
+);
 
 /** The refused ghost's second line. */
 export function gapText(at: WallPoint): string {
-  return `${clockOf(at.min)} doesn't happen on ${formatDateOnly(at.day)}: the clocks go forward.`;
+  return say("{min} doesn't happen on {day}: the clocks go forward.", {
+    min: clockOf(at.min),
+    day: formatDateOnly(at.day),
+  });
 }
 
 /** What a screen reader hears when a drop in a skipped hour is let go. */
 export function gapAnnouncement(at: WallPoint): string {
-  return `${clockOf(at.min)} doesn't happen on ${formatDateOnly(at.day)}.`;
+  return say("{min} doesn't happen on {day}.", {
+    min: clockOf(at.min),
+    day: formatDateOnly(at.day),
+  });
 }
 
 // --- snapping, pixels, days --------------------------------------------------------------------------

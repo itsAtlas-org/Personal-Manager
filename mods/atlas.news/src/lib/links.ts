@@ -12,6 +12,7 @@
 import { useSyncExternalStore } from "react";
 import { LINKS_OFF, isNotAllowed } from "./permissions";
 import { CODE, PmError, SAID_NO, openUrl } from "./pm";
+import { say } from "../../../../src/kit/lib/words";
 
 let current: string | null = null;
 const listeners = new Set<() => void>();
@@ -45,7 +46,7 @@ export function openLink(href: string): void {
     if (error instanceof PmError && error.code === CODE.declined && error.message === SAID_NO)
       return;
     if (isNotAllowed(error)) return showLinkFailure(LINKS_OFF);
-    showLinkFailure(error instanceof Error ? error.message : "PM couldn't open the link.");
+    showLinkFailure(error instanceof Error ? error.message : say("PM couldn't open the link."));
   });
 }
 

@@ -2,6 +2,11 @@
 
 News's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.4.2
+
+- In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
+  it in English, as before.
+
 ## 1.4.1
 
 - Times follow PM's Region format (Settings, General): 15:30 or 3:30 PM. An older PM leaves it to the computer,

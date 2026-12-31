@@ -77,9 +77,11 @@ import { Refusal } from "./Refusal";
 import { type RichDocHandle, RichDocEditor } from "./RichDocEditor";
 import { SaveAsDialog } from "./SaveAsDialog";
 import { openToolbarMenu } from "./toolbarMenus";
+import { say } from "../../kit/lib/words";
 
-const TOO_LONG =
-  "This is over 2 MB of text, which is the most PM can save in one document. Take some out, or move part of it to another document.";
+const TOO_LONG = say(
+  "This is over 2 MB of text, which is the most PM can save in one document. Take some out, or move part of it to another document.",
+);
 
 /** What a save on its way has goes on without the window (`closeEditor`). */
 function leave(session: DocumentSession): void {
@@ -88,17 +90,17 @@ function leave(session: DocumentSession): void {
   beforeLosingText("close", closeEditor);
 }
 
-const ARIA_MOD = IS_MAC ? "Meta" : "Control";
+const ARIA_MOD = IS_MAC ? say("Meta") : say("Control");
 
 /** What can be done about a page Markdown can't say (a `misread` notice). Changing it is the third. */
 function MisreadChoices({ session, onLook }: { session: DocumentSession; onLook: () => void }) {
   return (
     <>
       <Button variant="secondary" size="xs" onClick={onLook}>
-        Look at the Markdown
+        {say("Look at the Markdown")}
       </Button>
       <Button variant="tertiary" size="xs" onClick={() => void session.save(true)}>
-        Save anyway
+        {say("Save anyway")}
       </Button>
     </>
   );
@@ -124,7 +126,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   /** Said to a screen reader about the text itself, where nothing else would. `n` counts, so the same
    *  words twice ("Ticked", down a checklist) are another element, and said twice. */
   const [said, setSaid] = useState({ text: "", n: 0 });
-  const say = useCallback((text: string) => setSaid(({ n }) => ({ text, n: n + 1 })), []);
+  const saying = useCallback((text: string) => setSaid(({ n }) => ({ text, n: n + 1 })), []);
   const zoom = useDocZoom(session);
   const [savingAs, setSavingAs] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -353,9 +355,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
 
   const status =
     saving != null
-      ? "Saving…"
+      ? say("Saving…")
       : session.reloading
-        ? "Reloading…"
+        ? say("Reloading…")
         : session.tooLong
           ? TOO_LONG
           : notice
@@ -381,7 +383,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           {!session.elsewhere && !session.onlyText && (
             <>
               <span id={`${titleId}-md`} className="text-sm text-ink3">
-                Markdown
+                {say("Markdown")}
               </span>
               <Toggle
                 aria-labelledby={`${titleId}-md`}
@@ -396,7 +398,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             </>
           )}
           <IconButton
-            label="Close"
+            label={say("Close")}
             variant="subtle"
             className="ml-2"
             onClick={() => leave(session)}
@@ -429,7 +431,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={() => editor.current?.run(openLinkPanel)}
-              onSay={say}
+              onSay={saying}
             />
           </div>
         ) : (
@@ -437,7 +439,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             <PlainDocEditor
               ref={plain}
               session={session}
-              label={session.onlyText ? title : `${title}, as Markdown`}
+              label={session.onlyText ? title : say("{title}, as Markdown", { title })}
               autoFocus={!switched}
               onToolbar={() => toolbar.current?.focus()}
               onLink={toggleLink}
@@ -485,7 +487,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                   {warning.kind === "refused" &&
                     ["stale", "gone", "not_editable"].includes(warning.because) && (
                       <Button variant="secondary" size="xs" onClick={() => setSavingAs(true)}>
-                        Save as…
+                        {say("Save as…")}
                       </Button>
                     )}
                   {warning.kind === "refused" && warning.because === "stale" && (
@@ -494,12 +496,12 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                       size="xs"
                       onClick={() => (session.dirty() ? setReloading(true) : void session.reload())}
                     >
-                      Reload…
+                      {say("Reload…")}
                     </Button>
                   )}
                   {warning.kind === "refused" && warning.because === "looks_different" && (
                     <Button variant="secondary" size="xs" onClick={() => void session.save(true)}>
-                      Save anyway
+                      {say("Save anyway")}
                     </Button>
                   )}
                   {warning.kind === "refused" && warning.because === "needs_permission" && (
@@ -508,7 +510,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                       size="xs"
                       onClick={() => void session.allowAndSave()}
                     >
-                      Ask, then save
+                      {say("Ask, then save")}
                     </Button>
                   )}
                   {warning.kind === "misread" && (
@@ -593,7 +595,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                 });
               }}
             >
-              Open original
+              {say("Open original")}
             </Button>
           )}
         </div>
@@ -614,7 +616,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2" data-help="document-editor-save">
           <Button variant="tertiary" onClick={() => leave(session)}>
-            Close
+            {say("Close")}
           </Button>
           {!isNew && !session.elsewhere && (
             <Button
@@ -623,7 +625,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               disabled={!mayCreate}
               onClick={saveAs}
             >
-              Save as…
+              {say("Save as…")}
             </Button>
           )}
           {canSave && (
@@ -636,7 +638,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               disabled={!maySave}
               onClick={save}
             >
-              {saving != null && !savingAs ? "Saving…" : "Save"}
+              {saving != null && !savingAs ? say("Saving…") : say("Save")}
             </Button>
           )}
         </div>
@@ -645,9 +647,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       {savingAs && <SaveAsDialog session={session} onClose={() => setSavingAs(false)} />}
       <ConfirmDialog
         open={reloading}
-        title="Reload this document?"
-        confirmLabel="Reload"
-        cancelLabel="Keep my text"
+        title={say("Reload this document?")}
+        confirmLabel={say("Reload")}
+        cancelLabel={say("Keep my text")}
         danger
         initialFocus="cancel"
         onConfirm={() => {
@@ -656,8 +658,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         }}
         onClose={() => setReloading(false)}
       >
-        PM will show the document as it is now, and what you’ve typed here since you last saved will
-        be lost. To keep it, use Save as first.
+        {say(
+          "PM will show the document as it is now, and what you’ve typed here since you last saved will be lost. To keep it, use Save as first.",
+        )}
       </ConfirmDialog>
     </>
   );

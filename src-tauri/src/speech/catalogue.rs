@@ -87,12 +87,23 @@ pub struct ModelFile {
     pub path: String,
     pub bytes: u64,
     pub sha256: String,
+    /// Where it comes from, if not from the model's own repository.
+    #[serde(default)]
+    pub from: Option<Origin>,
 }
 
-/// The model's own recording, one of its `files`, and what is said in it.
+/// A repository and the commit that pins it.
+#[derive(Deserialize)]
+pub struct Origin {
+    pub repo: String,
+    pub revision: String,
+}
+
+/// The model's own recording, one of its `files`, and what is said in it, in one of its `languages`.
 #[derive(Deserialize)]
 pub struct Sample {
     pub path: String,
+    pub language: String,
     pub words: String,
 }
 
@@ -227,6 +238,7 @@ pub mod tests {
                     path: (*path).into(),
                     bytes: bytes.len() as u64,
                     sha256: hex::encode(Sha256::digest(bytes)),
+                    from: None,
                 })
                 .collect(),
         }
@@ -271,6 +283,7 @@ pub mod tests {
         for m in models() {
             can_be_fetched_and_loaded(m, worker);
             assert!(m.files.iter().any(|f| f.path == m.sample.path));
+            assert!(m.speaks(&m.sample.language));
             assert!(m.sample.words.split(' ').count() > 5);
             assert!(m.threads >= 1 && !m.languages.is_empty());
         }

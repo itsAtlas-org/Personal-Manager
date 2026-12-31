@@ -6,10 +6,13 @@
 // own (ESLint says so). PM's page sets it from Settings (`lib/regionFormat.ts`), a mod's from what PM sends
 // (`mods/region.ts`).
 //
-// Not in it: dates in numbers, which are day, month, year for everyone, and the words themselves, which are
-// British for everyone.
+// Not in it: dates in numbers, which are day, month, year for everyone, and the words themselves: English ones
+// are British for everyone. In another language (`words.ts`) the names of months, weekdays and countries are
+// that language's, whatever the region (`namesLocale`).
 
 import { useSyncExternalStore } from "react";
+
+import { appLanguage, type AppLanguage } from "./plainWords";
 
 /** What PM writes when nothing says otherwise. */
 export const BRITISH = "en-GB";
@@ -49,11 +52,21 @@ export function onRegionLocale(cb: () => void): () => void {
 export const useRegionLocale = (): string | undefined =>
   useSyncExternalStore(onRegionLocale, regionLocale, regionLocale);
 
-/** What `make` gives for the region in use, made once for as long as that stays the same. */
+/** The locale for the names of months, weekdays, countries and currencies: the region's in an English PM, and
+ *  PM's language in any other, as its own region has it where that is the one in use (Austria's "Jänner"). */
+export function namesLocale(): string | undefined {
+  const language = appLanguage();
+  if (language === "en") return locale;
+  return locale?.split("-")[0] === language ? locale : language;
+}
+
+/** What `make` gives for the region in use, made once for as long as that and PM's language stay the same. */
 export function perRegion<T>(make: (locale: string | undefined) => T): () => T {
-  let made: { of: string | undefined; it: T } | null = null;
+  let made: { of: string | undefined; in: AppLanguage; it: T } | null = null;
   return () => {
-    if (made === null || made.of !== locale) made = { of: locale, it: make(locale) };
+    const language = appLanguage();
+    if (made === null || made.of !== locale || made.in !== language)
+      made = { of: locale, in: language, it: make(locale) };
     return made.it;
   };
 }

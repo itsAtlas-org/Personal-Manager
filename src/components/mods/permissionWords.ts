@@ -10,6 +10,7 @@
 import type { ModPermission, PermissionClass } from "../../lib/modsTypes";
 import { MONEY_PROMPT_WORDS } from "./aiMoneyWords";
 import { modText } from "./modText";
+import { say } from "../../kit/lib/words";
 
 /** What a screen says about a permission that has no checkbox of its own (one asked at install gets
  *  a checkbox instead). */
@@ -20,17 +21,17 @@ export function standingLine(
     case "auto":
       // `ai` is "on" for a first-party mod but is not free in general: the money question still
       // comes, from the call, the first time a request would cost something.
-      return p.id === "ai" ? MONEY_PROMPT_WORDS.standingAuto() : "Always on.";
+      return p.id === "ai" ? MONEY_PROMPT_WORDS.standingAuto() : say("Always on.");
     case "first-use":
     case "install-then-first-use":
-      return "PM asks you the first time the mod needs this.";
+      return say("PM asks you the first time the mod needs this.");
     case "never":
       // Nothing the person does turns it on, so it never says "until you turn it on".
-      return p.offBecause ?? "Only a mod Atlas made and signed can have this.";
+      return p.offBecause ?? say("Only a mod Atlas made and signed can have this.");
     default:
       // "ask" (a mod nobody has checked, one permission at a time) and anything PM doesn't know:
       // off until it is turned on from the Mods tab.
-      return p.offBecause ?? "Off until you turn it on in the Mods tab.";
+      return p.offBecause ?? say("Off until you turn it on in the Mods tab.");
   }
 }
 
@@ -45,44 +46,45 @@ export function wideningWords(w: string): string {
       return permissionWords(rest);
     // The site, key name and contribution are the mod's own words: one plain line each.
     case "host":
-      return `Reach ${modText(rest)} on the internet`;
+      return say("Reach {rest} on the internet", { rest: modText(rest) });
     case "secret":
-      return `Keep a saved key called “${modText(rest)}”`;
+      return say("Keep a saved key called “{rest}”", { rest: modText(rest) });
     case "contribution":
-      if (rest === "focus.panel") return "Have a panel of its own on Focus";
-      if (rest === "voice.input") return "Put a microphone on PM's text boxes";
-      if (rest === "voice.meetings") return "Add a Meetings tab that records";
-      return `Add something of its own to PM: ${modText(rest)}`;
+      if (rest === "focus.panel") return say("Have a panel of its own on Focus");
+      if (rest === "voice.input") return say("Put a microphone on PM's text boxes");
+      if (rest === "voice.meetings") return say("Add a Meetings tab that records");
+      return say("Add something of its own to PM: {rest}", { rest: modText(rest) });
     default:
       return modText(w);
   }
 }
 
 const WORDS: Record<string, string> = {
-  storage: "Keep its own saved data inside PM",
-  "ui.tab": "Have a tab of its own in the sidebar",
-  notify: "Show you notices inside PM",
-  "projects.read": "Read your projects, milestones and tags",
-  "tasks.read": "Read your tasks",
-  "documents.meta": "See your documents' titles, projects, tags, dates and types",
-  "documents.vectors": "Read the numbers PM uses to tell how alike your documents are",
-  "documents.text": "Read the text of your documents and search them",
-  "calendar.read": "Read the time, title and place of your calendar events",
-  "calendar.details": "Read your calendar events' guests, organiser, description and links",
-  "tasks.write": "Add tasks, and change your tasks' status",
-  "milestones.write": "Add milestones, and change your milestones",
-  "documents.write": "Save notes into your documents",
-  ai: "Ask an AI model to do things for it, which can cost money",
-  internet: "Send and fetch things from sites on the internet",
-  links: "Open web links in your browser",
-  "map.tiles": "Show map data that PM downloads or streams when you choose it",
-  "people.places":
+  storage: say("Keep its own saved data inside PM"),
+  "ui.tab": say("Have a tab of its own in the sidebar"),
+  notify: say("Show you notices inside PM"),
+  "projects.read": say("Read your projects, milestones and tags"),
+  "tasks.read": say("Read your tasks"),
+  "documents.meta": say("See your documents' titles, projects, tags, dates and types"),
+  "documents.vectors": say("Read the numbers PM uses to tell how alike your documents are"),
+  "documents.text": say("Read the text of your documents and search them"),
+  "calendar.read": say("Read the time, title and place of your calendar events"),
+  "calendar.details": say("Read your calendar events' guests, organiser, description and links"),
+  "tasks.write": say("Add tasks, and change your tasks' status"),
+  "milestones.write": say("Add milestones, and change your milestones"),
+  "documents.write": say("Save notes into your documents"),
+  ai: say("Ask an AI model to do things for it, which can cost money"),
+  internet: say("Send and fetch things from sites on the internet"),
+  links: say("Open web links in your browser"),
+  "map.tiles": say("Show map data that PM downloads or streams when you choose it"),
+  "people.places": say(
     "Read the names, addresses and current places of the people in your address book",
-  "calendar.pick": "Ask you to pick repeating events from your calendar",
-  "calendar.sync": "Give PM a list to keep in your Google Calendar, if you turn that on",
-  "voice.words": "Take the words you speak into its text boxes",
-  "map.share": "Give the World Map the places and flights it keeps",
-  "map.layers": "Read the places and flights your other mods give it",
+  ),
+  "calendar.pick": say("Ask you to pick repeating events from your calendar"),
+  "calendar.sync": say("Give PM a list to keep in your Google Calendar, if you turn that on"),
+  "voice.words": say("Take the words you speak into its text boxes"),
+  "map.share": say("Give the World Map the places and flights it keeps"),
+  "map.layers": say("Read the places and flights your other mods give it"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -91,36 +93,43 @@ const WORDS: Record<string, string> = {
  *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
  *  person's own word for a place they looked at. */
 const NOTES: Record<string, string> = {
-  "map.tiles":
+  "map.tiles": say(
     "It also sees which areas of the map you downloaded and what they are called, but not where you keep them.",
-  "people.places":
+  ),
+  "people.places": say(
     "It can't read phone numbers, emails or notes, and it has no internet access of its own: PM refuses that to any mod that asks for this.",
-  "calendar.pick":
+  ),
+  "calendar.pick": say(
     "PM shows you the list. The mod sees only the events you tick: their title, the day of the next one and how often they repeat.",
-  "calendar.sync":
+  ),
+  "calendar.sync": say(
     "It is off until you turn it on in PM's own window, which shows what will be written. PM writes it, never the mod, and the mod isn't told which calendar it is. What is on the list then goes to Google.",
-  "voice.words":
+  ),
+  "voice.words": say(
     "Only while the Voice mod is on, and only after you press its microphone or the shortcut. PM listens, and the mod gets the words, never the sound.",
-  "map.share":
+  ),
+  "map.share": say(
     "Only a map that Atlas made can read them, and only if you allow that map to. PM keeps them on this computer and leaves them out of backups.",
-  "map.layers":
+  ),
+  "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",
+  ),
 };
 
 /** The permission ids this file has words for (the test compares them to the backend's). */
 export const PERMISSION_IDS: readonly string[] = Object.keys(WORDS);
 
 const CLASS_WORDS: Record<PermissionClass, string> = {
-  local: "Stays inside PM",
-  read: "Reads your data",
-  write: "Changes your data",
-  money: "Can cost money",
-  egress: "Reaches outside PM",
+  local: say("Stays inside PM"),
+  read: say("Reads your data"),
+  write: say("Changes your data"),
+  money: say("Can cost money"),
+  egress: say("Reaches outside PM"),
 };
 
 /** What a permission lets a mod do. An id PM has no words for is shown as it is, never hidden. */
 export function permissionWords(id: string): string {
-  return Object.prototype.hasOwnProperty.call(WORDS, id) ? WORDS[id] : `Use "${id}"`;
+  return Object.prototype.hasOwnProperty.call(WORDS, id) ? WORDS[id] : say('Use "{id}"', { id });
 }
 
 /** The second line a permission has under its first, or null: most need none. `PermissionNote` draws it. */

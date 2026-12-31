@@ -7,11 +7,15 @@
 
 import { birthdayIn, describeBirthday } from "./partialDate";
 import type { LeapDay, PeopleSort, PersonLabelRef, PersonRow } from "./types";
+import { say } from "../kit/lib/words";
 
 /** Words for the person from a rejected write: the backend's refusals are fixed sentences (a
  *  string over IPC), so they are shown as they are; anything else gets a plain line, never the
  *  error's own text, which could hold a contact's value. */
-export function errorWords(err: unknown, fallback = "PM couldn't do that. Try again."): string {
+export function errorWords(
+  err: unknown,
+  fallback = say("PM couldn't do that. Try again."),
+): string {
   return typeof err === "string" && err ? err : fallback;
 }
 
@@ -97,18 +101,18 @@ export function secondaryLine(row: Pick<PersonRow, "company" | "primary">): stri
 // --- birthdays -------------------------------------------------------------------------------------
 
 const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  say("January"),
+  say("February"),
+  say("March"),
+  say("April"),
+  say("May"),
+  say("June"),
+  say("July"),
+  say("August"),
+  say("September"),
+  say("October"),
+  say("November"),
+  say("December"),
 ];
 
 /** A parsed birthday: the year is null when it is unknown (`--MM-DD`). */
@@ -140,7 +144,7 @@ export function parseBornOn(value: string | null | undefined): BornOn | null {
 
 /** "15 April": the year-less form, and the strip's. */
 export function dayAndMonth(born: Pick<BornOn, "month" | "day">): string {
-  return `${born.day} ${MONTHS[born.month - 1]}`;
+  return say("{day} {month}", { day: born.day, month: MONTHS[born.month - 1] });
 }
 
 /** A birthday as a line: "Birthday 15 April" while the year is unknown, "Birthday 15-04-1990 (36)"
@@ -152,7 +156,7 @@ export function birthdayText(
   leap?: LeapDay | null,
 ): string | null {
   const text = describeBirthday(value, today, leap);
-  return text === null ? null : `Birthday ${text}`;
+  return text === null ? null : say("Birthday {text}", { text });
 }
 
 /** One entry of the strip: who, the day it falls on and how far off that is. */
@@ -201,8 +205,18 @@ export function upcomingBirthdays(
     const { inDays, year, month, day } = nextOccurrence(born, row.leap_day, today);
     if (inDays > days) continue;
     // A year ahead of this one (a typo, or a birth year of 2999) has no age to say.
-    const turns = born.year === null || year - born.year <= 0 ? "" : `, turns ${year - born.year}`;
-    out.push({ row, inDays, text: `Birthday ${dayAndMonth({ month, day })}${turns}` });
+    const turns =
+      born.year === null || year - born.year <= 0
+        ? ""
+        : say(", turns {x}", { x: year - born.year });
+    out.push({
+      row,
+      inDays,
+      text: say("Birthday {dayAndMonth}{turns}", {
+        dayAndMonth: dayAndMonth({ month, day }),
+        turns,
+      }),
+    });
   }
   return out.sort(
     (a, b) => a.inDays - b.inDays || a.row.display_name.localeCompare(b.row.display_name),
@@ -213,9 +227,9 @@ export function upcomingBirthdays(
 
 /** The three orders, with the words the control shows. */
 export const SORT_OPTIONS: readonly { value: PeopleSort; label: string }[] = [
-  { value: "First", label: "First name" },
-  { value: "Last", label: "Last name" },
-  { value: "RecentlyMet", label: "Recently met" },
+  { value: "First", label: say("First name") },
+  { value: "Last", label: say("Last name") },
+  { value: "RecentlyMet", label: say("Recently met") },
 ];
 
 const SORT_KEY = "pm.people.sort";

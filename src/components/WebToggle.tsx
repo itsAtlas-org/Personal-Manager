@@ -3,30 +3,35 @@
 
 import type { WebChoice } from "../lib/types";
 import { ComposerToggle } from "./ComposerToggle";
+import { say } from "../kit/lib/words";
 
-export const WEB_TITLE_OFF =
-  "Search the web for this message. What you type in it goes to Brave with your key.";
-export const WEB_TITLE_ON =
-  "PM will search the web for this message: what you type in it goes to Brave with your key. Then this turns off again. Click to turn it off now.";
+export const WEB_TITLE_OFF = say(
+  "Search the web for this message. What you type in it goes to Brave with your key.",
+);
+export const WEB_TITLE_ON = say(
+  "PM will search the web for this message: what you type in it goes to Brave with your key. Then this turns off again. Click to turn it off now.",
+);
 
 /** Where the person lets PM decide, what the button says, is called and explains in each state. */
 const WEB_LET_DECIDE: Record<WebChoice, { label: string; name: string; title: string }> = {
   auto: {
-    label: "Web: auto",
-    name: "Web: auto. PM decides whether to search",
-    title:
+    label: say("Web: auto"),
+    name: say("Web: auto. PM decides whether to search"),
+    title: say(
       "PM decides whether to search the web for this message. If it does, words from what you typed in this chat go to Brave with your key. Click to search in any case.",
+    ),
   },
   on: {
-    label: "Web: on",
-    name: "Web: on. PM will search for this message",
-    title:
+    label: say("Web: on"),
+    name: say("Web: on. PM will search for this message"),
+    title: say(
       "PM will search the web for this message: what you type in it goes to Brave with your key. Click to have no search.",
+    ),
   },
   off: {
-    label: "Web: off",
-    name: "Web: off. No search for this message",
-    title: "PM won't search the web for this message. Click to let PM decide again.",
+    label: say("Web: off"),
+    name: say("Web: off. No search for this message"),
+    title: say("PM won't search the web for this message. Click to let PM decide again."),
   },
 };
 
@@ -49,7 +54,7 @@ export function WebToggle({
     return (
       <ComposerToggle
         on={on}
-        label="Web"
+        label={say("Web")}
         title={on ? WEB_TITLE_ON : WEB_TITLE_OFF}
         helpId="chat-web-toggle"
         onClick={() => onChange(on ? "off" : "on")}

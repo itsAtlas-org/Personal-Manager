@@ -7,6 +7,7 @@
 
 import type { ReactNode } from "react";
 import { Button } from "../ui";
+import { say, sayAs } from "../../kit/lib/words";
 
 interface Props {
   count: number;
@@ -18,16 +19,16 @@ export function SelectionBar({ count, onClear, children }: Props) {
   return (
     <div
       role="region"
-      aria-label="Selected people"
+      aria-label={say("Selected people")}
       data-help="people-list"
       className="flex flex-wrap items-center gap-2 border-b border-border bg-accent-soft px-4 py-2"
     >
       <span role="status" className="text-sm font-semibold text-ink">
-        {count} selected
+        {say("{count} selected", { count })}
       </span>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
       <Button variant="tertiary" size="xs" className="ml-auto" onClick={onClear}>
-        Clear
+        {sayAs("what is selected", "Clear")}
       </Button>
     </div>
   );

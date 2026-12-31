@@ -1,9 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+/// PM's `eprintln!`, in place of the standard one for every module below: the line goes to stderr as ever,
+/// and into PM's own record (`own_record`), because an installed PM has no window that shows stderr. The
+/// record keeps the format text and the place in the code apart from the filled-in line: only those two are
+/// sure to hold nothing of the person's, so a report leaves the filled-in line out unless it is asked for.
+macro_rules! eprintln {
+    () => {
+        ::std::eprintln!()
+    };
+    ($text:literal $($rest:tt)*) => {{
+        let line = ::std::format!($text $($rest)*);
+        ::std::eprintln!("{line}");
+        $crate::own_record::line($text, ::std::file!(), ::std::line!(), line);
+    }};
+}
+
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
 mod anthropic_direct;
+mod app_language;
 mod applock;
 mod assistant;
 mod backup;
@@ -116,6 +132,7 @@ mod ingest;
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
 mod ladder;
+mod lang;
 // A role's list as a plan to run: the planner, the plan type the person's own paths use and the
 // line that says why nothing can answer.
 mod list_plan;
@@ -183,6 +200,7 @@ mod openai_speech;
 mod openrouter;
 mod outlook_calendar;
 mod outlook_editing;
+mod own_record;
 mod pathguard;
 mod paths;
 mod people;
@@ -2018,7 +2036,7 @@ impl AppState {
     pub fn reconcile_index_only(&self) {
         // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
         // the other way round a vault switch in between pairs one vault's file with another's store.
-        let conn = match self.conn() {
+        let mut conn = match self.conn() {
             Ok(c) => c,
             Err(_) => return,
         };
@@ -2056,6 +2074,13 @@ impl AppState {
             // id the file still names keeps its path until the reconcile below has carried the move;
             // the heal after it moves the rest.
             Self::heal_vault_paths(&conn, &vault_root, &cipher);
+        }
+        // The word search of an index an older PM made learns today's cut (Chinese, Hindi), once.
+        match fts_segment::refresh(&mut conn) {
+            Ok(n) if n > 0 => eprintln!("search: cut the words of {n} passages anew"),
+            Ok(_) => {}
+            // The stamp stays old, so the Rebuild prompt offers what this could not do.
+            Err(e) => eprintln!("search: the words were not refreshed ({e})"),
         }
         // #711: fill `provenance_key` on locations written before v55, then fold every set of rows
         // that are provably the same file into one document with many locations. Ordered — the fold
@@ -2209,6 +2234,7 @@ pub fn run() {
     // one or told to use it on purpose. Before anything at all resolves the folder, the keychain or
     // the single-instance lock, and never in a release build (`paths::real_data_refusal`).
     paths::guard_real_data_folder();
+    own_record::catch_panics();
 
     // What this launch was asked to open (`pm --open <word>`). Before any thread, as the line above says.
     let open_anywhere = open_anywhere::OpenAnywhere::at_launch();
@@ -2241,6 +2267,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(mods::SCHEME, mods::handle_scheme_request)
         .setup(|app| {
             let handle = app.handle();
+            // The language PM is shown in, before anything writes in the data folder: a folder with no file
+            // in it is how it knows a PM that nobody has used yet.
+            app_language::at_launch(&paths::data_dir(handle)?);
             // The sealed webview engine (Mods spec §1.4) before anything else. Its sinkhole has to be
             // listening before any window exists, because WebView2's browser args carry its port and
             // every PM window must be built with the same args. Then the main window, which Tauri used
@@ -2251,6 +2280,12 @@ pub fn run() {
             // The daily limit's check is made inside the cloud dispatch functions, which hold an arm
             // and no app: this is how they reach the store.
             daily_limit::install(handle.clone());
+            // How the last run ended, and that this one has begun. Early, so a start that fails is in it.
+            own_record::begin(
+                &paths::data_dir(handle)?,
+                &app.package_info().version.to_string(),
+            );
+            own_record::spawn_writer(handle.clone());
             app.manage(mods::EngineState::start_for(handle));
             app.manage(mods::start_runtime(handle));
             app.manage(mods::api::Calls::default());
@@ -3197,6 +3232,8 @@ pub fn run() {
             commands::destroy_briefing_window,
             commands::show_main_window,
             commands::open_calendar_window,
+            commands::app_language,
+            commands::set_app_language,
             commands::get_open_anywhere,
             commands::set_open_anywhere,
             commands::change_open_anywhere_key,
@@ -3424,6 +3461,14 @@ pub fn run() {
             commands::pick_focus_change,
             commands::assistant_waiting,
             commands::assistant_log,
+            commands::record_from_page,
+            commands::record_window_ready,
+            commands::own_record_state,
+            commands::set_own_record,
+            commands::set_own_record_actions,
+            commands::own_record_report,
+            commands::save_own_record_report,
+            commands::delete_own_record,
             commands::decide_assistant_changes,
             commands::revise_assistant_change,
             commands::undo_assistant_changes,
@@ -3496,6 +3541,8 @@ pub fn run() {
                 // Hand the graphics card back, if that is what the user asked for. Here and only
                 // here: `process::exit` follows this closure, so no destructor will ever run.
                 local_ai::release_gpu_on_exit(app);
+                // While the store is still open.
+                own_record::end(app);
                 // Last, because it closes the store: let the others who share the vault have it at once.
                 lock_session::on_exit(app);
                 clear_an_unfinished_copy(app);

@@ -8,6 +8,7 @@
 
 import { SCHEMES, SCHEME_NAMES } from "./looks";
 import type { LCH } from "./oklab";
+import { say } from "../lib/plainWords";
 
 /** A look: corners, type, background and motion together. "System" is its name in the code and in
  *  what is stored, from when there were three (see {@link LEGACY_SYSTEMS}). */
@@ -62,15 +63,18 @@ export const SYSTEMS: readonly System[] = [
   "margin",
 ];
 
+/** Light and dark inside a sentence. */
+export const MODE_WORDS = { light: say("light"), dark: say("dark") } as const;
+
 /** What a look is called, and the one line that says what it's like. */
 export const LOOK_NAMES: Record<System, { name: string; about: string }> = {
-  daybook: { name: "Daybook", about: "A desk diary. Soft corners and one highlighter." },
-  front: { name: "Front Page", about: "A newspaper. What matters most is the headline." },
-  strip: { name: "Strip Bay", about: "A control tower. Compact strips in a rack." },
-  sky: { name: "Skylight", about: "Clear glass under an open sky." },
-  plain: { name: "Plain", about: "Only type. The bigger it is, the more it needs you." },
-  poster: { name: "Poster", about: "Colour blocks, with a shape for every status." },
-  margin: { name: "Margin", about: "Lined paper, handwriting and a red pen." },
+  daybook: { name: say("Daybook"), about: say("A desk diary. Soft corners and one highlighter.") },
+  front: { name: say("Front Page"), about: say("A newspaper. What matters most is the headline.") },
+  strip: { name: say("Strip Bay"), about: say("A control tower. Compact strips in a rack.") },
+  sky: { name: say("Skylight"), about: say("Clear glass under an open sky.") },
+  plain: { name: say("Plain"), about: say("Only type. The bigger it is, the more it needs you.") },
+  poster: { name: say("Poster"), about: say("Colour blocks, with a shape for every status.") },
+  margin: { name: say("Margin"), about: say("Lined paper, handwriting and a red pen.") },
 };
 
 /** The three looks PM had before, and the one each became: Editorial's serif headlines are Front

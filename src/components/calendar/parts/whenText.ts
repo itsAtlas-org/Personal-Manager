@@ -7,6 +7,7 @@
 import type { CalendarEvent } from "../../../lib/types";
 import { formatClock, formatDateLocal } from "../../../lib/format";
 import { eventDaySpan, parseLocal } from "../../../lib/calendar-layout";
+import { say } from "../../../kit/lib/words";
 
 /** A human "when" line: an all-day date (or range), a date + start–end clock, or for a timed event
  *  that runs into another day, both dates ("10-10 22:00 – 11-10 02:00"). One ending at midnight
@@ -20,8 +21,11 @@ export function whenText(ev: CalendarEvent): string {
   if (ev.all_day) {
     // All-day end is exclusive; `eventDaySpan` gives the last day itself.
     return acrossDays
-      ? `All day · ${formatDateLocal(span.startDay)} – ${formatDateLocal(span.endDay)}`
-      : `All day · ${formatDateLocal(start)}`;
+      ? say("All day · {startDay} – {endDay}", {
+          startDay: formatDateLocal(span.startDay),
+          endDay: formatDateLocal(span.endDay),
+        })
+      : say("All day · {start}", { start: formatDateLocal(start) });
   }
   const end = ev.end ? parseLocal(ev.end, false) : null;
   if (end && acrossDays) {
@@ -38,5 +42,5 @@ export function whenText(ev: CalendarEvent): string {
  *  until they come, or when they can't. */
 export function repeatsText(ev: CalendarEvent): string {
   const summary = ev.recurrence_summary?.trim();
-  return summary && !/^(RRULE:)?FREQ=/i.test(summary) ? summary : "Repeats";
+  return summary && !/^(RRULE:)?FREQ=/i.test(summary) ? summary : say("Repeats");
 }

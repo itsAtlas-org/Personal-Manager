@@ -1,0 +1,753 @@
+{
+  "notShown": [
+    "(?:^|/)tests?(?:/|\\.rs$)",
+    "(?:^|/)(?:testing|test_support|fake|fixtures?|[a-z_]*_fixtures|[a-z_]*_tests?|[a-z_]*story_lists)\\.rs$",
+    "windows_zones\\.rs$",
+    "^people/address_format",
+    "^mods/engine",
+    "^assistant/(?:for_app|for_chat|bundle|gather|mail_found|about_pm|watch_lines|letters_)",
+    "^speech/(?:minutes|tidy)",
+    "^mods/mcp/",
+    "^briefing",
+    "^mods/(?:package|index)",
+    "^mods/api/(?:embeddings|second_read)",
+    "^mods/tab/pilots",
+    "^(?:mcp_shim|retrieval|web_decide|chat_|flags|preferences|pm_public|local_bench|hardware|paths|commands_dev|sidecar_sandbox_linux|openrouter_)",
+    "^backup/strip",
+    "^mail/(?:imap/mod|provider_rules)",
+    "^own_record/report",
+    "^commands/assistant_about_pm",
+    "^dav/",
+    "^milestones/mentions",
+    "^location/os_",
+    "^lang/",
+    "^map_data/address"
+  ],
+  "stays": {
+    "anthropic_direct.rs": [
+      "(Earlier messages in this conversation are not shown.)",
+      "Reply with OK."
+    ],
+    "assistant/focus.rs": [
+      "Answer it from both: what the chat found on the web, and PM's lines above."
+    ],
+    "assistant/letters.rs": [
+      "It answers the last mail below.",
+      "It hands the mail below on to them.",
+      "It has no subject yet.",
+      "It is a new mail.",
+      "The mail goes to: {0}."
+    ],
+    "assistant/orders.rs": [
+      "PM suggested this, and it isn't made yet. If the new line changes it, write it again as a whole",
+      "PM then did this"
+    ],
+    "assistant/pick.rs": ["Why for them: "],
+    "backup/folder.rs": [
+      "PM (Personal Manager) knows the folder it saves backups in by this small file, so please leave it here."
+    ],
+    "backup/gdrive.rs": [
+      "Google Drive {action} failed ({status}): {detail}",
+      "Personal Manager Backups"
+    ],
+    "backup/proton.rs": ["Personal Manager Backups"],
+    "calendar_recur/spec.rs": [
+      "Every weekday (Monday to Friday)",
+      "Repeats (custom rule)",
+      "{0} on the {1} {2} of {3}",
+      "{text} of each month",
+      "{text} of every {n} months"
+    ],
+    "calendar_write/outlook/event.rs": [
+      "String {00020329-0000-0000-C000-000000000046} Name PMEventId"
+    ],
+    "cloud_files.rs": ["Library/Mobile Documents/com~apple~CloudDocs"],
+    "cloud_sync.rs": ["{0} apply task panicked: {e}"],
+    "commands/backups.rs": [
+      "PM can only remove backups it uploaded with the current Google sign-in. {n} older archive{s} left in place — delete {it} in Google Drive if you want the space back.",
+      "PM couldn't delete {n} older backup{s}. Another program may have {it} open, or PM isn't allowed to delete there. Delete {it} yourself if you want the space back."
+    ],
+    "commands/calendar_edit.rs": [
+      "Google sent this event without a version stamp, so PM won't {verb} it.",
+      "PM lost touch with Google, and the event is still there. Nothing was {done}; try again.",
+      "PM_CALENDAR_WRITE_ALLOW names a calendar PM doesn't have, or a name two calendars share, so this dev build won't change any calendar.",
+      "This dev build changes more than one occurrence of a repeating event only when PM_CALENDAR_WRITE_ALLOW names the calendar it may change.",
+      "This dev build may only change the calendars named in PM_CALENDAR_WRITE_ALLOW."
+    ],
+    "commands/connectors.rs": [
+      "Malformed source id.",
+      "Unrecognised index-only source.",
+      "{what} sync state poisoned"
+    ],
+    "commands/vaults.rs": [
+      "Get-LocalUser | Where-Object { $_.Enabled } | ForEach-Object { $_.Name + '|' + $_.SID.Value }"
+    ],
+    "components.rs": ["OpenCV (opencv-python-headless)"],
+    "contacts_accounts.rs": ["People API isn't turned on"],
+    "contacts_sync/mod.rs": [
+      "This development build changes no contacts unless PM_CONTACTS_WRITE_ALLOW names a label, so nothing was sent."
+    ],
+    "contacts_sync/pass_microsoft.rs": ["Skype for Business Contacts"],
+    "direct_providers.rs": ["PM has no models for {0}"],
+    "drive.rs": ["Drive didn't return a change cursor.", "Drive returned no file for that id."],
+    "google.rs": ["Google token revocation returned HTTP {0}"],
+    "llm_gateway.rs": ["PM tried a row of your list it had already passed over."],
+    "local_ai.rs": ["Reply with just the word: ready"],
+    "localfolder.rs": [
+      "System Volume Information",
+      "{KNOWN_ITEM_COLUMNS} AND l.source_id LIKE ?1 || ':%'",
+      "{KNOWN_ITEM_COLUMNS} AND l.source_id LIKE ?1 || ':%' AND substr(l.external_ref, 1, ?3) = ?2"
+    ],
+    "mail/gmail/odd.rs": ["{words} (label of the person's own)"],
+    "map_data/mbtiles.rs": ["Downloaded by PM from OpenFreeMap"],
+    "mods/api/confirm.rs": ["Let the test use \"{value}\"?"],
+    "mods/api/doc_storage.rs": [
+      "A per-document key is cache: declare it as a cache key, or keep it with storage.set."
+    ],
+    "mods/api/documents.rs": [
+      "Name the fields to list: id, title, homeProject, importance, chunkCount, reviewed, sourceType, tags, ingestedAt."
+    ],
+    "mods/api/handlers.rs": ["A call's arguments are an object.", "This call takes no arguments."],
+    "mods/api/layer_calls.rs": [
+      "A map layer is its places, its routes and its spots.",
+      "A place of a map layer has one line for a name, and is on Earth.",
+      "A route goes from one place of its layer to another, in a year.",
+      "A spot is on Earth, in a place of its layer, in a year.",
+      "That is more than one layer of the map may have."
+    ],
+    "mods/api/map_calls.rs": [
+      "A square of the map is three whole numbers: z, and an x and a y inside the world.",
+      "Name an area by its bounds, or a country by its two capital letters, or neither."
+    ],
+    "mods/api/milestone_calls.rs": [
+      "A milestone's status is not_started, in_progress, almost_done or done."
+    ],
+    "mods/api/net.rs": [
+      "A header is set twice.",
+      "A header's name isn't one PM can send.",
+      "A header's value isn't one PM can send.",
+      "A mod can't set one of those headers.",
+      "That isn't a method a mod may use.",
+      "That method can't carry a request body.",
+      "That request has too many headers.",
+      "That request's body is too large.",
+      "That request's headers are too large."
+    ],
+    "mods/api/net_fetch.rs": [
+      "Send a body or a bodyBase64, not both.",
+      "That request's body is too large."
+    ],
+    "mods/api/note_calls.rs": [
+      "A note's key is letters, digits, - and _, at most {cap} of them.",
+      "Ask about at most {0} notes at a time."
+    ],
+    "mods/api/overlay_calls.rs": [
+      "An overlay entry's id may be used only once.",
+      "An overlay entry's {what} is not allowed.",
+      "This mod hasn't declared a calendar overlay."
+    ],
+    "mods/api/place_calls.rs": [
+      "Ask with the cursor of the page before it, or with nothing at first.",
+      "Name a person as `people.places` does."
+    ],
+    "mods/api/storage.rs": [
+      "A storage key is a lowercase letter, then up to 63 lowercase letters, digits, '_', '.' or '-'."
+    ],
+    "mods/api/surface.rs": [
+      "A notice must be one plain line of at most {0} characters; this one {fault}.",
+      "A notice's tone is info, warn or good."
+    ],
+    "mods/api/sync_calls.rs": [
+      "A calendar item's key may be used only once.",
+      "A calendar item's {what} is not allowed."
+    ],
+    "mods/api/task_calls.rs": [
+      "A deadline kind is hard or soft.",
+      "A reorder names at most {0} tasks.",
+      "A task is named twice.",
+      "A task's status is todo, doing or done.",
+      "Name a task by id, or give the new task to start from, not both."
+    ],
+    "mods/headers.rs": [
+      "{FIXED_DIRECTIVES}; script-src {base}; style-src {base}; img-src {base}; font-src {base}; frame-ancestors {ancestors}"
+    ],
+    "mods/mod.rs": [
+      "PM's WebView2 environment is created with the main window, which isn't built yet",
+      "PM's webview engine isn't set up yet"
+    ],
+    "mods/suspend.rs": ["That isn't a reason a frame can be told."],
+    "mods/tab/commands.rs": [
+      "Mod that can be installed from the Mods tab: {0}. {1}",
+      "That answer isn't about an AI model."
+    ],
+    "mods/tab/kit.rs": [
+      "PM serves mod API {0} and, for mods built for an older major, majors {1} up to {2}. A mod built for an older major in that window runs, marked \"built for an older PM\"; one built only for a major before it is parked until it is updated."
+    ],
+    "open_anywhere/portal.rs": ["CreateSession: no session"],
+    "openai_direct.rs": ["Reply with OK."],
+    "people/meet.rs": [
+      "That meeting has no id PM can remember an answer against.",
+      "The meeting's id is too long."
+    ],
+    "people/mod.rs": [
+      "A detail's extra fields are nested too deeply.",
+      "A detail's extra fields must be an object.",
+      "An address's parts must be an object."
+    ],
+    "people/timeline.rs": [
+      "A meeting link needs both its id and its start.",
+      "The meeting's id or start is too long."
+    ],
+    "photos.rs": ["OCR install task panicked: {e}"],
+    "sidecar_sandbox.rs": [
+      "Confines one of PM's helpers (no network, no vault access).",
+      "PM document sidecar",
+      "Windows AppContainer (no network)"
+    ],
+    "spreadsheets.rs": ["Sheet \"{0}\": {1} column{2} ({3}); {4} row{5}"],
+    "vault/kdf.rs": ["Argon2 derivation failed: {e}"],
+    "vault/mod.rs": ["DB key must be 32 bytes"]
+  },
+  "also": {
+    "anthropic_direct.rs": [
+      "the model reply exceeded the size limit",
+      "the model stream sent an oversized line"
+    ],
+    "applock.rs": [
+      "biometric app-lock isn't implemented on Linux yet",
+      "biometric app-lock isn't implemented on macOS yet"
+    ],
+    "backup/adopt_mods.rs": ["developer mode couldn't be reset ({e})", "{name} is parked: {other}"],
+    "backup/destination.rs": ["your backup folder"],
+    "backup/folder.rs": [
+      "another error",
+      "another folder is in its place",
+      "it doesn't answer",
+      "it isn't there",
+      "no permission to write",
+      "no room at all",
+      "not enough room",
+      "the file is too big for its file system",
+      "the name is taken"
+    ],
+    "backup/format.rs": [
+      "backup encryption failed",
+      "corrupt backup header: {e}",
+      "could not decrypt the backup — wrong passphrase, or the archive was tampered with",
+      "the backup is incomplete or corrupted (the archive was truncated)",
+      "this backup was written by a newer version of the app (format {version}); update to restore it",
+      "this file is not a PM backup",
+      "this file is not a PM backup (bad signature)",
+      "unexpected end of backup archive"
+    ],
+    "backup/gdrive.rs": ["invalid backup name", "that backup is no longer on Google Drive"],
+    "backup/pack.rs": ["could not save the backup file", "your backup was saved, but {e}."],
+    "backup/proton.rs": ["could not run the Proton Drive CLI: {e}"],
+    "backup/restore.rs": [
+      "could not open the backup file",
+      "could not place the restored vault: {e} (rename: {rename_err})",
+      "invalid restore target location",
+      "the restore target already contains files; choose an empty folder",
+      "the restored database could not be opened: {e}",
+      "there is not enough free space on this drive to restore this backup; free up space and try again"
+    ],
+    "calendar_icloud.rs": [
+      "iCloud keeps this event in more than one file, so PM leaves it alone. Change it in Apple's Calendar."
+    ],
+    "calendar_recur/lines.rs": [
+      "it combines more than one repeat rule",
+      "it repeats more often than once a day",
+      "it repeats only on set dates",
+      "it skips dates by a rule (EXRULE)",
+      "its rule uses {part}, which PM doesn't change"
+    ],
+    "calendar_write/icloud/mod.rs": [
+      "iCloud doesn't email notifications. Pick a time instead.",
+      "iCloud doesn't have that setting, so nothing was sent.",
+      "iCloud gives only this one occurrence of the event, so PM leaves it alone. Change it in Apple's Calendar.",
+      "iCloud keeps a description as plain text. Take the formatting out and save again."
+    ],
+    "cloud_files.rs": ["iCloud Drive"],
+    "cloud_openai.rs": ["the model stream reported an error"],
+    "commands/archivist.rs": ["it can't take new documents", "that document no longer exists"],
+    "commands/assistant_apps.rs": ["the assistant"],
+    "commands/assistant_focus.rs": ["it came back empty", "the Focus box"],
+    "commands/backup_folder.rs": ["a backup passphrase is required"],
+    "commands/backups.rs": [
+      "no PM vault found in that folder",
+      "no backup destination selected",
+      "save a backup passphrase before turning on automatic backups",
+      "the Proton Drive CLI is not installed",
+      "the backup passphrase is required",
+      "the key of the restored vault is missing",
+      "the restored vault couldn't be made safe to open on this computer ({e}); it was not switched to",
+      "the restored vault was opened already",
+      "this vault has no metadata",
+      "this vault's key isn't available on this device; restore it from a backup first"
+    ],
+    "commands/calendar_edit/icloud_events.rs": [
+      "iCloud didn't say which version of this event it has, so PM didn't change it. Try again in a moment."
+    ],
+    "commands/calendars.rs": ["no connection", "sign-in needed", "timed out"],
+    "commands/canon.rs": [
+      "both projects must be named",
+      "project name is empty",
+      "that is the same project — pick a different one to merge into",
+      "too many projects selected at once"
+    ],
+    "commands/conversations.rs": [
+      "an empty reply",
+      "message is empty",
+      "no reply in time",
+      "the local model",
+      "the vault was busy or another one, so the reply wasn't kept"
+    ],
+    "commands/document_view.rs": ["the photo can't be read"],
+    "commands/everything.rs": [
+      "read your mail and its labels",
+      "see your calendars",
+      "see your contacts",
+      "see your files"
+    ],
+    "commands/export.rs": ["your data was exported, but {e}."],
+    "commands/mail_google.rs": [
+      "all boxes",
+      "both boxes",
+      "change its labels",
+      "make filters",
+      "read your mail and to {last}",
+      "read your mail, {0} and {last}"
+    ],
+    "commands/mail_server.rs": ["the mail server"],
+    "commands/meetings.rs": [
+      "the meeting is too long for the model you chose",
+      "the reply could not be used"
+    ],
+    "commands/organise.rs": [
+      "a re-tag pass needs at least one tag to label documents with",
+      "the model did not return a usable tag vocabulary — nothing has been changed",
+      "too many documents selected at once"
+    ],
+    "commands/prefs.rs": ["paste your exported memory first"],
+    "commands/routes.rs": ["Chat", "Background"],
+    "commands/spend.rs": ["it couldn't answer"],
+    "commands/vaults.rs": [
+      "a passphrase is required",
+      "join the shared vault",
+      "only a shareable vault can be linked to another account; make it shareable first",
+      "open the vault",
+      "put the vault right",
+      "read PM's vault pointer",
+      "repair the vault folder",
+      "that vault is private to its owner's account, so it can't be joined — they can make it shareable first",
+      "this account isn't pointed at a shared vault — there's nothing to repair",
+      "this account isn't using a shared vault, so there's nothing to delete here",
+      "this folder no longer holds a PM vault",
+      "this vault has no metadata to unlock",
+      "this vault has no passphrase to forget",
+      "this vault has no passphrase; make it shareable first",
+      "this vault is already private to this device",
+      "this vault is already shareable",
+      "this vault still lives in your account's private folder, which other accounts can never reach — move it to a shared location first (Share with other accounts)"
+    ],
+    "components.rs": ["Search model ({0})"],
+    "connected_edit/mod.rs": [
+      "in Google Drive",
+      "in OneDrive",
+      "on this computer",
+      "the document engine gave no answer PM can use"
+    ],
+    "contacts_sync/outbound_icloud.rs": [
+      "email addresses",
+      "phone numbers",
+      "the birthday",
+      "the name",
+      "websites and socials"
+    ],
+    "context_budget.rs": [
+      "the recent turns are already minimal",
+      "the running summary is already large — switching to a bigger-context model keeps more detail than compressing further"
+    ],
+    "daily_limit.rs": [
+      "in Settings, under Voice",
+      "in Your own keys",
+      "under your OpenRouter key in AI & Models"
+    ],
+    "db/migrations.rs": ["open the vault's database"],
+    "db/mod.rs": [
+      "could not open database (wrong key or corrupt file)",
+      "could not read the database file (disk I/O error): {e}",
+      "the database is in use by another program; close other copies of PM (or your antivirus's lock) and try again",
+      "the store's working file is still in use"
+    ],
+    "elevenlabs_speech.rs": ["and didn't say why", "and said: {told}"],
+    "entities.rs": [
+      "a project name is required",
+      "a project's own name can't be removed — rename or merge the project instead"
+    ],
+    "error.rs": [
+      "PM couldn't {op} at {display}: {clause}",
+      "an earlier request to it had failed",
+      "archive error: {0}",
+      "can't take this much text",
+      "database error: {0}",
+      "doesn't accept this key",
+      "io error: {0}",
+      "it doesn't exist",
+      "it failed",
+      "keychain error: {0}",
+      "needs data retention turned on for this model",
+      "network error: {0}",
+      "no credit left or at a spend limit",
+      "no key saved",
+      "no longer offered",
+      "no longer offers this model",
+      "no model chosen on this computer",
+      "no model is picked for Local AI yet",
+      "paused by your daily limit",
+      "paused where you are",
+      "rate limiting this key",
+      "stopped partway",
+      "stopped this reply for safety reasons",
+      "the system refused this account access",
+      "too long for its window",
+      "turned off in Your own keys",
+      "{who} didn't answer ({0}).",
+      "{who} didn't answer ({why}).",
+      "{who} was skipped ({0})."
+    ],
+    "gemini_direct.rs": ["about {0} hours", "about {0} minutes", "about {0} seconds"],
+    "ingest.rs": [
+      "already ingested",
+      "already ingested — saved a copy to the vault",
+      "empty image file",
+      "no extractable rows",
+      "no extractable text",
+      "read a document",
+      "read a saved photo",
+      "remove a document's old file",
+      "text recognition did not run, so any text in this image is not searchable",
+      "the copy of the original could not be saved to the vault, so keep the file where it is",
+      "unsupported file type",
+      "write a document",
+      "write a saved photo"
+    ],
+    "lib.rs": [
+      "the vault is locked",
+      "this vault's key isn't available on this device, so nothing was copied",
+      "{0} — check Settings → Data & Security"
+    ],
+    "llm_gateway.rs": [
+      "couldn't reach {endpoint} — is the server running?",
+      "the local endpoint answered, but not in a shape PM recognises",
+      "the local endpoint rejected the request — check the model id in Settings → Local AI",
+      "the local model endpoint",
+      "the local model reply was too large",
+      "the local model server",
+      "the local model stream ended unexpectedly",
+      "the local model was busy with a chat request; it will retry shortly",
+      "the reply from {who} was too large",
+      "the server for {0}",
+      "the server for {who}",
+      "the stream from {who} ended unexpectedly",
+      "this job needs more context than your local server is serving, so PM didn't send it",
+      "this one needs up to about {est} tokens and the server is serving {window}; raise the context length (Ollama: OLLAMA_CONTEXT_LENGTH, llama-server: --ctx-size, LM Studio: the model's context length)",
+      "your local endpoint's address now points somewhere PM won't send chats in the clear",
+      "your local model couldn't answer",
+      "your local model thought without answering",
+      "your local model timed out",
+      "your local model was busy with a chat",
+      "your local model was resting after repeated errors",
+      "your local model was still loading",
+      "your local model wasn't reachable",
+      "your local model's reply was too large",
+      "your local model's reply was unusable",
+      "your model in Ollama's cloud was busy with a chat request; it will retry shortly"
+    ],
+    "local_ai.rs": [
+      "a model download is already running ({running}) — wait for it or cancel it first",
+      "a test is already running — give it a moment",
+      "couldn't download the model ({0})",
+      "couldn't list models ({0})",
+      "couldn't resolve the endpoint host",
+      "no local endpoint is configured",
+      "the endpoint URL has no host",
+      "the endpoint URL is missing a scheme",
+      "the reply was not usable",
+      "the server answered, but {0}.",
+      "the test stopped because Local AI was switched off.",
+      "this role is set to use the cloud, so there is no local model to test",
+      "won't save a public http endpoint — a token and chats would travel in the clear. Use https, or a server on your own machine or private network.",
+      "won't send your token and chats in the clear to a public address — this endpoint's address now resolves to a public host over http. Use https, or a server on your own machine or private network.",
+      "your model was busy answering a chat message, so the test stood aside. Try it again in a moment."
+    ],
+    "local_measure.rs": ["it took too long"],
+    "localfolder.rs": [
+      "macOS isn't letting PM read this folder. In System Settings, open Privacy & Security, then Files & Folders, and allow PM. If PM isn't listed there, add it under Full Disk Access. Then sync again."
+    ],
+    "lock_session.rs": ["another profile", "open the shared vault"],
+    "mail/filing.rs": [
+      "iCloud renumbered this folder, so PM is reading it again. Try again in a minute."
+    ],
+    "mail/outbox.rs": ["iCloud Mail takes 14 MB of files with one mail."],
+    "mail/smtp.rs": [
+      "iCloud Mail answered in a way PM didn't understand.",
+      "iCloud Mail didn't take this mail.",
+      "iCloud Mail doesn't let this account send at the moment.",
+      "iCloud Mail doesn't take one of the addresses, so the mail went to nobody. Check how each is written.",
+      "iCloud Mail takes no more mail from this account for now. Apple has a limit for each day."
+    ],
+    "mods/disk.rs": [
+      "its file names are too long for Windows here: one would be {longest} characters, and Windows allows {limit}",
+      "its version {v} can't name a folder (lowercase letters, digits, dots and hyphens only)"
+    ],
+    "mods/fetch.rs": [
+      "it must be an http or https URL",
+      "no answer ({why})",
+      "the download's sha256 {got} isn't the listed {want}",
+      "the file is larger than PM accepts",
+      "the server answered {s}",
+      "too many redirects"
+    ],
+    "mods/folder.rs": [
+      "it holds too many files",
+      "its files are too large together",
+      "that folder can't be opened ({e})",
+      "that isn't a folder"
+    ],
+    "mods/ledger.rs": ["it isn't signed", "its manifest isn't text"],
+    "mods/ledger/dev_switch.rs": ["mods aren't running", "no vault is open"],
+    "mods/ledger/unsigned.rs": [
+      "an unsigned file must say it is third party",
+      "it is signed, so it installs as a signed file"
+    ],
+    "mods/policy.rs": [
+      "a mod with this id is installed that didn't come from an unsigned file: uninstall it first",
+      "a test folder with this id is loaded, and a loaded folder has no package to update: unload it first",
+      "an installed mod with this id names another author or repository, and it would inherit what that mod stored: uninstall the installed one first",
+      "developer mode is off on this computer, and an unsigned file installs only while it is on",
+      "it comes from a different publisher than the installed mod with this id",
+      "it has the installed version's number but isn't the installed file",
+      "it needs mod API {0}.{1}, newer than this PM's {2}.{3}: update PM to install it",
+      "it was built for a mod API this PM no longer serves: it needs an update",
+      "the installed mod may have kept where the people in your address book live, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
+      "the installed mods changed while it was installing",
+      "the mod it would update is no longer installed",
+      "this update asks for more and waits for you",
+      "version {installed} is installed, and this one is older"
+    ],
+    "mods/refs.rs": ["is too long"],
+    "mods/runtime.rs": [
+      "it can't be opened",
+      "it can't be read",
+      "it changed after it was verified",
+      "it is missing",
+      "it isn't a file"
+    ],
+    "mods/safety.rs": [
+      "a repair puts back exactly the installed version and file",
+      "it isn't in the catalogue",
+      "it isn't the catalogue's file: its permissions differ",
+      "its id belongs to a mod in the catalogue; only that signed mod may use it",
+      "the catalogue's version needs a newer PM"
+    ],
+    "mods/tab/icon.rs": [
+      "it isn't a PNG or WebP",
+      "it isn't the image its name says",
+      "its path or size isn't allowed",
+      "the file can't be read",
+      "the file is missing",
+      "the file isn't what PM installed",
+      "the manifest names none"
+    ],
+    "mods/tab/kit.rs": ["the web engine has not been set up yet"],
+    "mods/tab/words.rs": ["Running."],
+    "mods/watchdog.rs": ["the page stopped responding"],
+    "notes.rs": ["this note is empty — nothing to ingest"],
+    "offers.rs": [
+      "this computer",
+      "your Local AI server",
+      "your model in Ollama's cloud",
+      "{who} is busy.",
+      "{who} needs data retention turned on for this model.",
+      "{who} stopped partway."
+    ],
+    "openai_compat.rs": [
+      "it finished thinking without writing an answer",
+      "it ran out of room while it was still thinking",
+      "it thought for {0} minutes without starting its answer, so PM stopped it",
+      "its thinking got stuck repeating itself",
+      "its thinking ran past PM's size limit",
+      "the download ended without a success line",
+      "the download stalled — no progress from the server",
+      "the endpoint answered but did not look like an OpenAI /v1/models list",
+      "the model produced no first token before the deadline",
+      "the model stream ended without a completion marker",
+      "the model stream fell into an obvious token loop",
+      "the model stream stalled between tokens",
+      "turn off Thinking for a straight answer",
+      "your model server lets this model think; set it to skip thinking, or give the model a longer context"
+    ],
+    "openai_direct.rs": ["this model"],
+    "openrouter.rs": [
+      "the model returned an empty reply",
+      "the model's reply was cut off before it finished"
+    ],
+    "people/import.rs": ["some details (over the limit)", "where you met"],
+    "people/labels.rs": ["label name"],
+    "people/merge.rs": ["place and date you met"],
+    "people/mod.rs": [
+      "date you met",
+      "family name",
+      "given name",
+      "middle name",
+      "name prefix",
+      "name suffix",
+      "place you met",
+      "project name"
+    ],
+    "people_google/plan.rs": [
+      "a label has no Google group yet",
+      "an item to change is no longer in the contact",
+      "chat names",
+      "custom details",
+      "the contact's note is longer than PM keeps",
+      "work and school"
+    ],
+    "people_icloud/untouched.rs": ["a chat name", "a phonetic name", "a social profile"],
+    "python_fetch.rs": [
+      "the downloaded Python interpreter failed its integrity check — the download was corrupted or blocked. Expected SHA-256 {sha256}, got {got}."
+    ],
+    "region.rs": ["somewhere PM can't place", "the European Economic Area", "the United Kingdom"],
+    "registry.rs": ["English", "Multilingual"],
+    "settings.rs": [
+      "this device can't perform a biometric/Windows Hello check, so the app-lock can't be enabled",
+      "unrecognised time zone: {zone}"
+    ],
+    "sidecar.rs": [
+      "could not download the model: {msg}",
+      "downloading the model timed out",
+      "file is too large to process ({0} MiB; the limit is {1} MiB)",
+      "the document engine is updating — try again in a moment",
+      "the enhanced map layout",
+      "voice input"
+    ],
+    "sidecar_engine.rs": [
+      "document engine",
+      "document engine is not installed yet — run setup first",
+      "speech engine"
+    ],
+    "speech/microphone.rs": ["it didn't answer"],
+    "speech/speakers.rs": ["it answered in a way PM doesn't know"],
+    "speech/system_sound/macos.rs": ["macOS doesn't let PM listen to it."],
+    "tags.rs": ["a tag needs a name"],
+    "tasks.rs": [
+      "a note can be at most {NOTE_MAX} characters",
+      "a plan that ends needs a start date",
+      "a task needs a title",
+      "a task title can be at most {TITLE_MAX} characters",
+      "that milestone belongs to another project",
+      "that milestone no longer exists",
+      "that stack no longer exists",
+      "that task no longer exists",
+      "the plan can't end before it starts",
+      "to take its deadline from a milestone, the task needs a linked milestone",
+      "to take its deadline from an event, the task needs a linked event"
+    ],
+    "vault/acl.rs": [
+      "an account name or SID is required",
+      "an account name or uid is required",
+      "setfacl was not found — install the 'acl' package (e.g. sudo dnf install acl) to link another account"
+    ],
+    "vault/copy.rs": [
+      "another program keeps PM from reading its own database",
+      "the database isn't in a file that can be read again"
+    ],
+    "vault/crypto.rs": [
+      "could not decrypt markdown (wrong key, or the file was tampered with or moved)"
+    ],
+    "vault/kdf.rs": [
+      "passphrase can't start or end with a space — remove it (spaces inside are fine)",
+      "passphrase is too easy to guess — make it longer or less predictable{hint}",
+      "passphrase is too short — use at least {MIN_PASSPHRASE_LEN} characters",
+      "this vault's security settings are outside the supported range — it may be damaged or not a genuine PM vault"
+    ],
+    "vault/kept.rs": [
+      "move the vault's files",
+      "some of the vault's files may be incomplete",
+      "there is no name left for the copy"
+    ],
+    "vault/lock.rs": ["see who has the vault open"],
+    "vault/migrate.rs": [
+      "a passphrase is required to make this vault shareable",
+      "another PM vault appeared in that folder while this move was preparing — nothing was overwritten; pick a different folder and try again",
+      "check a copy of a vault file",
+      "keep a copy of the vault as it was",
+      "look into a folder",
+      "make a folder",
+      "note what is being changed",
+      "prepare the vault folder",
+      "read a file of the vault",
+      "something else still has the vault's database open, so PM can't move it yet. Close other programs that could be reading it (a backup, for one), then try again",
+      "that folder already holds a different PM vault — join it from this account instead of moving this vault onto it",
+      "that folder holds vault files PM can't read, so it can't be safely moved into — pick another folder",
+      "that is the folder the vault is in already",
+      "the vault must be unlocked before it can be migrated",
+      "write a copy of a vault file"
+    ],
+    "vault/mod.rs": [
+      "read the vault's settings",
+      "the folder doesn't contain a PM vault any more",
+      "the vault's settings file, {0}, is missing. The documents in this vault are encrypted, and PM can't read them without it. Nothing has been changed. Put the file back if you have it, or restore a PM backup",
+      "unlock the vault",
+      "write the vault's settings",
+      "your shared vault at {root} isn't reachable: {0} — its owner may need to re-add this account, or you can go back to a vault on this account from Settings",
+      "your shared vault at {root} isn't there any more: {0} — it may have been moved or deleted, or live on a drive that isn't connected"
+    ],
+    "vault/pointer.rs": ["update PM's vault pointer"],
+    "vault/preflight.rs": [
+      "a shared vault can't live on a network location — pick a folder on a local drive",
+      "a shared vault can't live on a network location — pick a folder on a local drive (network shares aren't supported)",
+      "check the shared-vault location",
+      "that drive's filesystem (e.g. FAT32/exFAT) can't store the per-account permissions a shared vault needs — use an NTFS drive, or the suggested location",
+      "that folder is on a network drive, which shared vaults don't support — pick a folder on a local drive",
+      "that folder is on read-only media",
+      "verify access to the vault folder",
+      "write to the vault folder",
+      "write to the vault's notes folder"
+    ],
+    "vault/recover.rs": [
+      "everything in it opens",
+      "its database is missing or doesn't open",
+      "the old copy",
+      "what is left of the old copy"
+    ],
+    "vault/whole.rs": [
+      "its settings file isn't there",
+      "some of its files can't be read",
+      "the passphrase PM has for it isn't the one its settings ask for"
+    ],
+    "websearch.rs": [
+      "it is turned off in Settings > Search",
+      "there is no Brave key in Settings > Search",
+      "your Brave account has no plan that includes web search",
+      "your Brave account has reached its limit for this month",
+      "your Brave account has run out of credit",
+      "your models were paused when you sent it. Send it again"
+    ],
+    "wipe.rs": [
+      "a copy of a vault that PM kept when a change to it was interrupted",
+      "a map area you downloaded, or the beginning of one, which PM could not reach or delete. It isn't encrypted, so delete it yourself when you can",
+      "a small marker telling other accounts on this machine that the shared vault was deleted rather than merely unreachable — safe to delete once they have each opened PM once",
+      "an old vault that PM put aside to make room for another one",
+      "couldn't start the uninstaller: {e}",
+      "in use while PM is running — removed by the uninstaller when you remove PM itself",
+      "in use while PM is running. Delete it by hand once PM is removed",
+      "it belongs to another account on this machine, so it is theirs to delete",
+      "its settings file failed its integrity check, so PM won't act on what it claims",
+      "models you downloaded through PM's Local AI tab, stored by Ollama. They can be many gigabytes, and they belong to Ollama rather than to PM — remove them there if you no longer want them",
+      "the backups PM saved in this folder are still there, or on its drive when that is connected, and so is the small file PM knew the folder by (.pm-backup-folder). The backups are encrypted, and open with your backup passphrase. Delete them yourself if you don't want them"
+    ],
+    "wipe/old_vaults.rs": ["delete an old vault", "measure the old vaults", "show an old vault"]
+  }
+}

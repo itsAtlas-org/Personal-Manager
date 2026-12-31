@@ -12,6 +12,7 @@
 // is deleted. So every detail of the person goes through here, including kinds the editor draws no
 // date or label control for: those keep what they had.
 
+import { inEnglish } from "./said";
 import {
   fieldsFromIso,
   isLeapDayBirthday,
@@ -35,9 +36,10 @@ import { insertFlatLine } from "./places";
 import { isSocial, networkOf, shownName, siteName, socialValue } from "./social";
 import type { LeapDay, Person, PersonDetailDraft, PersonDetailKind, PersonDraft } from "./types";
 import { formatNumber } from "./format";
+import { say } from "../kit/lib/words";
 
 /** Said under the birthday when it is 29 February and the choice is still open. */
-export const LEAP_DAY_NEEDED = "Choose which day to mark the birthday in other years.";
+export const LEAP_DAY_NEEDED = say("Choose which day to mark the birthday in other years.");
 
 /** Whether the birthday fields read day 29 and month 2, which is when the editor asks which day to
  *  mark in other years (E22). Reads the typed text, not a parsed date: the question appears the
@@ -60,13 +62,16 @@ export const NOTES_MAX = 64 * 1_024;
 export const DETAILS_MAX = 500;
 
 /** What the backend says when a save finds the record moved (`people::CHANGED_ELSEWHERE`). */
-export const CHANGED_ELSEWHERE =
-  "This person was changed somewhere else since you opened them. Close and reopen them to see the latest.";
+export const CHANGED_ELSEWHERE = say(
+  "This person was changed somewhere else since you opened them. Close and reopen them to see the latest.",
+);
 
 /** Whether a rejected save was that refusal. The phrase is the backend's constant; matching its
  *  start keeps this working if the ending is reworded. */
 export function isChangedElsewhere(err: unknown): boolean {
-  return typeof err === "string" && err.startsWith("This person was changed somewhere else");
+  return (
+    typeof err === "string" && inEnglish(err).startsWith("This person was changed somewhere else")
+  );
 }
 
 // --- the model -----------------------------------------------------------------------------------------
@@ -244,8 +249,6 @@ export type Problems = Record<string, string>;
 
 const chars = (s: string) => [...s].length;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
-const tooLong = (what: string, n: number, max: number, unit: string) =>
-  `The ${what} is too long (${formatNumber(n)} of ${formatNumber(max)} ${unit} allowed).`;
 
 /** The mode each of a row's date fields takes. */
 const WHEN_MODE: DateMode = "any";
@@ -257,17 +260,26 @@ export function validateModel(model: EditorModel): Problems {
   const out: Problems = {};
   const single = (key: string, what: string, text: string) => {
     const n = chars(text.trim());
-    if (n > VALUE_MAX) out[key] = tooLong(what, n, VALUE_MAX, "characters");
+    if (n > VALUE_MAX)
+      out[key] = say("The {what} is too long ({n} of {max} characters allowed).", {
+        what,
+        n: formatNumber(n),
+        max: formatNumber(VALUE_MAX),
+      });
   };
-  single("display", "name", model.display);
-  single("prefix", "name prefix", model.prefix);
-  single("given", "given name", model.given);
-  single("middle", "middle name", model.middle);
-  single("family", "family name", model.family);
-  single("suffix", "name suffix", model.suffix);
-  single("metWhere", "place you met", model.metWhere);
+  single("display", say("name"), model.display);
+  single("prefix", say("name prefix"), model.prefix);
+  single("given", say("given name"), model.given);
+  single("middle", say("middle name"), model.middle);
+  single("family", say("family name"), model.family);
+  single("suffix", say("name suffix"), model.suffix);
+  single("metWhere", say("place you met"), model.metWhere);
   const notesBytes = bytes(model.notes);
-  if (notesBytes > NOTES_MAX) out.notes = tooLong("notes", notesBytes, NOTES_MAX, "bytes");
+  if (notesBytes > NOTES_MAX)
+    out.notes = say("The notes are too long ({n} of {max} bytes allowed).", {
+      n: formatNumber(notesBytes),
+      max: formatNumber(NOTES_MAX),
+    });
 
   const born = isoFromFields(model.born, "born");
   if (born.error) out.born = born.error;
@@ -279,29 +291,30 @@ export function validateModel(model: EditorModel): Problems {
   if (met.error) out.met = met.error;
 
   const kept = model.rows.filter((r) => !isBlank(r));
-  if (kept.length > DETAILS_MAX) out.details = `A person can hold up to ${DETAILS_MAX} details.`;
+  if (kept.length > DETAILS_MAX)
+    out.details = say("A person can hold up to {detailsmax} details.", { detailsmax: DETAILS_MAX });
   for (const r of model.rows) {
     const at = (field: string) => `row:${r.key}:${field}`;
     if (r.kind === "date") {
       const when = isoFromFields(r.when, WHEN_MODE);
       if (when.error) out[at("when")] = when.error;
     } else {
-      single(at("value"), "value", r.value);
+      single(at("value"), say("value"), r.value);
       // A row with no main text is dropped on save, and with it the job title, dates and the rest
       // the person typed beside it: say so, rather than close the dialog as if they were kept.
       if (r.value.trim() === "" && !out[at("value")] && holdsMore(r))
         out[at("value")] =
           r.kind === "work"
-            ? "Add the company, or remove this row."
+            ? say("Add the company, or remove this row.")
             : r.kind === "school"
-              ? "Add the school, or remove this row."
+              ? say("Add the school, or remove this row.")
               : r.kind === "address"
-                ? "Add the address, or remove this row."
-                : "Add the place, or remove this row.";
+                ? say("Add the address, or remove this row.")
+                : say("Add the place, or remove this row.");
     }
-    if (hasLabel(r.kind)) single(at("label"), "label", r.label);
-    single(at("title"), r.kind === "school" ? "field of study" : "job title", r.title);
-    single(at("department"), "department", r.department);
+    if (hasLabel(r.kind)) single(at("label"), say("label"), r.label);
+    single(at("title"), r.kind === "school" ? say("field of study") : say("job title"), r.title);
+    single(at("department"), say("department"), r.department);
     if (hasDates(r.kind)) {
       const from = isoFromFields(r.from, SPAN_MODE);
       if (from.error) out[at("from")] = from.error;
@@ -320,7 +333,7 @@ export function validateModel(model: EditorModel): Problems {
     model.family.trim() ||
     model.suffix.trim() ||
     kept.some((r) => ["nickname", "work", "email", "phone"].includes(r.kind));
-  if (!callable) out.who = "Give them a name, an email or a phone number.";
+  if (!callable) out.who = say("Give them a name, an email or a phone number.");
   return out;
 }
 

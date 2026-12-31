@@ -6,11 +6,12 @@
 
 import type { ReactNode } from "react";
 import { Button } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function ConfirmRow({
   prompt,
   yes,
-  no = { label: "Cancel" },
+  no = { label: say("Cancel") },
   onYes,
   onNo,
   busy = false,

@@ -12,6 +12,7 @@ import { quitDuringChange } from "../lib/ipc";
 import { isChanging, useVaultChange } from "../lib/vaultChange";
 import { Button, Callout, Modal } from "./ui";
 import { Progress } from "./ui/Progress";
+import { say } from "../kit/lib/words";
 
 /** Over everything but the title bar, so PM can still be moved and closed. It has nothing to press and
  *  goes by itself, whichever way the change ends; what started the change then says how it went.
@@ -60,18 +61,23 @@ function Cover({ closing, canQuit }: { closing: boolean; canQuit: boolean }) {
       >
         <div role="status">
           <h2 id={title} className="font-ui text-base font-semibold text-ink">
-            {closing ? "PM closes when this is done" : "Changing your vault…"}
+            {closing ? say("PM closes when this is done") : say("Changing your vault…")}
           </h2>
           <p id={about} className="mt-1 text-sm text-ink3">
             {closing
-              ? "It is finishing the change to your vault first, which can take a few minutes. " +
-                (canQuit
-                  ? "If you close it now, PM undoes the change the next time you open it, or finishes it if it was nearly done."
-                  : "You can close PM at once from its main window.")
-              : "PM is going through every file in it, which can take a few minutes. Keep PM open. It carries on by itself when this is done."}
+              ? canQuit
+                ? say(
+                    "It is finishing the change to your vault first, which can take a few minutes. If you close it now, PM undoes the change the next time you open it, or finishes it if it was nearly done.",
+                  )
+                : say(
+                    "It is finishing the change to your vault first, which can take a few minutes. You can close PM at once from its main window.",
+                  )
+              : say(
+                  "PM is going through every file in it, which can take a few minutes. Keep PM open. It carries on by itself when this is done.",
+                )}
           </p>
         </div>
-        <Progress label="Changing your vault" className="mt-4" />
+        <Progress label={say("Changing your vault")} className="mt-4" />
         {closing && canQuit && (
           <div className="mt-4 flex justify-end">
             <Button
@@ -81,7 +87,7 @@ function Cover({ closing, canQuit }: { closing: boolean; canQuit: boolean }) {
                 beforeLosingText("quit", () => void quitDuringChange().catch(() => {}))
               }
             >
-              Close PM now
+              {say("Close PM now")}
             </Button>
           </div>
         )}
@@ -119,10 +125,23 @@ export function VaultChangeFailedStrip({ canRestart = true }: { canRestart?: boo
   return (
     <Callout variant="strip" size="md" className="flex items-center justify-between gap-3">
       <span>
-        A change to your vault didn&apos;t finish.{" "}
-        {canRestart ? "Restart PM now." : "Restart PM now, from its main window."} Anything you do
-        before then will be undone.
-        {error && ` PM couldn't restart itself (${error}): close it and open it again.`}
+        {canRestart
+          ? error
+            ? say(
+                "A change to your vault didn't finish. Restart PM now. Anything you do before then will be undone. PM couldn't restart itself ({error}): close it and open it again.",
+                { error },
+              )
+            : say(
+                "A change to your vault didn't finish. Restart PM now. Anything you do before then will be undone.",
+              )
+          : error
+            ? say(
+                "A change to your vault didn't finish. Restart PM now, from its main window. Anything you do before then will be undone. PM couldn't restart itself ({error}): close it and open it again.",
+                { error },
+              )
+            : say(
+                "A change to your vault didn't finish. Restart PM now, from its main window. Anything you do before then will be undone.",
+              )}
       </span>
       {canRestart && (
         <Button
@@ -133,7 +152,7 @@ export function VaultChangeFailedStrip({ canRestart = true }: { canRestart?: boo
             beforeLosingText("restart", () => void relaunch().catch((e) => setError(String(e))))
           }
         >
-          Restart PM
+          {say("Restart PM")}
         </Button>
       )}
     </Callout>

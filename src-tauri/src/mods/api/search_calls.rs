@@ -92,7 +92,6 @@ pub(crate) fn visible_pool(
     text: &str,
     embedding: &[f32],
     k: usize,
-    multilingual: bool,
 ) -> Result<Vec<RetrievedChunk>, Error> {
     retrieval::retrieve_fused(
         conn,
@@ -105,7 +104,6 @@ pub(crate) fn visible_pool(
                 ..Default::default()
             },
             strategy: retrieval::Strategy::HybridRrf,
-            multilingual,
         },
     )
 }
@@ -134,14 +132,7 @@ pub(super) fn search_store(
         .next()
         .ok_or_else(|| ModError::internal("the embedder returned no vector"))?;
     let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
-    finish_search(
-        state,
-        text,
-        &embedding,
-        limit,
-        gateway.embedder().multilingual,
-        reranker,
-    )
+    finish_search(state, text, &embedding, limit, reranker)
 }
 
 /// Everything after the embed: fuse the visible pool under a short DB guard, drop the guard, then
@@ -152,12 +143,11 @@ pub(super) fn finish_search(
     text: &str,
     embedding: &[f32],
     limit: usize,
-    multilingual: bool,
     reranker: Option<&dyn retrieval::Reranker>,
 ) -> Result<Vec<RetrievedChunk>, ModError> {
     let pool = {
         let conn = state.conn().map_err(|_| ModError::locked())?;
-        visible_pool(&conn, text, embedding, limit, multilingual).map_err(ModError::internal)?
+        visible_pool(&conn, text, embedding, limit).map_err(ModError::internal)?
     };
     retrieval::rerank_and_select(reranker, text, pool, limit)
         .map(|(chunks, _top)| chunks)

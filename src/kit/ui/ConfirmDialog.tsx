@@ -17,6 +17,7 @@
 import { type ReactNode } from "react";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
+import { say } from "../lib/words";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -45,8 +46,8 @@ export function ConfirmDialog({
   open,
   title,
   children,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel = say("Confirm"),
+  cancelLabel = say("Cancel"),
   danger,
   busy,
   confirmDisabled,
@@ -80,7 +81,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
           >
-            {busy ? "Working…" : confirmLabel}
+            {busy ? say("Working…") : confirmLabel}
           </Button>
         </>
       }

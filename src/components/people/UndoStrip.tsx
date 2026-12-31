@@ -16,6 +16,7 @@ import { calendarUndoKey } from "../../lib/calendarNavKey";
 import { IS_MAC } from "../../lib/setupGuide";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { Button, Callout, TONE_MIX, TONE_TOKEN, Tooltip } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
@@ -137,21 +138,25 @@ export function UndoStrip({ notices, onUndo, onDismiss }: Props) {
           >
             <span>{n.text}</span>
             <span className="flex shrink-0 items-center gap-2">
-              <Tooltip label={n.id === newest ? `Undo · ${UNDO_KEY}` : "Undo"}>
+              <Tooltip
+                label={
+                  n.id === newest ? say("Undo · {undokey}", { undokey: UNDO_KEY }) : say("Undo")
+                }
+              >
                 <Button
                   variant="secondary"
                   size="xs"
-                  aria-label={`Undo: ${n.text}`}
+                  aria-label={say("Undo: {text}", { text: n.text })}
                   aria-keyshortcuts={n.id === newest ? "Control+Z Meta+Z" : undefined}
                   onClick={() => onUndo(n.id)}
                 >
-                  Undo
+                  {say("Undo")}
                 </Button>
               </Tooltip>
               <button
                 type="button"
                 onClick={() => onDismiss(n.id)}
-                aria-label="Dismiss"
+                aria-label={say("Dismiss")}
                 className="text-ink3 hover:text-ink"
               >
                 ×

@@ -21,6 +21,7 @@ import { CalendarPicks } from "./CalendarPicks";
 import { PartBar } from "./connectors/ServiceParts";
 import { SyncButton } from "./connectors/SyncButton";
 import { Button, Explain, Skeleton } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function AppleCalendarPart({
   untitled = false,
@@ -75,16 +76,16 @@ export function AppleCalendarPart({
     <div
       ref={partRef}
       role="group"
-      aria-label="Calendar"
+      aria-label={say("Calendar")}
       tabIndex={-1}
       className="conn-part"
       data-help="settings-apple-calendar"
     >
-      {!untitled && <h4 className="text-sm font-semibold text-ink">Calendar</h4>}
+      {!untitled && <h4 className="text-sm font-semibold text-ink">{say("Calendar")}</h4>}
       {!apple?.calendar ? (
-        <PartBar status="PM can show this account’s iCloud calendars.">
+        <PartBar status={say("PM can show this account’s iCloud calendars.")}>
           <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onTurnOn}>
-            Turn on Calendar
+            {say("Turn on Calendar")}
           </Button>
         </PartBar>
       ) : (
@@ -93,21 +94,24 @@ export function AppleCalendarPart({
             status={
               signedOut ? (
                 <span className="text-st-due">
-                  PM can&rsquo;t sign in to iCloud for your calendars. Reconnect with a new
-                  app-specific password. The events already here are kept.
+                  {say(
+                    "PM can’t sign in to iCloud for your calendars. Reconnect with a new app-specific password. The events already here are kept.",
+                  )}
                 </span>
               ) : (
                 source &&
                 (source.last_synced_at
-                  ? `Last synced ${formatWhen(source.last_synced_at)}`
-                  : "Not synced yet")
+                  ? say("Last synced {lastSyncedAt}", {
+                      lastSyncedAt: formatWhen(source.last_synced_at),
+                    })
+                  : say("Not synced yet"))
               )
             }
           >
             {signedOut
               ? !contactsOffersReconnect && (
                   <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onReconnect}>
-                    Reconnect
+                    {say("Reconnect")}
                   </Button>
                 )
               : sync && <SyncButton item={sync} syncing={syncing} disabled={anyBusy} />}
@@ -118,13 +122,14 @@ export function AppleCalendarPart({
               onClick={onRemove}
               className="hover:text-st-due"
             >
-              Remove calendars
+              {say("Remove calendars")}
             </Button>
           </PartBar>
           {!signedOut && source?.state === "error" && (
             <p className="mt-1 text-xs text-ink3">
-              The last sync didn&rsquo;t finish. The events already here are kept, and the next sync
-              tries again.
+              {say(
+                "The last sync didn’t finish. The events already here are kept, and the next sync tries again.",
+              )}
             </p>
           )}
           <div className="conn-body">
@@ -142,24 +147,24 @@ export function AppleCalendarPart({
             <div className="conn-row" data-help="settings-calendar-editing-apple">
               <div className="min-w-0 flex-1 basis-56">
                 <span className="flex items-center gap-1 text-sm text-ink2">
-                  Editing
-                  <Explain title="What does editing do?">
+                  {say("Editing")}
+                  <Explain title={say("What does editing do?")}>
                     <p>
-                      With editing on, PM can create, change and delete events on this
-                      account&rsquo;s calendars. Apple asks for nothing more: the app-specific
-                      password PM has can change them already, so this switch is what keeps PM to
-                      reading.
+                      {say(
+                        "With editing on, PM can create, change and delete events on this account’s calendars. Apple asks for nothing more: the app-specific password PM has can change them already, so this switch is what keeps PM to reading.",
+                      )}
                     </p>
                     <p>
-                      Events with guests stay read-only, because Apple may email the guests about a
-                      change. So do calendars you can only view.
+                      {say(
+                        "Events with guests stay read-only, because Apple may email the guests about a change. So do calendars you can only view.",
+                      )}
                     </p>
                   </Explain>
                 </span>
                 <p className="text-xs text-ink3">
                   {editing === "on"
-                    ? "PM can change this account’s events. Events with guests stay read-only."
-                    : "Off. PM only reads this account’s calendars."}
+                    ? say("PM can change this account’s events. Events with guests stay read-only.")
+                    : say("Off. PM only reads this account’s calendars.")}
                 </p>
               </div>
               <Button
@@ -169,7 +174,7 @@ export function AppleCalendarPart({
                 className="shrink-0"
                 onClick={() => onEditing(editing !== "on")}
               >
-                {editing === "on" ? "Turn off editing" : "Turn on editing"}
+                {editing === "on" ? say("Turn off editing") : say("Turn on editing")}
               </Button>
             </div>
           </div>

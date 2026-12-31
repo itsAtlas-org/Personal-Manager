@@ -313,7 +313,7 @@ impl Change {
         let theirs = |text: &Option<String>| {
             text.iter().all(|text| {
                 text.to_lowercase()
-                    .split(|c: char| !c.is_alphanumeric())
+                    .split(|c: char| !crate::lang::is_word_char(c))
                     .all(|word| said.contains(word))
             })
         };

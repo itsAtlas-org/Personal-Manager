@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { isLetterKey } from "./letterKey";
+import { say, sayCommas } from "../kit/lib/words";
 
 /** What a key press asks the Calendar tab to do: step back or forward a period, scroll what is on
  *  screen, jump to today, or start a new event (`c`, the full editor; Shift+C, the quick one, as in
@@ -63,8 +64,11 @@ export function todayKeyHint(characterKeys = true): {
   shortcuts: string | undefined;
 } {
   return characterKeys
-    ? { tip: `Jump to today · ${LETTER_KEYS.today}`, shortcuts: LETTER_KEYS.today }
-    : { tip: "Jump to today", shortcuts: undefined };
+    ? {
+        tip: say("Jump to today · {today}", { today: LETTER_KEYS.today }),
+        shortcuts: LETTER_KEYS.today,
+      }
+    : { tip: say("Jump to today"), shortcuts: undefined };
 }
 
 /** What + New event says of its keys, as {@link todayKeyHint} does for Today. */
@@ -74,16 +78,21 @@ export function createKeyHint(characterKeys = true): {
 } {
   return characterKeys
     ? {
-        tip: `New event · ${LETTER_KEYS.create}, or Shift+${LETTER_KEYS.create.toUpperCase()} for a quick event or task`,
+        tip: say("New event · {create}, or Shift+{toUpperCase} for a quick event or task", {
+          create: LETTER_KEYS.create,
+          toUpperCase: LETTER_KEYS.create.toUpperCase(),
+        }),
         shortcuts: LETTER_KEYS.create,
       }
-    : { tip: "New event", shortcuts: undefined };
+    : { tip: say("New event"), shortcuts: undefined };
 }
 
 /** What + New task's tooltip says. No key makes a task, and `c` still makes an event where + New task
  *  is the button, so it says that, while there is a calendar account for `c` to work with. */
 export function taskTip(events: boolean, characterKeys = true): string {
-  return events && characterKeys ? `New task · ${LETTER_KEYS.create} makes an event` : "New task";
+  return events && characterKeys
+    ? say("New task · {create} makes an event", { create: LETTER_KEYS.create })
+    : say("New task");
 }
 
 /** The same two keys as the add button's list draws them beside New event and Quick event or task,
@@ -110,7 +119,8 @@ export function pageKeyHint(
   const glyphs = keys.map((k) => k.glyph);
   const last = glyphs.pop();
   return {
-    glyphs: glyphs.length > 0 ? `${glyphs.join(", ")} or ${last}` : String(last),
+    glyphs:
+      glyphs.length > 0 ? say("{join} or {last}", { join: sayCommas(glyphs), last }) : String(last),
     shortcuts: keys.map((k) => k.key).join(" "),
   };
 }

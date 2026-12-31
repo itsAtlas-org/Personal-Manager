@@ -22,6 +22,7 @@ import { Button } from "./Button";
 import { cn } from "./cn";
 import { Tooltip } from "./Tooltip";
 import { useEdgeResizeCursor } from "./useEdgeResizeCursor";
+import { say } from "../../kit/lib/words";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
 
@@ -52,7 +53,9 @@ function SystemLabel({ subtitle }: { subtitle?: string }) {
   return (
     <span className="pointer-events-none">
       <span className="font-head text-sm font-semibold text-ink">PM</span>{" "}
-      <span className="font-num text-xs text-ink3">alpha{num ? ` ${num}` : ""}</span>
+      <span className="font-num text-xs text-ink3">
+        {say("alpha{x}", { x: num ? ` ${num}` : "" })}
+      </span>
       {subtitle && <span className="font-head text-sm text-ink2"> · {subtitle}</span>}
     </span>
   );
@@ -260,11 +263,11 @@ export function TitleBar({
         {IS_MAC && (
           <div className="group/dots flex items-center">
             {/* macOS order: close, minimize, zoom (left→right) */}
-            <MacDot kind="close" label="Close" onClick={close} />
-            <MacDot kind="minimize" label="Minimize" onClick={minimize} />
+            <MacDot kind="close" label={say("Close")} onClick={close} />
+            <MacDot kind="minimize" label={say("Minimize")} onClick={minimize} />
             <MacDot
               kind="zoom"
-              label={maximized ? "Restore" : "Maximize"}
+              label={maximized ? say("Restore") : say("Maximize")}
               onClick={toggleMaximize}
             />
           </div>
@@ -273,9 +276,9 @@ export function TitleBar({
         {onOpenMain && (
           // A real button inside the drag region gets its own clicks, as the Mac dots do; it must not
           // carry `data-tauri-drag-region` itself. Its name is its visible text.
-          <Tooltip label="Bring PM's main window to the front" placement="below">
+          <Tooltip label={say("Bring PM's main window to the front")} placement="below">
             <Button variant="tertiary" size="xs" onClick={onOpenMain}>
-              Open PM
+              {say("Open PM")}
             </Button>
           </Tooltip>
         )}
@@ -288,7 +291,7 @@ export function TitleBar({
         {/* Fullscreen affordance on every OS (Mac's right side is otherwise empty);
             also bound to F11 / Esc. */}
         <CaptionButton
-          label={fullscreen ? "Exit full screen" : "Full screen"}
+          label={fullscreen ? say("Exit full screen") : say("Full screen")}
           onClick={toggleFullscreen}
         >
           <FullscreenIcon active={fullscreen} />
@@ -297,10 +300,13 @@ export function TitleBar({
           <>
             {/* Icons are CSS shapes (not glyphs) so minimize/maximize match the close weight
                 and size consistently across fonts. */}
-            <CaptionButton label="Minimize" onClick={minimize}>
+            <CaptionButton label={say("Minimize")} onClick={minimize}>
               <span className="block h-px w-3 bg-current" />
             </CaptionButton>
-            <CaptionButton label={maximized ? "Restore" : "Maximize"} onClick={toggleMaximize}>
+            <CaptionButton
+              label={maximized ? say("Restore") : say("Maximize")}
+              onClick={toggleMaximize}
+            >
               {maximized ? (
                 <span className="relative block h-3 w-3">
                   <span className="absolute bottom-0 left-0 block h-2 w-2 border border-current" />
@@ -310,7 +316,7 @@ export function TitleBar({
                 <span className="block h-3 w-3 border border-current" />
               )}
             </CaptionButton>
-            <CaptionButton label="Close" onClick={close} danger>
+            <CaptionButton label={say("Close")} onClick={close} danger>
               <span className="text-base leading-none">✕</span>
             </CaptionButton>
           </>

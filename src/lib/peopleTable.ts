@@ -14,6 +14,7 @@
 
 import { formatPartial } from "./partialDate";
 import type { PeopleTableRow } from "./types";
+import { say } from "../kit/lib/words";
 
 // Control, format (bidirectional overrides, zero-width space) and line or paragraph separators. The
 // two joiners stay, since emoji and some scripts are spelled with them, and so do the tag characters
@@ -38,15 +39,15 @@ const oneLineAddress = (address: string) =>
   list(address.split(/[\r\n\u2028\u2029]+/).map((l) => l.trim().replace(/,$/, "")));
 
 const COLUMNS: readonly [string, (row: PeopleTableRow) => string][] = [
-  ["Name", (r) => cleanCell(r.name)],
-  ["Phone", (r) => list(r.phones)],
-  ["Email", (r) => list(r.emails)],
-  ["Company", (r) => list(r.companies)],
-  ["Job title", (r) => list(r.titles)],
+  [say("Name"), (r) => cleanCell(r.name)],
+  [say("Phone"), (r) => list(r.phones)],
+  [say("Email"), (r) => list(r.emails)],
+  [say("Company"), (r) => list(r.companies)],
+  [say("Job title"), (r) => list(r.titles)],
   // Semicolons between two addresses, since each already holds commas.
-  ["Address", (r) => list(r.addresses.map(oneLineAddress), "; ")],
-  ["Birthday", (r) => cleanCell(formatPartial(r.birthday))],
-  ["Labels", (r) => list(r.labels)],
+  [say("Address"), (r) => list(r.addresses.map(oneLineAddress), "; ")],
+  [say("Birthday"), (r) => cleanCell(formatPartial(r.birthday))],
+  [say("Labels"), (r) => list(r.labels)],
 ];
 
 /** The header row and one row per person, without the columns nobody has anything in. */

@@ -37,6 +37,7 @@ import { ModsDisclaimer } from "./ModsDisclaimer";
 import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
+import { say, sayCommas } from "../../kit/lib/words";
 
 export function ModFirstOpen({
   mod,
@@ -80,7 +81,7 @@ export function ModFirstOpen({
   const usedFeature = mod.autoInstalled ? pilotFeature(mod.id) : null;
 
   function turnOn() {
-    void runModAction(mod.id, "Turning on", "PM couldn't turn this mod on.", async () => {
+    void runModAction(mod.id, say("Turning on"), say("PM couldn't turn this mod on."), async () => {
       await consentMod(mod.id, answers);
       // After the backend said yes, so a refused Turn on keeps the notice as it was. Nothing of the
       // permissions or of Turn on itself is skipped by it, only how much of the notice is drawn.
@@ -93,7 +94,12 @@ export function ModFirstOpen({
   }
 
   function readAgain() {
-    void runModAction(mod.id, "Reading the list again", "PM couldn't read the list.", onTurnedOn);
+    void runModAction(
+      mod.id,
+      say("Reading the list again"),
+      say("PM couldn't read the list."),
+      onTurnedOn,
+    );
   }
 
   // Embedded (the Mods tab's row offers the same screen in a dialog, for a mod that has no tab of its
@@ -107,12 +113,15 @@ export function ModFirstOpen({
             id={titleId}
             className="pm-h2 break-words font-head text-lg font-semibold text-ink"
           >
-            Turn on <ModName name={mod.name} />?
+            {say("Turn on")} <ModName name={mod.name} />?
           </Heading>
           <p className="flex flex-wrap items-center gap-2 text-xs text-ink3">
             <TierBadge tier={mod.tier} />
             <span className="break-words">
-              {madeByLine(mod.authors, mod.author)} · version {mod.version}
+              {say("{authors} · version {version}", {
+                authors: madeByLine(mod.authors, mod.author),
+                version: mod.version,
+              })}
             </span>
           </p>
           {mod.description && (
@@ -120,15 +129,17 @@ export function ModFirstOpen({
           )}
           {usedFeature !== null && (
             <p className="pt-1 text-sm text-ink2" data-testid="mod-first-open-auto">
-              PM downloaded this for you because you used the {usedFeature}. It does nothing until
-              you turn it on.
+              {say(
+                "PM downloaded this for you because you used the {usedFeature}. It does nothing until you turn it on.",
+                { usedFeature },
+              )}
             </p>
           )}
         </header>
 
         {(mod.tier === "third" || !mod.signed) && (
           <Callout tone="warning" size="md" live={false}>
-            Nobody has checked this mod, and PM can&apos;t vouch for it.
+            {say("Nobody has checked this mod, and PM can't vouch for it.")}
           </Callout>
         )}
 
@@ -136,7 +147,7 @@ export function ModFirstOpen({
           // The person chose not to see the whole notice again: one line, and the whole text a click
           // away. Not remembered open: the next first-open screen starts folded again.
           <Card className="p-4" data-help="mod-first-open-about">
-            <Collapsible title="About mods" defaultOpen={false}>
+            <Collapsible title={say("About mods")} defaultOpen={false}>
               <div className="pt-2">
                 <ModsDisclaimer />
               </div>
@@ -145,7 +156,9 @@ export function ModFirstOpen({
         ) : (
           <Card className="space-y-3 p-4" data-help="mod-first-open-notice">
             <div>
-              <h2 className="pm-h3 mb-2 font-head text-sm font-semibold text-ink">About mods</h2>
+              <h2 className="pm-h3 mb-2 font-head text-sm font-semibold text-ink">
+                {say("About mods")}
+              </h2>
               <ModsDisclaimer />
             </div>
             {canHide && (
@@ -162,11 +175,12 @@ export function ModFirstOpen({
                     aria-describedby={hideId}
                     onChange={(e) => setHideNext(e.target.checked)}
                   />
-                  Don&apos;t show this again
+                  {say("Don't show this again")}
                 </label>
                 <p id={hideId} className="pl-6 text-xs text-ink3">
-                  Takes effect when you press Turn on. Later, this notice folds to one line you can
-                  open. What a mod asks to do is always shown.
+                  {say(
+                    "Takes effect when you press Turn on. Later, this notice folds to one line you can open. What a mod asks to do is always shown.",
+                  )}
                 </p>
               </div>
             )}
@@ -175,10 +189,10 @@ export function ModFirstOpen({
 
         <section aria-labelledby="mod-first-open-asks" className="space-y-2">
           <h2 id="mod-first-open-asks" className="pm-h3 font-head text-sm font-semibold text-ink">
-            What this mod asks to do
+            {say("What this mod asks to do")}
           </h2>
           {mod.permissions.length === 0 ? (
-            <p className="text-sm text-ink3">It doesn&apos;t ask for anything.</p>
+            <p className="text-sm text-ink3">{say("It doesn't ask for anything.")}</p>
           ) : (
             <ul className="space-y-2">
               {mod.permissions.map((p) => {
@@ -195,7 +209,7 @@ export function ModFirstOpen({
                       <PermissionNote id={p.id} />
                       {p.why && (
                         <p className="break-words text-xs text-ink3">
-                          The maker says: &ldquo;{modText(p.why)}&rdquo;
+                          {say("The maker says: “{why}”", { why: modText(p.why) })}
                         </p>
                       )}
                       {isAsked ? (
@@ -205,12 +219,12 @@ export function ModFirstOpen({
                             className="accent-[var(--accent)]"
                             checked={answers[p.id] ?? false}
                             disabled={busy}
-                            aria-label={`Allow: ${words}`}
+                            aria-label={say("Allow: {words}", { words })}
                             onChange={(e) =>
                               setAnswers((prev) => ({ ...prev, [p.id]: e.target.checked }))
                             }
                           />
-                          Allow
+                          {say("Allow")}
                         </label>
                       ) : (
                         <p className="text-xs text-ink3">{standingLine(p)}</p>
@@ -223,7 +237,9 @@ export function ModFirstOpen({
           )}
           {mod.internetHosts.length > 0 && (
             <p className="break-words text-xs text-ink3">
-              Sites it may reach: {mod.internetHosts.map(modText).join(", ")}
+              {say("Sites it may reach: {join}", {
+                join: sayCommas(mod.internetHosts.map(modText)),
+              })}
             </p>
           )}
         </section>
@@ -232,11 +248,13 @@ export function ModFirstOpen({
         {saved && !busy && problem && (
           <Callout size="md">
             <p className="break-words">
-              PM turned it on, but couldn&apos;t read the list of mods again: {problem}
+              {say("PM turned it on, but couldn't read the list of mods again: {problem}", {
+                problem,
+              })}
             </p>
             <div className="pt-1">
               <Button variant="secondary" size="sm" onClick={readAgain}>
-                Read the list again
+                {say("Read the list again")}
               </Button>
             </div>
           </Callout>
@@ -244,10 +262,10 @@ export function ModFirstOpen({
 
         <div className="flex items-center gap-3">
           <Button variant="primary" onClick={turnOn} disabled={busy || saved}>
-            {busy ? "Turning on…" : "Turn on"}
+            {busy ? say("Turning on…") : say("Turn on")}
           </Button>
           <p className="text-xs text-ink3">
-            Turning it on also means you&apos;ve read the notice above.
+            {say("Turning it on also means you've read the notice above.")}
           </p>
         </div>
       </div>

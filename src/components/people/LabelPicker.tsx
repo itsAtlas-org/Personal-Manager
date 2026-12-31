@@ -16,6 +16,7 @@ import { errorWords, foldName, labelCoverage } from "../../lib/people";
 import { labelIndent, labelRows, labelsAddedToo } from "../../lib/peopleLabels";
 import type { PersonLabel, PersonLabelRef } from "../../lib/types";
 import { Button, Callout, Dialog, Input, Popover, intoPanel, outOfPanel } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface PickerProps {
   labels: readonly PersonLabel[];
@@ -35,7 +36,7 @@ export function LabelPicker({
   targets,
   onToggle,
   onNew,
-  buttonLabel = "Label",
+  buttonLabel = say("Label"),
   escapeClipping,
 }: PickerProps) {
   const button = useRef<HTMLButtonElement>(null);
@@ -43,7 +44,7 @@ export function LabelPicker({
   return (
     <Popover
       escapeClipping={escapeClipping}
-      ariaLabel="Labels"
+      ariaLabel={say("Labels")}
       trigger={({ open, toggle }) => (
         <Button
           variant="secondary"
@@ -110,12 +111,14 @@ function PickerPanel({
   return (
     <div className="flex flex-col gap-1">
       {labels.length === 0 ? (
-        <p className="px-2 py-1 text-xs text-ink3">No labels yet. Make the first one below.</p>
+        <p className="px-2 py-1 text-xs text-ink3">
+          {say("No labels yet. Make the first one below.")}
+        </p>
       ) : (
         <Input
           type="search"
-          aria-label="Search labels"
-          placeholder="Search labels"
+          aria-label={say("Search labels")}
+          placeholder={say("Search labels")}
           autoComplete="off"
           autoFocus
           value={typed}
@@ -123,7 +126,7 @@ function PickerPanel({
         />
       )}
       {labels.length > 0 && rows.length === 0 && (
-        <p className="px-2 py-1 text-xs text-ink3">No label matches.</p>
+        <p className="px-2 py-1 text-xs text-ink3">{say("No label matches.")}</p>
       )}
       <div className="max-h-64 overflow-y-auto">
         {rows.map(({ label, depth }) => (
@@ -151,7 +154,9 @@ function PickerPanel({
         ))}
       </div>
       <p aria-live="polite" className="break-words px-2 text-xs text-ink3 empty:hidden">
-        {came.length > 0 && `Also added to ${listed(came.map((l) => l.name))}.`}
+        {came.length > 0
+          ? say("Also added to {listed}.", { listed: listed(came.map((l) => l.name)) })
+          : ""}
       </p>
       <Button
         variant="tertiary"
@@ -159,7 +164,7 @@ function PickerPanel({
         className="mt-1 self-start"
         onClick={() => onNew(typed.trim())}
       >
-        New label…
+        {say("New label…")}
       </Button>
     </div>
   );
@@ -238,8 +243,8 @@ export function LabelNameDialog({
         errorWords(
           err,
           renaming !== undefined
-            ? "PM couldn't rename that label. Try again."
-            : "PM couldn't make that label. Try again.",
+            ? say("PM couldn't rename that label. Try again.")
+            : say("PM couldn't make that label. Try again."),
         ),
       );
       setBusy(false);
@@ -254,25 +259,25 @@ export function LabelNameDialog({
       }}
       title={
         renaming !== undefined
-          ? "Rename label"
+          ? say("Rename label")
           : under
-            ? `New label under ${under.name}`
-            : "New label"
+            ? say("New label under {name}", { name: under.name })
+            : say("New label")
       }
       helpId="people-labels"
       subtitle={
         renaming !== undefined
-          ? "Everyone who has it keeps it under the new name."
+          ? say("Everyone who has it keeps it under the new name.")
           : count === 0
-            ? "It starts with nobody on it."
+            ? say("It starts with nobody on it.")
             : count > 1
-              ? `It goes on the ${count} people selected.`
-              : "It goes on this person."
+              ? say("It goes on the {count} people selected.", { count })
+              : say("It goes on this person.")
       }
       footer={
         <>
           <Button variant="tertiary" onClick={onClose} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button
             ref={submitButton}
@@ -281,14 +286,14 @@ export function LabelNameDialog({
             disabled={busy || name.trim() === ""}
             onKeyDown={ignoreRepeat}
           >
-            {renaming === undefined ? "Add label" : (also?.button ?? "Rename")}
+            {renaming === undefined ? say("Add label") : (also?.button ?? say("Rename"))}
           </Button>
         </>
       }
     >
       <form id={formId} onSubmit={(e) => void submit(e)} className="mt-4 flex flex-col gap-2">
         <label htmlFor={inputId} className="text-xs text-ink3">
-          Label name
+          {say("Label name")}
         </label>
         <Input
           id={inputId}

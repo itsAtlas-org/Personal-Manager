@@ -59,8 +59,10 @@
 // (contextMenu.ts): a click reports here, and the one `LinkNotice` (mounted in main.tsx, so every
 // window and every one of App's screens has it) draws it.
 
+import { inEnglish, said } from "./said";
 import { useSyncExternalStore } from "react";
 import { openUrl } from "./ipc";
+import { say } from "../kit/lib/words";
 
 /** What the backend refuses a mail link the mail app didn't open with (reader.rs's
  *  `MAIL_APP_FAILED`): matched exactly, to add the address. */
@@ -69,17 +71,20 @@ export const MAIL_APP_FAILED = "PM couldn't open your mail app.";
 /** The words for a mail link that didn't open: the backend's own for a link it refused, or that
  *  the mail app didn't open, with the address. */
 export function mailFailureText(error: unknown, target: string): string {
-  if (typeof error === "string" && error !== MAIL_APP_FAILED) return error;
+  if (typeof error === "string" && inEnglish(error) !== MAIL_APP_FAILED) return error;
   // The address alone, as the backend sends it: the part before any "?" or "#".
   const address = target.slice("mailto:".length).split(/[?#]/)[0];
-  return `${MAIL_APP_FAILED} The address is ${address}.`;
+  return say("{mailappfailed} The address is {address}.", {
+    mailappfailed: said(MAIL_APP_FAILED),
+    address,
+  });
 }
 
 /** The words for any link `open_url` refused or couldn't open: a mail link's as above, a web
  *  link's the backend's own, and a plain line when the error isn't PM's. */
 export function linkFailureText(error: unknown, href: string): string {
   if (/^mailto:/i.test(href)) return mailFailureText(error, href);
-  return typeof error === "string" ? error : "PM couldn't open the link.";
+  return typeof error === "string" ? error : say("PM couldn't open the link.");
 }
 
 // ---- The notice ---------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 import { acceptCloudModel } from "../../lib/ollamaCloud";
 import type { ListRole } from "../../lib/types";
 import { ConfirmDialog } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** A choice that waits for a yes: a Local only job would use a model in Ollama's cloud. */
 export interface CloudAsk {
@@ -23,17 +24,17 @@ export function CloudModelDialog({ ask, onClose }: { ask: CloudAsk | null; onClo
   const assistantOnly = ask?.roles.length === 1 && ask.roles[0] === "assistant";
   const reads =
     ask?.roles.length === 2
-      ? "chat and background work read"
+      ? say("chat and background work read")
       : chatOnly
-        ? "chat reads"
+        ? say("chat reads")
         : assistantOnly
-          ? "the assistant reads"
-          : "background work reads";
+          ? say("the assistant reads")
+          : say("background work reads");
   return (
     <ConfirmDialog
       open={ask !== null}
-      title="Use a model in Ollama's cloud?"
-      confirmLabel={ask?.removingRow ? "Remove the row" : "Use this model"}
+      title={say("Use a model in Ollama's cloud?")}
+      confirmLabel={ask?.removingRow ? say("Remove the row") : say("Use this model")}
       initialFocus="cancel"
       onClose={onClose}
       onConfirm={() => {
@@ -45,10 +46,26 @@ export function CloudModelDialog({ ask, onClose }: { ask: CloudAsk | null; onClo
     >
       <p className="break-words">
         {ask?.removingRow
-          ? `Without this row, ${chatOnly ? "Chat" : assistantOnly ? "The assistant" : "Background work"} is Local only. ${ask.model} runs in Ollama's cloud, not on this computer, so what ${reads} is still sent there.`
-          : `${ask?.model} runs in Ollama's cloud, not on this computer. Even on Local only, what ${reads} is sent there.`}
+          ? chatOnly
+            ? say(
+                "Without this row, Chat is Local only. {model} runs in Ollama's cloud, not on this computer, so what {reads} is still sent there.",
+                { model: ask.model, reads },
+              )
+            : assistantOnly
+              ? say(
+                  "Without this row, The assistant is Local only. {model} runs in Ollama's cloud, not on this computer, so what {reads} is still sent there.",
+                  { model: ask.model, reads },
+                )
+              : say(
+                  "Without this row, Background work is Local only. {model} runs in Ollama's cloud, not on this computer, so what {reads} is still sent there.",
+                  { model: ask.model, reads },
+                )
+          : say(
+              "{model} runs in Ollama's cloud, not on this computer. Even on Local only, what {reads} is sent there.",
+              { model: ask?.model, reads },
+            )}
       </p>
-      <p className="mt-2">PM asks this once for each model on this computer.</p>
+      <p className="mt-2">{say("PM asks this once for each model on this computer.")}</p>
     </ConfirmDialog>
   );
 }

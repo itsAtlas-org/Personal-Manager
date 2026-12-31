@@ -9,6 +9,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { linkPersonProject, listProjects, unlinkPersonProject } from "../../lib/ipc";
 import { Button, Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   personId: number;
@@ -84,7 +85,7 @@ export function PersonProjects({ personId, projects, run, onOpenProject, readOnl
                 <button
                   type="button"
                   className="underline-offset-2 hover:underline"
-                  aria-label={`Open project ${p}`}
+                  aria-label={say("Open project {p}", { p })}
                   onClick={() => onOpenProject(p)}
                 >
                   {p}
@@ -97,7 +98,7 @@ export function PersonProjects({ personId, projects, run, onOpenProject, readOnl
                   type="button"
                   data-unlink
                   className="px-1 text-ink3 hover:text-ink"
-                  aria-label={`Unlink ${p}`}
+                  aria-label={say("Unlink {p}", { p })}
                   onClick={() => {
                     refocus.current = i;
                     void run(() => unlinkPersonProject(personId, p)).then((ok) => {
@@ -117,8 +118,8 @@ export function PersonProjects({ personId, projects, run, onOpenProject, readOnl
         <div className="flex items-center gap-2">
           <div className="w-56">
             <Input
-              aria-label="Link a project"
-              placeholder="Link a project"
+              aria-label={say("Link a project")}
+              placeholder={say("Link a project")}
               list={listId}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -141,7 +142,7 @@ export function PersonProjects({ personId, projects, run, onOpenProject, readOnl
             disabled={draft.trim() === ""}
             onClick={() => void link()}
           >
-            Link
+            {say("Link")}
           </Button>
         </div>
       )}

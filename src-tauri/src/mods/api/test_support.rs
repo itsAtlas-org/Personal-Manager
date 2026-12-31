@@ -421,7 +421,7 @@ impl Host for TestHost {
     ) -> Result<Vec<crate::retrieval::RetrievedChunk>, super::ModError> {
         self.0.searches.lock().unwrap().push(query.into());
         let vector = self.0.query_vector.lock().unwrap().clone();
-        super::search_calls::finish_search(&self.0.state, query, &vector, limit, false, None)
+        super::search_calls::finish_search(&self.0.state, query, &vector, limit, None)
     }
 
     fn open_link(&self, url: &str) -> bool {

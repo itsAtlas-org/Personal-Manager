@@ -34,6 +34,7 @@ import type {
   ProtonConnStatus,
   RestoreSummary,
 } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 /** The panel-wide sinks these handlers write into, plus the schedule reload a manual backup owes
  *  (it stamps "last backup" too). All owned by `BackupSettings`. */
@@ -163,7 +164,7 @@ export function useProtonBackup({
       setRunning(true);
       await backupToProton(passphrase);
       setMessage(
-        "Backup uploaded to Proton Drive. Keep your passphrase safe — you need it to restore.",
+        say("Backup uploaded to Proton Drive. Keep your passphrase safe — you need it to restore."),
       );
       await refreshProton();
       await refreshSchedule(); // a manual Proton backup stamps "last backup" too

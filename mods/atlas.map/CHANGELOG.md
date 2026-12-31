@@ -3,6 +3,12 @@
 The Document Map's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.3.1
+
+- In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
+  it in English, as before.
+- The buttons over the map go under a long line instead of over it.
+
 ## 1.3.0
 
 - In Skylight, the panels and the strips over the map are clear glass, as in PM.

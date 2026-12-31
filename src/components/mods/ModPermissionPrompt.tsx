@@ -33,6 +33,7 @@ import { MONEY_PROMPT_WORDS as WORDS } from "./aiMoneyWords";
 import { ModName } from "./ModName";
 import { permissionWords } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** How long Allow and No stay off after the question appears. This is the one consent screen the
  *  mod itself opens (by calling something), so it controls the moment it lands under the cursor: a
@@ -123,32 +124,28 @@ export function ModPermissionPrompt({
   return (
     <Dialog
       open
-      title={
-        <>
-          Let <ModName name={name} /> do this?
-        </>
-      }
+      title={<>{sayWith("Let <modname/> do this?", { modname: <ModName name={name} /> })}</>}
       onClose={working ? () => {} : onLater}
       widthClassName="max-w-md"
       helpId="mods-permission-prompt"
       footer={
         <>
           <Button variant="tertiary" onClick={onLater} disabled={working} data-autofocus>
-            Not now
+            {say("Not now")}
           </Button>
           <Button
             variant="secondary"
             onClick={() => answer(false)}
             disabled={held || (money && info === null)}
           >
-            No
+            {say("No")}
           </Button>
           <Button
             variant="primary"
             onClick={() => answer(true, needsCap && cap !== null ? cap : undefined)}
             disabled={held || !canAllow}
           >
-            {working ? "Saving…" : "Allow"}
+            {working ? say("Saving…") : say("Allow")}
           </Button>
         </>
       }
@@ -160,7 +157,7 @@ export function ModPermissionPrompt({
         <p>
           {ownKey?.aiAllowed
             ? WORDS.ownLead(ownKey.provider)
-            : "The mod is asking, for the first time, to:"}
+            : say("The mod is asking, for the first time, to:")}
         </p>
         <p className="rounded-[var(--radius-sm)] border border-border p-2 font-medium text-ink">
           {words}
@@ -206,13 +203,19 @@ export function ModPermissionPrompt({
         )}
         {info && ownKey?.aiAllowed && <p>{WORDS.ownNo(info, ownKey.provider)}</p>}
         {tier !== "first" && tier !== "second" && (
-          <p className="text-ink3">Nobody has checked this mod, so PM can&apos;t vouch for it.</p>
+          <p className="text-ink3">
+            {say("Nobody has checked this mod, so PM can't vouch for it.")}
+          </p>
         )}
         <p className="text-xs text-ink3">
           {/* The limit field says this itself; once is enough. */}
-          {needsCap ? "" : "You can change this whenever you like in the Mods tab. "}
-          &ldquo;Not now&rdquo; leaves it unanswered and the mod is told it doesn&apos;t have
-          permission yet.
+          {needsCap
+            ? say(
+                "“Not now” leaves it unanswered and the mod is told it doesn't have permission yet.",
+              )
+            : say(
+                "You can change this whenever you like in the Mods tab. “Not now” leaves it unanswered and the mod is told it doesn't have permission yet.",
+              )}
         </p>
         {error && <Callout size="md">{error}</Callout>}
       </div>

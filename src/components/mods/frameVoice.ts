@@ -22,6 +22,7 @@ import {
 import type { DictationBegun } from "../../lib/types";
 import type { Late } from "../../kit/dictation/controller";
 import { PageRefusal } from "./modBridge";
+import { say } from "../../kit/lib/words";
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
 
@@ -56,10 +57,10 @@ export class FrameVoice {
   async start(args: unknown): Promise<DictationBegun> {
     const { again = null } = (args ?? {}) as { again?: unknown };
     if (again !== null && !(isNumber(again) && this.own.has(again))) {
-      throw new PageRefusal("badArgs", "PM has nothing more of that.");
+      throw new PageRefusal("badArgs", say("PM has nothing more of that."));
     }
     if (navigator.userActivation?.isActive !== true || (again === null && this.pressedOutside())) {
-      throw new PageRefusal("declined", "PM only listens right after you press something.");
+      throw new PageRefusal("declined", say("PM only listens right after you press something."));
     }
     const asked = performance.now();
     let begun: DictationBegun;
@@ -134,7 +135,7 @@ export class FrameVoice {
   stop(args: unknown): null {
     const { id, drop, tidy } = (args ?? {}) as { id?: unknown; drop?: unknown; tidy?: unknown };
     if (!isNumber(id) || !this.own.has(id)) {
-      throw new PageRefusal("badArgs", "PM isn't listening for this mod by that number.");
+      throw new PageRefusal("badArgs", say("PM isn't listening for this mod by that number."));
     }
     // It may have ended by itself in the meantime.
     if (tidy === true && this.last?.id === id) this.last.tidying = true;

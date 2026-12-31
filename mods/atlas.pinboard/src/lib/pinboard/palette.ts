@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { say } from "../../../../../src/kit/lib/words";
+
 /** The Pinboard's note-tint palette — the single source of truth for WHICH design-token
  *  colours are offered as note/widget tints, in what order, and under what names. The colour
  *  VALUES themselves live once as the global `--st-*` design tokens in `src/index.css` (they
@@ -18,11 +20,11 @@ export interface TintOption {
 
 /** The ordered tint options (this is also the left-to-right swatch order in a note footer). */
 export const TINT_PALETTE: readonly TintOption[] = [
-  { token: "st-quick", name: "Sage" },
-  { token: "st-due", name: "Coral" },
-  { token: "st-look", name: "Amber" },
-  { token: "st-track", name: "Stone" },
-  { token: "st-part", name: "Teal" },
+  { token: "st-quick", name: say("Sage") },
+  { token: "st-due", name: say("Coral") },
+  { token: "st-look", name: say("Amber") },
+  { token: "st-track", name: say("Stone") },
+  { token: "st-part", name: say("Teal") },
 ];
 
 /** The tint token names, in palette order — the set of swatches a note offers. */

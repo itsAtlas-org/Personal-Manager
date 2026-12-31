@@ -10,6 +10,7 @@ import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout } from "../ui";
 import { OrEverything } from "./WholeMail";
 import { allowWholeMail } from "./allowMail";
+import { say } from "../../kit/lib/words";
 
 export function TurnOnFiling({ account }: { account: MailAccount }) {
   const { busy, error, run } = useBusyRun();
@@ -25,7 +26,7 @@ export function TurnOnFiling({ account }: { account: MailAccount }) {
             })
           }
         >
-          {busy ? "Waiting for Google…" : "Turn on filing"}
+          {busy ? say("Waiting for Google…") : say("Turn on filing")}
         </Button>
         <OrEverything
           account={account}
@@ -37,8 +38,10 @@ export function TurnOnFiling({ account }: { account: MailAccount }) {
           }
         />
         <span className="min-w-0 text-xs text-ink3">
-          PM learns which label your mail goes to and moves it there when you press. Google asks you
-          to allow it once for {account.address}.
+          {say(
+            "PM learns which label your mail goes to and moves it there when you press. Google asks you to allow it once for {address}.",
+            { address: account.address },
+          )}
         </span>
       </div>
       {error !== null && <Callout as="p">{error}</Callout>}

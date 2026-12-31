@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 
 use super::recorder::Voices;
 use super::{catalogue, Passage, Word, SAMPLE_RATE};
+use crate::app_language::{say, say_with};
 use crate::error::Error;
 use crate::sidecar::SidecarManager;
 
@@ -101,12 +102,13 @@ pub enum Who {
     Speaker(usize),
 }
 
+/// In PM's language, as the document has it. The page knows these names in all of them (src/lib/speakers.ts).
 impl std::fmt::Display for Who {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::You => f.write_str("You"),
-            Self::Others => f.write_str("Others"),
-            Self::Speaker(n) => write!(f, "Speaker {n}"),
+            Self::You => f.write_str(&say("You")),
+            Self::Others => f.write_str(&say("Others")),
+            Self::Speaker(n) => f.write_str(&say_with("Speaker {n}", &[("n", &n.to_string())])),
         }
     }
 }

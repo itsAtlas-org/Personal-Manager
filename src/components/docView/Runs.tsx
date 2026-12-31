@@ -6,6 +6,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { color, link, pictureUrl, within, type Picture, type Run } from "../../lib/docView";
 import { cn } from "../ui/cn";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   runs: Run[];
@@ -74,7 +75,7 @@ function InLine({ run, pictures }: { run: Run; pictures: Picture[] }) {
   const url = run.img == null ? null : pictureUrl(pictures[run.img]);
   const width = within(run.w, 1, 2000);
   if (!url) {
-    return <span className="pm-view-no-picture">{run.alt || "Picture PM can't show"}</span>;
+    return <span className="pm-view-no-picture">{run.alt || say("Picture PM can't show")}</span>;
   }
   return (
     <img

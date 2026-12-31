@@ -38,6 +38,7 @@ import {
   useFieldA11y,
 } from "../ui";
 import { tintedBadge } from "../../kit/ui/tone";
+import { say, sayCount, sayWith } from "../../kit/lib/words";
 
 /**
  * "Model server" — the address, the token, and what PM will and won't send there.
@@ -211,13 +212,15 @@ export function LocalAiEndpoint({
       <SectionLabel
         action={configured && <StatusChip status={status} />}
         explain={
-          <Explain title="What is a model server?">
+          <Explain title={say("What is a model server?")}>
             <p>
-              A program on your computer, or one you point PM at, that runs the models. PM works
-              with Ollama (port 11434), LM Studio (1234), llama-server (8080) and any other server
-              that speaks the OpenAI API, at whatever address you give it.
+              {say(
+                "A program on your computer, or one you point PM at, that runs the models. PM works with Ollama (port 11434), LM Studio (1234), llama-server (8080) and any other server that speaks the OpenAI API, at whatever address you give it.",
+              )}
             </p>
-            <p>PM connects to a server you run. It never bundles, installs, or starts one.</p>
+            <p>
+              {say("PM connects to a server you run. It never bundles, installs, or starts one.")}
+            </p>
           </Explain>
         }
       >
@@ -226,10 +229,10 @@ export function LocalAiEndpoint({
       {/* Before there is a server, what you need to have installed is a gating fact. */}
       {!configured && (
         <p className="mt-1.5 text-xs text-ink3">
-          Works with <span className="text-ink2">Ollama</span>,{" "}
-          <span className="text-ink2">LM Studio</span>,{" "}
-          <span className="text-ink2">llama-server</span> or another OpenAI-compatible server that
-          you run. PM never installs or starts one.
+          {sayWith(
+            "Works with <b>Ollama</b>, <b>LM Studio</b>, <b>llama-server</b> or another OpenAI-compatible server that you run. PM never installs or starts one.",
+            { b: (c) => <span className="text-ink2">{c}</span> },
+          )}
         </p>
       )}
       {error && <Callout className="mt-2">{error}</Callout>}
@@ -237,94 +240,96 @@ export function LocalAiEndpoint({
       {configured ? (
         <div className="mt-2">
           <p className="text-xs text-ink4">
-            Connected to <span className="break-all text-ink2">{config?.base_url}</span>
-            {config?.has_token ? " (with a saved token)" : ""}.
+            {config?.has_token
+              ? sayWith("Connected to <span>{baseUrl}</span> (with a saved token).", {
+                  span: (c) => <span className="break-all text-ink2">{c}</span>,
+                  baseUrl: config?.base_url,
+                })
+              : sayWith("Connected to <span>{baseUrl}</span>.", {
+                  span: (c) => <span className="break-all text-ink2">{c}</span>,
+                  baseUrl: config?.base_url,
+                })}
           </p>
           {/* Unfolded: the chip beside the section label says "Unreachable" or "Cooling down" and
               then stops, which is a dead end — the two states have different causes and different
               things to do about them, and neither was said anywhere. */}
           {status != null && !status.reachable && !status.in_cooldown && (
             <p className="mt-1 text-xs text-ink4">
-              PM can't reach it at the moment. The usual cause is that the server isn't running —
-              the comparison below says, for each runner, whether it starts with your machine or you
-              start it each session. PM keeps checking, so this clears on its own once it's back.
+              {say(
+                "PM can't reach it at the moment. The usual cause is that the server isn't running — the comparison below says, for each runner, whether it starts with your machine or you start it each session. PM keeps checking, so this clears on its own once it's back.",
+              )}
             </p>
           )}
           {status?.in_cooldown && (
             <p className="mt-1 text-xs text-ink4">
-              PM is resting the connection after several failures in a row, so it isn't hammering a
-              server that's struggling. It retries by itself — nothing to do unless it keeps coming
-              back, in which case the server is the place to look.
+              {say(
+                "PM is resting the connection after several failures in a row, so it isn't hammering a server that's struggling. It retries by itself — nothing to do unless it keeps coming back, in which case the server is the place to look.",
+              )}
             </p>
           )}
           {status?.reachable &&
             !status.in_cooldown &&
             status.background_cooldown_remaining_s > 0 && (
               <p className="mt-1 text-xs text-ink4">
-                PM is resting this model for background work only, after several jobs in a row took
-                too long to answer. Chat isn't affected. Until the rest ends, a background job goes
-                to the next model in your Background list if there is one, and otherwise waits. If
-                this keeps happening, a smaller model may answer in time.
+                {say(
+                  "PM is resting this model for background work only, after several jobs in a row took too long to answer. Chat isn't affected. Until the rest ends, a background job goes to the next model in your Background list if there is one, and otherwise waits. If this keeps happening, a smaller model may answer in time.",
+                )}
               </p>
             )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {/* Asks first: it forgets more than the address — the token and both jobs' models go
                 with it, and what each job does afterwards depends on its routing. */}
             <Button variant="tertiary" onClick={() => setConfirmDisconnect(true)}>
-              Disconnect…
+              {say("Disconnect…")}
             </Button>
             {config?.has_token && (
               <Button variant="tertiary" onClick={() => setConfirmForgetToken(true)}>
-                Forget token
+                {say("Forget token")}
               </Button>
             )}
           </div>
           <ConfirmDialog
             open={confirmForgetToken}
-            title="Forget the saved token?"
+            title={say("Forget the saved token?")}
             danger
-            confirmLabel="Forget it"
+            confirmLabel={say("Forget it")}
             onConfirm={() => {
               setConfirmForgetToken(false);
               void forgetToken();
             }}
             onClose={() => setConfirmForgetToken(false)}
           >
-            PM deletes the bearer token for this endpoint from your keychain. The address and your
-            role assignments stay as they are. If the server requires a token, PM won't be able to
-            reach it until you connect again with a new one.
+            {say(
+              "PM deletes the bearer token for this endpoint from your keychain. The address and your role assignments stay as they are. If the server requires a token, PM won't be able to reach it until you connect again with a new one.",
+            )}
           </ConfirmDialog>
           <ConfirmDialog
             open={confirmDisconnect}
-            title="Disconnect from your model server?"
+            title={say("Disconnect from your model server?")}
             danger
-            confirmLabel="Disconnect"
+            confirmLabel={say("Disconnect")}
             onConfirm={() => {
               setConfirmDisconnect(false);
               void disconnect();
             }}
             onClose={() => setConfirmDisconnect(false)}
           >
-            PM forgets this server's address, its saved token, and the models you gave chat and
-            background work. Your server and the models in it aren't touched. Afterwards, a list
-            that is only{" "}
-            {localRowName(!!config?.server_elsewhere, [
-              config?.chat_model,
-              config?.background_model,
-            ])}{" "}
-            has nothing to answer with until you connect again, and one with a cloud model behind{" "}
-            {localRowName(!!config?.server_elsewhere, [
-              config?.chat_model,
-              config?.background_model,
-            ])}{" "}
-            uses that model. To change the address or token, disconnect and connect again.
+            {say(
+              "PM forgets this server's address, its saved token, and the models you gave chat and background work. Your server and the models in it aren't touched. Afterwards, a list that is only {localRowName} has nothing to answer with until you connect again, and one with a cloud model behind {localRowName} uses that model. To change the address or token, disconnect and connect again.",
+              {
+                localRowName: localRowName(!!config?.server_elsewhere, [
+                  config?.chat_model,
+                  config?.background_model,
+                ]),
+              },
+            )}
           </ConfirmDialog>
         </div>
       ) : (
         <div className="mt-2 space-y-3">
           {detected && detected.length > 0 && (
             <div className="text-xs">
-              <p className="text-ink4">Found on this computer:</p>
+              <p className="text-ink4">{say("Found on this computer:")}</p>
               <ul className="mt-1 space-y-1">
                 {detected.map((d) => (
                   <li key={d.url}>
@@ -344,29 +349,31 @@ export function LocalAiEndpoint({
               is the comparison below this form. */}
           {guideInStart && (
             <p className="text-xs text-ink4">
-              Don't have one yet? Step 1 under <SectionLink to="sec-localai-start" /> has the
-              install steps for this computer.
+              {sayWith(
+                "Don't have one yet? Step 1 under <sectionlink/> has the install steps for this computer.",
+                { sectionlink: <SectionLink to="sec-localai-start" /> },
+              )}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => void autodetect()}>
-              Auto-detect a local server
+              {say("Auto-detect a local server")}
             </Button>
             <span className="text-xs text-ink4">
-              Looks for Ollama, LM Studio, and llama-server on this machine.
+              {say("Looks for Ollama, LM Studio, and llama-server on this machine.")}
             </span>
           </div>
           {asked && detected && detected.length === 0 && (
             <p className="text-xs text-ink4">
-              Nothing answered on port 11434, 1234 or 8080. If you've already installed one, it's
-              most likely not running — step 1 under <SectionLink to="sec-localai-start" /> says,
-              for each server, whether it starts on its own. You can also type an address yourself,
-              if your server is on a different port or another machine.
+              {sayWith(
+                "Nothing answered on port 11434, 1234 or 8080. If you've already installed one, it's most likely not running — step 1 under <sectionlink/> says, for each server, whether it starts on its own. You can also type an address yourself, if your server is on a different port or another machine.",
+                { sectionlink: <SectionLink to="sec-localai-start" /> },
+              )}
             </p>
           )}
           <div>
             <label {...urlField.labelProps} className="block text-sm font-medium text-ink2">
-              Endpoint URL
+              {say("Endpoint URL")}
             </label>
             <Input
               data-dictation="off"
@@ -376,13 +383,15 @@ export function LocalAiEndpoint({
                 setUrlInput(e.target.value);
                 setCheck(null); // a prior check is stale once the URL changes
               }}
-              placeholder="http://localhost:11434"
+              placeholder={say("http://localhost:11434")}
               className="mt-1"
             />
           </div>
           <div>
             <label {...tokenField.labelProps} className="block text-sm font-medium text-ink2">
-              Token <span className="text-ink4">(optional — only for a remote endpoint)</span>
+              {sayWith("Token <span>(optional — only for a remote endpoint)</span>", {
+                span: (c) => <span className="text-ink4">{c}</span>,
+              })}
             </label>
             <Input
               {...tokenField.controlProps}
@@ -393,7 +402,7 @@ export function LocalAiEndpoint({
                 setTokenInput(e.target.value);
                 setCheck(null);
               }}
-              placeholder="bearer token"
+              placeholder={say("bearer token")}
               className="mt-1"
             />
           </div>
@@ -404,7 +413,7 @@ export function LocalAiEndpoint({
               onClick={() => void runCheck()}
               disabled={checking || !urlInput.trim()}
             >
-              {checking ? "Checking…" : "Check"}
+              {checking ? say("Checking…") : say("Check")}
             </Button>
             {/* Secondary: the tab's one primary is the step it is on, and connecting from this form
                 is the by-hand route to the same write. */}
@@ -413,7 +422,7 @@ export function LocalAiEndpoint({
               onClick={() => void saveEndpoint()}
               disabled={saving || !urlInput.trim()}
             >
-              {saving ? "Connecting…" : "Connect"}
+              {saving ? say("Connecting…") : say("Connect")}
             </Button>
           </div>
         </div>
@@ -433,9 +442,10 @@ export function LocalAiEndpoint({
           >
             <div className="mt-1 text-xs text-ink4">
               <p>
-                PM sizes models for a longer context than most servers start with, and on most
-                graphics-card setups for a compressed (q8_0) cache. These are the {runner} settings
-                for both:
+                {say(
+                  "PM sizes models for a longer context than most servers start with, and on most graphics-card setups for a compressed (q8_0) cache. These are the {runner} settings for both:",
+                  { runner },
+                )}
               </p>
               <ul className="mt-1.5 list-disc space-y-1 pl-4">
                 <li>{withCode(tuning.context)}</li>
@@ -451,29 +461,33 @@ export function LocalAiEndpoint({
           server is found but not yet connected. Before that, step 1 is the guide — one guide on the
           page, not two that could disagree. */}
       {compare && (
-        <Collapsible title="Compare the three local servers" defaultOpen={false}>
+        <Collapsible title={say("Compare the three local servers")} defaultOpen={false}>
           <RunnerInstall connected={configured} pickContext={pickContext} />
         </Collapsible>
       )}
 
-      <SectionInfo title="What leaves your device">
+      <SectionInfo title={say("What leaves your device")}>
         <p>
-          A server on <span className="text-ink2">this machine</span> (localhost / 127.0.0.1) keeps
-          everything on your device. Nothing leaves it, which is even stronger than the
-          zero-retention promise PM makes to cloud providers.{" "}
           {anyCloud
-            ? "There are two exceptions. A model that runs in Ollama's cloud sends what it reads to Ollama. And what you type in a message you switch Web on for also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat."
-            : "The one exception is a message you switch Web on for: what you type in it also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat."}
+            ? sayWith(
+                "A server on <span>this machine</span> (localhost / 127.0.0.1) keeps everything on your device. Nothing leaves it, which is even stronger than the zero-retention promise PM makes to cloud providers. There are two exceptions. A model that runs in Ollama's cloud sends what it reads to Ollama. And what you type in a message you switch Web on for also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat.",
+                { span: (c) => <span className="text-ink2">{c}</span> },
+              )
+            : sayWith(
+                "A server on <span>this machine</span> (localhost / 127.0.0.1) keeps everything on your device. Nothing leaves it, which is even stronger than the zero-retention promise PM makes to cloud providers. The one exception is a message you switch Web on for: what you type in it also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat.",
+                { span: (c) => <span className="text-ink2">{c}</span> },
+              )}
         </p>
         <p>
-          A <span className="text-ink2">remote</span> endpoint (another computer, your LAN, or a
-          Tailscale address) means your chats are sent to that server, and PM can't vouch for what
-          it does with them. PM refuses to send a token and your chats in the clear to a public
-          address, and warns when a server is exposed on your network.
+          {sayWith(
+            "A <span>remote</span> endpoint (another computer, your LAN, or a Tailscale address) means your chats are sent to that server, and PM can't vouch for what it does with them. PM refuses to send a token and your chats in the clear to a public address, and warns when a server is exposed on your network.",
+            { span: (c) => <span className="text-ink2">{c}</span> },
+          )}
         </p>
         <p>
-          PM never downloads model weights itself. Your runner (Ollama / LM Studio) fetches them
-          from wherever it's set up to: the Ollama registry or Hugging Face.
+          {say(
+            "PM never downloads model weights itself. Your runner (Ollama / LM Studio) fetches them from wherever it's set up to: the Ollama registry or Hugging Face.",
+          )}
         </p>
       </SectionInfo>
     </div>
@@ -500,22 +514,22 @@ function StatusChip({ status }: { status: LocalLlmStatus | null }) {
   const countdown = (seconds: number, words: string) => {
     const elapsed = Math.floor((Date.now() - receivedAt.current) / 1000);
     const remaining = Math.max(0, seconds - elapsed);
-    return remaining > 0 ? `${words} (${remaining}s)` : "Ready to retry";
+    return remaining > 0 ? `${words} (${remaining}s)` : say("Ready to retry");
   };
-  let label = "Checking…";
+  let label = say("Checking…");
   let token = "--ink4";
   if (status) {
     if (status.in_cooldown) {
-      label = countdown(status.cooldown_remaining_s ?? 0, "Cooling down");
+      label = countdown(status.cooldown_remaining_s ?? 0, say("Cooling down"));
       token = "--st-look";
     } else if (status.reachable && status.background_cooldown_remaining_s > 0) {
-      label = countdown(status.background_cooldown_remaining_s, "Resting for background work");
+      label = countdown(status.background_cooldown_remaining_s, say("Resting for background work"));
       token = "--st-look";
     } else if (status.reachable) {
-      label = "Connected";
+      label = say("Connected");
       token = "--st-quick";
     } else {
-      label = "Unreachable";
+      label = say("Unreachable");
       token = "--st-due";
     }
   }
@@ -544,19 +558,26 @@ export function EndpointCheckResult({ check }: { check: EndpointCheck }) {
       }}
     >
       <p className="font-medium" style={{ color: tintedBadge(token).color }}>
-        {check.reachable ? `Reachable · ${check.models.length} model(s)` : "Not reachable"}
-        {check.posture !== "loopback" ? ` · ${check.posture}` : ""}
+        {check.reachable
+          ? sayCount(check.models.length, "Reachable · {n} model{x}", "Reachable · {n} models{x}", {
+              x: check.posture !== "loopback" ? ` · ${check.posture}` : "",
+            })
+          : say("Not reachable{x}", {
+              x: check.posture !== "loopback" ? ` · ${check.posture}` : "",
+            })}
       </p>
       {empty && (
         <p className="mt-1">
-          It's running, but there are no models in it yet — so there is nothing for PM to send work
-          to. Connect it anyway: with Ollama, PM can then download one into it for you.
+          {say(
+            "It's running, but there are no models in it yet — so there is nothing for PM to send work to. Connect it anyway: with Ollama, PM can then download one into it for you.",
+          )}
         </p>
       )}
       {check.posture !== "loopback" && check.scheme_verdict !== "refused_public_cleartext" && (
         <p className="mt-1">
-          This is a remote server — your chats will be sent to it. PM can't vouch for what it does
-          with them.
+          {say(
+            "This is a remote server — your chats will be sent to it. PM can't vouch for what it does with them.",
+          )}
         </p>
       )}
       {check.message && <p className="mt-1">{check.message}</p>}
@@ -583,9 +604,9 @@ function RunnerInstall({
   return (
     <div className="mt-1 text-xs text-ink4">
       <p>
-        PM works with any of these three. It doesn't bundle or install one — you pick and install it
-        yourself, and it fetches the model weights, not PM. They differ in how much of an app comes
-        with them and how you get models; all three end up serving the same models to PM.
+        {say(
+          "PM works with any of these three. It doesn't bundle or install one — you pick and install it yourself, and it fetches the model weights, not PM. They differ in how much of an app comes with them and how you get models; all three end up serving the same models to PM.",
+        )}
       </p>
       <div className="mt-3 space-y-3">
         {guides.map((g) => (

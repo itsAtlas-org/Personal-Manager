@@ -14,6 +14,7 @@ import { BACKUP_PLACE_NAME, folderAwayWords } from "../../lib/backup";
 import { Button, SectionInfo, SectionLabel } from "../ui";
 import { CloudDestinationPanel } from "./CloudDestinationPanel";
 import type { UseFolderBackup } from "./useFolderBackup";
+import { say } from "../../kit/lib/words";
 
 export interface FolderSectionProps {
   state: UseFolderBackup;
@@ -59,36 +60,40 @@ export function FolderSection({
   } = state;
   const again = (
     <Button variant="tertiary" onClick={() => void refreshFolder()} disabled={busy || looking}>
-      {looking ? "Looking…" : "Check again"}
+      {looking ? say("Looking…") : say("Check again")}
     </Button>
   );
 
   return (
     <div className="mt-6" data-help="settings-backup-folder">
-      <SectionLabel>A folder or a USB drive</SectionLabel>
+      <SectionLabel>{say("A folder or a USB drive")}</SectionLabel>
       {folderStatusError ? (
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-xs text-st-due">Couldn&rsquo;t look for your backup folder.</span>
+          <span className="text-xs text-st-due">
+            {say("Couldn’t look for your backup folder.")}
+          </span>
           {again}
         </div>
       ) : folder === null ? (
-        <p className="mt-2 text-xs text-ink4">Looking for your backup folder&hellip;</p>
+        <p className="mt-2 text-xs text-ink4">{say("Looking for your backup folder…")}</p>
       ) : folder.folder === null ? (
         <div className="mt-2 flex max-w-md flex-col gap-2">
           {/* Said because backups may have stopped there without anyone choosing it. */}
           {folder.unread && (
             <p className="text-xs text-st-due">
-              PM couldn&rsquo;t read which folder your backups go to on this computer. If you had
-              one, choose it again. The backups in it are still there.
+              {say(
+                "PM couldn’t read which folder your backups go to on this computer. If you had one, choose it again. The backups in it are still there.",
+              )}
             </p>
           )}
           <p className="text-xs text-ink4">
-            Keep encrypted backups in a folder you choose, on a USB drive for example. This is for
-            this computer only.
+            {say(
+              "Keep encrypted backups in a folder you choose, on a USB drive for example. This is for this computer only.",
+            )}
           </p>
           <div>
             <Button variant="secondary" onClick={() => void doChooseFolder()} disabled={busy}>
-              {choosing ? "Choosing…" : "Choose a folder…"}
+              {choosing ? say("Choosing…") : say("Choose a folder…")}
             </Button>
           </div>
         </div>
@@ -97,9 +102,9 @@ export function FolderSection({
           destinationName={BACKUP_PLACE_NAME.folder}
           account={folder.folder}
           words={{
-            connected: "Your backups go here",
-            disconnect: "Stop using this folder",
-            list: "In your backup folder",
+            connected: say("Your backups go here"),
+            disconnect: say("Stop using this folder"),
+            list: say("In your backup folder"),
           }}
           away={folderAwayWords(folder)}
           actions={
@@ -107,10 +112,10 @@ export function FolderSection({
               {!folder.here && again}
               <Button variant="tertiary" onClick={() => void doChooseFolder()} disabled={busy}>
                 {choosing
-                  ? "Choosing…"
+                  ? say("Choosing…")
                   : folder.not_it
-                    ? "Choose a folder…"
-                    : "Choose another folder…"}
+                    ? say("Choose a folder…")
+                    : say("Choose another folder…")}
               </Button>
             </div>
           }
@@ -135,23 +140,25 @@ export function FolderSection({
       )}
       {/* Never folded: it is what makes the difference between a backup and a second copy on the same disk. */}
       <p className="mt-2 max-w-md text-xs text-ink3">
-        A folder on the same disk as PM doesn&rsquo;t protect you if that disk fails. A USB drive
-        you put away does. Whoever has the drive can see a backup&rsquo;s name and size, but
-        can&rsquo;t open it without your backup passphrase.
+        {say(
+          "A folder on the same disk as PM doesn’t protect you if that disk fails. A USB drive you put away does. Whoever has the drive can see a backup’s name and size, but can’t open it without your backup passphrase.",
+        )}
       </p>
-      <SectionInfo title="How backups to a folder work">
+      <SectionInfo title={say("How backups to a folder work")}>
         <p>
-          PM saves the same encrypted file there as it does anywhere else. If the drive isn&rsquo;t
-          connected when an automatic backup is due, PM backs up to it once it&rsquo;s back.
+          {say(
+            "PM saves the same encrypted file there as it does anywhere else. If the drive isn’t connected when an automatic backup is due, PM backs up to it once it’s back.",
+          )}
         </p>
         <p>
-          When there are more than the number you keep, PM deletes this vault&rsquo;s oldest backups
-          in the folder for good: a folder has no trash. It never touches your other files in there.
+          {say(
+            "When there are more than the number you keep, PM deletes this vault’s oldest backups in the folder for good: a folder has no trash. It never touches your other files in there.",
+          )}
         </p>
         <p>
-          PM leaves one small file of its own in the folder, called .pm-backup-folder, with a random
-          number and nothing about you. That is how it tells your drive from another one, so please
-          leave it there. PM never deletes it, and once no PM backs up there any more you can.
+          {say(
+            "PM leaves one small file of its own in the folder, called .pm-backup-folder, with a random number and nothing about you. That is how it tells your drive from another one, so please leave it there. PM never deletes it, and once no PM backs up there any more you can.",
+          )}
         </p>
       </SectionInfo>
     </div>

@@ -27,6 +27,7 @@ import { ConfirmRow } from "./ConfirmRow";
 import { FocusOffer } from "./FocusOffer";
 import { Button, Callout, VisuallyHidden } from "./ui";
 import { WebSource } from "./WebSource";
+import { say } from "../kit/lib/words";
 
 /** In the small window the box stays in reach, however long the words are. */
 const SMALL = "max-h-[min(13rem,35vh)]";
@@ -72,7 +73,7 @@ export function FocusAnswer({
   if (running === null && exchanges.length === 0 && lookups.length === 0) return null;
   const clear = (
     <Button variant="tertiary" size="sm" onClick={() => setAsking("clear")}>
-      Clear all
+      {say("Clear all")}
     </Button>
   );
   return (
@@ -86,7 +87,7 @@ export function FocusAnswer({
       ) : (
         (running !== null || shown) && (
           <section
-            aria-label="The assistant's answer"
+            aria-label={say("The assistant's answer")}
             aria-live="polite"
             aria-busy={running !== null}
             // A scroller the keyboard can reach.
@@ -111,8 +112,10 @@ export function FocusAnswer({
 
       {asking === "chat" && shown && (
         <ConfirmRow
-          prompt="A new chat gets this question and answer. It uses your Chat model, and it can search the web."
-          yes={{ label: "Open the chat" }}
+          prompt={say(
+            "A new chat gets this question and answer. It uses your Chat model, and it can search the web.",
+          )}
+          yes={{ label: say("Open the chat") }}
           onYes={() =>
             void run(async () => {
               await openIts(shown);
@@ -124,8 +127,8 @@ export function FocusAnswer({
       )}
       {asking === "clear" && (
         <ConfirmRow
-          prompt="Forget every question and answer here?"
-          yes={{ label: "Clear" }}
+          prompt={say("Forget every question and answer here?")}
+          yes={{ label: say("Clear") }}
           onYes={() => void run(clearAll)}
           onNo={() => setAsking(null)}
           compact={compact}
@@ -136,7 +139,7 @@ export function FocusAnswer({
         <div className="pm-answer-row mt-1.5 flex flex-wrap items-center gap-1">
           {running !== null && (
             <Button size="sm" onClick={() => void run(stop)}>
-              Stop
+              {say("Stop")}
             </Button>
           )}
           {shown && (
@@ -148,16 +151,16 @@ export function FocusAnswer({
                   // What was looked up has a chat already.
                   onClick={() => (shown.web ? void run(() => openIts(shown)) : setAsking("chat"))}
                 >
-                  {shown.web ? "Open the chat" : "Continue in Chat"}
+                  {shown.web ? say("Open the chat") : say("Continue in Chat")}
                 </Button>
               )}
               <Button
                 variant="tertiary"
                 size="sm"
                 onClick={() => void run(putAway)}
-                title="Your next question starts afresh, without this one."
+                title={say("Your next question starts afresh, without this one.")}
               >
-                {texting ? "New topic" : "Done"}
+                {texting ? say("New topic") : say("Done")}
               </Button>
             </>
           )}
@@ -169,13 +172,14 @@ export function FocusAnswer({
               aria-expanded={earlier}
               onClick={() => setEarlier(!earlier)}
             >
-              {earlier ? "Hide earlier" : `Earlier (${folded.length})`}
+              {earlier ? say("Hide earlier") : say("Earlier ({n})", { n: folded.length })}
             </Button>
           )}
           {shown?.model && (
             <span className="ml-auto text-xs text-ink4 [overflow-wrap:anywhere]">
-              {shortModel(shown.model)}
-              {shown.local && ", on your own server"}
+              {shown.local
+                ? say("{model}, on your own server", { model: shortModel(shown.model) })
+                : shortModel(shown.model)}
             </span>
           )}
         </div>
@@ -184,7 +188,7 @@ export function FocusAnswer({
       {!texting && earlier && folded.length > 0 && (
         <div className="pm-slip mt-1.5 border-t border-rule pt-1.5">
           <ul
-            aria-label="Earlier questions"
+            aria-label={say("Earlier questions")}
             className={`overflow-y-auto ${compact ? SMALL : "max-h-72"}`}
           >
             {folded.map((e) => (
@@ -218,7 +222,7 @@ function Lookups({
     <div aria-live="polite">
       {lookups.length > 0 && (
         <ul
-          aria-label="Being looked up on the web"
+          aria-label={say("Being looked up on the web")}
           tabIndex={compact ? 0 : undefined}
           className={`pm-slip mt-2 border-t border-rule pt-0.5 ${
             compact ? "max-h-[min(6rem,20vh)] overflow-y-auto" : ""
@@ -228,12 +232,12 @@ function Lookups({
             <li key={l.id} className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
               <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
                 <p className="text-ink3">{l.question}</p>
-                <p>{l.failed ?? "Looking this up on the web…"}</p>
+                <p>{l.failed ?? say("Looking this up on the web…")}</p>
               </div>
               <span className="flex shrink-0 gap-1">
                 {l.failed !== null && (
                   <Button size="sm" onClick={() => void run(() => lookUpAgain(l.id))}>
-                    Try again
+                    {say("Try again")}
                   </Button>
                 )}
                 <Button
@@ -241,7 +245,7 @@ function Lookups({
                   size="sm"
                   onClick={() => void run(() => endLookup(l.id))}
                 >
-                  {l.failed === null ? "Stop" : "Dismiss"}
+                  {l.failed === null ? say("Stop") : say("Dismiss")}
                 </Button>
               </span>
             </li>
@@ -279,7 +283,7 @@ function Messages({
     <div
       ref={box}
       role="log"
-      aria-label="Messages with the assistant"
+      aria-label={say("Messages with the assistant")}
       aria-busy={running !== null}
       // A scroller the keyboard can reach.
       tabIndex={0}
@@ -318,13 +322,13 @@ function Messages({
 function Mine({ children }: { children: string }) {
   return (
     <p className="ml-auto max-w-[85%] shrink-0 rounded-[var(--radius-sm)] bg-surface px-3 py-1.5 text-ink [overflow-wrap:anywhere]">
-      <VisuallyHidden>You: </VisuallyHidden>
+      <VisuallyHidden>{say("You:")} </VisuallyHidden>
       {children}
     </p>
   );
 }
 
-const Looking = () => <p className="mt-1 text-ink3">Looking in PM…</p>;
+const Looking = () => <p className="mt-1 text-ink3">{say("Looking in PM…")}</p>;
 
 function Answer({
   children,
@@ -359,15 +363,17 @@ function FromTheWeb({
   words: string | null;
 }) {
   const pages = exchange.pages ?? [];
-  const searched = exchange.searched ?? (words && `PM searched the web for “${words}”.`);
+  const searched =
+    exchange.searched ?? (words && say("PM searched the web for “{words}”.", { words }));
   return (
     <div className="mt-1 shrink-0 text-xs text-ink3 [overflow-wrap:anywhere]">
       <p>
-        {both ? "From the web and PM." : "From the web."}
-        {searched && ` ${searched}`}
+        {both
+          ? say("From the web and PM.{x}", { x: searched && ` ${searched}` })
+          : say("From the web.{x}", { x: searched && ` ${searched}` })}
       </p>
       {pages.length > 0 && (
-        <ul aria-label="Web pages it is from">
+        <ul aria-label={say("Web pages it is from")}>
           {pages.map((page, i) => (
             <li key={i}>
               <WebSource source={page} />

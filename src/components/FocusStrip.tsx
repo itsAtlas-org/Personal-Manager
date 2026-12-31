@@ -17,11 +17,12 @@ import { ModName } from "./mods/ModName";
 import { UndoStrip, useUndoNotices } from "./people/UndoStrip";
 import { Button, Callout } from "./ui";
 import { useOpenFocusLine } from "./useOpenFocusLine";
+import { say, sayWith } from "../kit/lib/words";
 
 type Going = "later" | "for_good";
 const AWAY: { going: Going; label: string }[] = [
-  { going: "later", label: "Later" },
-  { going: "for_good", label: "Don't show again" },
+  { going: "later", label: say("Later") },
+  { going: "for_good", label: say("Don't show again") },
 ];
 
 export function FocusStrip({
@@ -39,7 +40,7 @@ export function FocusStrip({
     try {
       await sendFocusLineAway(key, going);
       undo.push(
-        going === "later" ? "It can come back in a week." : "It won't be shown again.",
+        going === "later" ? say("It can come back in a week.") : say("It won't be shown again."),
         () => sendFocusLineAway(key, "back").catch((e) => setError(String(e))),
         undefined,
         "focus-strip",
@@ -75,9 +76,12 @@ function Strip({
 
   const { link, document } = pick ?? { link: null, document: null };
   const openPick = link
-    ? { act: () => openLink(link), title: line.site ? `Open on ${line.site}` : "Open" }
+    ? {
+        act: () => openLink(link),
+        title: line.site ? say("Open on {site}", { site: line.site }) : say("Open"),
+      }
     : document
-      ? { act: () => openTarget(document), title: `Open ${pick?.place}` }
+      ? { act: () => openTarget(document), title: say("Open {place}", { place: pick?.place }) }
       : undefined;
   const press = pick ? openPick : opener.press(line);
 
@@ -96,16 +100,16 @@ function Strip({
   const makeTask = () =>
     run(async () => {
       const proposed = await focusPickTask(key);
-      if (proposed.entries.length === 0) setError("PM couldn't make a task of this.");
+      if (proposed.entries.length === 0) setError(say("PM couldn't make a task of this."));
       else setAsked(proposed);
     });
 
   const facts = pick
     ? [
-        pick.why && `Why for me: ${pick.why}`,
-        pick.check && `Check: ${pick.check}`,
-        pick.source && `Source: ${pick.source}`,
-        `From ${pick.place}`,
+        pick.why && say("Why for me: {why}", { why: pick.why }),
+        pick.check && say("Check: {check}", { check: pick.check }),
+        pick.source && say("Source: {source}", { source: pick.source }),
+        say("From {place}", { place: pick.place }),
       ].filter(Boolean)
     : [];
   const words = (
@@ -126,7 +130,11 @@ function Strip({
     </Button>
   ));
   return (
-    <section className="pm-focus-strip group" aria-label="Line of the day" data-help="focus-strip">
+    <section
+      className="pm-focus-strip group"
+      aria-label={say("Line of the day")}
+      data-help="focus-strip"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         {press ? (
           <button
@@ -144,7 +152,7 @@ function Strip({
         {/* Whose words these are. One of Atlas's own mods is the person's own list. */}
         {from && row?.tier !== "first" && (
           <span className="text-xs text-ink3">
-            From <ModName name={row?.name ?? from.mod_id} />
+            {sayWith("From {mod}", { mod: <ModName name={row?.name ?? from.mod_id} /> })}
           </span>
         )}
         {/* A mod's line stays calm until it is pointed at. */}
@@ -161,12 +169,12 @@ function Strip({
         <div className="-ml-2 mt-1 flex flex-wrap gap-1">
           {press && (
             <Button size="sm" variant="tertiary" title={press.title} onClick={press.act}>
-              Open
+              {say("Open")}
             </Button>
           )}
           {!asked && (
             <Button size="sm" variant="tertiary" disabled={busy} onClick={() => void makeTask()}>
-              Make it a task
+              {say("Make it a task")}
             </Button>
           )}
           {away}

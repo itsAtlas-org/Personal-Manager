@@ -31,6 +31,7 @@ import {
   type SharedLayer,
   type TileAddress,
 } from "../../../../src/kit/mapData";
+import { say } from "../../../../src/kit/lib/words";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
 export class PmError extends Error {
@@ -50,7 +51,7 @@ export class PmError extends Error {
 /** PM answered, but not in the shape the call documents. */
 export class PmAnswerError extends PmError {
   constructor(call: string) {
-    super(`PM's answer to ${call} wasn't what World Map expected.`);
+    super(say("PM's answer to {call} wasn't what World Map expected.", { call }));
     this.name = "PmAnswerError";
   }
 }
@@ -73,7 +74,7 @@ export function connectPm(host: ModHost | null): void {
 }
 
 async function ask<T>(send: (host: ModHost) => Promise<T>): Promise<T> {
-  if (!current) throw new PmError("World Map isn't connected to PM.", null, true);
+  if (!current) throw new PmError(say("World Map isn't connected to PM."), null, true);
   try {
     return await send(current);
   } catch (error) {
@@ -81,7 +82,11 @@ async function ask<T>(send: (host: ModHost) => Promise<T>): Promise<T> {
     // The kit's own reader refused it. Only `mapTile` reads for the page.
     if (error instanceof MapAnswerError) throw new PmAnswerError("map.tile");
     const gone = error instanceof HostError && error.kind !== "queue-full";
-    throw new PmError(error instanceof Error ? error.message : "PM didn't answer.", null, gone);
+    throw new PmError(
+      error instanceof Error ? error.message : say("PM didn't answer."),
+      null,
+      gone,
+    );
   }
 }
 
@@ -111,7 +116,7 @@ export async function getStored(key: string): Promise<unknown> {
 export async function setStored(key: string, value: unknown): Promise<void> {
   const expectedRevision = revisions.get(key);
   if (expectedRevision === undefined) {
-    throw new PmError("That was never read, so it won't be saved over.");
+    throw new PmError(say("That was never read, so it won't be saved over."));
   }
   const reply = await ask((host) => host.call("storage.set", { key, value, expectedRevision }));
   if (!isRecord(reply) || !isWhole(reply.revision)) throw new PmAnswerError("storage.set");

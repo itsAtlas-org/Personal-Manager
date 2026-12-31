@@ -13,11 +13,12 @@ import { createMoneyStore, type StoreEnv } from "../money/store";
 import { readPicked } from "../money/waiting";
 import { App } from "./App";
 import { frameThemeStore } from "./theme";
+import { say } from "../../../../src/kit/lib/words";
 
-export const STARTING = "Starting Finances…";
+export const STARTING = say("Starting Finances…");
 export const NOT_FRAMED =
   "Finances runs inside PM. Open it from PM's Mods tab; it doesn't open on its own.";
-export const NO_ANSWER = "PM didn't answer. Close this tab and open Finances again.";
+export const NO_ANSWER = say("PM didn't answer. Close this tab and open Finances again.");
 
 export interface BootEnv {
   doc: Document;
@@ -46,19 +47,19 @@ const realEnv = (win: BootEnv["win"]): StoreEnv => ({
 export async function boot(env: BootEnv): Promise<Running | null> {
   const { doc, win } = env;
   const mount = doc.getElementById("root") ?? doc.body;
-  const say = (text: string) => {
+  const saying = (text: string) => {
     const p = doc.createElement("p");
     p.className = "p-4 text-ink3";
     p.textContent = text;
     mount.replaceChildren(p);
   };
 
-  say(STARTING);
+  saying(STARTING);
   let host: ModHost;
   try {
     host = await env.connect();
   } catch (error) {
-    say(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
+    saying(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
     return null;
   }
   connectPm(host);

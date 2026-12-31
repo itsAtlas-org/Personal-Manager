@@ -8,6 +8,7 @@ import { tidyLine } from "./line";
 import { EVERY_MOST, isDay } from "./recur";
 import { NAME_MOST, type Read } from "./stored";
 import type { Subscription, Waiting } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 /** The most that wait at once: more than PM hands over in one go. */
 export const WAITING_MOST = 300;
@@ -41,7 +42,7 @@ export function readPicked(payload: unknown): Omit<Waiting, "id">[] {
     if (repeat === undefined) return [];
     return {
       source: isSource(raw.uid) ? raw.uid : null,
-      name: tidyLine(raw.title, NAME_MOST) || "No title",
+      name: tidyLine(raw.title, NAME_MOST) || say("No title"),
       next: raw.next,
       repeat,
     };

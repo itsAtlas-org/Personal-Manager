@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Query } from "../../lib/docEditor/find";
 import { Button, IconButton, Input, VisuallyHidden } from "../ui";
+import { say, sayAs } from "../../kit/lib/words";
 
 interface Props {
   /** What to start with: the words that were selected. */
@@ -40,17 +41,17 @@ export function FindPanel({ words: first, count, nth, onQuery, onGo, onReplace, 
   };
   const status =
     replaced != null
-      ? `${replaced} replaced`
+      ? say("{replaced} replaced", { replaced })
       : !query.words
         ? ""
         : count === 0
-          ? "Not found"
-          : `${nth || "–"} of ${count}`;
+          ? say("Not found")
+          : say("{x} of {count}", { x: nth || "–", count });
 
   return (
     <div
       role="search"
-      aria-label="Find and replace"
+      aria-label={say("Find and replace")}
       data-help="document-editor-find"
       className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-5 py-2 text-sm text-ink3"
       onKeyDown={(e) => {
@@ -64,8 +65,8 @@ export function FindPanel({ words: first, count, nth, onQuery, onGo, onReplace, 
       <Input
         ref={field}
         autoFocus
-        aria-label="Find"
-        placeholder="Find"
+        aria-label={say("Find")}
+        placeholder={say("Find")}
         style={{ width: "12rem", paddingBlock: "0.25rem" }}
         value={query.words}
         onChange={(e) => change({ words: e.target.value })}
@@ -81,10 +82,10 @@ export function FindPanel({ words: first, count, nth, onQuery, onGo, onReplace, 
         {status}
       </span>
       <VisuallyHidden role="status">{status}</VisuallyHidden>
-      <IconButton label="Previous" disabled={!count} onClick={() => onGo(-1)}>
+      <IconButton label={say("Previous")} disabled={!count} onClick={() => onGo(-1)}>
         ↑
       </IconButton>
-      <IconButton label="Next" disabled={!count} onClick={() => onGo(1)}>
+      <IconButton label={sayAs("the one after", "Next")} disabled={!count} onClick={() => onGo(1)}>
         ↓
       </IconButton>
       <label className="flex items-center gap-1.5 text-xs">
@@ -93,11 +94,11 @@ export function FindPanel({ words: first, count, nth, onQuery, onGo, onReplace, 
           checked={query.matchCase}
           onChange={(e) => change({ matchCase: e.target.checked })}
         />
-        Match case
+        {say("Match case")}
       </label>
       <Input
-        aria-label="Replace with"
-        placeholder="Replace with"
+        aria-label={say("Replace with")}
+        placeholder={say("Replace with")}
         style={{ width: "12rem", paddingBlock: "0.25rem" }}
         value={other}
         onChange={(e) => setOther(e.target.value)}
@@ -108,7 +109,7 @@ export function FindPanel({ words: first, count, nth, onQuery, onGo, onReplace, 
         disabled={!count}
         onClick={() => (nth ? onReplace(other, false) : onGo(1))}
       >
-        Replace
+        {say("Replace")}
       </Button>
       <Button
         variant="secondary"
@@ -119,9 +120,9 @@ export function FindPanel({ words: first, count, nth, onQuery, onGo, onReplace, 
           setReplaced(count);
         }}
       >
-        Replace all
+        {say("Replace all")}
       </Button>
-      <IconButton label="Close find and replace" className="ml-auto" onClick={onClose}>
+      <IconButton label={say("Close find and replace")} className="ml-auto" onClick={onClose}>
         ✕
       </IconButton>
     </div>

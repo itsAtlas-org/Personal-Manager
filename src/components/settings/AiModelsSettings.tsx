@@ -65,6 +65,7 @@ import { LocalAiOffRow, LocalAiPickPrompt } from "./LocalAiOffControls";
 import { readReviewAiEnabled, writeReviewAiEnabled } from "../../lib/reviewPrefs";
 import { useLocalAiSwitch } from "../../lib/localAiSwitch";
 import { useLocalFacts } from "./useLocalFacts";
+import { say, sayCount, sayWith } from "../../kit/lib/words";
 
 /** Whether a role's ordered list is the one a fresh install has (the same cloud rows in the same
  *  order; this computer is the person's own choice and never what a reset is about): a reset is
@@ -97,11 +98,9 @@ const USAGE_NAME_CELL = "py-1 pr-2 wrap-anywhere";
 
 /** The copy-paste prompt handed to another AI to produce a clean, importable memory export. Kept
  *  factual + durable, and explicitly excludes anything sensitive. */
-const IMPORT_PROMPT =
-  "Summarise everything you know about me and how I like to work, communicate, and organise things " +
-  "as a plain list of short factual statements, one per line. Include only durable preferences and " +
-  "facts about me — not our conversation, and nothing sensitive like passwords, financial details, " +
-  "or health information.";
+const IMPORT_PROMPT = say(
+  "Summarise everything you know about me and how I like to work, communicate, and organise things as a plain list of short factual statements, one per line. Include only durable preferences and facts about me — not our conversation, and nothing sensitive like passwords, financial details, or health information.",
+);
 
 /** The AI & Models Settings tab. Self-contained and immediate-save: model lists and auto-switch
  *  persist the moment you change them; the API keys save when you click away from the field, with a
@@ -305,8 +304,14 @@ export function AiModelsSettings({
       const n = await importAiMemory(memoryText);
       setImportResult(
         n === 0
-          ? "PM found no new preferences in this text. It stays here, so you can change it or try again."
-          : `${n} preference${n === 1 ? "" : "s"} imported. Review and keep them in Teach.`,
+          ? say(
+              "PM found no new preferences in this text. It stays here, so you can change it or try again.",
+            )
+          : sayCount(
+              n,
+              "{n} preference imported. Review and keep them in Teach.",
+              "{n} preferences imported. Review and keep them in Teach.",
+            ),
       );
       // None found is either nothing new or a model that missed them, and PM can't tell which.
       if (n > 0) setMemoryText("");
@@ -406,7 +411,7 @@ export function AiModelsSettings({
 
       <div id="sec-ai-models" data-settings-section className="mt-4 space-y-5">
         <div>
-          <SectionLabel>Who does the thinking</SectionLabel>
+          <SectionLabel>{say("Who does the thinking")}</SectionLabel>
           <p className="mt-1 text-xs text-ink3">{LIST_RULE}</p>
           <SectionInfo title={HOW_TITLE}>
             {howParagraphs(
@@ -473,20 +478,18 @@ export function AiModelsSettings({
         {canPushToCloud && (
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <SectionLabel>Use the cloud when a chat interrupts</SectionLabel>
+              <SectionLabel>{say("Use the cloud when a chat interrupts")}</SectionLabel>
               <p className="mt-1 text-xs text-ink3">
-                Off: when a chat takes {localModelWords([localFacts.background.model])} away from
-                background work, the job waits and tries again later. On: the job goes to the cloud
-                company chosen in the next cloud model of the Background list, with whatever it is
-                working on (documents, chats, notes, tasks, calendar entries, what PM has learned
-                about you, or what a mod sends), under the same privacy rules and daily limits as
-                any other cloud request.
+                {say(
+                  "Off: when a chat takes {localModelWords} away from background work, the job waits and tries again later. On: the job goes to the cloud company chosen in the next cloud model of the Background list, with whatever it is working on (documents, chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod sends), under the same privacy rules and daily limits as any other cloud request.",
+                  { localModelWords: localModelWords([localFacts.background.model]) },
+                )}
               </p>
             </div>
             <Toggle
               checked={pushedToCloud}
               onChange={(on) => void changePushedToCloud(on)}
-              ariaLabel="Use the cloud when a chat interrupts"
+              ariaLabel={say("Use the cloud when a chat interrupts")}
             />
           </div>
         )}
@@ -497,23 +500,42 @@ export function AiModelsSettings({
          *  the top of the tab, so it is never in two places at once). */}
         {localAi?.on && (
           <p className="text-xs text-ink3">
-            To use{" "}
             {[localFacts.chat.model, localFacts.background.model].some((m) => inOllamaCloud(m))
-              ? "a model from Local AI"
-              : `a model on your own ${localFacts.chat.elsewhere ? "server" : "computer"}`}
-            , add{" "}
-            {localRowName(!!localFacts.chat.elsewhere, [
-              localFacts.chat.model,
-              localFacts.background.model,
-            ])}{" "}
-            to a list above. Its model, your server and the On battery rules are set in Local AI.{" "}
+              ? `${say(
+                  "To use a model from Local AI, add {localRowName} to a list above. Its model, your server and the On battery rules are set in Local AI.",
+                  {
+                    localRowName: localRowName(!!localFacts.chat.elsewhere, [
+                      localFacts.chat.model,
+                      localFacts.background.model,
+                    ]),
+                  },
+                )} `
+              : localFacts.chat.elsewhere
+                ? `${say(
+                    "To use a model on your own server, add {localRowName} to a list above. Its model, your server and the On battery rules are set in Local AI.",
+                    {
+                      localRowName: localRowName(!!localFacts.chat.elsewhere, [
+                        localFacts.chat.model,
+                        localFacts.background.model,
+                      ]),
+                    },
+                  )} `
+                : `${say(
+                    "To use a model on your own computer, add {localRowName} to a list above. Its model, your server and the On battery rules are set in Local AI.",
+                    {
+                      localRowName: localRowName(!!localFacts.chat.elsewhere, [
+                        localFacts.chat.model,
+                        localFacts.background.model,
+                      ]),
+                    },
+                  )} `}
             {onOpenLocalAi && (
               <button
                 type="button"
                 onClick={onOpenLocalAi}
                 className="text-accent-text underline hover:brightness-110"
               >
-                Open Local AI →
+                {say("Open Local AI →")}
               </button>
             )}
           </p>
@@ -528,23 +550,24 @@ export function AiModelsSettings({
       <section id="sec-ai-keys" data-settings-section className="mt-7 border-t border-rule pt-5">
         <SectionLabel
           explain={
-            <Explain title="Where do my keys go?">
+            <Explain title={say("Where do my keys go?")}>
               <p>
-                Your OpenRouter key is kept in your computer&apos;s keychain. It saves as soon as
-                you click away, and you can change the model any time.
+                {say(
+                  "Your OpenRouter key is kept in your computer's keychain. It saves as soon as you click away, and you can change the model any time.",
+                )}
               </p>
               <p>
-                A background key is optional. PM uses it for background work, such as sorting
-                suggestions and learning, so you can track that spend on its own. Without one, PM
-                uses your main key.
+                {say(
+                  "A background key is optional. PM uses it for background work, such as sorting suggestions and learning, so you can track that spend on its own. Without one, PM uses your main key.",
+                )}
               </p>
             </Explain>
           }
         >
-          API keys
+          {say("API keys")}
         </SectionLabel>
         <label {...keyField.labelProps} className="mt-3 block text-sm font-medium text-ink2">
-          OpenRouter API key
+          {say("OpenRouter API key")}
         </label>
         <Input
           {...keyField.controlProps}
@@ -554,11 +577,13 @@ export function AiModelsSettings({
           value={key}
           onChange={(e) => setKey(e.target.value)}
           onBlur={() => void saveKey()}
-          placeholder={keyAlreadySet ? "•••••••• (saved, type to replace)" : "sk-or-..."}
+          placeholder={keyAlreadySet ? say("•••••••• (saved, type to replace)") : say("sk-or-...")}
           className="mt-1"
         />
         {keySaved ? (
-          <p className="mt-1 text-xs font-medium text-st-track">✓ Saved to your keychain</p>
+          <p className="mt-1 text-xs font-medium text-st-track">
+            {say("✓ Saved to your keychain")}
+          </p>
         ) : (
           <a
             href="https://openrouter.ai/keys"
@@ -566,12 +591,12 @@ export function AiModelsSettings({
             rel="noreferrer"
             className="mt-1 inline-block text-xs text-ink3 underline hover:text-ink2"
           >
-            Get a key at openrouter.ai/keys →
+            {say("Get a key at openrouter.ai/keys →")}
           </a>
         )}
 
         <label {...bgKeyField.labelProps} className="mt-4 block text-sm font-medium text-ink2">
-          Background API key
+          {say("Background API key")}
         </label>
         <Input
           {...bgKeyField.controlProps}
@@ -581,14 +606,18 @@ export function AiModelsSettings({
           value={bgKey}
           onChange={(e) => setBgKey(e.target.value)}
           onBlur={() => void saveBgKey()}
-          placeholder={bgKeyAlreadySet ? "•••••••• (saved, type to replace)" : "sk-or-..."}
+          placeholder={
+            bgKeyAlreadySet ? say("•••••••• (saved, type to replace)") : say("sk-or-...")
+          }
           className="mt-1"
         />
         <p {...bgKeyField.descriptionProps} className="mt-1 text-xs text-ink3">
-          Only used while Background is on OpenRouter.
+          {say("Only used while Background is on OpenRouter.")}
         </p>
         {bgKeySaved && (
-          <p className="mt-1 text-xs font-medium text-st-track">✓ Saved to your keychain</p>
+          <p className="mt-1 text-xs font-medium text-st-track">
+            {say("✓ Saved to your keychain")}
+          </p>
         )}
 
         {/* The limit lives beside the key it brakes. Drawn for a person who uses OpenRouter, or who
@@ -611,23 +640,24 @@ export function AiModelsSettings({
           <div className="min-w-0">
             <SectionLabel
               explain={
-                <Explain title="What are filing suggestions?">
-                  <p>A real help when you&apos;re importing a lot.</p>
-                  <p>You can also turn this on in Documents, under To review.</p>
+                <Explain title={say("What are filing suggestions?")}>
+                  <p>{say("A real help when you're importing a lot.")}</p>
+                  <p>{say("You can also turn this on in Documents, under To review.")}</p>
                 </Explain>
               }
             >
-              Filing suggestions
+              {say("Filing suggestions")}
             </SectionLabel>
             <p className="mt-1 text-xs text-ink3">
-              Suggests a project, tags and importance for each new file, using your background
-              model. Off by default.
+              {say(
+                "Suggests a project, tags and importance for each new file, using your background model. Off by default.",
+              )}
             </p>
           </div>
           <Toggle
             checked={reviewAi}
             onChange={changeReviewAi}
-            ariaLabel="AI filing suggestions for new files"
+            ariaLabel={say("AI filing suggestions for new files")}
           />
         </div>
       </div>
@@ -636,28 +666,32 @@ export function AiModelsSettings({
         <SectionLabel
           htmlFor="ai-memory-paste"
           explain={
-            <Explain title="How do I import AI memory?">
-              <p>Bring over what ChatGPT, Gemini or Claude already knows about how you work.</p>
-              <p>Copy the prompt, run it in that AI, then paste its reply in the box.</p>
+            <Explain title={say("How do I import AI memory?")}>
               <p>
-                PM turns the reply into preference records, using your background model. You review
-                them in Teach, and nothing takes effect until you keep it.
+                {say("Bring over what ChatGPT, Gemini or Claude already knows about how you work.")}
+              </p>
+              <p>{say("Copy the prompt, run it in that AI, then paste its reply in the box.")}</p>
+              <p>
+                {say(
+                  "PM turns the reply into preference records, using your background model. You review them in Teach, and nothing takes effect until you keep it.",
+                )}
               </p>
             </Explain>
           }
         >
-          Import AI memory
+          {say("Import AI memory")}
         </SectionLabel>
         <p className="mt-1 text-xs text-ink3">
-          Paste another AI&apos;s reply to our prompt. Your background model reads it, and nothing
-          takes effect until you keep it in Teach.
+          {say(
+            "Paste another AI's reply to our prompt. Your background model reads it, and nothing takes effect until you keep it in Teach.",
+          )}
         </p>
         <div className="mt-2">
           <Button variant="secondary" size="sm" onClick={copyPrompt}>
-            {promptCopied ? "Copied ✓" : "Copy the prompt"}
+            {promptCopied ? say("Copied ✓") : say("Copy the prompt")}
           </Button>
         </div>
-        <SectionInfo title="Read the prompt">
+        <SectionInfo title={say("Read the prompt")}>
           <p className="select-text">{IMPORT_PROMPT}</p>
         </SectionInfo>
 
@@ -665,7 +699,7 @@ export function AiModelsSettings({
           id="ai-memory-paste"
           ref={memoryRef}
           className="mt-2 h-28 w-full text-sm"
-          placeholder="Paste the AI's reply here…"
+          placeholder={say("Paste the AI's reply here…")}
           value={memoryText}
           onChange={(e) => setMemoryText(e.currentTarget.value)}
         />
@@ -676,9 +710,11 @@ export function AiModelsSettings({
               report and a percentage would be invented. */}
           {importing ? (
             <div className="w-full max-w-xs">
-              <IngestProgress processed={0} total={null} label="Importing AI memory" />
+              <IngestProgress processed={0} total={null} label={say("Importing AI memory")} />
               <p className="mt-1 text-xs text-ink3">
-                Reading your export with the background model. This usually takes a few seconds.
+                {say(
+                  "Reading your export with the background model. This usually takes a few seconds.",
+                )}
               </p>
             </div>
           ) : (
@@ -687,7 +723,7 @@ export function AiModelsSettings({
               onClick={() => void doImportMemory()}
               disabled={!memoryText.trim()}
             >
-              Import
+              {say("Import")}
             </Button>
           )}
           {importError && <span className="text-xs text-st-due">{importError}</span>}
@@ -700,7 +736,7 @@ export function AiModelsSettings({
                   onClick={onOpenTeach}
                   className="text-accent-text underline hover:brightness-110"
                 >
-                  Open Teach →
+                  {say("Open Teach →")}
                 </button>
               )}
             </span>
@@ -708,7 +744,7 @@ export function AiModelsSettings({
           {/* The visible result/error lines are not announced on their own — this is what a screen
               reader hears when the import starts and finishes. */}
           <VisuallyHidden role="status" aria-live="polite">
-            {importing ? "Importing AI memory" : (importError ?? importResult ?? "")}
+            {importing ? say("Importing AI memory") : (importError ?? importResult ?? "")}
           </VisuallyHidden>
         </div>
       </div>
@@ -722,8 +758,8 @@ export function AiModelsSettings({
       >
         {!cost ? (
           <>
-            <SectionLabel>Usage &amp; cost</SectionLabel>
-            <p className="mt-2 text-xs text-ink3">No figures to show yet.</p>
+            <SectionLabel>{say("Usage & cost")}</SectionLabel>
+            <p className="mt-2 text-xs text-ink3">{say("No figures to show yet.")}</p>
           </>
         ) : (
           <>
@@ -736,12 +772,12 @@ export function AiModelsSettings({
                     onClick={refreshPrices}
                     disabled={refreshingPrices}
                   >
-                    {refreshingPrices ? "Refreshing…" : "Refresh prices"}
+                    {refreshingPrices ? say("Refreshing…") : say("Refresh prices")}
                   </Button>
                 )
               }
             >
-              Usage &amp; cost
+              {say("Usage & cost")}
             </SectionLabel>
             {/* The "Spend & breakdown" Collapsible is gone: it hid your own numbers
               behind a caret (and unfolded them only for Everything), while its `meta` slot
@@ -750,7 +786,7 @@ export function AiModelsSettings({
               they stay visible; only the pricing methodology folds away below. */}
             <div className="mt-3 flex gap-6 text-sm">
               <div>
-                <div className="text-xs text-ink3">Last 30 days</div>
+                <div className="text-xs text-ink3">{say("Last 30 days")}</div>
                 <div
                   className="font-num text-lg text-ink"
                   title={partialTitle(cost.total_30d_usd, cost.total_30d_partial)}
@@ -759,7 +795,7 @@ export function AiModelsSettings({
                 </div>
               </div>
               <div>
-                <div className="text-xs text-ink3">All time</div>
+                <div className="text-xs text-ink3">{say("All time")}</div>
                 <div
                   className="font-num text-lg text-ink"
                   title={partialTitle(cost.total_all_time_usd, cost.total_all_time_partial)}
@@ -774,7 +810,7 @@ export function AiModelsSettings({
             {todayLines.length > 0 && (
               <ul
                 className="mt-2 space-y-0.5 text-xs text-ink3"
-                aria-label="Today against your daily limits"
+                aria-label={say("Today against your daily limits")}
               >
                 {todayLines.map((line) => (
                   <li key={line}>{line}</li>
@@ -787,9 +823,11 @@ export function AiModelsSettings({
               least", because an all-time floor can come from calls older than that. */}
             {cost.unpriced_30d > 0 && (
               <p className="mt-1 text-xs text-ink3">
-                {cost.unpriced_30d === 1
-                  ? "1 call in the last 30 days couldn't be priced in full"
-                  : `${cost.unpriced_30d} calls in the last 30 days couldn't be priced in full`}
+                {sayCount(
+                  cost.unpriced_30d,
+                  "1 call in the last 30 days couldn't be priced in full",
+                  "{n} calls in the last 30 days couldn't be priced in full",
+                )}
               </p>
             )}
             {/* Status, never folded: the record of replies a later row of the list answered. Background
@@ -800,12 +838,11 @@ export function AiModelsSettings({
               </p>
             )}
             {(cost.unpriced_30d > 0 || cost.total_30d_partial || cost.total_all_time_partial) && (
-              <SectionInfo title="Why?">
+              <SectionInfo title={say("Why?")}>
                 <p>
-                  Some replies don&apos;t say what they cost: ones that came back with no token
-                  count, ones PM can only price in part, or ones that used a kind of token PM
-                  doesn&apos;t know how to price. Your provider&apos;s own usage page has the exact
-                  figure.
+                  {say(
+                    "Some replies don't say what they cost: ones that came back with no token count, ones PM can only price in part, or ones that used a kind of token PM doesn't know how to price. Your provider's own usage page has the exact figure.",
+                  )}
                 </p>
               </SectionInfo>
             )}
@@ -820,16 +857,16 @@ export function AiModelsSettings({
             {cost.all_time.length > 0 ? (
               <div className="mt-3">
                 <p className="pb-1 text-xs font-medium text-ink2">
-                  By model · most expensive first (all time)
+                  {say("By model · most expensive first (all time)")}
                 </p>
                 <table className="w-full text-left text-xs" data-help="settings-usage-via">
                   <thead className="text-ink3">
                     <tr className="border-b border-rule">
-                      <th className="py-1 font-medium">Model</th>
-                      <th className="py-1 font-medium">Via</th>
-                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
-                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
-                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
+                      <th className="py-1 font-medium">{say("Model")}</th>
+                      <th className="py-1 font-medium">{say("Via")}</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>{say("Reqs")}</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>{say("Tokens in/out")}</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>{say("Cost")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -853,8 +890,8 @@ export function AiModelsSettings({
                             {s.served !== "local"
                               ? atLeast(s.cost_usd, s.partial)
                               : namesACloudModel(s.model)
-                                ? "Not counted"
-                                : "No cost"}
+                                ? say("Not counted")
+                                : say("No cost")}
                           </td>
                         </tr>
                       );
@@ -863,18 +900,18 @@ export function AiModelsSettings({
                 </table>
               </div>
             ) : (
-              <p className="mt-2 text-xs text-ink3">No model calls logged yet.</p>
+              <p className="mt-2 text-xs text-ink3">{say("No model calls logged yet.")}</p>
             )}
             {cost.by_mod.length > 0 && (
               <div className="mt-3" data-help="settings-usage-by-mod">
-                <p className="pb-1 text-xs font-medium text-ink2">By mod (all time)</p>
+                <p className="pb-1 text-xs font-medium text-ink2">{say("By mod (all time)")}</p>
                 <table className="w-full text-left text-xs">
                   <thead className="text-ink3">
                     <tr className="border-b border-rule">
-                      <th className="py-1 font-medium">Mod</th>
-                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
-                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
-                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
+                      <th className="py-1 font-medium">{say("Mod")}</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>{say("Reqs")}</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>{say("Tokens in/out")}</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>{say("Cost")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -883,7 +920,7 @@ export function AiModelsSettings({
                         {/* The name is the mod's own text, made one plain line; a mod that is gone
                           keeps its history under PM's words. */}
                         <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
-                          {m.name == null ? "removed mod" : modText(m.name)}
+                          {m.name == null ? say("removed mod") : modText(m.name)}
                         </td>
                         <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
                         <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
@@ -896,7 +933,7 @@ export function AiModelsSettings({
                           {/* A mod that only used models on this computer cost nothing (a dash would
                             read as "couldn't be priced"). */}
                           {m.cost_usd == null && !m.partial
-                            ? "No cost"
+                            ? say("No cost")
                             : atLeast(m.cost_usd, m.partial)}
                         </td>
                       </tr>
@@ -904,13 +941,21 @@ export function AiModelsSettings({
                   </tbody>
                 </table>
                 <p className="mt-1 text-xs text-ink3">
-                  Mods together:{" "}
-                  <span className="font-num text-ink3">
-                    {modTotal(cost.by_mod).partial ? "at least " : ""}
-                    {fmtUsd(modTotal(cost.by_mod).usd)}
-                  </span>
-                  . Their calls are in the model table above too. Each mod&apos;s monthly limit, in
-                  the Mods tab, counts its own ledger, so it can differ from this log.
+                  {modTotal(cost.by_mod).partial
+                    ? sayWith(
+                        "Mods together: <span>at least {usd}</span>. Their calls are in the model table above too. Each mod's monthly limit, in the Mods tab, counts its own ledger, so it can differ from this log.",
+                        {
+                          span: (c) => <span className="font-num text-ink3">{c}</span>,
+                          usd: fmtUsd(modTotal(cost.by_mod).usd),
+                        },
+                      )
+                    : sayWith(
+                        "Mods together: <span>{usd}</span>. Their calls are in the model table above too. Each mod's monthly limit, in the Mods tab, counts its own ledger, so it can differ from this log.",
+                        {
+                          span: (c) => <span className="font-num text-ink3">{c}</span>,
+                          usd: fmtUsd(modTotal(cost.by_mod).usd),
+                        },
+                      )}
                 </p>
               </div>
             )}
@@ -918,68 +963,59 @@ export function AiModelsSettings({
               this computer (the log keeps them), so this says what that listing means. */}
             {localAi?.on && (
               <p className="mt-2 text-xs text-ink3">
-                Models on this computer are listed with their request count. They don&apos;t cost
-                anything.
+                {say(
+                  "Models on this computer are listed with their request count. They don't cost anything.",
+                )}
               </p>
             )}
-            <SectionInfo title="How this is calculated">
+            <SectionInfo title={say("How this is calculated")}>
               <p>
-                Your real per-call cost as reported by OpenRouter where available, otherwise
-                estimated from the tokens each call used × OpenRouter&apos;s per-token price
                 {cost.pricing_updated_at
-                  ? ` (prices updated ${formatWhen(cost.pricing_updated_at)})`
-                  : ""}
-                .
+                  ? say(
+                      "Your real per-call cost as reported by OpenRouter where available, otherwise estimated from the tokens each call used × OpenRouter's per-token price (prices updated {pricingUpdatedAt}).",
+                      { pricingUpdatedAt: formatWhen(cost.pricing_updated_at) },
+                    )
+                  : say(
+                      "Your real per-call cost as reported by OpenRouter where available, otherwise estimated from the tokens each call used × OpenRouter's per-token price.",
+                    )}
               </p>
               <p>
-                Each model reply reports the tokens it used (your prompt + its reply). PM logs those
-                per call. Once an OpenRouter key is saved, it fetches OpenRouter&apos;s public price
-                list about once a day and caches it — no extra model call, and your API key is never
-                used for it. Without a key it updates these prices only when you press Refresh
-                prices (opening the model list to add a model still loads OpenRouter&apos;s public
-                catalogue).
+                {say(
+                  "Each model reply reports the tokens it used (your prompt + its reply). PM logs those per call. Once an OpenRouter key is saved, it fetches OpenRouter's public price list about once a day and caches it — no extra model call, and your API key is never used for it. Without a key it updates these prices only when you press Refresh prices (opening the model list to add a model still loads OpenRouter's public catalogue).",
+                )}
               </p>
               <p>
-                Where OpenRouter reports a call&apos;s actual cost (reflecting any prompt-cache
-                discount) PM shows that; for older calls without it, cost = prompt&nbsp;tokens ×
-                prompt&nbsp;price + reply&nbsp;tokens × reply&nbsp;price. It&apos;s computed when
-                you open this page, so a later price change re-prices your history. A model with no
-                reported cost and not yet in the price cache shows{" "}
-                <span className="font-mono text-ink3">—</span>, never an understated&nbsp;$0.
+                {sayWith(
+                  "Where OpenRouter reports a call's actual cost (reflecting any prompt-cache discount) PM shows that; for older calls without it, cost = prompt\u00a0tokens × prompt\u00a0price + reply\u00a0tokens × reply\u00a0price. It's computed when you open this page, so a later price change re-prices your history. A model with no reported cost and not yet in the price cache shows <span>—</span>, never an understated\u00a0$0.",
+                  { span: (c) => <span className="font-mono text-ink3">{c}</span> },
+                )}
               </p>
               <p>
-                Cached tokens are billed at a lower price and thinking tokens are billed as output;
-                PM shows both so a total makes sense. A figure that says &ldquo;at least&rdquo;
-                leaves out calls PM couldn&apos;t price. A reply that failed after the provider
-                began billing it, and anything done with a key outside PM, isn&apos;t in this log at
-                all.
+                {say(
+                  "Cached tokens are billed at a lower price and thinking tokens are billed as output; PM shows both so a total makes sense. A figure that says “at least” leaves out calls PM couldn't price. A reply that failed after the provider began billing it, and anything done with a key outside PM, isn't in this log at all.",
+                )}
               </p>
               {catalogueDate && (
                 <p>
-                  Calls that go straight to your own key aren&apos;t priced by the provider. PM
-                  works the cost out from the tokens the provider reports times the prices built
-                  into this version of PM (checked on {dayMonthYear(catalogueDate)}). Cached input
-                  is priced at the cached rate. It leaves out tax and anything the provider adds.
-                  Check your provider&apos;s own dashboard for the bill.
+                  {say(
+                    "Calls that go straight to your own key aren't priced by the provider. PM works the cost out from the tokens the provider reports times the prices built into this version of PM (checked on {catalogueDate}). Cached input is priced at the cached rate. It leaves out tax and anything the provider adds. Check your provider's own dashboard for the bill.",
+                    { catalogueDate: dayMonthYear(catalogueDate) },
+                  )}
                 </p>
               )}
               {anthropicInUse && (
                 <p>
-                  Writing to the cache costs a little more than plain input. On Claude Haiku, a
-                  request with more than 100,000 tokens of input costs five times as much per token.
-                  If Anthropic stops, cuts off or errors a reply partway, it still bills what it had
-                  written; PM can&apos;t see those tokens, so they aren&apos;t counted here.
+                  {say(
+                    "Writing to the cache costs a little more than plain input. On Claude Haiku, a request with more than 100,000 tokens of input costs five times as much per token. If Anthropic stops, cuts off or errors a reply partway, it still bills what it had written; PM can't see those tokens, so they aren't counted here.",
+                  )}
                 </p>
               )}
               {geminiInUse && (
                 <p>
-                  Gemini&apos;s replies report thinking in a total, not in the output count, so PM
-                  works the output out as the total minus the prompt. A free Gemini key costs
-                  nothing, so PM shows $0.00 for free-tier models while its last check says the key
-                  is free. If you&apos;ve since upgraded the project, press Check again; until then,
-                  or until a paid-only model answers, the figure can be too low. Some prices change
-                  on a set date (checked {dayMonthYear(geminiInUse.catalogue_checked_on)});
-                  PM&apos;s list knows the dates.
+                  {say(
+                    "Gemini's replies report thinking in a total, not in the output count, so PM works the output out as the total minus the prompt. A free Gemini key costs nothing, so PM shows $0.00 for free-tier models while its last check says the key is free. If you've since upgraded the project, press Check again; until then, or until a paid-only model answers, the figure can be too low. Some prices change on a set date (checked {catalogueCheckedOn}); PM's list knows the dates.",
+                    { catalogueCheckedOn: dayMonthYear(geminiInUse.catalogue_checked_on) },
+                  )}
                 </p>
               )}
             </SectionInfo>
@@ -988,7 +1024,7 @@ export function AiModelsSettings({
       </div>
 
       <TabResetSection
-        tabName="AI & Models"
+        tabName={say("AI & Models")}
         isDefault={
           chatRoleIsDefault &&
           backgroundRoleIsDefault &&
@@ -1010,11 +1046,9 @@ export function AiModelsSettings({
         }}
         confirmBody={
           <>
-            Puts the chat and background lists back to PM&apos;s default model on OpenRouter, has
-            the assistant use Background&apos;s list again (unless its own has a local model), and
-            turns filing suggestions and using the cloud when a chat interrupts back off. Your saved
-            API keys, and which providers you&apos;ve turned on, aren&apos;t affected. Nor are your
-            daily limits: they only ever hold spending back, so a reset leaves them as they are.
+            {say(
+              "Puts the chat and background lists back to PM's default model on OpenRouter, has the assistant use Background's list again (unless its own has a local model), and turns filing suggestions and using the cloud when a chat interrupts back off. Your saved API keys, and which providers you've turned on, aren't affected. Nor are your daily limits: they only ever hold spending back, so a reset leaves them as they are.",
+            )}
           </>
         }
       />

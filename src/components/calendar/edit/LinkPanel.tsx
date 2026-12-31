@@ -11,9 +11,10 @@
 import { useState } from "react";
 import { keptLink, linkFromTyped } from "../../../lib/calendarEdit/descriptionHtml";
 import { Button, Input, useFieldA11y } from "../../ui";
+import { say } from "../../../kit/lib/words";
 
 /** Said under Link when what was typed isn't a web or email address. */
-export const NOT_AN_ADDRESS = "Type a web address, like example.com, or an email address.";
+export const NOT_AN_ADDRESS = say("Type a web address, like example.com, or an email address.");
 
 interface Props {
   /** The selection's words, or the link's. */
@@ -77,7 +78,7 @@ export function LinkPanel({
     >
       <div className="flex flex-col gap-1">
         <label {...textField.labelProps} className="text-xs text-ink2">
-          Text
+          {say("Text")}
         </label>
         <Input
           {...textField.controlProps}
@@ -87,7 +88,7 @@ export function LinkPanel({
       </div>
       <div className="flex flex-col gap-1">
         <label {...linkField.labelProps} className="text-xs text-ink2">
-          Link
+          {say("Link")}
         </label>
         <Input
           data-dictation="off"
@@ -109,15 +110,15 @@ export function LinkPanel({
       <div className="flex flex-wrap items-center gap-2">
         {/* Secondary: the editor's Save is the one primary button on screen. */}
         <Button variant="secondary" size="xs" onClick={apply}>
-          Apply
+          {say("Apply")}
         </Button>
         {editing && (
           <Button variant="tertiary" size="xs" onClick={onRemove}>
-            Remove link
+            {say("Remove link")}
           </Button>
         )}
         <Button variant="tertiary" size="xs" onClick={onCancel}>
-          Cancel
+          {say("Cancel")}
         </Button>
       </div>
     </div>

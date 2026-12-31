@@ -1210,18 +1210,22 @@ fn build_messages(
     );
     let user = format!("Project: {project}\n\nDocument samples:\n{sample_block}");
 
-    vec![
+    let language = crate::app_language::current();
+    language.asked_for(vec![
         ChatMessage {
             role: "system".into(),
             content: system,
         },
         openrouter::background_user_message(
             &user,
-            "Reply with only the JSON object {\"size\": \"quick\"|\"standard\"|\"large\"|null, \
-             \"blocked_by\": string|null, \"deadline\": \"YYYY-MM-DD\"|null, \"reasoning\": \
-             string}.",
+            &language.reason_within(
+                "Reply with only the JSON object {\"size\": \
+                 \"quick\"|\"standard\"|\"large\"|null, \"blocked_by\": string|null, \
+                 \"deadline\": \"YYYY-MM-DD\"|null, \"reasoning\": string}.",
+                "reasoning",
+            ),
         ),
-    ]
+    ])
 }
 
 /// The reply [`build_messages`] asks for. The deadline is any text: [`parse_proposal`] passes on what

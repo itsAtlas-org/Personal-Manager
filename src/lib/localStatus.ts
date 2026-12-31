@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { LocalLlmStatus } from "./types";
+import { say } from "../kit/lib/words";
 
 /** The health of a configured local endpoint. `resting` = inside the dead-host cooldown (repeated
  *  failures), during which background work goes to cloud until it lifts. `resting_background` =
@@ -30,10 +31,10 @@ export function localEndpointState(status: LocalLlmStatus | null): LocalEndpoint
  * classifier does not make shared copy; this does.
  */
 export const LOCAL_STATE_LABEL: Record<LocalEndpointState, string> = {
-  connected: "connected",
-  resting: "resting (using cloud)",
-  resting_background: "resting for background work",
-  unreachable: "unreachable",
+  connected: say("connected"),
+  resting: say("resting (using cloud)"),
+  resting_background: say("resting for background work"),
+  unreachable: say("unreachable"),
 };
 
 /** The design-system status token (colour var) for each state: quick=green, look=amber, due=red. */

@@ -137,6 +137,7 @@ import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
 import { useExpectedGuests, type AskExpected } from "./useExpectedGuests";
 import { useRepeatView } from "./useRepeat";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   /** The add button's rect: the box opens under it, clamped to the window it sits at the right of. Or
@@ -224,7 +225,7 @@ interface Prompt {
   again: boolean;
 }
 
-const NO_GUESTS_HERE = "PM can't add guests to iCloud events yet.";
+const NO_GUESTS_HERE = say("PM can't add guests to iCloud events yet.");
 
 type AllDay = Extract<TimeDraft, { kind: "all_day" }>;
 
@@ -727,7 +728,7 @@ export function QuickCreatePopover({
     }
     const input = quickTaskInput(draftRef.current);
     if (!input.title) {
-      setBanner({ tone: "error", text: "A task needs a title." });
+      setBanner({ tone: "error", text: say("A task needs a title.") });
       refocus(titleRef.current);
       return;
     }
@@ -907,7 +908,7 @@ export function QuickCreatePopover({
   // The End list resolves every quarter hour, so it's worked out once per time change.
   const endChoices = useMemo(() => (timed ? endTimeChoices(NEW_EVENT_BASE, timed) : []), [timed]);
   // The one date field's name, on screen and in its refusal.
-  const dateName = timed && !isTask ? "Date" : "Day";
+  const dateName = timed && !isTask ? say("Date") : say("Day");
   const repeatHolds = repeat.state.state === "loading" || repeat.state.state === "refused";
   // A date the field couldn't read is said under the times, naming the field.
   const lines = [...new Set(check.problems.map(problemText))];
@@ -943,7 +944,7 @@ export function QuickCreatePopover({
         role="dialog"
         // No `aria-modal`: the calendar behind stays live, and Tab can leave. Over the calendar's write
         // notices (z-[48]), as a modal's scrim is: a notice that never goes would cover Save.
-        aria-label={isTask ? "New task" : "New event"}
+        aria-label={isTask ? say("New task") : say("New event")}
         tabIndex={-1}
         data-help={isTask ? "calendar-new-task" : "calendar-new-event"}
         className="pm-paper pm-cal-pop fixed z-50 flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col gap-3 rounded-[var(--radius)] border border-border2 bg-panel p-3 shadow-2xl focus:outline-none"
@@ -962,8 +963,8 @@ export function QuickCreatePopover({
             onPick={(person) =>
               setKept({ ...keptRef.current, people: withPerson(keptRef.current.people, person) })
             }
-            aria-label="Title"
-            placeholder="Add title"
+            aria-label={say("Title")}
+            placeholder={say("Add title")}
             value={draft.summary}
             disabled={locked}
             onChange={(summary) => setDraft({ ...draftRef.current, summary })}
@@ -979,7 +980,7 @@ export function QuickCreatePopover({
             }}
           />
           <IconButton
-            label={held ? "Close" : "Discard"}
+            label={held ? say("Close") : say("Discard")}
             onClick={discard}
             disabled={saving}
             className="mt-1.5 shrink-0"
@@ -1007,12 +1008,12 @@ export function QuickCreatePopover({
           }}
         >
           <SegmentedControl
-            ariaLabel="Create"
+            ariaLabel={say("Create")}
             value={kind}
             onChange={pickKind}
             options={[
-              { value: "event", label: "Event" },
-              { value: "task", label: "Task" },
+              { value: "event", label: say("Event") },
+              { value: "task", label: say("Task") },
             ]}
             // An event PM may already have made can never also become a task.
             disabled={held !== null || unproven !== null}
@@ -1027,7 +1028,7 @@ export function QuickCreatePopover({
         )}
 
         <fieldset className="flex flex-col gap-2" disabled={!dayEditable}>
-          <legend className="sr-only">When</legend>
+          <legend className="sr-only">{say("When")}</legend>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink3">
             <DateField
               id={dateId}
@@ -1055,11 +1056,13 @@ export function QuickCreatePopover({
             {isTask ? (
               // A task keeps a stretch dragged in Month as its planned span, and drops a time.
               t.kind === "all_day" &&
-              t.last_day !== t.first_day && <span>to {formatDateOnly(t.last_day)}</span>
+              t.last_day !== t.first_day && (
+                <span>{say("to {lastDay}", { lastDay: formatDateOnly(t.last_day) })}</span>
+              )
             ) : timed ? (
               <>
                 <TimeField
-                  ariaLabel="Start time"
+                  ariaLabel={say("Start time")}
                   compact
                   value={timed.start_time}
                   disabled={!timeEditable}
@@ -1069,7 +1072,7 @@ export function QuickCreatePopover({
                   <>
                     <span aria-hidden>–</span>
                     <TimeField
-                      ariaLabel="End time"
+                      ariaLabel={say("End time")}
                       compact
                       value={timed.end_time}
                       choices={endChoices}
@@ -1080,13 +1083,18 @@ export function QuickCreatePopover({
                 ) : (
                   // Another day for the end is the full editor's to change.
                   <span>
-                    ends {formatDateOnly(timed.end_date)} · {formatHM(timed.end_time)}
+                    {say("ends {endDate} · {endTime}", {
+                      endDate: formatDateOnly(timed.end_date),
+                      endTime: formatHM(timed.end_time),
+                    })}
                   </span>
                 )}
               </>
             ) : (
               t.kind === "all_day" &&
-              t.last_day !== t.first_day && <span>to {formatDateOnly(t.last_day)}</span>
+              t.last_day !== t.first_day && (
+                <span>{say("to {lastDay}", { lastDay: formatDateOnly(t.last_day) })}</span>
+              )
             )}
           </div>
           {!isTask && (
@@ -1095,12 +1103,12 @@ export function QuickCreatePopover({
                 space beside it switched All day. */}
               <label className="flex w-fit items-center gap-2 text-xs text-ink3">
                 <Toggle
-                  ariaLabel="All day"
+                  ariaLabel={say("All day")}
                   checked={t.kind === "all_day"}
                   disabled={!timeEditable}
                   onChange={switchKind}
                 />
-                All day
+                {say("All day")}
               </label>
               <RepeatRow
                 compact
@@ -1145,9 +1153,13 @@ export function QuickCreatePopover({
 
         {/* Google Meet chosen: who it is with. The whole guest list is the full editor's. */}
         {!isTask && draft.guests.length > 0 && (
-          <div role="group" aria-label="Guests" className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label={say("Guests")}
+            className="flex flex-wrap items-center gap-1.5"
+          >
             <span aria-hidden className="text-xs text-ink3">
-              Guests
+              {say("Guests")}
             </span>
             {draft.guests.map((g) => (
               <PersonChip
@@ -1210,7 +1222,7 @@ export function QuickCreatePopover({
               onClick={() => (isTask ? moreTask() : more())}
               disabled={saving}
             >
-              More options
+              {say("More options")}
             </Button>
             <Button
               ref={saveButton}
@@ -1224,7 +1236,13 @@ export function QuickCreatePopover({
               // Each kind gates its own: a Repeat chosen first, or no device zone, are an event's.
               disabled={isTask ? saving : saving || timeOff || repeatHolds}
             >
-              {saving ? (held ? "Checking…" : "Saving…") : held ? "Check again" : "Save"}
+              {saving
+                ? held
+                  ? say("Checking…")
+                  : say("Saving…")
+                : held
+                  ? say("Check again")
+                  : say("Save")}
             </Button>
           </div>
         </div>

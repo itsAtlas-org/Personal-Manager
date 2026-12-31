@@ -47,6 +47,7 @@ import {
   VisuallyHidden,
 } from "../ui";
 import { DailyLimitControl } from "./DailyLimitControl";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   info: DirectProviderInfo;
@@ -117,8 +118,8 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
   const seen = useRef({ blocked: !!view.blocked, flipped: !!flippedAt });
   useEffect(() => {
     const was = seen.current;
-    const paused = `${name} is now paused.`;
-    const free = "Google says this key is on the free tier.";
+    const paused = say("{name} is now paused.", { name });
+    const free = say("Google says this key is on the free tier.");
     if (view.blocked && !was.blocked) setAnnounce(paused);
     else if (flippedAt && !was.flipped) setAnnounce(free);
     // Cleared when the state ends, so the same words set again later are a change and are read.
@@ -143,9 +144,9 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
       setAnnounce(
         next
           ? hasKey
-            ? `${name} is on. This isn't zero data retention.`
-            : `${name} is on. Add your key. This isn't zero data retention.`
-          : `${name} is off.`,
+            ? say("{name} is on. This isn't zero data retention.", { name })
+            : say("{name} is on. Add your key. This isn't zero data retention.", { name })
+          : say("{name} is off.", { name }),
       );
     } catch (e) {
       onError?.(String(e));
@@ -160,14 +161,14 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
     const key = typed.trim();
     if (!key) {
       setResult(null);
-      setRefusal("Paste your key first.");
+      setRefusal(say("Paste your key first."));
       return;
     }
     setChecking(true);
     setResult(null);
     setAgain(false);
     setRefusal(null);
-    setAnnounce("Checking your key");
+    setAnnounce(say("Checking your key"));
     onError?.(null);
     try {
       const r = await saveDirectKey(view.provider, key);
@@ -199,7 +200,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
     setHeldRefusal(null);
     setAgain(true);
     setRefusal(null);
-    setAnnounce("Checking your key");
+    setAnnounce(say("Checking your key"));
     onError?.(null);
     try {
       const r = await recheckDirectKey(view.provider);
@@ -307,8 +308,12 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
   );
   const usingSentence =
     using.length === 1
-      ? `${roleName(using[0])} uses it now. It'll go back to OpenRouter.`
-      : `${andList(using.map(roleName))} use it now. They'll go back to OpenRouter.`;
+      ? say("{roleName} uses it now. It'll go back to OpenRouter.", {
+          roleName: roleName(using[0]),
+        })
+      : say("{andList} use it now. They'll go back to OpenRouter.", {
+          andList: andList(using.map(roleName)),
+        });
 
   return (
     <div ref={cardRef} className="border-t border-rule py-3">
@@ -357,7 +362,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
 
           {view.key === "unreadable" && (
             <Callout tone="warning" body="ink" live={false} className="mt-3">
-              PM can't read your saved {name} key right now.
+              {say("PM can't read your saved {name} key right now.", { name })}
             </Callout>
           )}
 
@@ -390,7 +395,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                     setRefusal(null);
                     setHeldRefusal(null);
                   }}
-                  placeholder={hasKey ? "•••••••• (saved, type to replace)" : info.keyHint}
+                  placeholder={hasKey ? say("•••••••• (saved, type to replace)") : info.keyHint}
                 />
               )}
             </Field>
@@ -411,16 +416,16 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                 aria-disabled={checking ? true : undefined}
                 className={checking ? "cursor-wait" : undefined}
               >
-                {checking ? "Checking..." : "Save and check"}
+                {checking ? say("Checking...") : say("Save and check")}
               </Button>
               {hasKey && (
                 <Button
                   type="button"
                   variant="tertiary"
-                  aria-label={`Remove key for ${name}`}
+                  aria-label={say("Remove key for {name}", { name })}
                   onClick={askRemove}
                 >
-                  Remove key
+                  {say("Remove key")}
                 </Button>
               )}
               {canRecheck && (
@@ -428,12 +433,12 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                 <Button
                   type="button"
                   variant="secondary"
-                  aria-label={`Check again for ${name}`}
+                  aria-label={say("Check again for {name}", { name })}
                   aria-disabled={checking ? true : undefined}
                   className={checking ? "cursor-wait" : undefined}
                   onClick={() => void checkAgain()}
                 >
-                  {checking && again ? "Checking..." : "Check again"}
+                  {checking && again ? say("Checking...") : say("Check again")}
                 </Button>
               )}
             </div>
@@ -441,7 +446,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
               {typedRefusal && (
                 // Inside the one live region, so it is announced once and not by a second one.
                 <Callout tone="warning" body="ink" live={false}>
-                  <p className="font-medium">PM didn't save this key.</p>
+                  <p className="font-medium">{say("PM didn't save this key.")}</p>
                   <p className="mt-1">{refusalText(typedRefusal)}</p>
                   {notThereLine(typedRefusal) && (
                     <p className="mt-1">{notThereLine(typedRefusal)}</p>
@@ -453,7 +458,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                       rel="noreferrer"
                       className="underline"
                     >
-                      Link billing in AI Studio →
+                      {say("Link billing in AI Studio →")}
                     </a>
                     <a
                       href="https://aistudio.google.com/billing"
@@ -461,7 +466,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                       rel="noreferrer"
                       className="underline"
                     >
-                      Add prepay credit →
+                      {say("Add prepay credit →")}
                     </a>
                   </p>
                   {/* A submit, so Enter and a click do the same thing: the typed key is still in the
@@ -473,7 +478,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                     className={`mt-2${checking ? " cursor-wait" : ""}`}
                     aria-disabled={checking ? true : undefined}
                   >
-                    Check again
+                    {say("Check again")}
                   </Button>
                 </Callout>
               )}
@@ -524,9 +529,10 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
             ))}
             {info.tiers && view.terms_checked_on && (
               <p>
-                These are Google&apos;s terms when this version of PM was built (checked{" "}
-                {dayMonthYear(view.terms_checked_on)}). They can change. Google&apos;s terms page is
-                the one to trust.
+                {say(
+                  "These are Google's terms when this version of PM was built (checked {termsCheckedOn}). They can change. Google's terms page is the one to trust.",
+                  { termsCheckedOn: dayMonthYear(view.terms_checked_on) },
+                )}
               </p>
             )}
           </SectionInfo>
@@ -538,25 +544,25 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
           <Button
             type="button"
             variant="tertiary"
-            aria-label={`Remove key for ${name}`}
+            aria-label={say("Remove key for {name}", { name })}
             onClick={askRemove}
           >
-            Remove key
+            {say("Remove key")}
           </Button>
         </div>
       )}
 
       <ConfirmDialog
         open={confirming}
-        title={`Remove your ${name} key?`}
-        confirmLabel="Remove key"
-        cancelLabel="Keep it"
+        title={say("Remove your {name} key?", { name })}
+        confirmLabel={say("Remove key")}
+        cancelLabel={say("Keep it")}
         danger
         initialFocus="cancel"
         onConfirm={() => void remove()}
         onClose={() => setConfirming(false)}
       >
-        {usingSentence} You can paste the key again any time.
+        {say("{usingSentence} You can paste the key again any time.", { usingSentence })}
       </ConfirmDialog>
     </div>
   );

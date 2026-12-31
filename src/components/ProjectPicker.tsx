@@ -30,6 +30,8 @@
 import { useId, useState } from "react";
 import { cn } from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
+import { projectName, storedProjectName } from "../lib/projectName";
 
 export function ProjectPicker({
   value,
@@ -39,7 +41,7 @@ export function ProjectPicker({
   listId,
   inputClassName,
   hidePrimary,
-  label = "Add a project",
+  label = say("Add a project"),
 }: {
   /** The document's projects, primary first. Never empty. */
   value: string[];
@@ -70,7 +72,7 @@ export function ProjectPicker({
   // Match case-insensitively but keep what the user typed: a project is the same project however it
   // is cased, and the backend resolves the canonical name anyway.
   function add() {
-    const name = draft.trim();
+    const name = storedProjectName(draft);
     setDraft("");
     if (!name) return;
     if (value.some((p) => p.toLowerCase() === name.toLowerCase())) return;
@@ -104,8 +106,13 @@ export function ProjectPicker({
             key={project}
             title={
               primary
-                ? `${project} — the primary project. Its filing activity and Document Map position follow this one.`
-                : `${project} — linked. Click the name to make it primary, × to unlink.`
+                ? say(
+                    "{project} — the primary project. Its filing activity and Document Map position follow this one.",
+                    { project: projectName(project) },
+                  )
+                : say("{project} — linked. Click the name to make it primary, × to unlink.", {
+                    project: projectName(project),
+                  })
             }
             className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-xs ${
               primary
@@ -113,9 +120,9 @@ export function ProjectPicker({
                 : "border border-ink4 bg-surface text-ink3"
             }`}
           >
-            {primary && <span className="text-[0.625rem] font-semibold">Primary</span>}
+            {primary && <span className="text-[0.625rem] font-semibold">{say("Primary")}</span>}
             {primary ? (
-              project
+              projectName(project)
             ) : (
               <button
                 type="button"
@@ -125,10 +132,12 @@ export function ProjectPicker({
                 // would crowd a field that is one pill wide for almost every document, and the pill
                 // body is the largest target the row has to offer.
                 className="rounded-[var(--radius-sm)] underline-offset-2 hover:underline disabled:opacity-50"
-                aria-label={`Make ${project} the primary project`}
-                title={`Make ${project} the primary project`}
+                aria-label={say("Make {project} the primary project", {
+                  project: projectName(project),
+                })}
+                title={say("Make {project} the primary project", { project: projectName(project) })}
               >
-                {project}
+                {projectName(project)}
               </button>
             )}
             {value.length > 1 && (
@@ -142,10 +151,17 @@ export function ProjectPicker({
                 className="-mr-0.5 px-1 text-ink3 transition hover:text-ink disabled:opacity-50"
                 aria-label={
                   primary
-                    ? `Remove ${project}; ${value[1]} becomes the primary project`
-                    : `Unlink from ${project}`
+                    ? say("Remove {project}; {x} becomes the primary project", {
+                        project: projectName(project),
+                        x: projectName(value[1]),
+                      })
+                    : say("Unlink from {project}", { project: projectName(project) })
                 }
-                title={primary ? `Remove — ${value[1]} becomes primary` : `Unlink from ${project}`}
+                title={
+                  primary
+                    ? say("Remove — {x} becomes primary", { x: projectName(value[1]) })
+                    : say("Unlink from {project}", { project: projectName(project) })
+                }
               >
                 ×
               </button>
@@ -171,13 +187,13 @@ export function ProjectPicker({
         disabled={disabled}
         list={ownListId}
         aria-label={label}
-        placeholder={value.length ? "link another project…" : "project…"}
+        placeholder={value.length ? say("link another project…") : say("project…")}
         className={inputClassName ?? cn("w-36", CHIP_INPUT)}
       />
       {!listId && (
         <datalist id={ownListId}>
           {suggestions.map((p) => (
-            <option key={p} value={p} />
+            <option key={p} value={projectName(p)} />
           ))}
         </datalist>
       )}
@@ -207,11 +223,14 @@ export function ProjectSummary({
 }) {
   const extra = doc.linked_projects.length;
   return (
-    <span className={className} title={extra ? projectsOf(doc).join(", ") : undefined}>
-      {doc.project}
+    <span
+      className={className}
+      title={extra ? sayCommas(projectsOf(doc).map(projectName)) : undefined}
+    >
+      {projectName(doc.project)}
       {extra > 0 && (
         <span className="ml-1 text-ink3">
-          +{extra} more project{extra === 1 ? "" : "s"}
+          {sayCount(extra, "+{n} more project", "+{n} more projects")}
         </span>
       )}
     </span>
@@ -229,9 +248,9 @@ export function LinkedBadge({ home }: { home: string }) {
   return (
     <span
       className="shrink-0 rounded-[var(--radius-sm)] border border-border2 px-1.5 py-0.5 text-[0.625rem] text-ink3"
-      title={`Linked here. Its primary project is ${home}.`}
+      title={say("Linked here. Its primary project is {home}.", { home: projectName(home) })}
     >
-      Linked
+      {say("Linked")}
     </span>
   );
 }

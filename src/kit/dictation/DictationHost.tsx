@@ -38,6 +38,7 @@ import { fieldOf, type Field } from "./field";
 import { HOLD_MS, isDictationKey, isReleaseOf, isUndoKey, meansWhileListening } from "./keys";
 import { useMoving, type Place } from "./moving";
 import { isPage, keepClear, spotFor, type Spot } from "./place";
+import { say } from "../lib/words";
 
 const KEYS = `${MOD}${SHIFT}D`;
 /** Brings back what was said, too, while the clean text is the last thing that went into the box. The host does
@@ -45,20 +46,21 @@ const KEYS = `${MOD}${SHIFT}D`;
 const UNDO = `${MOD}Z`;
 
 const WORDS: Record<Dictating["phase"], string> = {
-  opening: "Opening the microphone…",
-  listening: "Listening",
-  ending: "Writing the last words…",
-  tidying: "Tidying up…",
+  opening: say("Opening the microphone…"),
+  listening: say("Listening"),
+  ending: say("Writing the last words…"),
+  tidying: say("Tidying up…"),
 };
 
 /** What the sign says. Speech that leaves this computer is said for as long as it does. */
 function saying({ phase, company, live }: Dictating): string {
   if (!company || phase === "opening") return WORDS[phase];
-  if (phase === "tidying") return `Tidying up, through ${company}…`;
-  if (phase === "ending") return live ? WORDS.ending : `${company} is writing it down…`;
+  if (phase === "tidying") return say("Tidying up, through {company}…", { company });
+  if (phase === "ending")
+    return live ? WORDS.ending : say("{company} is writing it down…", { company });
   return live
-    ? `Listening, through ${company}`
-    : `Listening, through ${company}. The words come when you stop.`;
+    ? say("Listening, through {company}", { company })
+    : say("Listening, through {company}. The words come when you stop.", { company });
 }
 
 /** The box the cursor is in, when words can go into it. */
@@ -180,7 +182,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
           onClick={() => (busy ? dictation.stop() : dictation.leave())}
           className="-mr-2"
         >
-          {busy ? "Stop" : "Leave as spoken"}
+          {busy ? say("Stop") : say("Leave as spoken")}
         </Button>
       )}
     </Sign>
@@ -197,13 +199,17 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
         {now
           ? `${saying(now)} ${now.hint ?? ""}`
           : tidied
-            ? `Tidied up. ${UNDO} brings back what you said.`
+            ? say("Tidied up. {undo} brings back what you said.", { undo: UNDO })
             : ""}
       </VisuallyHidden>
       {field && spot && (
         <IconButton
-          label={busy ? "Stop listening" : "Speak"}
-          title={busy ? `Stop (${KEYS})` : `Speak instead of typing (${KEYS}, or hold it)`}
+          label={busy ? say("Stop listening") : say("Speak")}
+          title={
+            busy
+              ? say("Stop ({keys})", { keys: KEYS })
+              : say("Speak instead of typing ({keys}, or hold it)", { keys: KEYS })
+          }
           aria-pressed={busy}
           variant={busy ? "pressed" : "ghost"}
           // The box has the keyboard, and the shortcut does the same.
@@ -256,7 +262,7 @@ function Sign({
     >
       <span
         aria-hidden="true"
-        title="Drag to move this"
+        title={say("Drag to move this")}
         className="absolute inset-y-0 left-0 grid w-3.5 place-items-center text-ink3 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <GripIcon />
@@ -314,15 +320,15 @@ function TidiedUp({
 }) {
   return (
     <Sign handle={handle} className="gap-1">
-      <span>Tidied up</span>
+      <span>{say("Tidied up")}</span>
       <Button
         variant="tertiary"
         size="xs"
         tabIndex={-1}
-        title={`Back to what I said (${UNDO})`}
+        title={say("Back to what I said ({undo})", { undo: UNDO })}
         onClick={() => dictation.untidy()}
       >
-        Back to what I said
+        {say("Back to what I said")}
       </Button>
       <Button
         variant="tertiary"
@@ -331,7 +337,7 @@ function TidiedUp({
         onClick={() => dictation.keep()}
         className="-mr-2"
       >
-        Keep
+        {say("Keep")}
       </Button>
     </Sign>
   );
@@ -361,13 +367,15 @@ function Unsent({ why, dictation }: { why: string; dictation: Dictation }) {
       className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
     >
       <span className="[overflow-wrap:anywhere]">{why}</span>
-      <span className="text-xs text-ink3">PM still has what you said, until you close this.</span>
+      <span className="text-xs text-ink3">
+        {say("PM still has what you said, until you close this.")}
+      </span>
       <span className="flex justify-end gap-2">
         <Button size="xs" variant="secondary" onClick={() => dictation.again()}>
-          Try again
+          {say("Try again")}
         </Button>
         <Button size="xs" variant="tertiary" onClick={() => dictation.giveUp()}>
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </span>
     </div>
@@ -381,7 +389,7 @@ function Unplaced({ text, dictation }: { text: string; dictation: Dictation }) {
       role="status"
       className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
     >
-      <span className="text-xs text-ink3">What you said</span>
+      <span className="text-xs text-ink3">{say("What you said")}</span>
       <span className="max-h-40 select-text overflow-y-auto [overflow-wrap:anywhere]">{text}</span>
       <span className="flex justify-end gap-2">
         <Button
@@ -392,10 +400,10 @@ function Unplaced({ text, dictation }: { text: string; dictation: Dictation }) {
             void navigator.clipboard?.writeText(text).then(dictation.putAway, () => {})
           }
         >
-          Copy
+          {say("Copy")}
         </Button>
         <Button size="xs" variant="tertiary" onClick={() => dictation.putAway()}>
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </span>
     </div>
@@ -432,11 +440,11 @@ function Trouble({
               settings();
             }}
           >
-            Voice settings
+            {say("Voice settings")}
           </Button>
         )}
         <Button size="xs" variant="tertiary" onClick={() => dictation.dismiss()}>
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </span>
     </Callout>

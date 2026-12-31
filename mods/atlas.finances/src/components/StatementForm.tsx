@@ -6,7 +6,7 @@
 
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { Button, Callout, Dialog, Input, Select } from "../../../../src/kit";
-import { formatDateOnly } from "../../../../src/kit/lib/format";
+import { formatDateOnly, formatNumber } from "../../../../src/kit/lib/format";
 import { currencies, currencyText, moneyText } from "../money/amount";
 import {
   ABOVE_MOST,
@@ -24,7 +24,7 @@ import { accountOf, accounts, merge, months } from "../statement/payments";
 import type { Statements } from "../statement/store";
 import { Field } from "./Field";
 import type { StatementFile } from "./StatementButton";
-import { countText } from "./words";
+import { say, sayCommas, sayCount } from "../../../../src/kit/lib/words";
 
 const NEW = "\u001fnew";
 const SHOWN = 5;
@@ -83,10 +83,11 @@ export function StatementForm({
 
   const body = under(rows, names);
   const width = Math.min(COLUMNS_MOST, Math.max(0, ...body.map((r) => r.cells.length)));
-  const example = (column: number) => body.find((r) => r.cells[column])?.cells[column] ?? "empty";
+  const example = (column: number) =>
+    body.find((r) => r.cells[column])?.cells[column] ?? say("empty");
   const columns = Array.from({ length: width }, (_, i) => (
     <option key={i} value={i}>
-      {`${names?.cells[i] || `Column ${i + 1}`}: ${example(i).slice(0, 30)}`}
+      {`${names?.cells[i] || say("Column {x}", { x: i + 1 })}: ${example(i).slice(0, 30)}`}
     </option>
   ));
   const column = (label: string, value: number, set: (column: number) => void, about?: string) => (
@@ -116,16 +117,20 @@ export function StatementForm({
     <Dialog
       open
       onClose={onClose}
-      title="Add a bank statement"
+      title={say("Add a bank statement")}
       subtitle={name}
       widthClassName="max-w-2xl"
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" type="submit" form={formId} disabled={fresh === 0}>
-            {fresh === 0 ? "Nothing new to add" : `Add ${countText(fresh, "payment")}`}
+            {fresh === 0
+              ? say("Nothing new to add")
+              : say("Add {fresh}", {
+                  fresh: sayCount(fresh, "{n} payment", "{n} payments", { n: formatNumber(fresh) }),
+                })}
           </Button>
         </>
       }
@@ -134,10 +139,12 @@ export function StatementForm({
         {matching ? (
           <fieldset className="space-y-4">
             <legend className="mb-2 text-sm text-ink2">
-              Say once which column is what. The next file like this one is read the same way.
+              {say(
+                "Say once which column is what. The next file like this one is read the same way.",
+              )}
             </legend>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="The columns' names">
+              <Field label={say("The columns' names")}>
                 {(field) => (
                   <Select
                     {...field}
@@ -149,25 +156,28 @@ export function StatementForm({
                       setLayout(begin(row).layout);
                     }}
                   >
-                    <option value="">The file has none</option>
+                    <option value="">{say("The file has none")}</option>
                     {rows.slice(0, ABOVE_MOST).map((row) => (
                       <option key={row.line} value={row.line}>
-                        {`Line ${row.line}: ${row.cells.filter(Boolean).join(", ").slice(0, 40)}`}
+                        {say("Line {line}: {slice}", {
+                          line: row.line,
+                          slice: sayCommas(row.cells.filter(Boolean)).slice(0, 40),
+                        })}
                       </option>
                     ))}
                   </Select>
                 )}
               </Field>
-              {column("What it was for", layout.text, (text) => change({ text }))}
-              {column("Date", layout.date, (date) =>
+              {column(say("What it was for"), layout.text, (text) => change({ text }))}
+              {column(say("Date"), layout.date, (date) =>
                 setLayout((l) => settle({ ...l, date }, rows, names)),
               )}
               {ordered && (
                 <Field
-                  label="How the date is written"
+                  label={say("How the date is written")}
                   fault={
                     tried && layout.order === null
-                      ? "Choose one: they could be read both ways."
+                      ? say("Choose one: they could be read both ways.")
                       : null
                   }
                 >
@@ -179,15 +189,15 @@ export function StatementForm({
                       onChange={(e) => change({ order: e.target.value as "dmy" | "mdy" })}
                     >
                       <option value="" disabled>
-                        Choose
+                        {say("Choose")}
                       </option>
-                      <option value="dmy">Day first, then the month</option>
-                      <option value="mdy">Month first, then the day</option>
+                      <option value="dmy">{say("Day first, then the month")}</option>
+                      <option value="mdy">{say("Month first, then the day")}</option>
                     </Select>
                   )}
                 </Field>
               )}
-              <Field label="The amounts are in">
+              <Field label={say("The amounts are in")}>
                 {(field) => (
                   <Select
                     {...field}
@@ -203,17 +213,17 @@ export function StatementForm({
                       });
                     }}
                   >
-                    <option value="one">One column</option>
-                    <option value="two">Two columns, out and in</option>
+                    <option value="one">{say("One column")}</option>
+                    <option value="two">{say("Two columns, out and in")}</option>
                   </Select>
                 )}
               </Field>
               {amount.kind === "one" ? (
                 <>
-                  {column("Amount", amount.column, (at) =>
+                  {column(say("Amount"), amount.column, (at) =>
                     change({ amount: { ...amount, column: at } }),
                   )}
-                  <Field label="An amount with a minus is">
+                  <Field label={say("An amount with a minus is")}>
                     {(field) => (
                       <Select
                         {...field}
@@ -223,19 +233,23 @@ export function StatementForm({
                           change({ amount: { ...amount, minusOut: e.target.value === "out" } })
                         }
                       >
-                        <option value="out">Money out</option>
-                        <option value="in">Money in, as on some card statements</option>
+                        <option value="out">{say("Money out")}</option>
+                        <option value="in">{say("Money in, as on some card statements")}</option>
                       </Select>
                     )}
                   </Field>
                 </>
               ) : (
                 <>
-                  {column("Money out", amount.out, (out) => change({ amount: { ...amount, out } }))}
-                  {column("Money in", amount.in, (at) => change({ amount: { ...amount, in: at } }))}
+                  {column(say("Money out"), amount.out, (out) =>
+                    change({ amount: { ...amount, out } }),
+                  )}
+                  {column(say("Money in"), amount.in, (at) =>
+                    change({ amount: { ...amount, in: at } }),
+                  )}
                 </>
               )}
-              <Field label="Currency">
+              <Field label={say("Currency")}>
                 {(field) => (
                   <Select
                     {...field}
@@ -249,15 +263,15 @@ export function StatementForm({
                       )
                     }
                   >
-                    <optgroup label="All in">{common.map(code)}</optgroup>
-                    <optgroup label="It says so in">{columns}</optgroup>
+                    <optgroup label={say("All in")}>{common.map(code)}</optgroup>
+                    <optgroup label={say("It says so in")}>{columns}</optgroup>
                     {others.length > 0 && (
-                      <optgroup label="All in another">{others.map(code)}</optgroup>
+                      <optgroup label={say("All in another")}>{others.map(code)}</optgroup>
                     )}
                   </Select>
                 )}
               </Field>
-              <Field label="Fee">
+              <Field label={say("Fee")}>
                 {(field) => (
                   <Select
                     {...field}
@@ -267,13 +281,13 @@ export function StatementForm({
                       change({ fee: e.target.value === "" ? null : Number(e.target.value) })
                     }
                   >
-                    <option value="">No column for it</option>
+                    <option value="">{say("No column for it")}</option>
                     {columns}
                   </Select>
                 )}
               </Field>
               {layout.fee !== null && (
-                <Field label="The fee is">
+                <Field label={say("The fee is")}>
                   {(field) => (
                     <Select
                       {...field}
@@ -281,8 +295,8 @@ export function StatementForm({
                       value={layout.feeInside ? "in" : "on"}
                       onChange={(e) => change({ feeInside: e.target.value === "in" })}
                     >
-                      <option value="on">On top of the amount</option>
-                      <option value="in">In the amount already</option>
+                      <option value="on">{say("On top of the amount")}</option>
+                      <option value="in">{say("In the amount already")}</option>
                     </Select>
                   )}
                 </Field>
@@ -291,9 +305,9 @@ export function StatementForm({
           </fieldset>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink2">
-            <p>Read the way you set it up for the last file like this one.</p>
+            <p>{say("Read the way you set it up for the last file like this one.")}</p>
             <Button size="sm" type="button" onClick={() => setMatching(true)}>
-              Change the columns
+              {say("Change the columns")}
             </Button>
           </div>
         )}
@@ -303,8 +317,8 @@ export function StatementForm({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {there.length > 0 && (
             <Field
-              label="Which account is it?"
-              fault={tried && picked === "" ? "Choose an account." : null}
+              label={say("Which account is it?")}
+              fault={tried && picked === "" ? say("Choose an account.") : null}
             >
               {(field) => (
                 <Select
@@ -314,23 +328,23 @@ export function StatementForm({
                   onChange={(e) => setChosen(e.target.value)}
                 >
                   <option value="" disabled>
-                    Choose
+                    {say("Choose")}
                   </option>
                   {there.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
                   ))}
-                  <option value={NEW}>Another account</option>
+                  <option value={NEW}>{say("Another account")}</option>
                 </Select>
               )}
             </Field>
           )}
           {picked === NEW && (
             <Field
-              label="Name of the account"
-              about="Your own name for it, such as Everyday or Joint."
-              fault={tried && account === "" ? "Give the account a name." : null}
+              label={say("Name of the account")}
+              about={say("Your own name for it, such as Everyday or Joint.")}
+              fault={tried && account === "" ? say("Give the account a name.") : null}
             >
               {(field) => (
                 <Input
@@ -346,12 +360,20 @@ export function StatementForm({
         </div>
         {same !== null && account !== "" && account !== same ? (
           <Callout tone="warning">
-            {`Payments in this file are here already, under ${same}. Under another name they are counted twice.`}
+            {say(
+              "Payments in this file are here already, under {same}. Under another name they are counted twice.",
+              { same },
+            )}
           </Callout>
         ) : (
           here > 0 && (
             <p className="text-sm text-ink2">
-              {`${countText(here, "payment")} ${here === 1 ? "is" : "are"} here already and won't be counted again.`}
+              {sayCount(
+                here,
+                "{here} is here already and won't be counted again.",
+                "{here} are here already and won't be counted again.",
+                { here: sayCount(here, "{n} payment", "{n} payments", { n: formatNumber(here) }) },
+              )}
             </p>
           )
         )}
@@ -364,10 +386,14 @@ export function StatementForm({
 function Found({ read, waits }: { read: ReturnType<typeof readStatement>; waits: boolean }) {
   const { payments, left } = read;
   if (waits)
-    return <p className="text-sm text-ink2">Say how the date is written to see the payments.</p>;
+    return (
+      <p className="text-sm text-ink2">{say("Say how the date is written to see the payments.")}</p>
+    );
   if (payments.length === 0) {
     return (
-      <Callout tone="warning">No payment could be read this way. Check the columns above.</Callout>
+      <Callout tone="warning">
+        {say("No payment could be read this way. Check the columns above.")}
+      </Callout>
     );
   }
   const days = payments.map((p) => p.day).sort();
@@ -379,12 +405,22 @@ function Found({ read, waits }: { read: ReturnType<typeof readStatement>; waits:
     }
   }
   return (
-    <section aria-label="What is in the file" className="space-y-2 text-sm text-ink2">
+    <section aria-label={say("What is in the file")} className="space-y-2 text-sm text-ink2">
       <p>
-        {`${countText(payments.length, "payment")}, from ${formatDateOnly(days[0])} to ${formatDateOnly(days[days.length - 1])}.`}
+        {say("{n}, from {formatDateOnly} to {formatDateOnly2}.", {
+          n: sayCount(payments.length, "{n} payment", "{n} payments", {
+            n: formatNumber(payments.length),
+          }),
+          formatDateOnly: formatDateOnly(days[0]),
+          formatDateOnly2: formatDateOnly(days[days.length - 1]),
+        })}
         {[...sums].map(([currency, sum]) => (
           <span key={currency} className="font-num">
-            {` Out ${moneyText(sum.out, currency)}, in ${moneyText(sum.in, currency)}.`}
+            {" "}
+            {say("Out {out}, in {in}.", {
+              out: moneyText(sum.out, currency),
+              in: moneyText(sum.in, currency),
+            })}
           </span>
         ))}
       </p>
@@ -392,10 +428,10 @@ function Found({ read, waits }: { read: ReturnType<typeof readStatement>; waits:
         <table className="w-full text-left text-xs">
           <thead className="text-ink3">
             <tr>
-              <th className="py-1 pr-3 font-medium">Date</th>
-              <th className="py-1 pr-3 font-medium">What it was for</th>
-              <th className="py-1 pr-3 text-right font-medium">Out</th>
-              <th className="py-1 text-right font-medium">In</th>
+              <th className="py-1 pr-3 font-medium">{say("Date")}</th>
+              <th className="py-1 pr-3 font-medium">{say("What it was for")}</th>
+              <th className="py-1 pr-3 text-right font-medium">{say("Out")}</th>
+              <th className="py-1 text-right font-medium">{say("In")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-rule">
@@ -403,7 +439,7 @@ function Found({ read, waits }: { read: ReturnType<typeof readStatement>; waits:
               <tr key={i}>
                 <td className="whitespace-nowrap py-1 pr-3 font-num">{formatDateOnly(p.day)}</td>
                 <td className="max-w-64 truncate py-1 pr-3" title={p.text}>
-                  {p.text || "No words"}
+                  {p.text || say("No words")}
                 </td>
                 <td className="whitespace-nowrap py-1 pr-3 text-right font-num">
                   {p.amount < 0 && moneyText(-p.amount, p.currency)}
@@ -419,14 +455,27 @@ function Found({ read, waits }: { read: ReturnType<typeof readStatement>; waits:
       {left.length > 0 && (
         <details>
           <summary className="cursor-pointer text-xs text-ink3">
-            {`${countText(left.length, "line")} left out`}
+            {say("{n} left out", {
+              n: sayCount(left.length, "{n} line", "{n} lines", { n: formatNumber(left.length) }),
+            })}
           </summary>
           <p className="mt-1 text-xs text-ink3">
-            {left
-              .slice(0, 20)
-              .map(({ line, why }) => `Line ${line}: ${why}`)
-              .join(". ")}
-            {left.length > 20 && ", and more"}.
+            {left.length > 20 ? (
+              say("{join}, and more.", {
+                join: left
+                  .slice(0, 20)
+                  .map(({ line, why }) => say("Line {line}: {why}", { line, why }))
+                  .join(". "),
+              })
+            ) : (
+              <>
+                {left
+                  .slice(0, 20)
+                  .map(({ line, why }) => say("Line {line}: {why}", { line, why }))
+                  .join(". ")}
+                {"."}
+              </>
+            )}
           </p>
         </details>
       )}

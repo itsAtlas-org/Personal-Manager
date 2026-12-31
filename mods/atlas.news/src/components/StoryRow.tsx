@@ -11,6 +11,7 @@ import { sourceOf } from "../news/sources";
 import type { Story } from "../news/types";
 import { whenText } from "../news/when";
 import { OutLink, QUIET_LINK } from "./OutLink";
+import { say } from "../../../../src/kit/lib/words";
 
 export function StoryRow({
   story,
@@ -48,7 +49,7 @@ export function StoryRow({
       <div className="mt-1 flex items-start justify-between gap-3 text-xs text-ink3">
         <p className="min-w-0 flex-1 break-words py-1">
           {removed ? (
-            "Removed"
+            say("Removed")
           ) : (
             <>
               <span className="text-ink2">{source}</span>
@@ -67,7 +68,7 @@ export function StoryRow({
       )}
       {others.length > 0 && (
         <p className="mt-2 break-words text-xs text-ink3">
-          Also in{" "}
+          {say("Also in")}{" "}
           {others.map((other, i) => {
             const name = sourceOf(other.source).name;
             return (
@@ -75,7 +76,7 @@ export function StoryRow({
                 {i > 0 && ", "}
                 <OutLink
                   href={other.url}
-                  label={`${name}: ${other.title}`}
+                  label={say("{name}: {text}", { name, text: other.title })}
                   title={other.title}
                   className={QUIET_LINK}
                 >

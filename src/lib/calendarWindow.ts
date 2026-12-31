@@ -8,6 +8,7 @@
 
 import { addDays, dayKey } from "./calendar-layout";
 import type { CalendarEvent, CalendarOverview } from "./types";
+import { say } from "../kit/lib/words";
 
 /** A stretch of local months, `[start, end)`: both the first of a month, at local midnight. */
 export interface MonthWindow {
@@ -131,12 +132,16 @@ export function rangeHintText(
     overview.mirror_start,
     overview.mirror_end,
   );
-  if (side.after && later === "loading") return "Loading these months from your calendars…";
+  if (side.after && later === "loading") return say("Loading these months from your calendars…");
   if (side.after && later === "failed") {
-    return "Couldn't load these months from your calendars. Check your connection, then press Refresh.";
+    return say(
+      "Couldn't load these months from your calendars. Check your connection, then press Refresh.",
+    );
   }
   if (side.before && !overview.history_ready) {
-    return "Your older events are still downloading, so some may be missing here for a little while.";
+    return say(
+      "Your older events are still downloading, so some may be missing here for a little while.",
+    );
   }
   return null;
 }

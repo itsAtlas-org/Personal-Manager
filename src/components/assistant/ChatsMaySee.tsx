@@ -10,11 +10,12 @@ import { CHAT_AREAS, tellChatAccessChanged } from "../../lib/chatAccess";
 import { chatAccess, setChatAccessRule } from "../../lib/ipc";
 import type { ChatAccessRule, ChatArea, ChatAreaState } from "../../lib/types";
 import { Callout, Explain, SectionLabel, SegmentedControl, SettingRow } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const RULES: { value: ChatAccessRule; label: string }[] = [
-  { value: "ask", label: "Ask" },
-  { value: "always", label: "Always" },
-  { value: "never", label: "Never" },
+  { value: "ask", label: say("Ask") },
+  { value: "always", label: say("Always") },
+  { value: "never", label: say("Never") },
 ];
 
 export function ChatsMaySee() {
@@ -52,22 +53,24 @@ export function ChatsMaySee() {
       <SectionLabel
         id="chats-may-see"
         explain={
-          <Explain title="Why are chats separate?">
+          <Explain title={say("Why are chats separate?")}>
             <p>
-              A chat can search the web, so it sees nothing of yours until you allow it. With Ask,
-              PM asks in the chat when a question needs something, and your answer is for that chat.
+              {say(
+                "A chat can search the web, so it sees nothing of yours until you allow it. With Ask, PM asks in the chat when a question needs something, and your answer is for that chat.",
+              )}
             </p>
             <p>
-              Never also takes back what you allowed in single chats. A project&apos;s own chat only
-              ever sees that project, and the contacts you ask about.
+              {say(
+                "Never also takes back what you allowed in single chats. A project's own chat only ever sees that project, and the contacts you ask about.",
+              )}
             </p>
           </Explain>
         }
       >
-        What chats can see
+        {say("What chats can see")}
       </SectionLabel>
       <p className="mt-1 text-sm text-ink3">
-        What a question needs goes to the AI model that answers, which may be in the cloud.
+        {say("What a question needs goes to the AI model that answers, which may be in the cloud.")}
       </p>
       {error && (
         <Callout size="md" className="mt-3">

@@ -17,6 +17,7 @@ use std::net::IpAddr;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::app_language::{self, AppLanguage};
 use crate::error::{Error, Result};
 use crate::llm_gateway::{
     self, KeyPresence, PowerRoute, Role, BACKGROUND_ROUTING_KEY, CHAT_ROUTING_KEY,
@@ -3249,6 +3250,7 @@ fn size_for_machine(
             display_name: e.display_name.clone(),
             architecture: e.architecture.clone(),
             role_hint: e.role_hint.clone(),
+            languages: e.languages.clone(),
             parameters_b: e.parameters_b,
             active_parameters_b: e.active_parameters_b,
             context_length: e.context_length,
@@ -3270,6 +3272,7 @@ fn size_for_machine(
     curated.sort_by(|a, b| {
         verdict_rank(a.fit.verdict)
             .cmp(&verdict_rank(b.fit.verdict))
+            .then(knows_pms_language(&b.languages).cmp(&knows_pms_language(&a.languages)))
             .then(
                 b.parameters_b
                     .partial_cmp(&a.parameters_b)
@@ -3510,6 +3513,13 @@ fn catalogue_option(
         download_gb,
         system_ok,
     }
+}
+
+/// Whether a model whose publisher names these `languages` was made for the one PM is in. All know English.
+/// It orders the list only: PM's pick stays the largest that fits, as its card says.
+fn knows_pms_language(languages: &[String]) -> bool {
+    let language = app_language::current();
+    language == AppLanguage::English || languages.iter().any(|l| l == language.model_code())
 }
 
 /// The pick's view of a model the endpoint serves, judged at the context it will run at
@@ -4118,6 +4128,8 @@ pub struct Recommendation {
     pub display_name: String,
     pub architecture: String,
     pub role_hint: Option<String>,
+    /// `CatalogEntry::languages`.
+    pub languages: Vec<String>,
     pub parameters_b: f64,
     pub active_parameters_b: f64,
     pub context_length: u32,

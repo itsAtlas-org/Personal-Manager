@@ -3,6 +3,7 @@
 
 import { Button, Callout, ConfirmDialog } from "./ui";
 import { IngestProgress } from "./IngestProgress";
+import { say, sayWith } from "../kit/lib/words";
 
 /**
  * The **in-flight sync UI** shared by every index-only connector: the progress bar, the "keeps running
@@ -16,7 +17,7 @@ export function SyncProgress({
   total,
   label,
   startedAt,
-  sizeQuestion = "Changed your mind about the size of this?",
+  sizeQuestion = say("Changed your mind about the size of this?"),
   stopping,
   confirmStop,
   setConfirmStop,
@@ -43,12 +44,15 @@ export function SyncProgress({
           startedAt={startedAt ?? undefined}
         />
         <p className="mt-1 text-xs text-ink3">
-          Indexing keeps going in the background, so you can leave this page.
+          {say("Indexing keeps going in the background, so you can leave this page.")}
         </p>
         {/* Standing prose about what Stop does, not a failure — so it stays silent. */}
         <Callout body="ink" live={false} className="mt-2 text-ink3">
-          {sizeQuestion} <span className="text-ink2">Stopping keeps everything indexed so far</span>{" "}
-          — those files stay searchable; the rest just won’t be indexed until you sync again.
+          {sizeQuestion}{" "}
+          {sayWith(
+            "<b>Stopping keeps everything indexed so far</b> — those files stay searchable; the rest just won’t be indexed until you sync again.",
+            { b: (c) => <span className="text-ink2">{c}</span> },
+          )}
           <div className="mt-2">
             <Button
               variant="tertiary"
@@ -57,7 +61,7 @@ export function SyncProgress({
               disabled={stopping}
               className="hover:text-st-due"
             >
-              {stopping ? "Stopping…" : "Stop indexing"}
+              {stopping ? say("Stopping…") : say("Stop indexing")}
             </Button>
           </div>
         </Callout>
@@ -65,18 +69,18 @@ export function SyncProgress({
 
       <ConfirmDialog
         open={confirmStop}
-        title="Stop indexing?"
+        title={say("Stop indexing?")}
         danger
-        confirmLabel="Stop indexing"
+        confirmLabel={say("Stop indexing")}
         onConfirm={() => {
           setConfirmStop(false);
           onStop();
         }}
         onClose={() => setConfirmStop(false)}
       >
-        Everything indexed so far is kept and stays searchable — only the files not yet reached will
-        be left out, and a later sync picks them up where this one stopped. You can resume any time
-        with “Sync now”.
+        {say(
+          "Everything indexed so far is kept and stays searchable — only the files not yet reached will be left out, and a later sync picks them up where this one stopped. You can resume any time with “Sync now”.",
+        )}
       </ConfirmDialog>
     </>
   );

@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ColourChoice } from "../../../lib/types";
 import { eventColour, PICKER_ORDER } from "../../../theme/eventPalette";
 import { Button, Popover, cn } from "../../ui";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   value: ColourChoice;
@@ -30,9 +31,9 @@ interface Props {
   onChange: (next: ColourChoice) => void;
 }
 
-export const CALENDAR_COLOUR = "Calendar colour";
-export const UNKNOWN_COLOUR = "A colour PM doesn't know";
-export const SET_BY_LABEL = "Set by its Google Calendar label";
+export const CALENDAR_COLOUR = say("Calendar colour");
+export const UNKNOWN_COLOUR = say("A colour PM doesn't know");
+export const SET_BY_LABEL = say("Set by its Google Calendar label");
 
 interface Item {
   key: string;
@@ -157,14 +158,14 @@ export function EventColorPicker({ value, calendarColour, labelled, disabled, on
       }}
       escapeClipping
       withinDialog
-      ariaLabel="Colours"
+      ariaLabel={say("Colours")}
       panelClassName="max-w-xs"
       trigger={({ open: expanded, toggle }) => (
         <Button
           ref={triggerRef}
           variant="secondary"
           size="sm"
-          aria-label={`Colour: ${name}`}
+          aria-label={say("Colour: {name}", { name })}
           aria-haspopup="listbox"
           aria-expanded={expanded}
           disabled={disabled}
@@ -183,7 +184,7 @@ export function EventColorPicker({ value, calendarColour, labelled, disabled, on
       <div
         ref={listRef}
         role="listbox"
-        aria-label="Colour"
+        aria-label={say("Colour")}
         className="grid grid-cols-6 gap-1 p-1"
         onKeyDown={(e) => {
           switch (e.key) {

@@ -374,7 +374,8 @@ place your people on it (from GeoNames), a read-only sync of the cloud accounts 
 (Google Drive, Google Sheets, OneDrive), the documents there that you edit in PM, and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the
 network only if you choose a network folder). Nothing else leaves the machine from PM itself: it
-has no telemetry, analytics, or crash reporting, and it switches off the usage reporting of the
+has no telemetry, analytics, or crash reporting. What fails or is slow it records on your computer
+only (Settings → Data & Security), for a report you can read and hand on yourself. It also switches off the usage reporting of the
 libraries in its document engine. Two pieces PM relies on do reporting of their own. On Windows,
 PM's windows are drawn by Microsoft's Edge WebView2 Runtime, part of Windows, which sends Microsoft
 its required diagnostic data whatever Windows' settings say (no app can turn that off), and more

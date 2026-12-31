@@ -26,21 +26,27 @@ import { onQuitHeld, setUnsavedText } from "../../lib/ipc";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
 import { Button, ConfirmDialog } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const WORDS: Record<UnsavedAsk["by"], { discard: string; back: string }> = {
-  close: { discard: "Discard", back: "Keep editing" },
-  quit: { discard: "Discard and quit PM", back: "Keep editing" },
-  restart: { discard: "Discard and go on", back: "Go back" },
+  close: { discard: say("Discard"), back: say("Keep editing") },
+  quit: { discard: say("Discard and quit PM"), back: say("Keep editing") },
+  restart: { discard: say("Discard and go on"), back: say("Go back") },
 };
 
 function closingWords(): string {
   const shown = editorShown();
   if (shown.state === "open" && shown.session.saving != null) {
-    return `PM goes on saving “${shown.session.shownTitle}”, but what you’ve typed in it since you pressed Save will be lost.`;
+    return say(
+      "PM goes on saving “{shownTitle}”, but what you’ve typed in it since you pressed Save will be lost.",
+      { shownTitle: shown.session.shownTitle },
+    );
   }
   return shown.state === "open" && shown.session.id != null
-    ? `What you’ve typed in “${shown.session.title}” since you last saved it will be lost.`
-    : "This document hasn’t been saved, so closing it loses what you’ve written.";
+    ? say("What you’ve typed in “{title}” since you last saved it will be lost.", {
+        title: shown.session.title,
+      })
+    : say("This document hasn’t been saved, so closing it loses what you’ve written.");
 }
 
 /** For the screens that take PM's place while the vault can't be read: what was being typed is still
@@ -51,8 +57,9 @@ export function UnsavedKept() {
   if (!unsaved) return null;
   return (
     <p className="max-w-sm text-sm text-ink2">
-      What you’ve typed in the document editor isn’t saved yet. PM is keeping it, and it’s back on
-      screen when this vault is open again.
+      {say(
+        "What you’ve typed in the document editor isn’t saved yet. PM is keeping it, and it’s back on screen when this vault is open again.",
+      )}
     </p>
   );
 }
@@ -100,7 +107,7 @@ export function UnsavedQuestion() {
   const dialog = (
     <ConfirmDialog
       open
-      title="Discard changes?"
+      title={say("Discard changes?")}
       confirmLabel={discard}
       cancelLabel={back}
       danger
@@ -114,8 +121,13 @@ export function UnsavedQuestion() {
         ) : (
           <>
             <p>
-              What you’ve typed in the document editor hasn’t been saved, and{" "}
-              {ask.by === "quit" ? "quitting PM" : "this"} loses it. You can copy it first.
+              {ask.by === "quit"
+                ? say(
+                    "What you’ve typed in the document editor hasn’t been saved, and quitting PM loses it. You can copy it first.",
+                  )
+                : say(
+                    "What you’ve typed in the document editor hasn’t been saved, and this loses it. You can copy it first.",
+                  )}
             </p>
             <div className="mt-3 flex items-center gap-2">
               <Button
@@ -128,10 +140,14 @@ export function UnsavedQuestion() {
                   )
                 }
               >
-                Copy my text
+                {say("Copy my text")}
               </Button>
               <span role="status" className="text-xs text-ink3">
-                {copied === "yes" ? "Copied" : copied === "failed" ? "PM couldn’t copy it" : ""}
+                {copied === "yes"
+                  ? say("Copied")
+                  : copied === "failed"
+                    ? say("PM couldn’t copy it")
+                    : ""}
               </span>
             </div>
           </>

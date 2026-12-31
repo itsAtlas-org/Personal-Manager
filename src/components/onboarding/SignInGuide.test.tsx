@@ -23,7 +23,7 @@ const { world } = vi.hoisted(() => ({
     mail: [] as Record<string, unknown>[],
     /** The Google accounts signed in with, one after the other. */
     people: ["sam@example.com"],
-    listeners: {} as Record<string, () => void>,
+    listeners: {} as Record<string, (event: object) => void>,
     /** What a command fails with, the next time it is called. */
     fail: {} as Record<string, string>,
     /** What the held Apple password is good for. */
@@ -163,7 +163,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: (name: string, then: () => void) => {
+  listen: (name: string, then: (event: object) => void) => {
     world.listeners[name] = then;
     return Promise.resolve(() => {});
   },
@@ -477,7 +477,7 @@ describe("Google", () => {
         error: "The Gmail API isn't turned on in your Google Cloud project.",
       },
     }));
-    await act(async () => world.listeners["mail://changed"]?.());
+    await act(async () => world.listeners["mail://changed"]?.({ payload: null }));
     expect(screen.getByRole("link", { name: "Turn it on" }).getAttribute("href")).toContain(
       "gmail.googleapis.com",
     );

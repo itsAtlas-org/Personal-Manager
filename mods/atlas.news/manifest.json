@@ -2,7 +2,7 @@
   "id": "atlas.news",
   "name": "News",
   "description": "News on the topics you choose, read straight from each publisher, with optional AI briefings. Fetches only while its tab is open.",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "apiVersion": { "min": "1.10", "target": "1.10" },
   "publisher": {
     "tier": "first",

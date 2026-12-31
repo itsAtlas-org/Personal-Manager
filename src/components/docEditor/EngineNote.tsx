@@ -13,6 +13,7 @@ import type { SidecarStatus } from "../../lib/types";
 import { DocumentEngineGuide } from "../DocumentEngineGuide";
 import { Button, Callout } from "../ui";
 import { IntoView } from "./IntoView";
+import { say } from "../../kit/lib/words";
 
 export function EngineNote({
   session,
@@ -40,10 +41,16 @@ export function EngineNote({
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 basis-64">
             {working
-              ? "Setting up the document engine. It can take a few minutes the first time. You can go on writing, and save once it’s ready."
+              ? say(
+                  "Setting up the document engine. It can take a few minutes the first time. You can go on writing, and save once it’s ready.",
+                )
               : failed
-                ? "PM couldn’t set up its document engine, and nothing can be saved without it. Your text is still here."
-                : "PM’s document engine isn’t set up, and nothing can be saved without it. It’s a one-time download."}
+                ? say(
+                    "PM couldn’t set up its document engine, and nothing can be saved without it. Your text is still here.",
+                  )
+                : say(
+                    "PM’s document engine isn’t set up, and nothing can be saved without it. It’s a one-time download.",
+                  )}
           </span>
           <div className="flex items-center gap-2">
             {failed && (
@@ -56,7 +63,7 @@ export function EngineNote({
                     .then((status) => setGuide({ status }))
                 }
               >
-                Troubleshoot
+                {say("Troubleshoot")}
               </Button>
             )}
             {/* Only `aria-disabled` while it works, so the press keeps its focus. */}
@@ -67,7 +74,7 @@ export function EngineNote({
               aria-disabled={working || undefined}
               onClick={() => void session.setUpEngine()}
             >
-              {working ? "Setting up…" : failed ? "Try again" : "Set it up now"}
+              {working ? say("Setting up…") : failed ? say("Try again") : say("Set it up now")}
             </Button>
           </div>
         </div>

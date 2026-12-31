@@ -14,6 +14,7 @@ import { ModName } from "./mods/ModName";
 import { modText } from "./mods/modText";
 import { Button, Callout } from "./ui";
 import { useOpenFocusLine } from "./useOpenFocusLine";
+import { say, sayWith } from "../kit/lib/words";
 
 /** When the lines came: the time alone on the day itself. */
 function since(at: string, now: Date): string {
@@ -46,20 +47,27 @@ export function FocusModPanel({
           <span className="text-xs text-ink3">
             {whose && (
               <>
-                From <ModName name={name} />
+                {sayWith("From {mod}", { mod: <ModName name={name} /> })}
                 {at && ", "}
               </>
             )}
             {at && (
               <span title={formatWhen(at)}>
-                {whose ? "updated" : "Updated"} {since(at, now)}
+                {whose
+                  ? say("updated {at}", { at: since(at, now) })
+                  : say("Updated {at}", { at: since(at, now) })}
               </span>
             )}
           </span>
         </div>
         {line.openTab && (
-          <Button variant="tertiary" size="sm" onClick={line.openTab} title={`Open ${panel.tab}`}>
-            Open
+          <Button
+            variant="tertiary"
+            size="sm"
+            onClick={line.openTab}
+            title={say("Open {tab}", { tab: panel.tab })}
+          >
+            {say("Open")}
           </Button>
         )}
       </div>
@@ -69,7 +77,7 @@ export function FocusModPanel({
         </Callout>
       )}
       {panel.lines.length === 0 ? (
-        <p className="text-sm text-ink3">Nothing here yet.</p>
+        <p className="text-sm text-ink3">{say("Nothing here yet.")}</p>
       ) : (
         <ul className="pm-rows pm-ruled flex flex-col gap-1">
           {panel.lines.map((l) => {

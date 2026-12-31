@@ -13,6 +13,7 @@
 
 import type { ModHost } from "../../../src/kit/host";
 import type { MapDoc } from "./types";
+import { say } from "../../../src/kit/lib/plainWords";
 
 /** The part of the SDK's host the engine uses (a test's stand-in has just these). */
 export type MapHost = Pick<ModHost, "call" | "documentVectors" | "onEvent">;
@@ -35,7 +36,7 @@ const MAX_PAGES = 1000;
 /** What a bad answer says. Our words only: PM's reply is never repeated into the UI. */
 export class HostAnswerError extends Error {
   constructor(what: string) {
-    super(`PM's answer to ${what} was not what the Map expects.`);
+    super(say("PM's answer to {what} was not what the Map expects.", { what }));
     this.name = "HostAnswerError";
   }
 }
@@ -77,7 +78,8 @@ export function readDoc(raw: unknown): MapDoc | null {
   return {
     id: raw.id,
     title: typeof raw.title === "string" ? raw.title : "",
-    project: name,
+    // PM's inbox, called so in every language: the map has its own word for it.
+    project: name === "Unsorted" ? "" : name,
     importance: typeof raw.importance === "string" ? raw.importance : null,
     chunkCount: isCount(raw.chunkCount) ? raw.chunkCount : 0,
     reviewed: raw.reviewed === true,

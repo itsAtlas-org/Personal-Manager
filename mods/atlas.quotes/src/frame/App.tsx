@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react";
 import { Button, ContextMenuHost, ThemeProvider, type ThemeStore } from "../../../../src/kit";
 import { QuotesView } from "../components/QuotesView";
 import type { QuotesStore } from "../quotes/store";
+import { say } from "../../../../src/kit/lib/words";
 
 function NoticeBar({ store }: { store: QuotesStore }) {
   const { notice } = useSyncExternalStore(store.subscribe, store.get);
@@ -21,11 +22,11 @@ function NoticeBar({ store }: { store: QuotesStore }) {
       <span className="flex shrink-0 gap-1">
         {notice.undo && (
           <Button variant="secondary" size="xs" onClick={notice.undo}>
-            Undo
+            {say("Undo")}
           </Button>
         )}
         <Button variant="tertiary" size="xs" onClick={() => store.dismissNotice()}>
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </span>
     </div>

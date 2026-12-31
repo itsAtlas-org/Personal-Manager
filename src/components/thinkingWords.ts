@@ -4,11 +4,15 @@
 // How the thinking fold's header words its timing. Pure and kept apart from ThinkingBlock.tsx, so
 // that file exports components only (fast refresh) and these are testable without a DOM.
 
+import { say } from "../kit/lib/words";
+
 /** Whole seconds as the header words them: "48 s", "1 min", "1 min 12 s". */
 export function formatThoughtSeconds(s: number): string {
   if (s < 60) return `${s} s`;
   const rest = s % 60;
-  return `${Math.floor(s / 60)} min${rest > 0 ? ` ${rest} s` : ""}`;
+  return rest > 0
+    ? say("{floor} min {rest} s", { floor: Math.floor(s / 60), rest })
+    : say("{floor} min", { floor: Math.floor(s / 60) });
 }
 
 /** The fold's header. Live and not yet answering, it counts up; after that it says how long it took.
@@ -20,11 +24,11 @@ export function thinkingTitle(t: {
 }): string {
   if (t.live && !t.answered) {
     return t.seconds !== null && t.seconds >= 1
-      ? `Thinking… ${formatThoughtSeconds(t.seconds)}`
-      : "Thinking…";
+      ? say("Thinking… {seconds}", { seconds: formatThoughtSeconds(t.seconds) })
+      : say("Thinking…");
   }
-  if (t.seconds === null) return "Thought";
+  if (t.seconds === null) return say("Thought");
   return t.seconds < 1
-    ? "Thought for under a second"
-    : `Thought for ${formatThoughtSeconds(t.seconds)}`;
+    ? say("Thought for under a second")
+    : say("Thought for {seconds}", { seconds: formatThoughtSeconds(t.seconds) });
 }

@@ -25,6 +25,7 @@ import {
   type Service,
 } from "./signInSteps";
 import type { SignIns } from "./useSignIns";
+import { say, sayCommas } from "../../kit/lib/words";
 
 const PICTURE: Record<string, SetupIconName> = {
   Calendar: "calendar",
@@ -40,9 +41,9 @@ const MARK: Record<Provider, SetupIconName> = {
 };
 
 const WITHOUT_ICLOUD_DRIVE: Record<ICloudDrive["system"], string> = {
-  macos: "To add iCloud Drive, turn it on in System Settings first.",
-  windows: "To add iCloud Drive, install iCloud for Windows first.",
-  linux: "iCloud Drive can’t be read on Linux: Apple makes none for it.",
+  macos: say("To add iCloud Drive, turn it on in System Settings first."),
+  windows: say("To add iCloud Drive, install iCloud for Windows first."),
+  linux: say("iCloud Drive can’t be read on Linux: Apple makes none for it."),
 };
 
 /** One thing to link. The whole row is the button. `line` is short: what it takes, or what it brings. */
@@ -172,20 +173,20 @@ export function AddStep({
           key={id}
           icon={MARK[provider]}
           name={name}
-          line={accounts.map((a) => a.name).join(", ")}
+          line={sayCommas(accounts.map((a) => a.name))}
         >
           {signedOut ? (
-            <Done>Sign in again in Settings → Connectors</Done>
+            <Done>{say("Sign in again in Settings → Connectors")}</Done>
           ) : (
             <span className="flex items-center gap-2">
               {fresh[id] !== undefined && (
                 <Button
                   variant="tertiary"
                   size="sm"
-                  aria-label={`Open ${name}`}
+                  aria-label={say("Open {name}", { name })}
                   onClick={() => onOpen(id)}
                 >
-                  Open
+                  {say("Open")}
                 </Button>
               )}
               <Done />
@@ -199,8 +200,8 @@ export function AddStep({
         key={id}
         icon={MARK[provider]}
         name={name}
-        line={busy === id ? "Waiting…" : loaded ? stepsLeft(id, state) : "Checking…"}
-        label={`Link ${name.replace(/^Everything/, "everything")}`}
+        line={busy === id ? say("Waiting…") : loaded ? stepsLeft(id, state) : say("Checking…")}
+        label={say("Link {replace}", { replace: name.replace(/^Everything/, "everything") })}
         disabled={!loaded}
         onClick={() => onOpen(id)}
       />
@@ -215,15 +216,15 @@ export function AddStep({
     Calendar: (
       <>
         {feeds.map((f) => (
-          <Has key={f.id} icon="link" name={f.label} line="Calendar link">
-            <Done>✓ Added</Done>
+          <Has key={f.id} icon="link" name={f.label} line={say("Calendar link")}>
+            <Done>{say("✓ Added")}</Done>
           </Has>
         ))}
         <Choice
           icon="link"
-          name="A calendar link"
-          line="Easiest. Any calendar, no sign-in"
-          label="Add a calendar link"
+          name={say("A calendar link")}
+          line={say("Easiest. Any calendar, no sign-in")}
+          label={say("Add a calendar link")}
           onClick={onAddLink}
         />
       </>
@@ -237,14 +238,18 @@ export function AddStep({
             name={f.label}
             line={<span className="font-mono">{f.path}</span>}
           >
-            <Done>✓ Added</Done>
+            <Done>{say("✓ Added")}</Done>
           </Has>
         ))}
         {pending.map((path) => (
           <Has
             key={path}
             icon="folder"
-            name={path === drive ? "iCloud Drive, added when you finish" : "Added when you finish"}
+            name={
+              path === drive
+                ? say("iCloud Drive, added when you finish")
+                : say("Added when you finish")
+            }
             line={
               <span className="font-mono" title={path}>
                 {path}
@@ -254,26 +259,26 @@ export function AddStep({
             <Button
               variant="tertiary"
               size="sm"
-              aria-label={`Don't add ${path}`}
+              aria-label={say("Don't add {path}", { path })}
               onClick={() => setPending(pending.filter((p) => p !== path))}
             >
-              Don&apos;t add
+              {say("Don't add")}
             </Button>
           </Has>
         ))}
         <Choice
           icon="folder"
-          name={noFolder ? "A folder" : "Another folder"}
-          line="Easiest. Files stay where they are"
-          label={noFolder ? "Choose a folder" : "Choose another folder"}
+          name={noFolder ? say("A folder") : say("Another folder")}
+          line={say("Easiest. Files stay where they are")}
+          label={noFolder ? say("Choose a folder") : say("Choose another folder")}
           onClick={() => void choose(() => open({ directory: true }))}
         />
         {drive !== null && !driveChosen && (
           <Choice
             icon="cloud"
-            name="iCloud Drive"
-            line="No sign-in. PM reads its folder on this computer"
-            label="Add iCloud Drive"
+            name={say("iCloud Drive")}
+            line={say("No sign-in. PM reads its folder on this computer")}
+            label={say("Add iCloud Drive")}
             onClick={() => void choose(() => Promise.resolve(drive))}
           />
         )}
@@ -281,7 +286,7 @@ export function AddStep({
     ),
   };
   const missing: Record<string, string | null> = {
-    Contacts: "A contacts file can be imported in People.",
+    Contacts: say("A contacts file can be imported in People."),
     Files: icloud && drive === null ? WITHOUT_ICLOUD_DRIVE[icloud.system] : null,
   };
 
@@ -289,20 +294,24 @@ export function AddStep({
     <div className="space-y-5">
       <p className="text-sm text-ink3">
         {again
-          ? "Link as many as you like, or none. What is linked already stays as it is."
-          : "Link as many as you like, or none. You can add more later in Settings."}
+          ? say("Link as many as you like, or none. What is linked already stays as it is.")
+          : say("Link as many as you like, or none. You can add more later in Settings.")}
       </p>
       {!owner && (
         <p className="text-sm text-ink2">
-          On a shared vault, its owner links accounts and folders. You see everything they bring in.
+          {say(
+            "On a shared vault, its owner links accounts and folders. You see everything they bring in.",
+          )}
         </p>
       )}
       {owner && wholes.length > 0 && (
         <section className="setup-panel" data-help="connectors-everything">
           <div>
-            <h2 className="pm-h2">Everything at once</h2>
+            <h2 className="pm-h2">{say("Everything at once")}</h2>
             <p className="mt-1 text-xs text-ink3">
-              Calendar, contacts, files and mail in one sign-in, and PM may change them too.
+              {say(
+                "Calendar, contacts, files and mail in one sign-in, and PM may change them too.",
+              )}
             </p>
           </div>
           <ul className="grid gap-1.5 min-[44rem]:grid-cols-2">{wholes.map(service)}</ul>
@@ -328,21 +337,23 @@ export function AddStep({
       </div>
       {owner && (
         <div className="flex flex-wrap items-start gap-x-8">
-          <SectionInfo title="What are the steps?">
+          <SectionInfo title={say("What are the steps?")}>
             <p>
-              Google asks each person to make a free project of their own, once. Microsoft asks you
-              to register an app. Apple makes a password just for PM. PM walks you through it, and
-              the next one from the same company is shorter.
+              {say(
+                "Google asks each person to make a free project of their own, once. Microsoft asks you to register an app. Apple makes a password just for PM. PM walks you through it, and the next one from the same company is shorter.",
+              )}
             </p>
           </SectionInfo>
-          <SectionInfo title="What does PM do with my files?">
+          <SectionInfo title={say("What does PM do with my files?")}>
             <p>
-              It keeps a searchable pointer and a short summary of each file. The file itself stays
-              where it is and is read when it is needed. PM then keeps up with changes.
+              {say(
+                "It keeps a searchable pointer and a short summary of each file. The file itself stays where it is and is read when it is needed. PM then keeps up with changes.",
+              )}
             </p>
             <p>
-              If you use a cloud model, the passages it needs from your files are sent to it. With a
-              model on this computer, or none, they are not.
+              {say(
+                "If you use a cloud model, the passages it needs from your files are sent to it. With a model on this computer, or none, they are not.",
+              )}
             </p>
           </SectionInfo>
         </div>

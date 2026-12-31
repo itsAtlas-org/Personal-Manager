@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { fieldOf, Writer } from "./field";
+import { fieldOf, joined, Writer } from "./field";
 
 function put<T extends HTMLElement>(html: string): T {
   document.body.innerHTML = html;
@@ -94,6 +94,31 @@ describe("Writer: words into a box", () => {
     w.take(["And blue."], "");
     w.end();
     expect(el.value).toBe("Hello Big. And blue. world");
+  });
+
+  it("puts none into Chinese", () => {
+    const el = area("今天");
+    const w = new Writer(el);
+    w.take(["我们开会。"], "是");
+    w.take(["是 Monday，"], "OK");
+    w.take(["OK 吗"], "好 x");
+    w.take(["好 x"], "y");
+    expect(el.value).toBe("今天我们开会。是 Monday，OK 吗好 x y");
+    const title = line();
+    const t = new Writer(title);
+    t.take(["开会。"], "");
+    expect(title.value).toBe("开会");
+    t.take(["明天。"], "");
+    expect(title.value).toBe("开会。明天");
+    expect(joined(["开会。", "明天", "见", "Ann"])).toBe("开会。明天见 Ann");
+  });
+
+  it("puts a clean Chinese text where it was said", () => {
+    const el = area("今天");
+    const w = new Writer(el);
+    w.take(["呃开会"], "");
+    expect(w.tidy("开会。")).toBe(true);
+    expect(el.value).toBe("今天开会。");
   });
 
   it.each([

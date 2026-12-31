@@ -242,7 +242,7 @@ describe("validateModel", () => {
   it("caps notes in bytes and details in number", () => {
     const m = modelFromPerson(person());
     m.notes = "é".repeat(NOTES_MAX / 2 + 1);
-    expect(validateModel(m).notes).toMatch(/notes is too long/);
+    expect(validateModel(m).notes).toMatch(/notes are too long/);
     m.notes = "";
     m.rows = Array.from({ length: DETAILS_MAX + 1 }, () => {
       const r = blankRow("custom");

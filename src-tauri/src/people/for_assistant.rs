@@ -216,7 +216,7 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
     };
     let mut named = named_by(&rows, &nicknames, asked.typed, asked.about_people);
     named.extend(yours_by_word(conn, asked.typed)?);
-    let own = format!(" {} ", name_check::split(&fold_key(asked.typed)).join(" "));
+    let own = spaced(&fold_key(asked.typed));
     let about_you = [
         "my number",
         "my phone",
@@ -372,7 +372,7 @@ pub fn for_a_letter(conn: &Connection, letter: &Letter<'_>) -> Result<Vec<InLett
     let to = guests_of(conn, letter.to)?;
     let mut named = named_by(&rows, &values_of(conn, KIND_NICKNAME)?, letter.typed, false);
     named.extend(yours_by_word(conn, letter.typed)?);
-    let spaced = format!(" {} ", name_check::split(&fold_key(letter.typed)).join(" "));
+    let spaced = spaced(&fold_key(letter.typed));
     let says = |words: &[&str]| words.iter().any(|w| spaced.contains(&format!(" {w} ")));
     if let Some(id) = you {
         named.retain(|n| *n != id);
@@ -510,7 +510,7 @@ fn named_by(
 /// Whom the user calls theirs in `text`: "my sister", "my colleagues".
 fn yours_by_word(conn: &Connection, text: &str) -> Result<Vec<i64>> {
     let folded = fold_key(text);
-    let spaced = format!(" {} ", name_check::split(&folded).join(" "));
+    let spaced = spaced(&folded);
     if !spaced.contains(" my ") {
         return Ok(Vec::new());
     }
@@ -519,8 +519,8 @@ fn yours_by_word(conn: &Connection, text: &str) -> Result<Vec<i64>> {
         .into_iter()
         .filter(|(_, values)| {
             values.iter().any(|v| {
-                let key = fold_key(v);
-                let word = name_check::split(&key).join(" ");
+                let word = self::spaced(&fold_key(v));
+                let word = word.trim();
                 !word.is_empty()
                     && ["", "s"]
                         .iter()
@@ -531,6 +531,12 @@ fn yours_by_word(conn: &Connection, text: &str) -> Result<Vec<i64>> {
         .collect();
     out.sort_unstable();
     Ok(out)
+}
+
+/// The words of a folded line as the rules here read them ([`crate::lang`]), one space around each.
+fn spaced(folded: &str) -> String {
+    let said = crate::lang::in_english(&crate::lang::fold(folded));
+    format!(" {} ", name_check::split(&said).join(" "))
 }
 
 /// Everybody's values of one kind of detail.

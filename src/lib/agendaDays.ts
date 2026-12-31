@@ -14,6 +14,7 @@ import {
   startOfDay,
   type DayGroup,
 } from "./calendar-layout";
+import { say } from "../kit/lib/words";
 
 /** `events` by day from `fromDay` on, days with nothing left out, each event on every day it touches
  *  before `until` (exclusive): an event with years to run would otherwise make a list of years. One
@@ -50,5 +51,5 @@ export function dayOfRun(ev: CalendarEvent, day: Date): string | null {
   const span = eventDaySpan(ev);
   if (!span) return null;
   const days = dayDiff(span.startDay, span.endDay) + 1;
-  return days > 1 ? `Day ${dayDiff(span.startDay, day) + 1}/${days}` : null;
+  return days > 1 ? say("Day {x}/{days}", { x: dayDiff(span.startDay, day) + 1, days }) : null;
 }

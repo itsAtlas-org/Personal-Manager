@@ -10,6 +10,7 @@ import type { MapEngine } from "../map/engine";
 import { CloseIcon, PinIcon } from "./icons";
 import { Passing, useWished, type Wish } from "./keyboard";
 import { PlaceList, nameOf } from "./PlaceList";
+import { say } from "../../../../src/kit/lib/words";
 
 function Card({
   title,
@@ -37,7 +38,7 @@ function Card({
         <h2 id={id} className="pm-h2 min-w-0 break-words font-head text-lg text-ink">
           {title}
         </h2>
-        <Button size="xs" className="shrink-0" aria-label="Close" onClick={onClose}>
+        <Button size="xs" className="shrink-0" aria-label={say("Close")} onClick={onClose}>
           <CloseIcon />
         </Button>
       </div>
@@ -84,19 +85,19 @@ export function PlaceCard({
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" onClick={onOpenPerson}>
-          Open in People
+          {say("Open in People")}
         </Button>
         {onGo && (
           <Passing engine={engine}>
             <Button size="sm" onClick={onGo}>
-              Go there
+              {say("Go there")}
             </Button>
           </Passing>
         )}
         {onBack && (
           <Passing engine={engine}>
             <Button size="sm" onClick={onBack}>
-              Back
+              {say("Back")}
             </Button>
           </Passing>
         )}
@@ -125,12 +126,12 @@ export function GroupCard({
   onClose: () => void;
 }) {
   return (
-    <Card title={`${whoseWords(spots)} here`} wish={wish} onClose={onClose}>
+    <Card title={say("{spots} here", { spots: whoseWords(spots) })} wish={wish} onClose={onClose}>
       {/* Before the list, which may be long: it is what takes the group apart. */}
       {onGo && (
         <Passing engine={engine}>
           <Button size="sm" className="mt-2" onClick={onGo}>
-            Go there
+            {say("Go there")}
           </Button>
         </Passing>
       )}

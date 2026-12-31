@@ -12,6 +12,7 @@ import { checkedText } from "../news/when";
 import { OutLink, QUIET_LINK } from "./OutLink";
 import { SwitchRow } from "./SwitchRow";
 import { ABOUT_BRIEFINGS, SETTINGS_LOCKED } from "./words";
+import { say } from "../../../../src/kit/lib/words";
 
 export function SourcesView({
   store,
@@ -37,11 +38,11 @@ export function SourcesView({
               const on = settings.sources.includes(source.id);
               const { loading, checkedAt, error } = sources[source.id];
               const standing = !on
-                ? "Off"
+                ? say("Off")
                 : loading
-                  ? "Checking…"
+                  ? say("Checking…")
                   : checkedAt === null && (internetOff || error !== null)
-                    ? "Couldn't check"
+                    ? say("Couldn't check")
                     : checkedText(checkedAt, now);
               return (
                 <SwitchRow
@@ -71,9 +72,9 @@ export function SourcesView({
         ))}
       </div>
       <div data-help="news-briefing">
-        <Group title="AI briefings">
+        <Group title={say("AI briefings")}>
           <SwitchRow
-            label="Show briefings in Today and This week"
+            label={say("Show briefings in Today and This week")}
             about={ABOUT_BRIEFINGS}
             checked={settings.briefings}
             disabled={locked.settings}
@@ -81,8 +82,10 @@ export function SourcesView({
           />
           {settings.briefings && (
             <SwitchRow
-              label="Write them by themselves when I open News"
-              about="News tries at most once a day for today's and once in 7 days for the week's. If your model is a paid one, each try can cost a little, even when no briefing comes of it."
+              label={say("Write them by themselves when I open News")}
+              about={say(
+                "News tries at most once a day for today's and once in 7 days for the week's. If your model is a paid one, each try can cost a little, even when no briefing comes of it.",
+              )}
               checked={settings.autoBriefings}
               disabled={locked.settings}
               onChange={(on) => store.setAutoBriefings(on)}

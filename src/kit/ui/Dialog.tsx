@@ -33,6 +33,7 @@ import { Button } from "./Button";
 import { cn } from "./cn";
 import { Modal, type ModalBaseProps } from "./Modal";
 import { TONE_TEXT_TOKEN } from "./tone";
+import { say } from "../lib/words";
 
 export type DialogChrome = "card" | "bar";
 
@@ -69,7 +70,7 @@ export function Dialog({
   eyebrow,
   tone = "default",
   chrome = "card",
-  closeLabel = "Close",
+  closeLabel = say("Close"),
   closeDisabled = false,
   footer,
   children,

@@ -29,6 +29,7 @@ import { readSummary } from "./confirmSummary";
 import { ModName } from "./ModName";
 import { PROMPT_GUARD_MS } from "./ModPermissionPrompt";
 import { TierBadge } from "./TierBadge";
+import { say, sayCount } from "../../kit/lib/words";
 
 export function ModConfirmDialog({
   name,
@@ -62,7 +63,7 @@ export function ModConfirmDialog({
       describedBy={descriptionId}
       title={
         <>
-          <ModName name={name} /> is asking
+          <ModName name={name} /> {say("is asking")}
         </>
       }
       subtitle={<TierBadge tier={tier} />}
@@ -76,10 +77,10 @@ export function ModConfirmDialog({
             disabled={working}
             data-autofocus
           >
-            Decline
+            {say("Decline")}
           </Button>
           <Button variant="primary" onClick={() => onAnswer(true)} disabled={working || !armed}>
-            {working ? "Working…" : "Accept"}
+            {working ? say("Working…") : say("Accept")}
           </Button>
         </>
       }
@@ -96,8 +97,11 @@ export function ModConfirmDialog({
         ))}
         {hidden > 0 && (
           <p className="text-xs text-ink3">
-            {hidden === 1 ? "1 more line is" : `${hidden} more lines are`} not shown. Decline unless
-            you are sure.
+            {sayCount(
+              hidden,
+              "1 more line is not shown. Decline unless you are sure.",
+              "{n} more lines are not shown. Decline unless you are sure.",
+            )}
           </p>
         )}
       </div>
