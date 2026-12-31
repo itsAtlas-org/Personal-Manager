@@ -322,7 +322,7 @@ mod tests {
                 3..=5 => Heard::saying(half),
                 6 => Heard {
                     done: vec![Passage::of(whole)],
-                    text: String::new(),
+                    ..Heard::default()
                 },
                 _ => Heard::default(),
             })
@@ -330,7 +330,7 @@ mod tests {
         fn finish(&mut self) -> Result<Heard, Trouble> {
             Ok(Heard {
                 done: vec![Passage::of(self.words[2])],
-                text: String::new(),
+                ..Heard::default()
             })
         }
         fn used(&mut self) -> Result<(f64, Option<u64>), Trouble> {

@@ -48,6 +48,8 @@ interface Props {
   /** Settings → General, at Open PM from anywhere. */
   onOpenAnywhereSettings?: () => void;
   onOpenAssistant?: () => void;
+  /** Documents, at the files that wait to be reviewed. */
+  onOpenReview?: () => void;
   /** Open the document editor on a new document. */
   onNewDocument?: () => void;
   /** What the "Do" rows can do (`lib/actions`), beside New document above. */
@@ -144,6 +146,7 @@ export function CommandPalette({
   onOpenAppleAccounts,
   onOpenAnywhereSettings,
   onOpenAssistant,
+  onOpenReview,
   onNewDocument,
   actions,
 }: Props) {
@@ -189,6 +192,7 @@ export function CommandPalette({
     onOpenAppleAccounts,
     onOpenAnywhereSettings,
     onOpenAssistant,
+    onOpenReview,
     onNewDocument,
   });
   cbRef.current = {
@@ -202,6 +206,7 @@ export function CommandPalette({
     onOpenAppleAccounts,
     onOpenAnywhereSettings,
     onOpenAssistant,
+    onOpenReview,
     onNewDocument,
   };
   const actionHost: ActionHost = { ...actions, newDocument: onNewDocument };
@@ -359,6 +364,18 @@ export function CommandPalette({
         search: "assistant settings go to",
         activate: () => {
           cbRef.current.onOpenAssistant?.();
+          cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:to-review",
+        kind: "goto",
+        label: "To review",
+        sublabel: "Documents",
+        searchOnly: true,
+        search: "to review files to approve and sort documents go to",
+        activate: () => {
+          cbRef.current.onOpenReview?.();
           cbRef.current.onClose();
         },
       },

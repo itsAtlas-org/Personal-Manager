@@ -35,24 +35,23 @@ function RefreshButton({
   planned: boolean;
   onRefresh: () => void;
 }) {
-  const [still, going] = planned ? ["Plan again", "Planning…"] : ["Refresh", "Refreshing…"];
+  // The sign alone (Atlas, 30-12-2026), as in the Calendar and Mail. Its name is what the tooltip starts
+  // with, so who reads it there can say it.
+  const name = planned ? "Plan again" : "Refresh";
+  const does = planned
+    ? "have the assistant look over everything and plan today"
+    : "write today's briefing from your current tasks, projects and calendar";
   return (
     <Button
       variant="tertiary"
       size="sm"
       onClick={onRefresh}
       disabled={busy}
-      // The name is the visible word (WCAG 2.5.3 Label in Name: a speech user says "click Refresh"),
-      // so there is no aria-label; what it does is the hover text, which a screen reader gets as the
-      // description.
-      title={
-        planned
-          ? "Have the assistant look over everything again and plan today"
-          : "Regenerate today's briefing from your current tasks, projects and calendar"
-      }
+      aria-label={name}
+      aria-busy={busy || undefined}
+      title={`${name}: ${does}`}
     >
       <RefreshIcon spinning={busy} />
-      <span>{busy ? going : still}</span>
     </Button>
   );
 }

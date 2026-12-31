@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatBytes, formatDateOnly } from "../../lib/format";
 import {
@@ -104,14 +104,16 @@ export function VoiceSettings() {
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<VoiceModel | null>(null);
   /** The company that was pressed, until the user has said yes to it. */
-  const [asking, setAsking] = useState<Company | null>(null);
+  const [asked, setAsking] = useState<Company | null>(null);
   const [key, loadKey] = useVoiceKey();
-  /** ElevenLabs was pressed and its key is missing. */
+  /** ElevenLabs was pressed and its key is missing, or the keychain hasn't answered yet. */
   const [keyWanted, setKeyWanted] = useState(false);
+  /** Whoever was pressed last, for what takes a while and ends after the user has moved on. */
+  const pressed = useRef<VoiceBy>(null);
   /** Its key was removed on this visit. The form stays, because the focus is in it and it says so. */
   const [keyRemoved, setKeyRemoved] = useState(false);
   /** Until PM has the choice: OpenRouter's list may take a while. */
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<VoiceBy | null>(null);
 
   const run = useCallback((what: () => Promise<VoiceStatus>, then?: () => void) => {
     setError(null);
@@ -121,16 +123,19 @@ export function VoiceSettings() {
       .finally(then);
   }, []);
   const choose = (by: VoiceBy) => {
-    setChoosing(true);
+    setChoosing(by);
     run(
       () => setVoiceBy(by),
-      () => setChoosing(false),
+      () => setChoosing(null),
     );
   };
 
   const press = (by: VoiceBy) => {
+    pressed.current = by;
     const missing = by === "elevenlabs" && key?.key !== "present";
     setKeyWanted(missing);
+    // Back to who it was all along.
+    if (by === status?.by) return;
     if (by === "here") choose(by);
     else if (!missing) setAsking(by);
   };
@@ -152,7 +157,16 @@ export function VoiceSettings() {
   if (!status) return error ? <Callout tone="danger">{error}</Callout> : null;
   const { job, models } = status;
   const chosen = models.find((m) => m.id === status.model) ?? models[0]!;
-  const trouble = error ?? status.trouble;
+  // The model that tells voices apart is Meetings' matter.
+  const others = (id: string | null | undefined) => id === status.speakers.id;
+  const trouble = error ?? (others(status.troubleWith) ? null : status.trouble);
+  const hasKey = key?.key === "present";
+  // Where the keychain answers late, the key was there all along.
+  const asking = asked ?? (keyWanted && hasKey && status.by !== "elevenlabs" ? "elevenlabs" : null);
+  const answered = () => {
+    setAsking(null);
+    setKeyWanted(false);
+  };
 
   return (
     <>
@@ -175,11 +189,17 @@ export function VoiceSettings() {
               key={value}
               name="voice-by"
               value={value}
-              current={status.by}
+              // What was pressed, also while its question or its key is open.
+              current={choosing ?? asking ?? (keyWanted ? "elevenlabs" : status.by)}
               onSelect={press}
               label={label}
               detail={detail}
-              disabled={choosing}
+              note={
+                value === "elevenlabs" && keyWanted && !hasKey && status.by !== "elevenlabs"
+                  ? `Save a key below to use it. Until then, ${status.by === "here" ? "this computer" : COMPANIES[status.by].name} writes down what you say.`
+                  : undefined
+              }
+              disabled={choosing !== null}
             />
           ))}
         </div>
@@ -199,7 +219,8 @@ export function VoiceSettings() {
             onChanged={loadKey}
             onSaved={() => {
               setKeyWanted(false);
-              if (status.by !== "elevenlabs") setAsking("elevenlabs");
+              const still = (pressed.current ?? "elevenlabs") === "elevenlabs";
+              if (still && status.by !== "elevenlabs") setAsking("elevenlabs");
             }}
             onRemoved={(now) => {
               setKeyWanted(false);
@@ -277,6 +298,11 @@ export function VoiceSettings() {
         data-help="settings-voice-model"
       >
         <SectionLabel>Speech model on this computer</SectionLabel>
+        {others(job?.model) && (
+          <p role="status" className="text-xs text-ink3">
+            PM is busy with the model that tells voices apart in Meetings. This waits for it.
+          </p>
+        )}
         {models.map((m) => (
           <ModelRow
             key={m.id}
@@ -324,10 +350,10 @@ export function VoiceSettings() {
         confirmLabel="Send it there"
         onConfirm={() => {
           const by = asking!;
-          setAsking(null);
+          answered();
           choose(by);
         }}
-        onClose={() => setAsking(null)}
+        onClose={answered}
       >
         {asking && COMPANIES[asking].asks}
       </ConfirmDialog>

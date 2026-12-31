@@ -62,7 +62,7 @@ pub const OWED_DAYS: i64 = 14;
 const ROOM_DOMAIN: &str = "@resource.calendar.google.com";
 /// The `event_type`s of an ordinary event (a missing one is ordinary too). Birthday, focus time,
 /// out of office, working location and mail-made events are not meetings.
-const ORDINARY: &str = "default";
+pub(super) const ORDINARY: &str = "default";
 
 // --- types ---------------------------------------------------------------------------------------
 
@@ -292,10 +292,10 @@ pub(super) fn is_other_human(a: &Attendee, mine: &HashSet<String>) -> bool {
 }
 
 /// One guest as the invite names them, cleaned and clipped (invite text is other people's).
-struct Guest {
-    name: String,
-    email: String,
-    reply: Option<Reply>,
+pub(super) struct Guest {
+    pub(super) name: String,
+    pub(super) email: String,
+    pub(super) reply: Option<Reply>,
 }
 
 /// Whether one copy of an event names the user: a guest Google marks `self`, one at an account
@@ -317,7 +317,7 @@ pub(super) fn names_the_user(
 /// names whoever its ATTENDEE lines name.
 /// `at` maps each address already in `into` to its place there, so a second copy of the same guest
 /// keeps the firmer of the two replies.
-fn add_guests(
+pub(super) fn add_guests(
     into: &mut Vec<Guest>,
     at: &mut HashMap<String, usize>,
     list: &[Attendee],
@@ -344,12 +344,12 @@ fn add_guests(
 }
 
 /// What PM knows of an address: the live person it belongs to, or the one in Trash.
-struct Match {
-    live: Option<(i64, String)>,
+pub(super) struct Match {
+    pub(super) live: Option<(i64, String)>,
     trashed: Option<i64>,
 }
 
-fn match_address(conn: &Connection, key: &str) -> Result<Match> {
+pub(super) fn match_address(conn: &Connection, key: &str) -> Result<Match> {
     let find = |trashed: bool| -> Result<Option<(i64, String)>> {
         Ok(conn
             .query_row(

@@ -64,6 +64,7 @@ import type {
   MailToFile,
   MailServerFound,
   Meeting,
+  MeetingPill,
   OpenedMail,
 } from "./types";
 import type {
@@ -271,6 +272,7 @@ import type {
   PeopleCountry,
   PeopleGuestMatch,
   ExpectedGuest,
+  AtMeeting,
   MeetingToFill,
   PersonRef,
   TimelineCursor,
@@ -310,6 +312,7 @@ import type {
   SignInPage,
   SizedVault,
   StoredWhere,
+  FiledDocument,
   ReviewDecision,
   RetagEvent,
   RetagScope,
@@ -1162,7 +1165,7 @@ export const saveDocumentText = (
 ) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
- *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
+ *  tags and importance). An empty `project` leaves it Unsorted, where PM proposes a filing. An empty
  *  `title` is taken from the text's first line. */
 export const createDocument = (
   title: string,
@@ -1305,7 +1308,7 @@ export const reviewQueue = () => invoke<Document[]>("review_queue");
 /** Just the review-queue length for the sidebar badge (F-47) — avoids materialising the whole queue. */
 export const reviewQueueCount = () => invoke<number>("review_queue_count");
 
-/** The AI proposals persisted for documents still in the review queue. The Review tab hydrates its
+/** The AI proposals persisted for documents still in the review queue. Documents hydrates its
  *  in-memory cache from this on load, so re-opening the app repaints proposals the model already
  *  produced instead of re-billing for them. */
 export const cachedProposals = () =>
@@ -1322,9 +1325,14 @@ export function proposeMetadata(
   return invoke<void>("propose_metadata", { documentIds: documentIds ?? null, onEvent: channel });
 }
 
-/** Confirm a review pass — writes the metadata and logs every correction. */
+/** Confirm a review pass — writes the metadata and logs every correction. Answers with what
+ *  `undoReview` needs to take it back. */
 export const commitReview = (decisions: ReviewDecision[]) =>
-  invoke<void>("commit_review", { decisions });
+  invoke<FiledDocument[]>("commit_review", { decisions });
+
+/** Take an approval back: the documents wait again as they did. Answers with the ones that do; one that
+ *  was changed since is left as it is. */
+export const undoReview = (filed: FiledDocument[]) => invoke<number[]>("undo_review", { filed });
 
 // --- Whole-library re-tag (#580) ---
 
@@ -1826,6 +1834,11 @@ export const peopleGuestMatches = (query: string, limit: number) =>
  *  or the pop-out Calendar. */
 export const expectedGuests = (meeting: MeetingToFill) =>
   invoke<ExpectedGuest[]>("expected_guests", { meeting });
+
+/** Who was at the meeting a document was made from, which lasted `seconds`, as far as the calendar knows.
+ *  Null when it knows nothing. For the user's own eyes. */
+export const peopleAtMeeting = (document: number, seconds: number) =>
+  invoke<AtMeeting | null>("people_at_meeting", { document, seconds });
 
 /** The text an address's parts make, the way its country writes it (Rust composes it: the page never
  *  writes an address). Reads and writes nothing. */
@@ -3111,6 +3124,10 @@ export const installVoice = (model: string) => invoke<VoiceStatus>("install_voic
 /** Delete this model from this computer, and the engine with the last one. */
 export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
 
+/** Download the model that tells a meeting's voices apart. */
+export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
+export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3194,15 +3211,17 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
- *  is recorded too, and your microphone turned down meanwhile unless you wear `headphones`. */
-export const startMeeting = (
-  name: string,
-  keepSound: boolean,
-  summary: boolean,
-  computer: boolean,
-  headphones: boolean,
-) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer, headphones });
+/** Opens the microphone. An empty name becomes the date and time. With `speakers` the document says who
+ *  spoke. With `computer` what this computer plays is recorded too, and your microphone turned down meanwhile
+ *  unless you wear `headphones`. */
+export const startMeeting = (as: {
+  name: string;
+  keepSound: boolean;
+  summary: boolean;
+  speakers: boolean;
+  computer: boolean;
+  headphones: boolean;
+}) => invoke<Meeting>("start_meeting", as);
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -3211,6 +3230,17 @@ export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
 /** Saves the sound as `path`, and deletes PM's own copy. */
 export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
 export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
+
+/** The pill that floats above the other windows while PM records, as chosen on this computer. */
+export const meetingPill = () => invoke<MeetingPill>("meeting_pill");
+/** While PM records, the pill comes, goes or changes at once. */
+export const setMeetingPill = (on: boolean, words: boolean) =>
+  invoke<MeetingPill>("set_meeting_pill", { on, words });
+/** Fires in every window when it was changed in one of them. */
+export const onMeetingPill = (handler: (pill: MeetingPill) => void): Promise<UnlistenFn> =>
+  listen<MeetingPill>("meeting://pill", (e) => handler(e.payload));
+/** For "Remove PM data", as {@link destroyCalendarWindow}. */
+export const destroyMeetingPill = () => invoke<void>("destroy_meeting_pill");
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
@@ -4278,7 +4308,7 @@ export const watchedEntries = (watch: number) =>
 /** Whether one watch's new entries are filed in projects, and whether PM asks first. */
 export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
   invoke<void>("set_watch_sorting", { watch, sorting });
-/** The new entries, and the names in the work log, that wait in Review. */
+/** The new entries, and the names in the work log, that wait for a yes. */
 export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
 /** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
 export const fileEntries = (decisions: EntryDecision[]) =>

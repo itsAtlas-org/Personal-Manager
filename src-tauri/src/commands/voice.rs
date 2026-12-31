@@ -72,6 +72,17 @@ pub async fn remove_voice(app: AppHandle, model: String) -> Result<Status> {
     then_status(app, move |speech| speech.remove(&model)).await
 }
 
+/// Download the model that tells a meeting's voices apart.
+#[tauri::command]
+pub async fn install_speakers(app: AppHandle) -> Result<Status> {
+    while_on(app, Speech::install_speakers).await
+}
+
+#[tauri::command]
+pub async fn remove_speakers(app: AppHandle) -> Result<Status> {
+    then_status(app, Speech::remove_speakers).await
+}
+
 #[tauri::command]
 pub async fn try_voice(app: AppHandle) -> Result<Status> {
     while_on(app, Speech::try_it).await
@@ -432,8 +443,11 @@ pub(super) fn can_hear(app: &AppHandle) -> Result<()> {
 }
 
 /// What turns a meeting into words, by the same choice. A company is sent it in pieces: nobody waits for
-/// the words, and that way they cost the least.
-pub(super) fn long_ears(app: &AppHandle) -> std::result::Result<recorder::Ears, Trouble> {
+/// the words, and that way they cost the least. `timed` when somebody asks who said which words.
+pub(super) fn long_ears(
+    app: &AppHandle,
+    timed: bool,
+) -> std::result::Result<recorder::Ears, Trouble> {
     let speech = app.state::<Speech>().inner().clone();
     let Some(company) = speech.by().company() else {
         return Ok(recorder::Ears {
@@ -445,7 +459,7 @@ pub(super) fn long_ears(app: &AppHandle) -> std::result::Result<recorder::Ears, 
         .and_then(|key| way(app, company, key))
         .map_err(|e| Trouble::Other(e.to_string()))?;
     Ok(recorder::Ears {
-        listener: Box::new(Pieces::one_by_one(way, book(app))),
+        listener: Box::new(Pieces::one_by_one(way, book(app), timed)),
         paid: true,
     })
 }

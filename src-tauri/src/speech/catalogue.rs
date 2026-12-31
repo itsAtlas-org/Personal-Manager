@@ -4,8 +4,8 @@
 //! The speech models PM can download (`src-tauri/speech_models.json`, written by hand and checked by
 //! `just model-licences`), and which of their files are on this computer.
 //!
-//! A model that is here is a folder `runtime/voice/models/<id>` with every file and a marker that
-//! names the revision. The marker comes last, once each file had the pinned size and SHA-256, so a
+//! A model that is here is a folder `runtime/voice/models/<id>`, or `runtime/models/speakers/<id>` for
+//! the one that tells voices apart, with every file and a marker that names the revision. The marker comes last, once each file had the pinned size and SHA-256, so a
 //! folder without it isn't a model. What of it has come so far is in `.part-<id>` beside it.
 
 use std::path::{Path, PathBuf};
@@ -32,28 +32,45 @@ struct Catalogue {
     #[allow(dead_code)]
     version: u32,
     models: Vec<Model>,
+    speakers: Weights,
 }
 
+/// A model's files, and where they come from.
 #[derive(Deserialize)]
-pub struct Model {
+pub struct Weights {
     /// Also the name of its folder, so it never changes and other files get another one.
     pub id: String,
     pub name: String,
     pub maker: String,
-    pub about: String,
     /// The Hugging Face repository the files come from, and the commit that pins them.
     pub repo: String,
     pub revision: String,
     /// The publisher's own page, where the licence was read.
     pub page: String,
     pub licence: Licence,
+    pub files: Vec<ModelFile>,
+}
+
+/// One that turns speech into words.
+#[derive(Deserialize)]
+pub struct Model {
+    #[serde(flatten)]
+    pub weights: Weights,
+    pub about: String,
     pub memory_mb: u64,
     pub threads: u32,
     /// Whether it tells by itself which language it hears ([`AUTO`]).
     pub detects_language: bool,
-    pub files: Vec<ModelFile>,
     pub sample: Sample,
     pub languages: Vec<Language>,
+}
+
+impl std::ops::Deref for Model {
+    type Target = Weights;
+
+    fn deref(&self) -> &Weights {
+        &self.weights
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -109,7 +126,19 @@ pub fn first() -> &'static Model {
     &models()[0]
 }
 
+/// The one that tells a meeting's voices apart (`sidecar/pm_speakers.py`).
+pub fn speakers() -> &'static Weights {
+    &CATALOGUE.speakers
+}
+
 impl Model {
+    pub fn speaks(&self, language: &str) -> bool {
+        (language == AUTO && self.detects_language)
+            || self.languages.iter().any(|l| l.code == language)
+    }
+}
+
+impl Weights {
     pub fn bytes(&self) -> u64 {
         self.files.iter().map(|f| f.bytes).sum()
     }
@@ -121,11 +150,6 @@ impl Model {
     /// Where its files are put while they are coming.
     pub fn part_dir(&self, models: &Path) -> PathBuf {
         models.join(format!(".part-{}", self.id))
-    }
-
-    pub fn speaks(&self, language: &str) -> bool {
-        (language == AUTO && self.detects_language)
-            || self.languages.iter().any(|l| l.code == language)
     }
 
     /// Sizes only: the SHA-256 of every file was checked before the marker was written.
@@ -182,13 +206,12 @@ pub mod tests {
     use super::*;
 
     /// A model of two small files whose bytes are known, for the tests of the download.
-    pub fn small_model(files: &[(&str, &[u8])]) -> Model {
+    pub fn small_model(files: &[(&str, &[u8])]) -> Weights {
         use sha2::{Digest, Sha256};
-        Model {
+        Weights {
             id: "small-1".into(),
             name: "Small".into(),
             maker: "Test".into(),
-            about: String::new(),
             repo: "some/repo".into(),
             revision: "abc123".into(),
             page: String::new(),
@@ -198,9 +221,6 @@ pub mod tests {
                 open: true,
                 summary: String::new(),
             },
-            memory_mb: 1,
-            threads: 1,
-            detects_language: true,
             files: files
                 .iter()
                 .map(|(path, bytes)| ModelFile {
@@ -209,38 +229,47 @@ pub mod tests {
                     sha256: hex::encode(Sha256::digest(bytes)),
                 })
                 .collect(),
-            sample: Sample {
-                path: files[0].0.into(),
-                words: "one two three".into(),
-            },
-            languages: vec![],
+        }
+    }
+
+    /// `worker` is the script that loads it, and names its files.
+    fn can_be_fetched_and_loaded(m: &Weights, worker: &str) {
+        assert!(
+            !m.id.starts_with('.')
+                && m.id
+                    .chars()
+                    .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '.' | '-')),
+            "{} is a folder name on every system",
+            m.id
+        );
+        for f in &m.files {
+            assert!(
+                f.path.split('/').all(|s| !matches!(s, "" | "." | ".."))
+                    && !f.path.contains(['\\', ':']),
+                "{}",
+                f.path
+            );
+            let name = f.path.rsplit('/').next().unwrap();
+            if name.ends_with(".onnx") {
+                assert!(worker.contains(&format!("\"{name}\"")), "{name}");
+            }
         }
     }
 
     #[test]
+    fn the_one_that_tells_voices_apart_can_be_fetched_and_loaded() {
+        let worker = include_str!("../../../sidecar/pm_speakers.py");
+        can_be_fetched_and_loaded(speakers(), worker);
+        // Its files are all in the folder the worker looks in.
+        assert!(worker.contains("\"speakers\", model, \"int8\")"));
+        assert!(speakers().files.iter().all(|f| f.path.starts_with("int8/")));
+    }
+
+    #[test]
     fn every_listed_model_can_be_fetched_loaded_and_tried() {
-        // The names the worker loads, as `MODEL_FILES` in pm_voice.py has them.
         let worker = include_str!("../../../sidecar/pm_voice.py");
         for m in models() {
-            assert!(
-                !m.id.starts_with('.')
-                    && m.id
-                        .chars()
-                        .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '.' | '-')),
-                "{} is a folder name on every system",
-                m.id
-            );
-            for f in &m.files {
-                assert!(
-                    f.path.split('/').all(|s| !matches!(s, "" | "." | ".."))
-                        && !f.path.contains(['\\', ':']),
-                    "{}",
-                    f.path
-                );
-                if let Some(name) = f.path.strip_suffix(".onnx") {
-                    assert!(worker.contains(&format!("\"{name}.onnx\"")), "{name}");
-                }
-            }
+            can_be_fetched_and_loaded(m, worker);
             assert!(m.files.iter().any(|f| f.path == m.sample.path));
             assert!(m.sample.words.split(' ').count() > 5);
             assert!(m.threads >= 1 && !m.languages.is_empty());

@@ -444,6 +444,9 @@ const POLICY: &[(&str, Option<&str>, Option<&str>, EditMode)] = &[
     ("vault", Some("note:w-1"), Some("md"), EditMode::CopyOnly),
     ("vault", Some("note:chat-7"), Some("md"), EditMode::CopyOnly),
     ("vault", Some("mod:atlas.pinboard:w-1"), Some("md"), EditMode::CopyOnly),
+    // A meeting PM wrote down: it writes it once.
+    ("vault", Some("mod:atlas.meetings:20261230-100000"), Some("md"), EditMode::InPlace),
+    ("vault", Some("mod:atlas.meetings2:w-1"), Some("md"), EditMode::CopyOnly),
     // A stored document with a claim this code has never heard of.
     ("vault", Some("later:1"), Some("md"), EditMode::CopyOnly),
     ("chat", Some("chat:4"), None, EditMode::None),

@@ -75,6 +75,9 @@ const mount = (content: string, citations?: object[]) =>
   render(<ChatView messages={[reply(content, citations)] as never} streaming={null} />);
 
 const sources = () => document.querySelector<HTMLElement>("[data-help='chat-sources']");
+/** What the fold holds, without its title. */
+const inside = () => sources()!.querySelector("[inert], .overflow-hidden")!.textContent;
+const fold = () => screen.getByRole("button", { name: /^Sources/ });
 const rows = () => within(sources()!).queryAllByRole("listitem");
 const rating = () => screen.queryByRole("button", { name: "This answer was helpful" });
 
@@ -89,6 +92,47 @@ afterEach(() => {
 });
 
 describe("the Sources under an answer", () => {
+  // Atlas, 30-12-2026: they take up a lot of room, and "Looked in PM" can go under them.
+  it("starts folded, with what PM looked in under it too", () => {
+    const looked = { parts: ["Calendar", "Tasks"], mails: [] };
+    const show = (citations: object[]) =>
+      render(
+        <ChatView
+          messages={[reply("It is in the preferences [3].", citations)] as never}
+          streaming={null}
+          lookedIn={{ 2: looked } as never}
+        />,
+      );
+    show(three);
+    expect(fold().textContent).toContain("Sources (1)");
+    expect(fold().getAttribute("aria-expanded")).toBe("false");
+    const line = screen.getByText("Looked in PM: Calendar, Tasks");
+    expect(line.closest("[inert]")).not.toBeNull();
+    fireEvent.click(fold());
+    expect(line.closest("[inert]")).toBeNull();
+    expect(rows()[0].closest("[inert]")).toBeNull();
+    cleanup();
+
+    // Which of the person's own things a model was given stands there at every depth, files or not.
+    depth.value = "minimal";
+    show([]);
+    expect(fold().textContent).toContain("Sources");
+    expect(inside()).toBe("Looked in PM: Calendar, Tasks");
+  });
+
+  it("opens for a marker, and goes to its source once it is open", () => {
+    vi.useFakeTimers();
+    mount("It is in the preferences [3].");
+    const scroll = vi.fn();
+    rows()[0].scrollIntoView = scroll;
+    fireEvent.click(screen.getByRole("link", { name: "[3]" }));
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+    expect(scroll).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(300));
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(rows()[0].style.outline).toBe("2px solid var(--accent)");
+  });
+
   it("lists only what the answer cited, under each one's own number", () => {
     mount("It is in the preferences [3].");
     expect(rows().map((r) => r.textContent)).toEqual(["[3] Preferences"]);
@@ -102,6 +146,7 @@ describe("the Sources under an answer", () => {
   it("takes each marker, in a group or alone, to its own source", () => {
     vi.useFakeTimers();
     mount("Both say so [1, 3].");
+    fireEvent.click(fold());
     expect(rows().map((r) => r.textContent)).toEqual(["[1] Licences", "[3] Preferences"]);
 
     for (const [name, row] of [
@@ -112,15 +157,15 @@ describe("the Sources under an answer", () => {
       rows()[row].scrollIntoView = scroll;
       fireEvent.click(screen.getByRole("link", { name }));
       expect(scroll).toHaveBeenCalled();
-      expect(rows()[row].style.background).toBe("var(--accent-soft)");
+      expect(rows()[row].style.outline).toBe("2px solid var(--accent)");
       act(() => void vi.advanceTimersByTime(1600));
-      expect(rows()[row].style.background).toBe("");
+      expect(rows()[row].style.outline).toBe("");
     }
   });
 
   it("says how many it looked through when the answer cited none, and still takes a rating", () => {
     mount("I am a large language model.");
-    expect(sources()!.textContent).toBe("Looked through 3 files, none cited.");
+    expect(inside()).toBe("Looked through 3 files, none cited.");
     expect(rows()).toEqual([]);
     fireEvent.click(rating()!);
     expect(ipc.rateAnswer).toHaveBeenCalledWith(2, "up");
@@ -145,7 +190,7 @@ describe("the Sources under an answer", () => {
     ],
   ])("counts files, past chats and web pages apart", (citations, words) => {
     mount("No marker here.", citations);
-    expect(sources()!.textContent).toBe(words);
+    expect(inside()).toBe(words);
   });
 
   it("opens a cited chat at its turn, and a document in the reader", () => {
@@ -193,6 +238,7 @@ describe("the Sources under an answer", () => {
     const scroll = vi.fn();
     rows()[0].scrollIntoView = scroll;
     fireEvent.click(screen.getByRole("link", { name: "[2]" }));
+    act(() => void vi.advanceTimersByTime(300));
     expect(scroll).toHaveBeenCalled();
   });
 
@@ -267,7 +313,7 @@ describe("the Sources under an answer", () => {
     "A reply cut off half way through a marker [1",
   ])("cites nothing for %j", (content) => {
     mount(content);
-    expect(sources()!.textContent).toBe("Looked through 3 files, none cited.");
+    expect(inside()).toBe("Looked through 3 files, none cited.");
   });
 
   it("waits for the reply to finish before saying what it cited", () => {

@@ -365,7 +365,7 @@ export async function ingestNote(widgetId: string, title: string, text: string):
 /** The most characters of a note's title PM takes (`NOTE_TITLE_MAX_CHARS`). */
 const NOTE_TITLE_MAX = 200;
 
-/** What a saved note's document is now: filed under a project, or waiting in Review. */
+/** What a saved note's document is now: filed under a project, or waiting to be reviewed. */
 export interface NoteStatus {
   reviewed: boolean;
   project: string;

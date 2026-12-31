@@ -115,8 +115,8 @@ export function ProjectView({
   const [flashId, setFlashId] = useState<number | null>(null);
   const filesRef = useRef<HTMLUListElement>(null);
   const { atLeast, showMeta, showPower } = useDepth();
-  // The focus-panel triage controls are the same learning tool as the Review/Teach tabs, so they
-  // follow those tabs: when the user trusts the AI's filing and hides them, these hide too (the
+  // The focus-panel triage controls are the same learning tool as the Teach tab, so they
+  // follow it: when the user trusts the AI's filing and hides it, these hide too (the
   // panel falls back to the read-only display below).
   const teachVisible = useLearningToolsVisible();
   // Existing project names for the power-depth project datalist (re-file autocomplete).
@@ -571,8 +571,8 @@ export function ProjectView({
                 <DeleteDocumentButton onClick={() => setDeleting(d)} />
               </div>
               {teachVisible ? (
-                // Manual triage, same controls as the Review tab. Everyone gets the importance
-                // toggle; Everything also gets project (re-file) + tags, like a Review row.
+                // Manual triage, same controls as To review in Documents. Everyone gets the importance
+                // toggle; Everything also gets project (re-file) + tags, like a row there.
                 // Stop clicks here from bubbling to the row's open-reader handler.
                 <div className="mt-1.5 flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {showPower && (

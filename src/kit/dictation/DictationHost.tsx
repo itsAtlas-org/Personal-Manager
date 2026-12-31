@@ -28,6 +28,7 @@ import { MOD, SHIFT } from "../lib/setupGuide";
 import { useTopmostModalDialog } from "../lib/useDialogLayer";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
+import { GripIcon } from "../ui/GripIcon";
 import { IconButton } from "../ui/IconButton";
 import { MicrophoneIcon } from "../ui/MicrophoneIcon";
 import { TONE_MIX, TONE_TOKEN } from "../ui/tone";
@@ -35,6 +36,7 @@ import { VisuallyHidden } from "../ui/VisuallyHidden";
 import type { Dictating, Dictation } from "./controller";
 import { fieldOf, type Field } from "./field";
 import { HOLD_MS, isDictationKey, isReleaseOf, isUndoKey, meansWhileListening } from "./keys";
+import { useMoving, type Place } from "./moving";
 import { isPage, keepClear, spotFor, type Spot } from "./place";
 
 const KEYS = `${MOD}${SHIFT}D`;
@@ -92,6 +94,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
   const dialog = useTopmostModalDialog();
   const host = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
+  const { place: put, handle } = useMoving(field);
 
   useKeysAndPresses(host, dictation);
   // The switch went off, PM locked, or the window is closing.
@@ -166,7 +169,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
   };
 
   const sign = now && (
-    <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+    <Sign handle={handle} className="gap-2">
       {busy && <Loudness level={now.phase === "listening" ? now.level : 0} />}
       <span className="min-w-0">{now.hint ?? saying(now)}</span>
       {now.phase !== "ending" && (
@@ -180,7 +183,7 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
           {busy ? "Stop" : "Leave as spoken"}
         </Button>
       )}
-    </span>
+    </Sign>
   );
   const why = trouble && (
     <Trouble text={trouble} dictation={dictation} settings={settings?.() ?? null} />
@@ -212,10 +215,14 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
           <MicrophoneIcon />
         </IconButton>
       )}
-      {beside && sign && <Beside field={beside}>{sign}</Beside>}
+      {beside && sign && (
+        <Beside field={beside} put={put}>
+          {sign}
+        </Beside>
+      )}
       {beside && tidied && !trouble && (
-        <Beside field={beside}>
-          <TidiedUp dictation={dictation} />
+        <Beside field={beside} put={put}>
+          <TidiedUp dictation={dictation} handle={handle} />
         </Beside>
       )}
       {beside && why && <Beside field={beside}>{why}</Beside>}
@@ -232,8 +239,43 @@ export function DictationHost({ dictation, settings }: DictationHostProps) {
   return createPortal(view, dialog ?? document.body);
 }
 
-/** Above the box's right end, or below it at the top of the window. */
-function Beside({ field, children }: { field: Field; children: React.ReactNode }) {
+/** What PM is doing with the user's words. All of it but its buttons drags it, and the dots say so. */
+function Sign({
+  handle,
+  className,
+  children,
+}: {
+  handle: React.RefCallback<HTMLElement>;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      ref={handle}
+      className={`pm-paper group pointer-events-auto relative flex cursor-grab touch-none select-none items-center rounded-[var(--radius-sm)] border border-border2 bg-panel px-3.5 py-1 text-xs text-ink2 shadow-lg active:cursor-grabbing ${className}`}
+    >
+      <span
+        aria-hidden="true"
+        title="Drag to move this"
+        className="absolute inset-y-0 left-0 grid w-3.5 place-items-center text-ink3 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+      >
+        <GripIcon />
+      </span>
+      {children}
+    </span>
+  );
+}
+
+/** Above the box's right end, or below it at the top of the window; or where the user has `put` it. */
+function Beside({
+  field,
+  put,
+  children,
+}: {
+  field: Field;
+  put?: Place | null;
+  children: React.ReactNode;
+}) {
   const { top, bottom, left, right } = field.getBoundingClientRect();
   const above = top > 72;
   // On screen for as long as PM listens, also when the box has been scrolled away.
@@ -244,12 +286,18 @@ function Beside({ field, children }: { field: Field; children: React.ReactNode }
   return (
     <div
       className={`pointer-events-none fixed z-[60] flex max-w-[min(26rem,calc(100vw-1rem))] ${near ? "" : "justify-end"}`}
-      style={{
-        ...(near ? { left: Math.max(8, left) } : { right: Math.max(8, window.innerWidth - right) }),
-        ...(above
-          ? { bottom: inWindow(window.innerHeight - top + 6, 40) }
-          : { top: inWindow(bottom + 34, 48) }),
-      }}
+      style={
+        put
+          ? { [put.side]: put.x, top: put.top }
+          : {
+              ...(near
+                ? { left: Math.max(8, left) }
+                : { right: Math.max(8, window.innerWidth - right) }),
+              ...(above
+                ? { bottom: inWindow(window.innerHeight - top + 6, 40) }
+                : { top: inWindow(bottom + 34, 48) }),
+            }
+      }
     >
       {children}
     </div>
@@ -257,9 +305,15 @@ function Beside({ field, children }: { field: Field; children: React.ReactNode }
 }
 
 /** The clean text has taken the place of what was said. */
-function TidiedUp({ dictation }: { dictation: Dictation }) {
+function TidiedUp({
+  dictation,
+  handle,
+}: {
+  dictation: Dictation;
+  handle: React.RefCallback<HTMLElement>;
+}) {
   return (
-    <span className="pm-paper pointer-events-auto flex items-center gap-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1 text-xs text-ink2 shadow-lg">
+    <Sign handle={handle} className="gap-1">
       <span>Tidied up</span>
       <Button
         variant="tertiary"
@@ -279,7 +333,7 @@ function TidiedUp({ dictation }: { dictation: Dictation }) {
       >
         Keep
       </Button>
-    </span>
+    </Sign>
   );
 }
 

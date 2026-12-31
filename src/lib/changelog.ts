@@ -24,6 +24,78 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.378.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail: the first copy of a Gmail mailbox is faster. New mail arrives and Refresh works while it runs, and PM uses less of your processor.",
+    ],
+  },
+  {
+    version: "3.377.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Meetings: the document says who spoke. A model on your computer tells the voices apart, and you give each speaker their name once, with the people of the calendar event to choose from.",
+    ],
+  },
+  {
+    version: "3.376.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Voice: the small sign that shows PM is listening can be dragged by its dots, and Settings shows ElevenLabs as chosen while it asks for the key.",
+    ],
+  },
+  {
+    version: "3.375.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The Review tab is now part of Documents. New files wait under To review, one line each, and you can approve them in All files, Folders and Projects too. Approved something by mistake? Undo puts it back.",
+    ],
+  },
+  {
+    version: "3.374.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Asked what a day holds, the assistant names each task instead of counting them, and a chat's sources start folded.",
+    ],
+  },
+  {
+    version: "3.373.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail: select several mails and archive, move, tag or mark them together, and stack a conversation in one row if you like. Unread mail is bolder.",
+    ],
+  },
+  {
+    version: "3.372.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Close a document while it is still being saved: PM goes on saving, and tells you if it couldn't.",
+    ],
+  },
+  {
+    version: "3.371.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Shift+C on the Calendar makes the event where your mouse is, or an hour from the next quarter when it isn't over the calendar.",
+      "Options on the Calendar sets how many days a side scroll moves, and the ← and → keys now go the same distance. The ‹ and › buttons still move everything on screen.",
+      "The Pinboard has one + Note button, with timelines, folders and task lists behind its arrow (Pinboard 1.6.0).",
+    ],
+  },
+  {
+    version: "3.370.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Atlas's own mods have pictures: in the Mods tab, and in the sidebar in Skylight and Poster.",
+    ],
+  },
+  {
+    version: "3.369.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Meetings: a floating pill above your other windows can show that PM is recording. It moves when PM hears something, and shows the words as they are said if you like.",
+    ],
+  },
+  {
     version: "3.368.0-alpha",
     date: "2026-12-30",
     highlights: [
@@ -70,6 +142,26 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-30",
     highlights: [
       "Events you move or add from Focus are in the assistant's list of changes now, and you can undo them there.",
+    ],
+  },
+  {
+    version: "3.361.1-alpha",
+    date: "2026-12-30",
+    release: true,
+    highlights: [
+      "Update PM everywhere you use it. Once this version has opened a vault you share with another account, an older PM can't open it, and says to update. The same goes for restoring a new backup on another computer.",
+      "Chats see nothing of what you keep in PM until you allow it, old chats included. PM asks when a question needs your files, calendar, tasks or contacts. To have chats work as before, open What chats can see in Settings › Assistant and set Files and past chats, Calendar and What PM learned about you to Always. Without the last one, chats no longer follow the preferences you taught PM.",
+      "PM has a new design in seven looks, each in light and dark: Daybook, Front Page, Strip Bay, Skylight, Plain, Poster and Margin. Slate became Daybook, Editorial became Front Page and Terminal became Strip Bay. Choose in Settings › Look.",
+      "Mail is new: read Gmail, Outlook and iCloud Mail in one place, answer and write, and see who waits for whom. In Gmail and iCloud you can file a mail with one press. You link each account yourself, and sending is off until you turn it on. Nothing is sent until you press Send after a last look. The first copy of a big mailbox can take hours, newest mail first.",
+      "Make mail rules in your own words, put your own tags on mail, and let PM tidy up a full Gmail or iCloud inbox by sender once you say yes. PM can't move Outlook mail yet, except by a rule that runs in Outlook itself.",
+      "PM has an assistant, off until you turn it on in Settings › Assistant. It reads everything you keep in PM, your contacts too unless you switch that off, and uses your Background model until you choose another. It plans your day, answers in the Focus box, and adds or changes tasks and events there. It shows what will change first, unless you let it do small task changes at once, and there is Undo.",
+      "Documents open looking like the file they are. Change Word files, Google Docs and text files right in PM, and Save writes them back where they live. For Google Drive and OneDrive, PM asks for that permission once for each account.",
+      "With the assistant on, PM can watch a document, tell you what was added to it, and suggest a project for each new entry.",
+      "PM can change Outlook and iCloud calendars too, once you turn it on for each account. Outlook emails a meeting's guests by itself when you change it, and PM says who before you save.",
+      "PM can bring your Outlook contacts into People. Put people on a calendar event without inviting them, and have Focus remind you ahead of time.",
+      "Setup is five short steps and can link your accounts, Connectors syncs everything with one button, and PM can read iCloud Drive on a Mac or a PC.",
+      "Claude Code, or another AI app on this computer, can ask PM's assistant and change tasks and milestones, if you tick that for it. An app you connected before has to be revoked and connected again first. You can undo what it changed.",
+      "New versions of the mods follow shortly after this release, with four new ones: Voice to speak instead of typing, Meetings to write down what was said, Finances for subscriptions and bank statements, and Daily quote. The mods you have go on working until then.",
     ],
   },
   {
