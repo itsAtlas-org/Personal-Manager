@@ -31,6 +31,8 @@ pub mod panel;
 mod portal;
 pub mod store;
 
+#[cfg(mobile)]
+use crate::phone::Computer as _;
 use std::borrow::Cow;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
@@ -714,6 +716,12 @@ async fn apply(app: &AppHandle, wanted: &Saved) -> Result<()> {
     } else if !running.as_ref().is_some_and(portal::Running::is_alive) {
         *running = Some(portal::Running::start(app));
     }
+    Ok(())
+}
+
+/// No key reaches PM while another app is on a phone's screen.
+#[cfg(mobile)]
+async fn apply(_app: &AppHandle, _wanted: &Saved) -> Result<()> {
     Ok(())
 }
 

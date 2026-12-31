@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 use crate::blocking::spawn_blocking_result;
@@ -54,6 +55,22 @@ pub async fn save_mail_file(
         .get(file)
         .ok_or_else(|| said("This mail has no such file."))?;
     let name = files::plain_name(&wanted.name);
+    #[cfg(mobile)]
+    return crate::phone::files::save(&app, &at, &known, file, name)
+        .await
+        .map(Some);
+    #[cfg(desktop)]
+    save_where_said(&app, &at, &known, file, name).await
+}
+
+#[cfg(desktop)]
+async fn save_where_said(
+    app: &AppHandle,
+    at: &AtServer,
+    known: &[MailFile],
+    file: usize,
+    name: String,
+) -> Result<Option<String>> {
     let app2 = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app2.dialog()
@@ -68,7 +85,7 @@ pub async fn save_mail_file(
         return Ok(None);
     };
     let to = path_of(picked)?;
-    let bytes = files::fetch(&app, &at, &known, &[file])
+    let bytes = files::fetch(app, at, known, &[file])
         .await?
         .pop()
         .unwrap_or_default();
@@ -95,23 +112,16 @@ pub async fn attach_to_mail_draft(
 ) -> Result<Option<Draft>> {
     require_own_mail(&window, &app)?;
     let epoch = app.state::<AppState>().store_epoch();
-    let app2 = app.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        app2.dialog()
-            .file()
-            .set_title("Attach files")
-            .blocking_pick_files()
-    })
-    .await
-    .map_err(|_| said("The file dialog didn't open."))?;
-    let Some(picked) = picked else {
+    let Some(paths) = ask_for_files(&app).await? else {
         return Ok(None);
     };
-    let paths: Vec<PathBuf> = picked.into_iter().map(path_of).collect::<Result<_>>()?;
     let app2 = app.clone();
     let draft = spawn_blocking_result("mail files", move || {
         let (most, _) = outbox::most_of_files(Provider::Gmail);
-        let new = read_all(&paths, most)?;
+        let new = read_all(&paths, most);
+        #[cfg(mobile)]
+        crate::phone::files::done_with(&paths);
+        let new = new?;
         let state = app2.state::<AppState>();
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
@@ -122,6 +132,26 @@ pub async fn attach_to_mail_draft(
     Ok(Some(draft))
 }
 
+#[cfg(mobile)]
+use crate::phone::files::ask_for_files;
+
+#[cfg(desktop)]
+async fn ask_for_files(app: &AppHandle) -> Result<Option<Vec<PathBuf>>> {
+    let app = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Attach files")
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(|_| said("The file dialog didn't open."))?;
+    picked
+        .map(|all| all.into_iter().map(path_of).collect())
+        .transpose()
+}
+
+#[cfg(desktop)]
 fn path_of(picked: tauri_plugin_dialog::FilePath) -> Result<PathBuf> {
     picked
         .into_path()

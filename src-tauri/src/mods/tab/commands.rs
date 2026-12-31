@@ -23,6 +23,8 @@
 //! repairs refuse while this machine's record of the safety list is unusable**: with the revoked
 //! keys unknown, a key the list revoked could still sign a package ([`View::for_install`]).
 
+#[cfg(mobile)]
+use crate::phone::PickFolder as _;
 use std::collections::BTreeMap;
 use std::time::Instant;
 

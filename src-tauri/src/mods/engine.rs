@@ -1454,6 +1454,20 @@ pub fn apply_switches(
     })
 }
 
+/// See the Linux version. A phone runs no mod's page, so nothing is switched and the engine stays unsealed,
+/// which is what keeps a mod from starting.
+#[cfg(mobile)]
+pub fn apply_switches(
+    _window: &WebviewWindow,
+    _proxy_port: Option<u16>,
+    _is_dev: bool,
+    _environment: Result<&SharedEnvironment, &str>,
+    done: impl FnOnce(Vec<SwitchOutcome>) + Send + 'static,
+) -> tauri::Result<()> {
+    done(Vec::new());
+    Ok(())
+}
+
 /// See the Linux version. WKWebView has no sinkhole: its switches are preference features and the
 /// content rule list, which WebKit compiles asynchronously, so `done` runs once that has finished.
 #[cfg(target_os = "macos")]

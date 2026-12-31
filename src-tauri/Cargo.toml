@@ -302,6 +302,10 @@ objc2-core-audio = { version = "0.3.2", default-features = false, features = ["s
 # wry (MIT, already allow-listed), so no new package or licence.
 block2 = "0.6"
 
+# PM on Android (phone/). No `keyring`: `secrets/phone.rs` keeps the keys with Android's own key store.
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
 # Coming to the front with the token a desktop hands over beside a global key press

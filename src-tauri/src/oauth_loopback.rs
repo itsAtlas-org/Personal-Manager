@@ -20,6 +20,8 @@
 //! And it sends the browser to the sign-in page ([`open_sign_in`]), offering the page's link in PM's
 //! window too, for a sign-in that belongs in another browser. Proton's CLI sign-in uses that part.
 
+#[cfg(mobile)]
+use crate::phone::open;
 use base64::Engine;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -360,6 +362,14 @@ impl Drop for SignInShown {
         let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
         *live = false;
         let _ = self.app.emit("signin://closed", self.page.id);
+        // The browser is still on top there, and nothing else would bring PM back.
+        #[cfg(mobile)]
+        {
+            let app = self.app.clone();
+            std::thread::spawn(move || {
+                let _ = crate::phone::ask::tell(&app, "front", serde_json::json!({}));
+            });
+        }
     }
 }
 

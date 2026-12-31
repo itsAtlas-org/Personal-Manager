@@ -11,6 +11,8 @@
 //! Where an area is kept is chosen in the system's own folder window, opened here, and stays here: the
 //! page says "there", never a path.
 
+#[cfg(mobile)]
+use crate::phone::PickFolder as _;
 use std::path::Path;
 
 use serde::Serialize;

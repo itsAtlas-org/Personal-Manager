@@ -149,6 +149,8 @@ mod voice_calls;
 #[cfg(test)]
 mod voice_tests;
 
+#[cfg(mobile)]
+use crate::phone::open;
 use std::io;
 use std::time::Instant;
 

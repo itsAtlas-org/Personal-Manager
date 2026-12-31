@@ -93,6 +93,11 @@ pub const GMAIL_NEW_LABEL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.l
 /// Sending a mail the person wrote. It reads nothing and changes nothing. Asked for only when the person
 /// turns sending, or everything, on.
 pub const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
+/// All of Gmail, which is what its mail server (IMAP) asks for. Only on a phone: Google's own way to say
+/// that a mail has come needs a server of ours, and an open connection to theirs doesn't
+/// (`crate::phone::watch`).
+#[cfg(mobile)]
+pub const GMAIL_WHOLE_SCOPE: &str = "https://mail.google.com/";
 /// Rules that run in Gmail: "Read, create, and delete your filters", and none of Gmail's other settings.
 pub const GMAIL_FILTERS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.settings.filters";
 /// The keychain key for the Calendar service's token — passed into the per-service token
@@ -144,6 +149,8 @@ pub fn mail_scopes_for(files: bool, sends: bool, rules: bool) -> String {
     if rules {
         scopes.push_str(&format!(" {GMAIL_FILTERS_SCOPE}"));
     }
+    #[cfg(mobile)]
+    scopes.push_str(&format!(" {GMAIL_WHOLE_SCOPE}"));
     scopes
 }
 

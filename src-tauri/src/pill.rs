@@ -17,6 +17,8 @@
 //! there. Other Wayland desktops have no way for an app to ask, so [`stays_above`] says no, and the page says
 //! what the person can do.
 
+#[cfg(mobile)]
+use crate::phone::ComputerBuilder as _;
 use tauri::{
     AppHandle, LogicalSize, LogicalUnit, Manager, PhysicalPosition, PhysicalRect, PhysicalSize,
     WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowSizeConstraints,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.itsatlas.pm.trial
+package org.itsatlas.pm
 
 import android.os.Bundle
 import android.view.View
@@ -12,6 +12,8 @@ import androidx.core.view.WindowInsetsCompat
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    // Before the engine starts in super.onCreate: it opens its store at once, with a key from there.
+    Native.open(this)
     super.onCreate(savedInstanceState)
     // Keep the page clear of the clock, the camera, the home bar and the keyboard.
     val content = findViewById<View>(android.R.id.content)

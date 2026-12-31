@@ -3,6 +3,10 @@
 
 //! The data folder: reveal it, and export everything out of it.
 
+#[cfg(mobile)]
+use crate::phone::open;
+#[cfg(mobile)]
+use crate::phone::PickFolder as _;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::atomic::Ordering;

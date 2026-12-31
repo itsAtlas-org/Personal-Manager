@@ -1,22 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The open mail connection: signs in to iCloud Mail, waits in the inbox (IMAP `IDLE`) and says when a
-//! mail arrives, with how long that took.
+//! The open mail connections: signs in to Gmail or iCloud Mail, waits in the inbox (IMAP `IDLE`) and says
+//! when a mail arrives. One for each account that wants it, all in Android's standing service, which has
+//! a process of its own and none of PM's store ([`run`]).
 //!
 //! It only reads. The inbox is opened with `EXAMINE`, which the server holds read-only, and a mail's
-//! sender and subject are read with `BODY.PEEK`, which leaves it unread. The password is written once,
-//! into a buffer that is wiped, and always over TLS with the certificate checked. Nothing the server
+//! sender and subject are read with `BODY.PEEK`, which leaves it unread. A password or a pass is written
+//! once, into a buffer that is wiped, and always over TLS with the certificate checked. Nothing the server
 //! says goes into an error.
 
+use std::sync::Mutex;
 use std::time::Duration;
 
+use base64::Engine;
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
-pub const HOST: &str = "imap.mail.me.com";
 const PORT: u16 = 993;
 
 const CONNECT_WAIT: Duration = Duration::from_secs(20);
@@ -49,6 +52,8 @@ pub enum Event {
 pub struct Mail {
     pub from: String,
     pub subject: String,
+    /// Gmail's own number for it, written as PM's store has it.
+    pub id: Option<String>,
     /// When the mail server took it in, in seconds since 1970.
     pub arrived: Option<i64>,
 }
@@ -71,9 +76,176 @@ const GONE: Fault = Fault::Lost("the connection ended");
 
 type Answer<T> = Result<T, Fault>;
 
+/// Whose servers they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Gmail,
+    Icloud,
+}
+
+impl Kind {
+    fn host(self) -> &'static str {
+        match self {
+            Kind::Gmail => "imap.gmail.com",
+            Kind::Icloud => "imap.mail.me.com",
+        }
+    }
+
+    /// Why a sign-in was refused, with what helps.
+    fn refused(self) -> &'static str {
+        match self {
+            Kind::Gmail => "Google didn't accept the sign-in. Connect the account again",
+            Kind::Icloud => "iCloud didn't accept the address or the app-specific password",
+        }
+    }
+}
+
+/// What a connection signs in with.
+pub enum Pass {
+    Password(Zeroizing<String>),
+    /// Good for an hour, and asked for again at each connection.
+    Bearer(Zeroizing<String>),
+}
+
 pub struct Account {
+    pub kind: Kind,
     pub name: String,
-    pub password: Zeroizing<String>,
+}
+
+impl Account {
+    async fn pass(&self) -> Answer<Pass> {
+        use crate::error::Error;
+        use crate::{google, secrets};
+        let key = |prefix: &str| format!("{prefix}{}", self.name);
+        match self.kind {
+            Kind::Gmail => google::valid_access_token(&key(secrets::GOOGLE_TOKEN_MAIL_PREFIX))
+                .await
+                .map(|t| Pass::Bearer(Zeroizing::new(t.expose().to_owned())))
+                .map_err(|e| match e {
+                    Error::Reauth(_) => Fault::Final(self.kind.refused()),
+                    _ => OFFLINE,
+                }),
+            Kind::Icloud => {
+                secrets::get_icloud_secret_for(&key(secrets::ICLOUD_APP_PASSWORD_PREFIX))
+                    .ok()
+                    .flatten()
+                    .map(|p| Pass::Password(Zeroizing::new(p.expose().to_owned())))
+                    .ok_or(Fault::Final("no password is saved for this account"))
+            }
+        }
+    }
+}
+
+const OFFLINE: Fault = Fault::Lost("no network, or the mail server can't be reached");
+
+/// Ways to the connections that are open now.
+static KNOCKS: Mutex<Vec<UnboundedSender<Knock>>> = Mutex::new(Vec::new());
+
+fn tell(knock: Knock) {
+    let to = KNOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    for one in to.iter() {
+        let _ = one.send(knock);
+    }
+}
+
+/// Ask every connection whether it is still there, or to try again now.
+pub fn knock() {
+    tell(Knock::Now);
+}
+
+pub fn stop() {
+    tell(Knock::Stop);
+}
+
+/// An account in the list the app writes for the service.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Watched {
+    pub kind: Kind,
+    pub account: String,
+}
+
+/// What the service is told, as JSON.
+#[derive(Serialize)]
+struct Told<'a> {
+    account: &'a str,
+    kind: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    from: &'a str,
+    /// A mail's subject, or why a connection went away.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<&'a str>,
+}
+
+/// Hold a connection open for each account in `list` (JSON, of [`Watched`]) until all are over, on this
+/// thread.
+pub fn run(list: &str, say: &mut dyn FnMut(String)) {
+    let accounts: Vec<Watched> = serde_json::from_str(list).unwrap_or_default();
+    let Ok(clock) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    let mut knocks = Vec::new();
+    let mut hear = Vec::new();
+    for _ in &accounts {
+        let (to, from) = unbounded_channel();
+        knocks.push(to);
+        hear.push(from);
+    }
+    *KNOCKS.lock().unwrap_or_else(|e| e.into_inner()) = knocks;
+    let say = std::cell::RefCell::new(say);
+    // The phone may sleep once every connection has nothing to do.
+    let busy = std::cell::RefCell::new(vec![true; accounts.len()]);
+    let all = accounts.iter().zip(hear).enumerate().map(|(i, (a, hear))| {
+        let (say, busy) = (&say, &busy);
+        async move {
+            let account = Account {
+                kind: a.kind,
+                name: a.account.clone(),
+            };
+            let mut told = |event: Event| {
+                let rests = matches!(event, Event::Rest | Event::Stopped(_));
+                let line = line_for(&a.account, &event);
+                let quiet = {
+                    let mut busy = busy.borrow_mut();
+                    busy[i] = !rests;
+                    !busy.contains(&true)
+                };
+                let mut say = say.borrow_mut();
+                if let Some(line) = line {
+                    say(line);
+                }
+                if quiet {
+                    say(r#"{"account":"","kind":"rest"}"#.into());
+                }
+            };
+            watch(&account, hear, &mut told).await;
+        }
+    });
+    clock.block_on(futures_util::future::join_all(all));
+}
+
+fn line_for(account: &str, event: &Event) -> Option<String> {
+    let (kind, from, text, id) = match event {
+        Event::Listening => ("listening", "", "", None),
+        Event::Alive => ("alive", "", "", None),
+        Event::Rest => return None,
+        Event::Mail(m) => ("mail", m.from.as_str(), m.subject.as_str(), m.id.as_deref()),
+        Event::Lost(why) => ("lost", "", *why, None),
+        Event::Stopped(why) => ("stopped", "", *why, None),
+    };
+    serde_json::to_string(&Told {
+        account,
+        kind,
+        from,
+        text,
+        id,
+    })
+    .ok()
 }
 
 /// Keep a connection open until told to stop, telling `say` what happens.
@@ -87,13 +259,23 @@ pub async fn watch(
     // between is missed.
     let mut place = None;
     loop {
-        let ended = match open().await {
-            Ok(line) => {
+        let ready = match account.pass().await {
+            Ok(pass) => open(account.kind.host()).await.map(|line| (line, pass)),
+            Err(fault) => Err(fault),
+        };
+        let ended = match ready {
+            Ok((line, pass)) => {
                 let mut heard = false;
-                let ended = stay(line, account, &mut knocks, &mut place, &mut |event| {
-                    heard |= matches!(event, Event::Listening);
-                    say(event)
-                })
+                let ended = stay(
+                    line,
+                    (account, &pass),
+                    &mut knocks,
+                    &mut place,
+                    &mut |event| {
+                        heard |= matches!(event, Event::Listening);
+                        say(event)
+                    },
+                )
                 .await;
                 if heard {
                     tries = 0;
@@ -125,10 +307,11 @@ fn provider() -> tokio_rustls::rustls::crypto::CryptoProvider {
     tokio_rustls::rustls::crypto::ring::default_provider()
 }
 
-async fn open() -> Answer<impl AsyncRead + AsyncWrite + Unpin> {
+async fn open(host: &str) -> Answer<impl AsyncRead + AsyncWrite + Unpin> {
     use tokio_rustls::rustls::{self, pki_types::ServerName};
-    let offline = Fault::Lost("no network, or iCloud Mail can't be reached");
-    let tcp = timeout(CONNECT_WAIT, tokio::net::TcpStream::connect((HOST, PORT)))
+    let offline = OFFLINE;
+    let named = host.to_owned();
+    let tcp = timeout(CONNECT_WAIT, tokio::net::TcpStream::connect((host, PORT)))
         .await
         .map_err(|_| offline)?
         .map_err(|_| offline)?;
@@ -141,7 +324,7 @@ async fn open() -> Answer<impl AsyncRead + AsyncWrite + Unpin> {
             .ok()?
             .with_root_certificates(roots)
             .with_no_client_auth();
-        Some((config, ServerName::try_from(HOST).ok()?))
+        Some((config, ServerName::try_from(named).ok()?))
     };
     let (config, host) = setup().ok_or(Fault::Final("a safe connection couldn't be set up"))?;
     let tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config));
@@ -150,7 +333,7 @@ async fn open() -> Answer<impl AsyncRead + AsyncWrite + Unpin> {
         .map_err(|_| offline)?
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::InvalidData => {
-                Fault::Lost("the server couldn't show that it is iCloud Mail")
+                Fault::Lost("the server couldn't show that it is the right one")
             }
             _ => offline,
         })
@@ -159,7 +342,7 @@ async fn open() -> Answer<impl AsyncRead + AsyncWrite + Unpin> {
 /// One connection, from the greeting until it ends.
 async fn stay<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
-    account: &Account,
+    account: (&Account, &Pass),
     knocks: &mut UnboundedReceiver<Knock>,
     place: &mut Option<Place>,
     say: &mut dyn FnMut(Event),
@@ -186,15 +369,15 @@ pub struct Place {
 
 async fn listen<S: AsyncRead + AsyncWrite + Unpin>(
     line: &mut Line<S>,
-    account: &Account,
+    (account, pass): (&Account, &Pass),
     knocks: &mut UnboundedReceiver<Knock>,
     place: &mut Option<Place>,
     say: &mut dyn FnMut(Event),
 ) -> Answer<Never> {
     if !line.answer().await?.starts_with(b"* OK") {
-        return Err(Fault::Lost("iCloud Mail is busy"));
+        return Err(Fault::Lost("the mail server is busy"));
     }
-    line.login(account).await?;
+    line.sign_in(account, pass).await?;
     let (_, able) = line.run("CAPABILITY").await?;
     if !able
         .iter()
@@ -209,7 +392,7 @@ async fn listen<S: AsyncRead + AsyncWrite + Unpin>(
     let now = Place {
         life: number("UIDVALIDITY").unwrap_or(0),
         next: number("UIDNEXT").ok_or(Fault::Final(
-            "iCloud Mail answered in a way PM didn't understand",
+            "the mail server answered in a way PM didn't understand",
         ))?,
     };
     match place {
@@ -220,7 +403,7 @@ async fn listen<S: AsyncRead + AsyncWrite + Unpin>(
     say(Event::Listening);
     // What came while the connection was away.
     if place.next < now.next {
-        line.fetch_new(place, say).await?;
+        line.fetch_new(account.kind, place, say).await?;
     }
     loop {
         line.send("IDLE").await?;
@@ -244,7 +427,7 @@ async fn listen<S: AsyncRead + AsyncWrite + Unpin>(
         }
         came |= line.done().await?;
         if came {
-            line.fetch_new(place, say).await?;
+            line.fetch_new(account.kind, place, say).await?;
         }
         if knocked {
             say(Event::Alive);
@@ -285,7 +468,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Line<S> {
             match shape(&self.half) {
                 Shape::Whole => return Ok(std::mem::take(&mut self.half)),
                 Shape::Piece { until } if until > MAX_LINE => {
-                    return Err(Fault::Lost("iCloud Mail sent more than PM reads"))
+                    return Err(Fault::Lost("the mail server sent more than PM reads"))
                 }
                 Shape::Piece { until } => {
                     let mut some = [0u8; 4096];
@@ -313,7 +496,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Line<S> {
                 self.half.extend_from_slice(&seen[..take]);
                 self.stream.consume(take);
                 if self.half.len() > MAX_LINE {
-                    return Err(Fault::Lost("iCloud Mail sent more than PM reads"));
+                    return Err(Fault::Lost("the mail server sent more than PM reads"));
                 }
                 if end.is_some() {
                     break;
@@ -344,31 +527,63 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Line<S> {
         }
     }
 
+    /// [`Self::until`] for a sign-in. A refused XOAUTH2 is told as a question first, with the reason in
+    /// it, and the server says no only after an empty line.
+    async fn signed(&mut self, tag: &str) -> Answer<(bool, Vec<Vec<u8>>)> {
+        let first = self.answer().await?;
+        if first.starts_with(b"+") {
+            self.write(b"\r\n").await?;
+            return self.until(tag).await;
+        }
+        if first.starts_with(b"* BYE") {
+            return Err(GONE);
+        }
+        let start = format!("{tag} ");
+        if first.starts_with(start.as_bytes()) {
+            let ok = first[start.len()..].starts_with(b"OK");
+            return Ok((ok, vec![first]));
+        }
+        self.until(tag).await
+    }
+
     async fn run(&mut self, command: &str) -> Answer<(bool, Vec<Vec<u8>>)> {
         let tag = self.send(command).await?;
         let (ok, said) = self.until(&tag).await?;
         if ok {
             Ok((ok, said))
         } else {
-            Err(Fault::Lost("iCloud Mail refused a request"))
+            Err(Fault::Lost("the mail server refused a request"))
         }
     }
 
-    async fn login(&mut self, account: &Account) -> Answer<()> {
-        let bad = Fault::Final("the address or password has a character iCloud doesn't use");
-        let (name, password) = (
-            quoted(&account.name).ok_or(bad)?,
-            quoted(&account.password).ok_or(bad)?,
-        );
-        let command = {
-            let mut c = Zeroizing::new(String::with_capacity(8 + name.len() + password.len()));
-            for part in ["LOGIN ", name.as_str(), " ", password.as_str()] {
-                c.push_str(part);
+    async fn sign_in(&mut self, account: &Account, pass: &Pass) -> Answer<()> {
+        let bad = Fault::Final("the address or password has a character mail servers don't use");
+        let command = match pass {
+            Pass::Password(password) => {
+                let (name, password) = (
+                    quoted(&account.name).ok_or(bad)?,
+                    quoted(password).ok_or(bad)?,
+                );
+                let mut c = Zeroizing::new(String::with_capacity(8 + name.len() + password.len()));
+                for part in ["LOGIN ", name.as_str(), " ", password.as_str()] {
+                    c.push_str(part);
+                }
+                c
             }
-            c
+            // Google's way to sign in without a password (XOAUTH2).
+            Pass::Bearer(token) => {
+                let open = Zeroizing::new(format!(
+                    "user={}\x01auth=Bearer {}\x01\x01",
+                    account.name,
+                    token.as_str()
+                ));
+                let coded =
+                    Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(&*open));
+                Zeroizing::new(format!("AUTHENTICATE XOAUTH2 {}", coded.as_str()))
+            }
         };
         let tag = self.send(&command).await?;
-        let (ok, said) = self.until(&tag).await?;
+        let (ok, said) = self.signed(&tag).await?;
         if ok {
             return Ok(());
         }
@@ -385,9 +600,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Line<S> {
             .map(|a| String::from_utf8_lossy(a).to_uppercase())
             .unwrap_or_default();
         Err(if busy.iter().any(|b| last.contains(&format!("[{b}"))) {
-            Fault::Lost("iCloud Mail is busy")
+            Fault::Lost("the mail server is busy")
         } else {
-            Fault::Final("iCloud didn't accept the address or the app-specific password")
+            Fault::Final(account.kind.refused())
         })
     }
 
@@ -419,10 +634,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Line<S> {
     }
 
     /// Read who and what of every mail from `place` on, and move `place` past them.
-    async fn fetch_new(&mut self, place: &mut Place, say: &mut dyn FnMut(Event)) -> Answer<()> {
+    async fn fetch_new(
+        &mut self,
+        kind: Kind,
+        place: &mut Place,
+        say: &mut dyn FnMut(Event),
+    ) -> Answer<()> {
+        let number = match kind {
+            Kind::Gmail => "X-GM-MSGID ",
+            Kind::Icloud => "",
+        };
         let (_, said) = self
             .run(&format!(
-                "UID FETCH {}:* (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])",
+                "UID FETCH {}:* (UID {number}INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])",
                 place.next
             ))
             .await?;
@@ -529,6 +753,10 @@ fn fetched(answer: &[u8]) -> Option<(u32, Mail)> {
         .trim()
         .parse()
         .ok()?;
+    // Gmail writes its number in tens here and in sixteens everywhere else.
+    let id = after(&around, "X-GM-MSGID ")
+        .and_then(|t| t.split([' ', ')']).next()?.trim().parse::<u64>().ok())
+        .map(|n| format!("{n:x}"));
     let arrived = after(&around, "INTERNALDATE \"").and_then(|t| when(t.split('"').next()?));
     let parsed = mail_parser::MessageParser::default().parse(text);
     let parsed = parsed.as_ref();
@@ -543,6 +771,7 @@ fn fetched(answer: &[u8]) -> Option<(u32, Mail)> {
         Mail {
             from: from.to_string(),
             subject: subject.to_string(),
+            id,
             arrived,
         },
     ))

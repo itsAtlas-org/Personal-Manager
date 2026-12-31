@@ -24,6 +24,7 @@ use super::SAMPLE_RATE;
 #[cfg_attr(target_os = "linux", path = "system_sound/linux.rs")]
 #[cfg_attr(windows, path = "system_sound/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "system_sound/macos.rs")]
+#[cfg_attr(mobile, path = "system_sound/phone.rs")]
 mod ear;
 
 /// How often PM looks whether it still hears the loudspeakers or headphones that are in use.

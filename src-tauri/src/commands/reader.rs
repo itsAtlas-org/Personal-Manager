@@ -4,6 +4,8 @@
 //! Read-only views onto already-indexed state: document bodies, chunk spans, images, and
 //! the guarded paths that open a source outside PM.
 
+#[cfg(mobile)]
+use crate::phone::open;
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use tauri::{AppHandle, State};

@@ -34,6 +34,8 @@
 //! through PM's own commands, which aren't ACL-gated: [`show_in_main`] for a link to a project or a
 //! mod's tab.
 
+#[cfg(mobile)]
+use crate::phone::{Computer as _, ComputerBuilder as _};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 

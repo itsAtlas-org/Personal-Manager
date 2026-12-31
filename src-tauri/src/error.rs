@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#[cfg(mobile)]
+use crate::phone::keyring;
 use std::path::Path;
 
 use serde::{Serialize, Serializer};

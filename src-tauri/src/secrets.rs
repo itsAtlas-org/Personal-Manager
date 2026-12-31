@@ -9,6 +9,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+#[cfg(mobile)]
+use crate::phone::keyring;
 use keyring::Entry;
 use zeroize::Zeroizing;
 

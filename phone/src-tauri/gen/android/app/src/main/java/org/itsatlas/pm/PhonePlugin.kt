@@ -1,0 +1,450 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.itsatlas.pm
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.speech.SpeechRecognizer
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.webkit.MimeTypeMap
+import androidx.activity.result.ActivityResult
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import app.tauri.PermissionState
+import app.tauri.annotation.ActivityCallback
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import java.io.File
+import kotlin.concurrent.thread
+import org.json.JSONArray
+
+@InvokeArg
+class SpeakArgs {
+  lateinit var channel: Channel
+  var language: String? = null
+}
+
+@InvokeArg
+class HearArgs {
+  lateinit var channel: Channel
+}
+
+/** What the page and the engine ask of Android (`ASKS` in src-tauri/src/phone/ask.rs has the page's). */
+@TauriPlugin(
+  permissions =
+    [
+      Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
+      Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+    ]
+)
+class PhonePlugin(private val activity: Activity) : Plugin(activity) {
+  private var ears: Ears? = null
+  private var page: Channel? = null
+  /** What PM was opened with, until the page takes it. */
+  private var brought: JSObject? = about(activity.intent)
+
+  // --- what comes from outside -------------------------------------------------------------------
+
+  private fun about(intent: Intent?): JSObject? {
+    if (intent == null) return null
+    if (intent.action == Intent.ACTION_SEND) {
+      val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
+      return JSObject()
+        .put("kind", "share")
+        .put("text", text)
+        .put("title", intent.getStringExtra(Intent.EXTRA_SUBJECT))
+    }
+    val event = intent.getStringExtra("pm.event")
+    if (event != null) return JSObject().put("kind", "event").put("id", event)
+    val account = intent.getStringExtra("pm.account") ?: return null
+    return JSObject()
+      .put("kind", "mail")
+      .put("account", account)
+      .put("id", intent.getStringExtra("pm.mail"))
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    val what = about(intent) ?: return
+    val page = page
+    if (page == null) brought = what else page.send(what)
+  }
+
+  private val came =
+    object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        page?.send(
+          JSObject().put("kind", "came").put("account", intent.getStringExtra("account"))
+        )
+      }
+    }
+
+  /** The page is there and listens. */
+  @Command
+  fun hear(invoke: Invoke) {
+    val first = page == null
+    page = invoke.parseArgs(HearArgs::class.java).channel
+    if (first) {
+      ContextCompat.registerReceiver(
+        activity,
+        came,
+        IntentFilter(WatchService.CAME),
+        ContextCompat.RECEIVER_NOT_EXPORTED,
+      )
+    }
+    brought?.let { page?.send(it) }
+    brought = null
+    invoke.resolve()
+  }
+
+  override fun onDestroy() {
+    if (page != null) activity.unregisterReceiver(came)
+    page = null
+    ears?.drop()
+  }
+
+  // --- new mail and reminders --------------------------------------------------------------------
+
+  private fun mayNotify() =
+    Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED
+
+  @Command
+  fun status(invoke: Invoke) {
+    val power = activity.getSystemService(PowerManager::class.java)
+    invoke.resolve(
+      JSObject()
+        .put("watched", WatchService.list(activity))
+        .put("states", WatchService.states(activity))
+        .put("notify", mayNotify())
+        .put("unlimited", power.isIgnoringBatteryOptimizations(activity.packageName))
+        .put("lock", locks())
+        .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
+        .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+    )
+  }
+
+  /** Android's own question, whether PM may show notifications. */
+  @Command
+  fun notify(invoke: Invoke) {
+    if (mayNotify()) notifyAsked(invoke)
+    else requestPermissionForAlias("notifications", invoke, "notifyAsked")
+  }
+
+  @PermissionCallback
+  fun notifyAsked(invoke: Invoke) = invoke.resolve(JSObject().put("notify", mayNotify()))
+
+  /** Stay connected to the accounts in `list`, and to no others. */
+  @Command
+  fun watch(invoke: Invoke) {
+    val list = invoke.getArgs().optJSONArray("list") ?: JSONArray()
+    WatchService.setList(activity, list)
+    Shelf.write(activity, "state", "{}".encodeToByteArray())
+    activity.sendBroadcast(Intent(activity, Bell::class.java).setAction(Bell.AGAIN))
+    if (list.length() > 0) {
+      activity.window.decorView.postDelayed({ WatchService.run(activity) }, 1500)
+    }
+    invoke.resolve()
+  }
+
+  @Command
+  fun remind(invoke: Invoke) {
+    Reminders.keep(activity, invoke.getArgs().optJSONArray("list") ?: JSONArray())
+    invoke.resolve()
+  }
+
+  /** Android's own question, whether PM may keep running in the background. */
+  @SuppressLint("BatteryLife")
+  @Command
+  fun unlimited(invoke: Invoke) {
+    activity.startActivity(
+      Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${activity.packageName}"),
+      )
+    )
+    invoke.resolve()
+  }
+
+  @Command
+  fun settings(invoke: Invoke) {
+    activity.startActivity(
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+    )
+    invoke.resolve()
+  }
+
+  // --- links and files ---------------------------------------------------------------------------
+
+  /** A web page in a browser tab over PM, so that Back leads here. Anything else in the app for it. */
+  @Command
+  fun open(invoke: Invoke) {
+    val link = Uri.parse(invoke.getArgs().getString("url"))
+    if (link.scheme !in listOf("https", "http", "mailto", "tel", "geo")) {
+      invoke.reject("PM doesn't open links of this kind.")
+      return
+    }
+    activity.runOnUiThread {
+      try {
+        if (link.scheme == "https" || link.scheme == "http") {
+          CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, link)
+        } else {
+          activity.startActivity(Intent(Intent.ACTION_VIEW, link))
+        }
+        invoke.resolve()
+      } catch (_: android.content.ActivityNotFoundException) {
+        invoke.reject("This phone has no app that opens it.")
+      }
+    }
+  }
+
+  /** PM on top again, once the browser has done its part. Closes the browser tab that was over it. */
+  @Command
+  fun front(invoke: Invoke) {
+    activity.startActivity(
+      Intent(activity, activity.javaClass)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    )
+    invoke.resolve()
+  }
+
+  @Command
+  fun share(invoke: Invoke) {
+    val send =
+      Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, invoke.getArgs().getString("text"))
+    activity.startActivity(Intent.createChooser(send, null))
+    invoke.resolve()
+  }
+
+  /** Put a file of PM's into the phone's downloads. Only the engine asks for this. */
+  @Command
+  fun keep(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val name = args.getString("name")
+    thread {
+      try {
+        val files = activity.contentResolver
+        val type = typeOf(name)
+        val about =
+          ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, type)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+          }
+        val at =
+          files.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, about)
+            ?: throw java.io.IOException("no place")
+        files.openOutputStream(at)!!.use { out ->
+          File(args.getString("path")!!).inputStream().use { it.copyTo(out) }
+        }
+        files.update(at, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        invoke.resolve(JSObject().put("at", at.toString()))
+      } catch (_: Exception) {
+        invoke.reject("PM couldn't write the file. Check that the phone has room.")
+      }
+    }
+  }
+
+  private fun typeOf(name: String): String =
+    MimeTypeMap.getSingleton()
+      .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+
+  /** Open a file that [keep] put into the downloads. */
+  @Command
+  fun show(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val at = Uri.parse(args.getString("at"))
+    if (at.scheme != "content" || at.authority != MediaStore.AUTHORITY) {
+      invoke.reject("PM only opens files it saved.")
+      return
+    }
+    try {
+      activity.startActivity(
+        Intent(Intent.ACTION_VIEW)
+          .setDataAndType(at, typeOf(args.getString("name")))
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      )
+      invoke.resolve()
+    } catch (_: android.content.ActivityNotFoundException) {
+      invoke.reject("This phone has no app that opens such a file. It is in your downloads.")
+    }
+  }
+
+  /** Let the person pick files. The engine gets copies, and takes them away again. */
+  @Command
+  fun pick(invoke: Invoke) =
+    startActivityForResult(
+      invoke,
+      Intent(Intent.ACTION_OPEN_DOCUMENT)
+        .addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("*/*")
+        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+      "picked",
+    )
+
+  @ActivityCallback
+  fun picked(invoke: Invoke, result: ActivityResult) {
+    val data = result.data
+    val clip = data?.clipData
+    val all =
+      if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri }
+      else listOfNotNull(data?.data)
+    thread {
+      try {
+        val paths = JSArray()
+        for ((i, at) in all.withIndex()) {
+          val into = File(activity.cacheDir, "picked/${System.nanoTime()}-$i").apply { mkdirs() }
+          val copy = File(into, nameOf(at))
+          activity.contentResolver.openInputStream(at)!!.use { read ->
+            copy.outputStream().use { read.copyTo(it) }
+          }
+          paths.put(copy.path)
+        }
+        invoke.resolve(JSObject().put("paths", paths))
+      } catch (_: Exception) {
+        invoke.reject("PM couldn't read one of these files. Is it still there?")
+      }
+    }
+  }
+
+  private fun nameOf(at: Uri): String {
+    val name =
+      activity.contentResolver
+        .query(at, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    return name?.substringAfterLast('/')?.takeIf { it.isNotBlank() && it != ".." && it != "." }
+      ?: "file"
+  }
+
+  // --- the lock, and the screen ------------------------------------------------------------------
+
+  private fun locks() =
+    activity
+      .getSystemService(BiometricManager::class.java)
+      .canAuthenticate(WAYS) == BiometricManager.BIOMETRIC_SUCCESS
+
+  /** The phone's own question who is there: a finger, a face, or the phone's PIN. */
+  @Command
+  fun prove(invoke: Invoke) {
+    if (!locks()) {
+      invoke.reject("This phone has no screen lock.")
+      return
+    }
+    activity.runOnUiThread {
+      BiometricPrompt.Builder(activity)
+        .setTitle("Unlock PM")
+        .setAllowedAuthenticators(WAYS)
+        .build()
+        .authenticate(
+          CancellationSignal(),
+          activity.mainExecutor,
+          object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) =
+              invoke.resolve()
+
+            override fun onAuthenticationError(code: Int, why: CharSequence?) =
+              invoke.reject(why?.toString() ?: "Not unlocked.")
+          },
+        )
+    }
+  }
+
+  /** The colour around the page, and whether the clock and the icons on it are dark. */
+  @Command
+  fun bars(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val color = Color.parseColor(args.getString("color"))
+    activity.runOnUiThread {
+      activity.findViewById<View>(android.R.id.content).setBackgroundColor(color)
+      WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+        isAppearanceLightStatusBars = args.getBoolean("light")
+        isAppearanceLightNavigationBars = args.getBoolean("light")
+      }
+      invoke.resolve()
+    }
+  }
+
+  @Command
+  fun buzz(invoke: Invoke) {
+    activity.runOnUiThread {
+      activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+    invoke.resolve()
+  }
+
+  // --- speech, on the phone itself ---------------------------------------------------------------
+
+  @Command
+  fun speak(invoke: Invoke) {
+    if (getPermissionState("microphone") != PermissionState.GRANTED) {
+      requestPermissionForAlias("microphone", invoke, "speakAllowed")
+    } else {
+      speakAllowed(invoke)
+    }
+  }
+
+  @PermissionCallback
+  fun speakAllowed(invoke: Invoke) {
+    if (getPermissionState("microphone") != PermissionState.GRANTED) {
+      invoke.reject("PM may not use the microphone.")
+      return
+    }
+    if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
+      invoke.reject("This phone has no speech recognition of its own.")
+      return
+    }
+    val args = invoke.parseArgs(SpeakArgs::class.java)
+    activity.runOnUiThread {
+      ears?.drop()
+      ears =
+        Ears(activity, args.language ?: "en-US") { kind, text, code ->
+            args.channel.send(JSObject().put("kind", kind).put("text", text).put("code", code))
+          }
+          .also { it.start() }
+      invoke.resolve()
+    }
+  }
+
+  /** The person has finished speaking. The last words still come, then `over`. */
+  @Command
+  fun quiet(invoke: Invoke) {
+    activity.runOnUiThread { ears?.stop() }
+    invoke.resolve()
+  }
+
+  private companion object {
+    const val WAYS =
+      BiometricManager.Authenticators.BIOMETRIC_WEAK or
+        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+  }
+}

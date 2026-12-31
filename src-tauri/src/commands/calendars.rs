@@ -11,6 +11,8 @@
 //! OAuth client they manage is ONE client serving Calendar *and* Drive, so a change here
 //! reaches `connectors` and `backup::schedule` too.
 
+#[cfg(mobile)]
+use crate::phone::open;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 

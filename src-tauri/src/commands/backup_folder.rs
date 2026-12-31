@@ -8,6 +8,8 @@
 //! (`backup::folder_choice`). The page is shown the path and never gives one: a backup to restore is named by
 //! its file name alone, and has to be in the folder's own list.
 
+#[cfg(mobile)]
+use crate::phone::PickFolder as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 

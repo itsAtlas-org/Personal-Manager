@@ -210,6 +210,8 @@ mod people_google;
 // Apple (iCloud) Contacts, the pure core: a card from iCloud's address book as a person or a list.
 mod people_icloud;
 mod people_microsoft;
+#[cfg(any(mobile, test))]
+pub mod phone;
 mod photos;
 mod pill;
 mod pinboard_legacy;
@@ -269,6 +271,7 @@ mod splitter;
 mod spreadsheets;
 mod tags;
 mod tasks;
+#[cfg_attr(mobile, path = "phone/tray.rs")]
 mod tray;
 mod unsaved;
 mod update_delivery;
@@ -2218,6 +2221,7 @@ impl AppState {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(desktop)]
 pub fn run() {
     // Linux/WebKitGTK stability: the WebKitWebProcess renderer SIGABRTs on close when a
     // Skia GPU painting thread tears down its thread-local SkiaGLContext
@@ -2241,7 +2245,17 @@ pub fn run() {
     paths::guard_real_data_folder();
     own_record::catch_panics();
 
-    // What this launch was asked to open (`pm --open <word>`). Before any thread, as the line above says.
+    start(tauri::generate_context!());
+}
+
+/// PM on a phone: the same engine, with the page, the name and the version of the app in `phone/`.
+pub fn run_with(context: tauri::Context) {
+    own_record::catch_panics();
+    start(context);
+}
+
+fn start(context: tauri::Context) {
+    // What this launch was asked to open (`pm --open <word>`). Before any thread, as `run` says.
     let open_anywhere = open_anywhere::OpenAnywhere::at_launch();
 
     let builder = tauri::Builder::default();
@@ -2250,9 +2264,12 @@ pub fn run() {
     // compiled on Linux; the one line of it that is here is this.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let builder = builder.on_web_content_process_terminate(mods::watchdog::on_renderer_terminated);
-    builder
-        // Before the plugins: a second launch can ask for something while this one is still starting.
-        .manage(open_anywhere)
+    // Before the plugins: a second launch can ask for something while this one is still starting.
+    let builder = builder.manage(open_anywhere);
+    #[cfg(mobile)]
+    let builder = builder.plugin(phone::plugin());
+    #[cfg(desktop)]
+    let builder = builder
         // Must be registered first. One instance only: a second launch (e.g. a
         // double-click or an updater relaunch overlap) focuses the running window,
         // or what its `--open` names, and exits, so two processes can't race to create the encrypted store
@@ -2260,9 +2277,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             open_anywhere::second_launch(app, &args);
         }))
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    builder
+        .plugin(tauri_plugin_dialog::init())
         // Close policy: the briefing panel always just hides, and the main window hides instead of
         // quitting ONLY when the tray is on (see tray.rs). The pop-out Calendar (popout.rs) closes
         // like any window: it's destroyed.
@@ -3497,10 +3515,12 @@ pub fn run() {
             commands::chat_access,
             commands::answer_chat_access,
             commands::set_chat_access_rule,
+            #[cfg(mobile)]
+            phone::ask::phone,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app, event| {
             // An exit with no code (the last window gone) is held while a running mod's frame saves

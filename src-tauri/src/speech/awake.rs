@@ -56,6 +56,9 @@ pub fn keep() -> Awake {
             _here: std::marker::PhantomData,
         }
     }
+    // Android keeps the app that is on screen awake, or doesn't: PM can't ask for it here.
+    #[cfg(mobile)]
+    Awake {}
 }
 
 impl Drop for Awake {
