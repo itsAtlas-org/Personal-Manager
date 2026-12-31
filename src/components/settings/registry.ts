@@ -257,6 +257,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         keywords: "preferences",
         sections: [
           {
+            id: "sec-general-language",
+            label: "Language",
+            hint: "The language PM is shown in",
+            keywords:
+              "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation",
+          },
+          {
             id: "sec-general-focus",
             label: "Focus",
             hint: "Where the daily briefing shows",

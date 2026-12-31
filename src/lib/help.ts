@@ -1095,6 +1095,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Remove all mods",
     body: "Uninstalls every mod. Everything they saved goes and can't be brought back. Their tasks, milestones and notes stay; to delete those, uninstall that mod on its own with 'Also delete what it made'. If one draws the map, streaming stops and kept map data and lists are deleted for every vault on this computer. A mod that can't be removed says why; the rest still go.",
   },
+  "settings-language": {
+    title: "Language",
+    body: "The language PM is shown in: English, German, Hindi or Simplified Chinese. PM loads its windows again when you change it, and comes back to where you were. Your own files, mail and notes stay as they are. It is kept for this computer, so two people who share a vault can each have their own.",
+  },
   "settings-timezone": {
     title: "Time zone",
     body: "The zone PM counts days in, for 'today', due dates, the briefing and daily spending limits. The Calendar always shows this computer's time. Auto follows your computer; Manual keeps one zone, and Calendar and Focus say when the clock differs. The location switch, off until you turn it on, lets PM check where this computer is now and then to spot a wrong time zone.",

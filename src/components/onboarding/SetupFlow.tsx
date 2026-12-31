@@ -42,6 +42,7 @@ import type {
 import { useDirectProviders } from "../../lib/useDirectProviders";
 import { LOOK_NAMES, accentName, useTheme } from "../../theme";
 import { IcsFeedSubscription } from "../IcsFeedSubscription";
+import { LanguageChoice } from "../LanguageChoice";
 import { ExampleFocus } from "../look/ExampleFocus";
 import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
 import { SignInStrip } from "../SignInStrip";
@@ -471,6 +472,13 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
               )}
             </div>
           </header>
+
+          {/* Above the first question, so that whoever can't read this page finds their language on it. */}
+          {step === "look" && (
+            <div className="mt-6">
+              <LanguageChoice from={again ? "setup-again" : "first-setup"} />
+            </div>
+          )}
 
           {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
           <div ref={heading} tabIndex={-1} className="mt-6">

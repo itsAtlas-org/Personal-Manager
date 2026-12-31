@@ -70,6 +70,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-a11y-font": "file",
   "sec-a11y-color": "drop",
   "sec-a11y-keys": "keyboard",
+  "sec-general-language": "globe",
   "sec-general-focus": "focus",
   "sec-general-open": "open",
   "sec-general-nav": "columns",

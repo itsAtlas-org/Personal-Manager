@@ -100,6 +100,7 @@ import type {
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
+import type { AppLanguage } from "../kit/lib/words";
 import type { PlaceKeys } from "./showPlace";
 import type { DirectProviderId } from "./directProviders";
 import type {
@@ -3354,6 +3355,19 @@ export const openCalendarWindow = () => invoke<void>("open_calendar_window");
 
 /** Destroy the pop-out Calendar, for "Remove PM data" (a second JS context on the same store). */
 export const destroyCalendarWindow = () => invoke<void>("destroy_calendar_window");
+
+/** The language this window starts in. `system` is the computer's languages, the preferred one first: a PM
+ *  that nobody has used yet starts in the first of them it has. */
+export const appLanguageAtStart = (system: readonly string[]) =>
+  invoke<AppLanguage>("app_language", { system });
+
+/** Show PM in `language`. Every window loads its page again, so ask about unsaved text first. */
+export const setAppLanguage = (language: AppLanguage) =>
+  invoke<void>("set_app_language", { language });
+
+/** The language was changed, in this window or another. */
+export const onAppLanguageChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("language://changed", handler);
 
 /** Opening PM from anywhere (#1310): what was chosen, and how its key is doing. */
 export const getOpenAnywhere = () => invoke<OpenAnywhereStatus>("get_open_anywhere");

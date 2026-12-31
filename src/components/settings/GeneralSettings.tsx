@@ -60,6 +60,7 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { LanguageChoice } from "../LanguageChoice";
 import { ResetLink, TabResetSection } from "./ResetControls";
 import { ZoneSearchList } from "../calendar/ZoneSearchList";
 import { zoneOption } from "../../lib/zoneLabel";
@@ -293,6 +294,35 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   return (
     <>
       {error && <Callout className="mb-4">{error}</Callout>}
+
+      <div
+        id="sec-general-language"
+        data-settings-section
+        className="pm-set-section"
+        data-help="settings-language"
+      >
+        <SectionLabel
+          explain={
+            <Explain title="What changes with the language?">
+              <p>
+                Everything PM says, and what the assistant writes for you, such as the plan of the
+                day. Your own files, mail and notes stay as they are, and a chat answers in the
+                language you write in.
+              </p>
+              <p>
+                How the clock, numbers and money are written is chosen under Region format. Whether
+                search finds things across languages is chosen under Search.
+              </p>
+            </Explain>
+          }
+        >
+          Language
+        </SectionLabel>
+        <div className="mt-3">
+          <LanguageChoice from="settings" />
+        </div>
+        <p className="mt-2 text-xs text-ink3">PM loads its windows again. It takes a moment.</p>
+      </div>
 
       <div id="sec-general-focus" data-settings-section className="pm-set-section">
         <SectionLabel
@@ -684,8 +714,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
             events and the Runway's events all show again), the Chats sidebar's folds, the chat
             Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
             their original order), the Mods notice (shown in full again on a new mod's first
-            screen), and help mode to their defaults. Your look, your time zone and the key that
-            opens PM are left as they are.
+            screen), and help mode to their defaults. Your language, your look, your time zone and
+            the key that opens PM are left as they are.
           </>
         }
       />

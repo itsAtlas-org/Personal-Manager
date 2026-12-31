@@ -82,6 +82,7 @@ import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
 import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
+import { takeLanguagePlace } from "./lib/changeLanguage";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
 import { openAction, useOpenRequests } from "./lib/openAnywhere";
 import { readPreviewFontsWhenQuiet } from "./components/look/previewFonts";
@@ -240,14 +241,20 @@ export default function App() {
   // A dismissible banner naming the real problem, so it never masquerades as "locked"
   // until the next relaunch surprises the user (issue #343). Fixed from Settings → Data & Security.
   const [vaultFaultNotice, setVaultFaultNotice] = useState<string | null>(null);
-  const [runningSetup, setRunningSetup] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  // A change of PM's language loads this page again: the screen it was made on is opened again.
+  const [languageFrom] = useState(takeLanguagePlace);
+  const [runningSetup, setRunningSetup] = useState(languageFrom === "setup-again");
+  const [showSettings, setShowSettings] = useState(languageFrom === "settings");
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("look");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(
+    languageFrom === "settings" ? "general" : "look",
+  );
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
-  const [settingsSection, setSettingsSection] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<string | null>(
+    languageFrom === "settings" ? "sec-general-language" : null,
+  );
   const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);

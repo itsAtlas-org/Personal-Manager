@@ -99,7 +99,7 @@ pub fn open(app: &AppHandle) -> Result<()> {
         CALENDAR_LABEL,
         WebviewUrl::App("index.html?window=calendar".into()),
     )
-    .title("Calendar — PM (Alpha)")
+    .title(crate::app_language::say("Calendar — PM (Alpha)"))
     .inner_size(960.0, 720.0)
     // Small enough to sit beside another window on a laptop screen; the Calendar's narrow layouts
     // take over below its breakpoints.
