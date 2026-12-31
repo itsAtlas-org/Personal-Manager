@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.364.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The assistant helps you write a mail: say what it should say, in Mail or in the Focus box, then read it and send it yourself.",
+    ],
+  },
+  {
     version: "3.363.0-alpha",
     date: "2026-12-30",
     highlights: [

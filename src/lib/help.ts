@@ -132,6 +132,14 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Writing and answering",
     body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words.",
   },
+  "mail-help-write": {
+    title: "Have the assistant write it",
+    body: "Say what the mail should say, such as Thursday works, and the assistant writes it into the text above. Say what to change and it writes it again: shorter, in French. It gets the conversation, your words and only what they call for: when you're free if you ask for a time, a detail of a contact you ask for. What somebody asks for in their mail gets nothing. Below stands what PM looked at, with the days you named and what your calendar has then, and what in the text nobody said, for you to check. Undo brings your own text back. It never sends, and never chooses who gets the mail. You can also begin in the Focus box: reply to Ann that Thursday works.",
+  },
+  "mail-assistant": {
+    title: "The assistant and your mail",
+    body: "PM asks this once for each account. If you allow it, the assistant reads a conversation when you ask it to write a mail there, and what it reads goes to the model you chose for the assistant, which may be a service on the internet. Nothing is read by itself. Change it in Settings, Connectors, beside the account.",
+  },
   "mail-attach": {
     title: "Files that go along",
     body: "Attach files takes a copy of each into the draft, so changing the file afterwards doesn't change the mail. A mail you hand on brings its own files; the × leaves one out. Together they can be 25 MB from Gmail, 14 MB from iCloud and 2 MB from Outlook.",
@@ -1364,7 +1372,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",

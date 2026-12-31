@@ -38,6 +38,7 @@ import type {
   MailDraft,
   MailDraftEdit,
   MailDraftKind,
+  MailForWords,
   MailExpected,
   MailFiled,
   MailLists,
@@ -58,6 +59,7 @@ import type {
   MailRuleWhen,
   MailRuleWords,
   MailTag,
+  MailWritten,
   MailSendOutcome,
   MailToFile,
   Meeting,
@@ -2293,6 +2295,19 @@ export const decideMailDraft = (id: number, went: boolean) =>
  *  (`linkGoogleMail`, `linkOutlookMail`). */
 export const letMailSend = (sourceId: string, on: boolean) =>
   invoke<void>("let_mail_send", { sourceId, on });
+
+/** Let the assistant read an account's mail when it is asked to write one, or not any more. */
+export const letAssistantReadMail = (sourceId: string, reads: boolean) =>
+  invoke<void>("let_assistant_read_mail", { sourceId, reads });
+
+/** Have the assistant write a draft's text, or change it, as `words` say. The draft stays as it is: the
+ *  page puts the text in. Null when it was stopped. */
+export const helpWriteMail = (id: number, words: string) =>
+  invoke<MailWritten | null>("help_write_mail", { id, words });
+export const stopMailWriting = () => invoke<void>("stop_mail_writing");
+
+/** Whom a line from the Focus box means ("reply to Ann that Thursday works"). No model is asked. */
+export const mailForWords = (words: string) => invoke<MailForWords>("mail_for_words", { words });
 
 /** People the person wrote to before whose name or address has these words, the most written to first. */
 export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });

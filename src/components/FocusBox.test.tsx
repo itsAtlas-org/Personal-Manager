@@ -119,6 +119,7 @@ const onAsk = vi.fn<(text: string) => void | Promise<void>>();
 const onOpenProject = vi.fn<(project: string) => void | Promise<void>>();
 const onResolved = vi.fn();
 const onCalendar = vi.fn();
+const onMail = vi.fn();
 
 /** The small briefing window has no Calendar to go to. */
 const show = (compact = false) =>
@@ -129,6 +130,7 @@ const show = (compact = false) =>
         onOpenProject={onOpenProject}
         onResolved={onResolved}
         onCalendar={compact ? undefined : onCalendar}
+        onMail={compact ? undefined : onMail}
         compact={compact}
       />
     </ThemeProvider>,
@@ -230,6 +232,20 @@ describe("the Focus box", () => {
     expect(onResolved).toHaveBeenCalledOnce();
     expect(screen.getByRole("status").textContent).toBe("Marked done: Atlas: pitch");
     expect(line().value).toBe("");
+  });
+
+  it("takes a line that asks for a mail to the Mail tab, and the small window says where", async () => {
+    const text = "email Ann that Thursday works";
+    show();
+    await type(text, { kind: "mail", text });
+    expect(onMail).toHaveBeenCalledWith(text);
+    expect(line().value).toBe("");
+    cleanup();
+    onMail.mockReset();
+    show(true);
+    await type(text, { kind: "mail", text });
+    expect(screen.getByRole("status").textContent).toMatch(/this small one can't/);
+    expect(line().value).toBe(text);
   });
 
   it("empties the line once a question or a project has been handed over", async () => {

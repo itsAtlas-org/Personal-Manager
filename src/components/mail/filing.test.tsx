@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailAccount, MailExpected, MailReady, MailRow } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
+  assistantState: vi.fn(async () => ({ on: false, contacts: false, small: "ask" })),
   mailOverview: vi.fn(),
   listMail: vi.fn(),
   openMail: vi.fn(),
@@ -60,6 +61,7 @@ const account = (address: string, first: number): MailAccount => ({
   can_file: true,
   can_send: false,
   can_rule: false,
+  assistant: null,
   live: { reading: false, more: false, offline: false, error: null },
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({

@@ -237,7 +237,7 @@ fn asks(subject: &str, body: &str) -> bool {
 }
 
 /// What the sender wrote themselves: without what they quote, and what stands under it.
-fn own_words(body: &str) -> String {
+pub(super) fn own_words(body: &str) -> String {
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
     let mut own = String::new();
     for (n, line) in lines.iter().enumerate() {

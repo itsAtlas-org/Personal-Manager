@@ -2017,6 +2017,8 @@ export interface MailAccount {
   can_send: boolean;
   /** They let PM make rules that run in Gmail or Outlook itself. */
   can_rule: boolean;
+  /** Whether the assistant may read its mail. Null until the person was asked. */
+  assistant: boolean | null;
   live: {
     /** PM is reading it right now. */
     reading: boolean;
@@ -2029,6 +2031,37 @@ export interface MailAccount {
     /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
     left_out?: { mails: number; code: string };
   };
+}
+
+/** Something PM looked up for a mail the assistant wrote. `used`: it says it took something from it. */
+export type MailWrittenFrom = { used: boolean } & (
+  | { what: "mails"; count: number }
+  /** `given`: the assistant was told when the person is free then. Otherwise only the person sees it. */
+  | {
+      what: "day";
+      day: string;
+      events: { id: string; title: string; when: string }[];
+      given: boolean;
+    }
+  | { what: "person"; uid: string; name: string; details: string[] }
+);
+
+/** What the assistant wrote for a draft. Mirrors `Written` in src-tauri/src/assistant/letters.rs. */
+export interface MailWritten {
+  text: string;
+  /** A subject, where the mail had none. */
+  subject: string | null;
+  told: MailWrittenFrom[];
+  /** Dates, times, numbers, links and addresses in it that nobody gave. */
+  unsaid: string[];
+  missing: string | null;
+}
+
+/** Where a line typed in the Focus box leads: a mail to answer, whom to write to, or whom it may mean. */
+export interface MailForWords {
+  about: number | null;
+  to: MailParty[];
+  pick: MailParty[];
 }
 
 /** Which mail to list. */
@@ -4423,6 +4456,8 @@ export type FocusRoute =
   | { kind: "about_pm"; text: string; idea: boolean }
   /** Something is to be added, moved, ticked off or deleted. `flag`: the reminder it is about, where PM knows. */
   | { kind: "change"; text: string; flag: number | null }
+  /** A mail to somebody PM knows: the Mail tab opens a draft, and the assistant helps to write it. */
+  | { kind: "mail"; text: string }
   | { kind: "unclear" };
 
 /** One question typed in the Focus box and the assistant's answer. Mirrors `Exchange` in
