@@ -34,6 +34,7 @@ Needs Java 21, Rust with `aarch64-linux-android`, and the Android toolkit: platf
 
 ```sh
 export ANDROID_HOME=… NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
+export RANLIB_aarch64_linux_android=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib
 npm ci
 npm run android
 ```
