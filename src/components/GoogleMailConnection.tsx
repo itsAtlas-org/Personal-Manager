@@ -6,6 +6,7 @@
 // "Turn on everything", which asks for filing, sending and rules together.
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import { linkGoogleMail, mailOverview, onMailChanged, unlinkGoogleMail } from "../lib/ipc";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { gmailApiOff, mailboxState } from "../lib/mail";
@@ -61,7 +62,8 @@ export function GoogleMailConnection({
   grantOutcome: GoogleGrantOutcome | null;
   onGrantOutcome: (outcome: GoogleGrantOutcome | null) => void;
 }) {
-  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(useLastRead("mail.gmail", null));
+  useKeepRead("mail.gmail", accounts);
   const [readError, setReadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const { busy, error, run: runBusy } = useBusyRun();

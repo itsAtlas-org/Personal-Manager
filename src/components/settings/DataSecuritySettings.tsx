@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   appLockStatus,
   dataLocations,
@@ -24,10 +25,13 @@ import { say, sayWith } from "../../kit/lib/words";
  *  actions each persist/run immediately through their own IPC calls, so there's nothing to batch —
  *  errors surface inline here (the StorageSettings pattern), not in a shared footer. */
 export function DataSecuritySettings() {
-  const [appLock, setAppLockState] = useState<AppLockStatus | null>(null);
-  const [where, setWhere] = useState<DataLocations | null>(null);
+  const [appLock, setAppLockState] = useState<AppLockStatus | null>(useLastRead("app-lock", null));
+  useKeepRead("app-lock", appLock);
+  const [where, setWhere] = useState<DataLocations | null>(useLastRead("data-folder", null));
+  useKeepRead("data-folder", where);
   // Unknown until read (a locked vault can't say), and the switch waits for it.
-  const [wipe, setWipe] = useState<boolean | null>(null);
+  const [wipe, setWipe] = useState<boolean | null>(useLastRead("wipe", null));
+  useKeepRead("wipe", wipe);
   const [exportOpen, setExportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -287,7 +291,7 @@ export function DataSecuritySettings() {
 
       <ExportDataDialog open={exportOpen} onClose={() => setExportOpen(false)} />
 
-      <div id="sec-data-remove" data-settings-section>
+      <div id="sec-data-remove" data-settings-section className="mt-6 border-t border-border pt-4">
         <RemovePmData biometricAvailable={appLock?.available ?? false} />
       </div>
 

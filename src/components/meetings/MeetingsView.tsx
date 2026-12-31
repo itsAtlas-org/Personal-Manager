@@ -242,7 +242,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
         </SettingRow>
         <PillSwitches />
       </div>
-      <Callout tone="warning" size="md" body="ink">
+      <Callout size="md" live={false}>
         {say("Tell everyone first that you are recording. In many places they have to agree.")}
       </Callout>
       <div className="flex flex-wrap items-center gap-3">

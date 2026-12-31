@@ -19,7 +19,7 @@
 
 import type { FocusEvent } from "react";
 import { IS_MAC } from "../../../lib/setupGuide";
-import { Button, Callout, TONE_MIX, TONE_TOKEN, Tooltip } from "../../ui";
+import { Button, Callout, toneGround, Tooltip } from "../../ui";
 import type { SplitAction } from "../../../lib/types";
 import {
   CALLOUT_TONE,
@@ -103,9 +103,7 @@ export function WriteNotices({
             className={`flex items-center justify-between gap-3 text-ink2 shadow-lg${
               n.split || n.create || milestone ? " flex-wrap" : ""
             }`}
-            style={{
-              background: `color-mix(in oklab, var(${TONE_TOKEN[tone]}) ${TONE_MIX.surface}%, var(--bg))`,
-            }}
+            style={{ background: toneGround(tone) }}
             {...hold}
           >
             <span>{n.text}</span>

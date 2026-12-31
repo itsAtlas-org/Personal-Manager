@@ -467,9 +467,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             <EngineNote session={session} />
             {session.tooLong && (
               <IntoView>
-                <Callout tone="warning" body="ink">
-                  {TOO_LONG}
-                </Callout>
+                <Callout live={false}>{TOO_LONG}</Callout>
               </IntoView>
             )}
             {warning && (

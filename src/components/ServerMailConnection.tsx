@@ -6,6 +6,7 @@
 // turns sending on with the first mail they write (mail/SendingServer.tsx).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   findMailServer,
   linkServerMail,
@@ -54,7 +55,8 @@ const ANY = say(
 );
 
 export function ServerMailConnection() {
-  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(useLastRead("mail.server", null));
+  useKeepRead("mail.server", accounts);
   // The one being signed in to again, the one whose Remove is asked about, and the one removed last.
   const [again, setAgain] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);

@@ -5,6 +5,7 @@
 // switch, the report made from it, and the button that deletes it. The Developer tab shows the same under Logs.
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import { deleteOwnRecord, ownRecordState, setOwnRecord, setOwnRecordActions } from "../../lib/ipc";
 import { recordActions } from "../../lib/ownRecord";
 import { formatDateLocal } from "../../lib/format";
@@ -39,7 +40,8 @@ function recordLine(r: OwnRecord): string {
 }
 
 export function RecordSettings() {
-  const [record, setRecord] = useState<OwnRecord | null>(null);
+  const [record, setRecord] = useState<OwnRecord | null>(useLastRead("record", null));
+  useKeepRead("record", record);
   const [report, setReport] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);

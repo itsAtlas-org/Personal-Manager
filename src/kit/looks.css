@@ -52,6 +52,9 @@
   --ink4: var(--pp-ink4);
   --faint: var(--pp-faint);
   --st-due: var(--pp-st-due);
+  --alert: var(--pp-alert);
+  --alert-edge: var(--pp-alert-edge);
+  --alert-ink: var(--pp-alert-ink);
   --st-blocked: var(--pp-st-blocked);
   --st-quick: var(--pp-st-quick);
   --st-look: var(--pp-st-look);
@@ -78,6 +81,9 @@
   --ink4: var(--mn-ink4);
   --faint: var(--mn-faint);
   --st-due: var(--mn-st-due);
+  --alert: var(--mn-alert);
+  --alert-edge: var(--mn-alert-edge);
+  --alert-ink: var(--mn-alert-ink);
   --st-blocked: var(--mn-st-blocked);
   --st-quick: var(--mn-st-quick);
   --st-look: var(--mn-st-look);
@@ -104,6 +110,9 @@
   --ink4: var(--hc-ink4);
   --faint: var(--hc-faint);
   --st-due: var(--hc-ink);
+  --alert: var(--hc-alert);
+  --alert-edge: var(--hc-alert-edge);
+  --alert-ink: var(--hc-alert-ink);
   --st-blocked: var(--hc-ink);
   --st-quick: var(--hc-ink);
   --st-look: var(--hc-ink);
