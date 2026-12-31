@@ -10,6 +10,7 @@ import { HostError, type ModHost } from "../../../../src/kit/host";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { connectPm } from "../lib/pm";
 import { likelyHome } from "../places/world";
+import { readPicked } from "../tickets/picked";
 import { createTravelStore, type StoreEnv } from "../trips/store";
 import { App } from "./App";
 import { frameThemeStore } from "./theme";
@@ -65,6 +66,7 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   const theme = frameThemeStore(host);
   const store = createTravelStore(realEnv(win));
   host.onEvent((event) => {
+    if (event.name === "bookings.picked") store.bringIn(readPicked(event.payload));
     // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
     if (event.name === "lifecycle.suspend") void store.idle().then(() => host.flushed());
   });

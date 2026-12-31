@@ -17,6 +17,7 @@ import { Field } from "./Field";
 import { ImportDialog } from "./ImportDialog";
 import { JourneyForm, StayForm, TripForm } from "./forms";
 import { Section } from "./Section";
+import { TicketsDialog } from "./TicketsDialog";
 import { TripRow, type Opened } from "./TripRow";
 import { useTravel } from "./useTravel";
 import { countText, dayText, distanceText } from "./words";
@@ -30,7 +31,7 @@ const LOCKED = say(
 type Open = Opened | { form: "new trip" } | { form: "new journey" } | { form: "import" };
 
 export function TravelView({ store }: { store: TravelStore }) {
-  const { ready, trips, seen, home, locked } = useTravel(store);
+  const { ready, trips, seen, home, picked, locked } = useTravel(store);
   const today = todayIso(useNowTick());
   const [open, setOpen] = useState<Open | null>(null);
   const [deleting, setDeleting] = useState<Trip | null>(null);
@@ -59,6 +60,9 @@ export function TravelView({ store }: { store: TravelStore }) {
         <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
           {say("Bring in from Google")}
         </Button>
+        <Button data-help="travel-tickets" onClick={store.askForTickets}>
+          {say("Bring in from your calendar")}
+        </Button>
       </div>
     );
     if (trips.length === 0 && seen.size === 0) {
@@ -67,7 +71,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("No trips yet")}</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
             {say(
-              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos or Timeline.",
+              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos or Timeline, and the flights, trains and hotels in your calendar.",
             )}
           </p>
           {add}
@@ -201,6 +205,13 @@ export function TravelView({ store }: { store: TravelStore }) {
     >
       <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">{page()}</div>
       {form()}
+      {picked !== null && ready && !locked && (
+        <TicketsDialog
+          picked={picked}
+          trips={trips}
+          onDone={(tickets) => store.addTickets(tickets)}
+        />
+      )}
       <ConfirmDialog
         open={deleting !== null}
         title={say("Delete {x}?", { x: deleting ? tripName(deleting) : "" })}

@@ -3,7 +3,7 @@
 
 // What the main window adds to the page hooks a mod's page actions use (`modPageHooks.ts`; PR C, K5): PM's
 // own task editor for `ui.openTaskEditor`, the "Map data" window for `ui.openMapData`, the list of
-// repeating events for `ui.pickCalendarEvents`, the Google Calendar window for `ui.openCalendarSync`, the
+// repeating events for `ui.pickCalendarEvents`, that of flights and stays for `ui.pickBookings`, the Google Calendar window for `ui.openCalendarSync`, the
 // way to the People tab for `ui.openPerson`, and to the document engine's setup for MOD-5007's "Set it up".
 // It sits in App beside the document reader, which is where every surface a frame can be on already reaches
 // PM's own views from, so what is opened here stays when the mod's tab is left.
@@ -25,6 +25,7 @@ import type { Task, TaskInput } from "../../lib/types";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { MapDataWindow } from "../mapData/MapDataWindow";
 import { TaskEditor } from "../tasks/TaskEditor";
+import { PickBookingsWindow } from "./PickBookingsWindow";
 import { PickEventsWindow } from "./PickEventsWindow";
 import { SyncCalendarWindow } from "./SyncCalendarWindow";
 import {
@@ -37,6 +38,13 @@ import {
 
 /** What is open: an existing task, or a new one starting from what the mod prefilled. */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> };
+
+/** Which list is open, and for whom. */
+interface Picking {
+  of: "events" | "bookings";
+  from: ModSource;
+  session: string;
+}
 
 export function ModPageHooksHost({
   children,
@@ -108,15 +116,24 @@ export function ModPageHooksHost({
   }, []);
 
   // One list at a time, and what is ticked goes to the frame it opened for: another frame is refused.
-  const [picking, setPicking] = useState<{ from: ModSource; session: string } | null>(null);
+  const [picking, setPicking] = useState<Picking | null>(null);
   const pickingFor = useRef<string | null>(null);
-  const pickCalendarEvents = useCallback((from: ModSource, session: string): boolean => {
-    if (pickingFor.current !== null) return pickingFor.current === session;
+  const pick = useCallback((next: Picking): boolean => {
+    const asked = `${next.of} ${next.session}`;
+    if (pickingFor.current !== null) return pickingFor.current === asked;
     if (isAnyDialogOpen()) return false;
-    pickingFor.current = session;
-    setPicking({ from, session });
+    pickingFor.current = asked;
+    setPicking(next);
     return true;
   }, []);
+  const pickCalendarEvents = useCallback(
+    (from: ModSource, session: string) => pick({ of: "events", from, session }),
+    [pick],
+  );
+  const pickBookings = useCallback(
+    (from: ModSource, session: string) => pick({ of: "bookings", from, session }),
+    [pick],
+  );
   const closePicking = useCallback(() => {
     pickingFor.current = null;
     setPicking(null);
@@ -144,6 +161,7 @@ export function ModPageHooksHost({
       openEngineSetup: onOpenEngineSetup,
       openMapData,
       pickCalendarEvents,
+      pickBookings,
       openCalendarSync,
       openPerson: onOpenPerson,
     }),
@@ -153,6 +171,7 @@ export function ModPageHooksHost({
       onOpenEngineSetup,
       openMapData,
       pickCalendarEvents,
+      pickBookings,
       openCalendarSync,
       onOpenPerson,
     ],
@@ -170,8 +189,11 @@ export function ModPageHooksHost({
       {mapData && (
         <MapDataWindow area={mapData.area} country={mapData.country} onClose={closeMapData} />
       )}
-      {picking && (
+      {picking?.of === "events" && (
         <PickEventsWindow from={picking.from} session={picking.session} onClose={closePicking} />
+      )}
+      {picking?.of === "bookings" && (
+        <PickBookingsWindow from={picking.from} session={picking.session} onClose={closePicking} />
       )}
       {syncing && <SyncCalendarWindow from={syncing} onClose={closeSyncing} />}
     </ModPageHooksContext.Provider>

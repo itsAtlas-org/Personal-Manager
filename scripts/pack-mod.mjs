@@ -108,6 +108,7 @@ export const PERMISSIONS = [
   "voice.words",
   "map.share",
   "map.layers",
+  "bookings.pick",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -117,6 +118,7 @@ export const FIRST_PARTY_PERMISSIONS = [
   "voice.words",
   "map.share",
   "map.layers",
+  "bookings.pick",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */

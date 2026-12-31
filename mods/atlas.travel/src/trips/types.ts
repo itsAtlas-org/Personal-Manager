@@ -4,6 +4,7 @@
 // What the page works with.
 
 import type { Seen } from "../exports/seen";
+import type { Picked } from "../tickets/picked";
 
 /** A day, as `YYYY-MM-DD`. */
 export type Day = string;
@@ -76,6 +77,9 @@ export interface FoundTrip {
   journeys: readonly JourneyDraft[];
 }
 
+/** A booking that goes in a trip. */
+export type Ticket = { journey: JourneyDraft } | { stay: StayDraft };
+
 export interface TravelState {
   /** What is kept has been read. */
   ready: boolean;
@@ -88,6 +92,9 @@ export interface TravelState {
   seen: Seen;
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
   locked: boolean;
+  /** What the person ticked in PM's list and hasn't looked through here yet, or null for none. It isn't kept:
+   *  the list is there to be asked for again. */
+  picked: readonly Picked[] | null;
   /** What went wrong, in words, until it is dismissed. */
   notice: string | null;
 }
@@ -112,6 +119,12 @@ export interface TravelStore {
   addSeen(seen: Seen): void;
   /** The trips and the flights that the person ticked. */
   addFound(trips: readonly FoundTrip[], flights: readonly JourneyDraft[]): void;
+  /** Open PM's list of the flights, trains and stays in the person's calendars. */
+  askForTickets(): void;
+  /** Some of what they ticked there, and whether it was the last. */
+  bringIn(some: { picked: readonly Picked[]; last: boolean }): void;
+  /** They have looked through it: keep these, each in the trip it belongs to. */
+  addTickets(tickets: readonly Ticket[]): void;
   /** Keep the towns of the days, and no exact spot any more. */
   forgetSpots(): void;
   /** Delete all the days. The trips stay. */

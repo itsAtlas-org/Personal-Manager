@@ -92,6 +92,8 @@ export async function memoryPm(
     } else if (method === "map.layer.set" && !(method in table)) {
       const { routes, spots } = args as { routes: unknown[]; spots: unknown[] };
       result = { count: routes.length + spots.length };
+    } else if (method === "ui.pickBookings" && !(method in table)) {
+      result = { opened: true };
     } else if (method in table) {
       const answer = table[method];
       result = typeof answer === "function" ? await answer(args) : answer;
@@ -171,3 +173,9 @@ export const trip = (change: Partial<Trip> = {}): Trip => ({
   journeys: [],
   ...change,
 });
+
+/** A made-up journey or stay as it is before a trip has it. */
+export function asDraft<T extends { id: string }>({ id, ...draft }: T): Omit<T, "id"> {
+  void id;
+  return draft;
+}

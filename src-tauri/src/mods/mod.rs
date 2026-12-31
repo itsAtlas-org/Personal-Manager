@@ -759,6 +759,37 @@ pub async fn mod_hand_events(
     .map_err(|e| Error::Other(e.to_string()))
 }
 
+/// The flights, trains and stays in the person's calendars, for PM's own list to tick from (`ui.pickBookings`).
+/// Async and off the runtime: it reads all of the calendar.
+#[tauri::command]
+pub async fn mod_bookings(webview: Webview) -> Result<Vec<crate::calendar_bookings::Booking>> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<crate::AppState>();
+        let conn = state.conn()?;
+        let zone = crate::commands::resolve_zone(&conn);
+        crate::calendar_bookings::bookings(&conn, zone)
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+}
+
+/// The person ticked `ids` in that list and pressed the button: hand them to `session`'s frame, which asked for
+/// the list (`bookings.picked`). Answers whether it was told, as [`mod_hand_events`] does.
+#[tauri::command]
+pub async fn mod_hand_bookings(
+    webview: Webview,
+    session: String,
+    ids: Vec<String>,
+) -> Result<bool> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || api::hand_bookings(&app, &session, &ids).sent > 0)
+        .await
+        .map_err(|e| Error::Other(e.to_string()))
+}
+
 /// End a frame's session (its frame unmounted, or navigated). Ending an ended one is fine.
 #[tauri::command]
 pub fn mod_frame_close(

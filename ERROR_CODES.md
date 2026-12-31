@@ -56,14 +56,15 @@ itself: quote it, with the mod's name, when you report a problem with a mod.
 Ranges: `1xxx` the call itself · `2xxx` permission · `3xxx` limits · `4xxx` the data · `5xxx` the
 state of PM or the mod · `6xxx` the network · `9xxx` PM's own failure.
 
-Thirty-three surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
+Thirty-five surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
 `net.fetch`, `secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
 (`calendar.agenda`) and its sync event (`calendar.synced`), the map's calls (`map.status`,
 `map.tile`, `ui.openMapData`) and its event (`map.changed`), and the calls for the people on it
 (`people.places`, `people.done`, `ui.openPerson`) and their events (`people.changed`, `map.showPlace`),
 the calls for the person's own travels on it (`map.layer.set`, `map.layers`, `map.layersDone`),
 the lines on Focus (`focus.panel.set`),
-the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`), a
+the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
+the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
 `ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
 (`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability

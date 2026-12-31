@@ -7,7 +7,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { MapLayer } from "../../../../src/kit/mapData";
 import { connectPm } from "../lib/pm";
-import { at, flight, memoryPm, refuse, stay, trip, type MemoryPm } from "../testing";
+import { asDraft, at, flight, memoryPm, refuse, stay, trip, type MemoryPm } from "../testing";
+import type { Picked } from "../tickets/picked";
 import type { Entry } from "./calendar";
 import { createTravelStore } from "./store";
 import type { TravelStore } from "./types";
@@ -181,5 +182,73 @@ describe("when something is in the way", () => {
     await open();
     store.addTrip({ ...draft, to: "2026-01-01" }, lisbon);
     expect(store.get()).toMatchObject({ trips: [], notice: "That can't be kept as it is." });
+  });
+});
+
+describe("tickets from the calendar", () => {
+  const out = asDraft(flight({ day: "2026-06-01", from: at("LHR"), to: at("ATH") }));
+  const back = { ...out, day: "2026-06-10", from: at("ATH"), to: at("LHR") };
+  const night = (from: string, to: string, town = "Athens") => ({
+    ...{ town, country: "GR", from, to, where: "The Old Mill", reference: "" },
+  });
+  const inTrips = () =>
+    store.get().trips.map((t) => [t.from, t.to, t.journeys.length, t.stays.map((s) => s.town)]);
+
+  it("shows them once the last is here, and forgets them when they are looked through", async () => {
+    const pm = await open();
+    store.askForTickets();
+    await settled(pm);
+    expect(pm.of("ui.pickBookings").map((c) => c.args)).toEqual([{}]);
+    const one = { kind: "flight", title: "A", place: "", from: "2026-06-01", to: "2026-06-01" };
+    const [a, b] = [one, { ...one, title: "B" }].map((p) => ({ ...p, time: "" }) as Picked);
+    store.bringIn({ picked: [a], last: false });
+    expect(store.get().picked).toBeNull();
+    store.bringIn({ picked: [b], last: true });
+    expect(store.get().picked).toEqual([a, b]);
+    store.addTickets([]);
+    expect(store.get()).toMatchObject({ picked: null, trips: [] });
+    store.bringIn({ picked: [], last: true });
+    expect(store.get().picked).toBeNull();
+  });
+
+  it("says why PM's list doesn't open", async () => {
+    const pm = await open({}, { "ui.pickBookings": refuse("MOD-3001", "Something else is open.") });
+    store.askForTickets();
+    await settled(pm);
+    expect(store.get().notice).toBe("Something else is open.");
+  });
+
+  it("makes one trip of the way there, the nights and the way back, in whichever order they come", async () => {
+    await open();
+    store.addTickets([
+      { journey: back },
+      { stay: night("2026-06-04", "2026-06-10", "Patras") },
+      { stay: night("2026-06-01", "2026-06-04") },
+      { journey: out },
+    ]);
+    expect(inTrips()).toEqual([["2026-06-01", "2026-06-10", 2, ["Athens", "Patras"]]]);
+  });
+
+  it("puts nights in a trip that is there, and begins one for others", async () => {
+    await open();
+    store.addTickets([{ journey: out }, { journey: back }]);
+    store.addTickets([
+      { stay: night("2026-06-02", "2026-06-05") },
+      // The day they were home again.
+      { stay: night("2026-06-10", "2026-06-12", "Patras") },
+      { stay: night("2026-08-01", "2026-08-02") },
+    ]);
+    expect(inTrips()).toEqual([
+      ["2026-06-01", "2026-06-10", 2, ["Athens"]],
+      ["2026-06-10", "2026-06-12", 0, ["Patras"]],
+      ["2026-08-01", "2026-08-02", 0, ["Athens"]],
+    ]);
+  });
+
+  it("takes the night before a flight as part of its trip", async () => {
+    await open();
+    store.addTickets([{ journey: out }]);
+    store.addTickets([{ stay: night("2026-05-31", "2026-06-01", "Patras") }]);
+    expect(inTrips()).toEqual([["2026-05-31", "2026-06-01", 1, ["Patras"]]]);
   });
 });

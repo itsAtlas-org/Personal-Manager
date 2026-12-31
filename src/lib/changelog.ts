@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.390.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel brings in flights, trains and hotels from your calendar. Update it in the Mods tab.",
+    ],
+  },
+  {
     version: "3.389.0-alpha",
     date: "2026-12-31",
     highlights: [

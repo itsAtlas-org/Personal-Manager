@@ -5,6 +5,7 @@
 // be named.
 
 import type { Place } from "../trips/types";
+import { fold, townsOfAirports } from "./airports";
 import { TOWNS } from "./towns.data";
 import { distance, isCountry, type Position } from "./world";
 
@@ -61,6 +62,25 @@ export function townSpot({ country, town }: Place): Position | null {
     spots = new Map([...found].map(([key, { at }]) => [key, at]));
   }
   return spots.get(`${country}:${town}`) ?? null;
+}
+
+let byName: ReadonlyMap<string, readonly KnownTown[]> | null = null;
+
+/** The towns that are called so, in whichever country, the largest first. `words` are folded. A town's name in
+ *  its own language ("Roma") is known only where its airport has it. */
+export function townsNamed(words: string): readonly Place[] {
+  if (byName === null) {
+    const found = new Map<string, KnownTown[]>();
+    for (const town of [...known().values()].flat()) {
+      const name = fold(town.town);
+      const list = found.get(name);
+      if (list) list.push(town);
+      else found.set(name, [town]);
+    }
+    for (const list of found.values()) list.sort((a, b) => b.reach - a.reach);
+    byName = found;
+  }
+  return byName.get(words) ?? townsOfAirports(words);
 }
 
 /** The town of a spot: the largest one it lies in, or else the nearest. */

@@ -19,8 +19,9 @@ import {
   type Seen,
 } from "../exports/seen";
 import { homes } from "../exports/suggest";
-import { PERMISSION_OFF, PmError, setCalendar, setMapLayer } from "../lib/pm";
+import { askForBookings, PERMISSION_OFF, PmError, setCalendar, setMapLayer } from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue, type Shelf } from "../lib/shelf";
+import type { Picked } from "../tickets/picked";
 import { calendarEntries } from "./calendar";
 import { mapLayer } from "./mapLayer";
 import {
@@ -35,8 +36,8 @@ import {
   writeTrips,
   type Settings,
 } from "./stored";
-import { tripOf, widened } from "./trip";
-import type { Day, TravelState, TravelStore, Trip } from "./types";
+import { tripOf, tripOfStay, widened } from "./trip";
+import type { Day, Ticket, TravelState, TravelStore, Trip } from "./types";
 import { say } from "../../../../src/kit/lib/words";
 
 export interface StoreEnv {
@@ -71,11 +72,14 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     homeGuessed: true,
     seen: NOWHERE,
     locked: false,
+    picked: null,
     notice: null,
   };
   let closed = false;
   let sending = false;
   let leaving = false;
+  /** What came of PM's list, until the last of it is here. */
+  let coming: readonly Picked[] = [];
 
   /** Every write, one after the other. */
   let writes: Promise<unknown> = Promise.resolve();
@@ -348,6 +352,39 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       // The earliest first, so that a flight back finds the trip that the flight out began.
       for (const flight of [...flights].sort((a, b) => (a.day < b.day ? -1 : 1))) {
         this.addJourney(null, flight);
+      }
+    },
+    askForTickets() {
+      coming = [];
+      set({ notice: null });
+      void askForBookings().catch((error: unknown) => {
+        if (!closed) set({ notice: reasonOf(error) });
+      });
+    },
+    bringIn({ picked, last }) {
+      coming = [...coming, ...picked];
+      if (!last) return;
+      if (coming.length > 0) set({ picked: coming });
+      coming = [];
+    },
+    addTickets(tickets) {
+      set({ picked: null });
+      const begins = (t: Ticket) => ("journey" in t ? t.journey.day : t.stay.from);
+      const rank = (t: Ticket) => ("journey" in t ? 0 : 1);
+      // As it went, the way there before the nights there: each finds the trip that the ones before it made.
+      const asItWent = [...tickets].sort((a, b) =>
+        begins(a) < begins(b) ? -1 : begins(a) > begins(b) ? 1 : rank(a) - rank(b),
+      );
+      for (const ticket of asItWent) {
+        if ("journey" in ticket) this.addJourney(null, ticket.journey);
+        else {
+          const trip = tripOfStay(state.trips, ticket.stay);
+          if (trip) this.addStay(trip.id, ticket.stay);
+          else {
+            const { from, to } = ticket.stay;
+            this.addFound([{ from, to, stays: [ticket.stay], journeys: [] }], []);
+          }
+        }
       }
     },
     forgetSpots: () =>

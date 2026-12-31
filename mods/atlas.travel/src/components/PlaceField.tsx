@@ -7,6 +7,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { cn, Input, Select } from "../../../../src/kit";
 import { endOf, findAirports, findTowns, fold } from "../places/airports";
+import { NOTHING, type Typed } from "../places/typed";
 import { countries } from "../places/world";
 import { NAME_MOST } from "../trips/stored";
 import type { End } from "../trips/types";
@@ -35,28 +36,11 @@ const offersFor = (typed: string, flight: boolean): Offer[] =>
         end: { airport: null, ...t },
       }));
 
-/** What the field holds: the words in it, and the place they stand for once it is known which. */
-export interface Typed {
-  text: string;
-  end: End | null;
-  /** The country of a place the mod doesn't know, "" until it is chosen. */
-  country: string;
-}
-
-export const NOTHING: Typed = { text: "", end: null, country: "" };
-
 export const typedOf = (end: End): Typed => ({
   text: end.airport === null ? end.town : endText(end),
   end,
   country: end.country,
 });
-
-/** The place that is meant, or null when there is something left to say. */
-export function endFrom({ text, end, country }: Typed): End | null {
-  if (end !== null) return end;
-  const town = text.trim();
-  return town === "" || country === "" ? null : { airport: null, town, country };
-}
 
 export function PlaceField({
   label,
