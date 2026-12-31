@@ -6871,12 +6871,15 @@ export type FocusOrdered =
   | { result: "move_event"; events: CalendarEvent[]; at: EventAt }
   | { result: "nothing"; why: string };
 
-/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the person's own clock.
+/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the clock of `zone`, the time
+ *  zone the line names (an IANA name), or on the person's own. `zone_unread`: it names one PM can't tell.
  *  Mirrors `At` in src-tauri/src/assistant/events.rs. */
 export interface EventAt {
   day: string | null;
   start: string | null;
   end: string | null;
+  zone: string | null;
+  zone_unread: boolean;
 }
 
 /** A change that isn't written down yet. Only handed back. */

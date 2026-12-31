@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.399.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "An event asked for in Focus keeps the end you typed, and a time zone you name, like Buenos Aires time, counts.",
+    ],
+  },
+  {
     version: "3.398.0-alpha",
     date: "2026-12-31",
     highlights: [
