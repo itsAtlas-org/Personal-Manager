@@ -238,6 +238,11 @@
   --st-track: var(--pp-st-track);
   color: var(--pp-ink);
 }
+/* Several looks have no font heavier than this one is, so the letters are drawn a little thicker. */
+.pm-mail-unread {
+  font-weight: 700;
+  -webkit-text-stroke: 0.035em currentColor;
+}
 :root[data-system="strip"] .pm-people-row > input {
   color-scheme: light;
 }
