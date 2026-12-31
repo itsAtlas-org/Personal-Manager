@@ -111,10 +111,10 @@ impl Kind {
     fn weight(self) -> i64 {
         match self {
             Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages => 18,
-            Kind::People => 12,
+            Kind::People | Kind::Mail => 12,
             Kind::Projects | Kind::Plan | Kind::Watched => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
-            Kind::Pinboard | Kind::Mail => 4,
+            Kind::Pinboard => 4,
             Kind::Mods | Kind::Preferences => 3,
             Kind::Guide => 40,
             Kind::Public => 22,
@@ -127,7 +127,7 @@ impl Kind {
     fn line_max(self) -> usize {
         match self {
             Kind::Passages => 2_400,
-            Kind::People => 1_200,
+            Kind::People | Kind::Mail => 1_200,
             Kind::Chats | Kind::Documents | Kind::Watched => 600,
             Kind::Guide => 1_000,
             Kind::Pinboard => 400,

@@ -340,7 +340,31 @@ const TOPICS: &[(Kind, &[&str])] = &[
     (
         Kind::Mail,
         &[
-            "mail", "mails", "email", "emails", "inbox", "gmail", "outlook",
+            "mail",
+            "mails",
+            "email",
+            "emails",
+            "e mail",
+            "e mails",
+            "inbox",
+            "gmail",
+            "outlook",
+            "newsletter",
+            "newsletters",
+            "reply",
+            "replied",
+            "replies",
+            "wrote to me",
+            "write to me",
+            "wrote me",
+            "written to me",
+            "sent me",
+            "heard from",
+            "hear from",
+            "heard back",
+            "hear back",
+            "waiting on me",
+            "waiting for me",
         ],
     ),
 ];
@@ -452,6 +476,23 @@ const OWN_ONLY_WITH_MY: &[&str] = &[
     "person",
     "drive",
     "available",
+];
+
+/// Said of the person's own mail alone.
+const NEW_MAIL: &[&str] = &[
+    "new mail",
+    "new mails",
+    "new email",
+    "new emails",
+    "unread",
+    "the inbox",
+    "wrote to me",
+    "write to me",
+    "wrote me",
+    "sent me",
+    "waiting on me",
+    "waiting for me",
+    "heard back",
 ];
 
 /// How many words after "my" may stand before the thing: "my last two meetings".
@@ -711,6 +752,24 @@ impl Question {
         self.about.contains(&kind)
     }
 
+    /// Which of the question's words are in `text`, by their place among them.
+    pub fn words_in(&self, text: &str) -> Vec<bool> {
+        let folded = fold(text);
+        let said: HashSet<&str> = split(&folded).map(stem).collect();
+        let is_in = |w: &String| match w.chars().any(is_unspaced) {
+            true => folded.contains(w.as_str()),
+            false => said.contains(w.as_str()),
+        };
+        self.words.iter().map(is_in).collect()
+    }
+
+    /// Whether the message says one of `phrases`: whole words in a row, folded.
+    pub fn says_one_of(&self, phrases: &[&str]) -> bool {
+        let folded = fold(&self.typed);
+        let spaced = format!(" {} ", split(&folded).collect::<Vec<_>>().join(" "));
+        says_any(&spaced, phrases)
+    }
+
     /// How well each of `texts` fits the words of the question: 0 where none is in it. A word that is in
     /// few of them counts for more than one that is in many, and one that is in most of a long list says
     /// nothing.
@@ -770,6 +829,8 @@ fn own_among(about: &[Kind], names_a_day: bool, tokens: &[&str], spaced: &str) -
         // A day has no word of its own among them: "am I doing anything tomorrow?".
         let by_day = only_a_day && matches!(kind, Kind::Calendar | Kind::Tasks);
         *kind == Kind::Preferences
+            // "Any new emails?" is about nobody else's.
+            || (*kind == Kind::Mail && says_any(&said, NEW_MAIL))
             || after_my.iter().any(|near| says_any(near, phrases))
             || (plainly && (by_day || phrases.iter().any(named)))
     };

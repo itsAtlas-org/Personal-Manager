@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::{Result, AWAY};
-use crate::mail::text::Talk;
+use crate::mail::text::{Party, Talk};
 
 /// The mails of the folder's account. The `+` leaves the search to the indexes on the ids.
 const OF_ACCOUNT: &str = "+folder_id IN (SELECT a.id FROM mail_folders a JOIN mail_folders b \
@@ -131,6 +131,72 @@ pub fn put_threads(
     }
     tx.commit()?;
     Ok(())
+}
+
+/// A mail of a conversation, as far as its sender wrote it.
+#[derive(Clone)]
+pub struct Said {
+    pub from: Party,
+    pub at: String,
+    pub text: String,
+}
+
+/// The conversation of a mail up to it, the oldest first, at most `most` of them and without what each quotes
+/// of the others. It ends with the mail itself.
+pub fn conversation(conn: &Connection, mail: i64, most: usize) -> Result<Vec<Said>> {
+    let mut out: Vec<Said> = conn
+        .prepare(&format!(
+            "SELECT m.from_name, m.from_address, m.received_at, COALESCE(m.body, '') \
+               FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+               JOIN mail_messages this ON this.id = ?1 JOIN mail_folders g ON g.id = this.folder_id \
+              WHERE m.id = this.id \
+                 OR (this.thread <> '' AND m.thread = this.thread AND f.source_id = g.source_id \
+                     AND f.role NOT IN {AWAY} AND m.received_at <= this.received_at \
+                     AND m.message_id IS NOT this.message_id) \
+              ORDER BY m.id = this.id DESC, m.received_at DESC, m.id DESC LIMIT ?2"
+        ))?
+        .query_map(params![mail, most as i64], |r| {
+            Ok(Said {
+                from: Party {
+                    name: r.get(0)?,
+                    address: r.get(1)?,
+                },
+                at: r.get(2)?,
+                text: super::waiting::own_words(&r.get::<_, String>(3)?),
+            })
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    out.reverse();
+    Ok(out)
+}
+
+/// Somebody who wrote to the person, with the newest of their mails.
+pub struct Writer {
+    pub party: Party,
+    pub newest: i64,
+}
+
+/// Who wrote to the person since `since`, the latest first. No mailing lists.
+pub fn writers(conn: &Connection, since: &str) -> Result<Vec<Writer>> {
+    // SQLite takes the other columns from the row that `MAX` found.
+    Ok(conn
+        .prepare(&format!(
+            "SELECT m.from_name, m.from_address, m.id, MAX(m.received_at) AS at \
+               FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+              WHERE f.role NOT IN {AWAY} AND f.role <> 'sent' AND m.received_at >= ?1 \
+                AND m.from_address <> '' AND m.list_id IS NULL \
+              GROUP BY lower(m.from_address) ORDER BY at DESC"
+        ))?
+        .query_map([since], |r| {
+            Ok(Writer {
+                party: Party {
+                    name: r.get(0)?,
+                    address: r.get(1)?,
+                },
+                newest: r.get(2)?,
+            })
+        })?
+        .collect::<std::result::Result<_, _>>()?)
 }
 
 /// The provider's ids of an account's mails whose conversation PM hasn't asked about.

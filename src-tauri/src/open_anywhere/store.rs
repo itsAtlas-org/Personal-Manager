@@ -18,15 +18,17 @@ const VERSION: u32 = 1;
 /// Far more than PM ever writes; a bigger file isn't PM's.
 const MAX_BYTES: u64 = 16 * 1024;
 
-/// Where PM comes up when its window is on another desktop.
+/// Where PM comes up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Go {
-    /// Go to the desktop PM is on.
+    /// Where its window is, on whatever desktop that is.
     #[default]
     There,
-    /// Bring PM to the desktop in front.
+    /// On the desktop in front.
     Here,
+    /// Under the mouse pointer. Only for the small window; any other comes to the desktop in front.
+    Pointer,
 }
 
 /// The choice, as the rest of PM uses it.
@@ -78,10 +80,11 @@ pub fn read(dir: &Path) -> Saved {
         .filter(|file| file.v == VERSION)
         .and_then(|file| {
             let key = file.keys.into_iter().next()?;
-            super::Target::from_word(&key.target)?;
+            let target = super::Target::from_word(&key.target)?;
             Some(Saved {
                 enabled: file.enabled,
-                target: key.target,
+                // As PM writes it now: a choice from before the small window had pieces reads as today's.
+                target: target.word().into_owned(),
                 go: file.go,
                 accelerator: key.accelerator,
             })
@@ -121,6 +124,13 @@ mod tests {
         };
         write(dir.path(), &saved).unwrap();
         assert_eq!(read(dir.path()), saved);
+        let old = r#"{"v":1,"enabled":true,"go":"pointer","keys":[{"target":"briefing-window"}]}"#;
+        std::fs::write(dir.path().join(FILE), old).unwrap();
+        let now = read(dir.path());
+        assert_eq!(
+            (now.go, &*now.target),
+            (Go::Pointer, "panel:briefing+assistant")
+        );
         for text in [
             "",
             "{}",

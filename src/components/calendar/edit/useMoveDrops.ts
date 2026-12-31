@@ -15,6 +15,7 @@ import type { CalendarEvent, WriteOutcome } from "../../../lib/types";
 import { moveText } from "../../../lib/calendarEdit/editReasons";
 import { moveNotice } from "../../../lib/calendarEdit/guests";
 import { dropChoicesNeeded } from "../../../lib/calendarDrag";
+import type { ForTheList } from "../../../lib/calendarAsk";
 import type { GestureEffect } from "../../../lib/calendarGesture";
 import {
   beginMove,
@@ -50,7 +51,8 @@ export interface DropsHost {
 /** The calendar's drops, and the one being asked about (for `MoveFlow`), if any. */
 export function useMoveDrops(host: DropsHost): {
   ask: MoveAsk | null;
-  drop: (e: Commit) => void;
+  /** `list`: for a move the person didn't start here, what the assistant's list is told (#1447). */
+  drop: (e: Commit, list?: ForTheList) => void;
   /** `mine` has ended: closed, unless a newer drop has taken its place. */
   end: (mine: MoveAsk) => void;
 } {
@@ -76,9 +78,9 @@ export function useMoveDrops(host: DropsHost): {
     setAsk(null);
   }, []);
   const drop = useCallback(
-    (e: Commit) => {
+    (e: Commit, list?: ForTheList) => {
       const h = hostRef.current;
-      const d = dropOf(e.row, e.from, e.to, e.resize);
+      const d = { ...dropOf(e.row, e.from, e.to, e.resize), list };
       const flow = beginMove(d);
       const needs = dropChoicesNeeded(e.row, moveNotice(e.row, h.accountOf(e.row)));
       if (needs.scope || needs.guests) {

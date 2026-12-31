@@ -57,6 +57,7 @@ export const CONNECTOR_ANCHORS = {
   microsoftMail: "sec-connectors-outlook-mail",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
+  otherMail: "sec-connectors-other-mail",
   links: "sec-connectors-links",
   // Sorted by kind, the page has these sections, and the ones above are places inside them.
   calendars: "sec-connectors-calendars",
@@ -509,6 +510,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             by: "company",
           },
           {
+            id: CONNECTOR_ANCHORS.otherMail,
+            label: "Other email",
+            hint: "Yahoo, Fastmail, work, school or your own domain",
+            keywords:
+              "mail email inbox imap server password yahoo aol fastmail gmx web.de zoho work school university domain account link sync",
+            by: "company",
+          },
+          {
             id: CONNECTOR_ANCHORS.device,
             label: "Folders on this computer",
             hint: "Files in the folders you choose",
@@ -549,9 +558,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.mail,
             label: "Email",
-            hint: "Gmail, Outlook and iCloud Mail",
+            hint: "Gmail, Outlook, iCloud Mail and others",
             keywords:
-              "mail email inbox google gmail microsoft outlook hotmail live apple icloud account sign in link sync",
+              "mail email inbox google gmail microsoft outlook hotmail live apple icloud imap server yahoo aol fastmail gmx zoho work school university account sign in link sync",
             by: "kind",
           },
           {

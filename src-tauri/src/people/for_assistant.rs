@@ -3,13 +3,14 @@
 
 //! The one read of the address book the assistant and chat have (I-40), each person as one line with
 //! everything PM knows of them: the people who matter now, for the assistant ([`who_matters`], #1441), and
-//! the people a question is about, for chat ([`asked_about`], #1442). Atlas decided on 29-12-2026 that both
+//! the people a question is about, for chat ([`asked_about`], #1442). A mail the assistant helps to write
+//! gets much less: what it needs of those it goes to and those it is about ([`for_a_letter`], #1498). Atlas decided on 29-12-2026 that both
 //! may read every contact and every detail, on a cloud model as well as a local one, so a line may leave
 //! this computer. The Assistant page in Settings says so beside the switches that stop it.
 //!
 //! `scripts/check-contacts-write-fence.mjs` holds this file to that (rule 10): it writes nothing, it names
-//! nothing that reaches the network or a model, and only `assistant/gather.rs` and `assistant/for_chat.rs`
-//! may name it, each for its own function. A mod and the MCP server still get nothing from here.
+//! nothing that reaches the network or a model, and only `assistant/gather.rs`, `assistant/for_chat.rs` and
+//! `assistant/letters.rs` may name it, each for its own functions. A mod and the MCP server still get nothing from here.
 //!
 //! **Not everybody.** An address book can hold thousands of people. The assistant gets those in the events
 //! of the next days, with a birthday soon, seen or added since the last look, or linked to a project that
@@ -342,6 +343,114 @@ pub fn names_somebody(conn: &Connection, typed: &str, about_people: bool) -> Res
             || known_as.map(String::as_str).any(part)
     });
     Ok(named || (about_people && !yours_by_word(conn, typed)?.is_empty()))
+}
+
+/// A mail the assistant helps to write (#1498).
+pub struct Letter<'a> {
+    /// The addresses it goes to.
+    pub to: &'a [String],
+    /// What the person typed about it.
+    pub typed: &'a str,
+}
+
+/// Somebody a mail goes to or is about, with as little of them as it needs.
+pub struct InLetter {
+    pub uid: String,
+    pub name: String,
+    pub details: Vec<String>,
+}
+
+/// The most people one mail is told of.
+const LETTER_MOST: usize = 6;
+
+/// Those a mail goes to, by what they are to the user, their nickname and their work, and those the person's words
+/// name. A number, an address or a birthday goes along only of whom the words name, and only where they ask for
+/// one: "send her Tom's number".
+pub fn for_a_letter(conn: &Connection, letter: &Letter<'_>) -> Result<Vec<InLetter>> {
+    let rows = everybody(conn)?;
+    let you = me::me(conn)?;
+    let to = guests_of(conn, letter.to)?;
+    let mut named = named_by(&rows, &values_of(conn, KIND_NICKNAME)?, letter.typed, false);
+    named.extend(yours_by_word(conn, letter.typed)?);
+    let spaced = format!(" {} ", name_check::split(&fold_key(letter.typed)).join(" "));
+    let says = |words: &[&str]| words.iter().any(|w| spaced.contains(&format!(" {w} ")));
+    if let Some(id) = you {
+        named.retain(|n| *n != id);
+        if says(&["my number", "my phone", "my address", "my birthday"])
+            || says(&["my phone number", "my email address", "my new address"])
+        {
+            named.push(id);
+        }
+    }
+    let email = says(&["email address", "mail address", "e mail address", "s email"]);
+    let asked: Vec<&str> = [
+        ("phone", says(&["number", "phone", "mobile"])),
+        ("email", email),
+        ("address", says(&["address", "lives", "live"]) && !email),
+    ]
+    .into_iter()
+    .filter_map(|(kind, is)| is.then_some(kind))
+    .collect();
+    let birthday = says(&["birthday", "born"]);
+
+    let mut out = Vec::new();
+    let is_named = |id: i64| named.contains(&id);
+    let first = rows.iter().filter(|r| to.contains(&r.id));
+    let then = rows
+        .iter()
+        .filter(|r| !to.contains(&r.id) && is_named(r.id));
+    for row in first.chain(then).take(LETTER_MOST) {
+        let mut said = Vec::new();
+        if you == Some(row.id) {
+            said.push("this is the user".to_owned());
+        } else if to.contains(&row.id) {
+            said.push("the mail goes to them".to_owned());
+        }
+        for d in details_of(conn, row.id)? {
+            match d.kind.as_str() {
+                KIND_TO_YOU => said.push(format!("the user's {}", cut(&d.value, 40))),
+                KIND_NICKNAME | "work" => said.push(detail_words(&d)),
+                kind if is_named(row.id) && asked.contains(&kind) => said.push(detail_words(&d)),
+                _ => {}
+            }
+        }
+        if let Some(born) = row
+            .born_on
+            .as_ref()
+            .filter(|_| birthday && is_named(row.id))
+        {
+            said.push(format!("born {born}"));
+        }
+        said.truncate(DETAILS_MOST);
+        if !said.is_empty() {
+            out.push(InLetter {
+                uid: row.uid.clone(),
+                name: cut(&row.name, 80),
+                details: said,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The people `typed` names, with their mail addresses if they have any, for "email Ann that Thursday works".
+/// The person picks where it could be several; no model sees this.
+pub fn whom_to_write(conn: &Connection, typed: &str) -> Result<Vec<(String, Vec<String>)>> {
+    let rows = everybody(conn)?;
+    let mut named = named_by(&rows, &values_of(conn, KIND_NICKNAME)?, typed, true);
+    named.extend(yours_by_word(conn, typed)?);
+    let you = me::me(conn)?;
+    named.retain(|id| you != Some(*id));
+    let addresses = values_of(conn, KIND_EMAIL)?;
+    let mut out = Vec::new();
+    for id in named.into_iter().take(LETTER_MOST) {
+        let Some(row) = rows.iter().find(|r| r.id == id) else {
+            continue;
+        };
+        let of = addresses.get(&id).cloned().unwrap_or_default();
+        out.push((row.name.clone(), of));
+    }
+    Ok(out)
 }
 
 /// Whom `text` names: by their whole name, else by a first name, a nickname or a family name. With a whole

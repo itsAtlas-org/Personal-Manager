@@ -20,6 +20,9 @@ import { PopoverRoot } from "./PopoverRoot";
 import { openUrl, resolveFlag, routeFocusInput, showInMainWindow } from "./lib/ipc";
 import { setVaultChange } from "./lib/vaultChange";
 
+// What the tasks and the calendar draw is their own tests' business.
+vi.mock("./components/panel/TasksPart", () => ({ TasksPart: () => <p>the tasks</p> }));
+vi.mock("./components/panel/UpcomingPart", () => ({ UpcomingPart: () => <p>what is next</p> }));
 vi.mock("./lib/ipc", () => ({
   openUrl: vi.fn(async () => undefined),
   closeBriefingWindow: vi.fn(async () => undefined),
@@ -28,9 +31,15 @@ vi.mock("./lib/ipc", () => ({
   routeFocusInput: vi.fn(),
   resolveFlag: vi.fn(async () => undefined),
   addPreference: vi.fn(async () => undefined),
+  getBriefingPanel: vi.fn(async () => asked.panel),
+  onBriefingPanel: vi.fn(async (again: () => void) => {
+    asked.again = again;
+    return () => {};
+  }),
   focusTalk: vi.fn(async () => ({ exchanges: [], running: null, lookups: [] })),
   onFocusTalk: vi.fn(async () => () => {}),
 }));
+const asked = vi.hoisted(() => ({ panel: "briefing+assistant", again: () => {} }));
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 
 // The providers each reach for IPC of their own (theme prefs, user settings, the briefing itself);
@@ -63,6 +72,7 @@ const opened = vi.mocked(openUrl);
 
 beforeEach(() => {
   opened.mockClear();
+  asked.panel = "briefing+assistant";
 });
 
 afterEach(cleanup);
@@ -121,12 +131,35 @@ describe("the briefing window's root", () => {
     act(() => setVaultChange("still"));
   });
 
+  it("shows the pieces it is asked for, and others when it is asked again", async () => {
+    const box = () => screen.queryByLabelText("Tell PM what changed, or ask");
+    const briefing = () => screen.queryByText("a link in the briefing");
+    asked.panel = "tasks+upcoming";
+    render(<PopoverRoot />);
+    expect(await screen.findByText("the tasks")).toBeTruthy();
+    expect(await screen.findByText("what is next")).toBeTruthy();
+    expect(screen.getByText("Today")).toBeTruthy();
+    expect(box() ?? briefing()).toBeNull();
+
+    asked.panel = "assistant-texting";
+    await act(async () => asked.again());
+    expect(box()).toBeTruthy();
+    expect(screen.getByText("Assistant")).toBeTruthy();
+    expect(screen.queryByText("the tasks") ?? briefing()).toBeNull();
+
+    // A word this page doesn't know shows the usual window, never an empty one.
+    asked.panel = "something new";
+    await act(async () => asked.again());
+    expect(box() && briefing()).toBeTruthy();
+    expect(screen.getByText("Today's briefing")).toBeTruthy();
+  });
+
   it("still renders its own chrome", () => {
     render(<PopoverRoot />);
     // The drag strip is this frameless window's only way to be moved or closed, so a regression that
     // takes it out has to be loud.
     // Named by what it says (WCAG 2.5.3): a speech user says "click Open PM".
     expect(screen.getByRole("button", { name: "Open PM" })).toBeTruthy();
-    expect(screen.getByLabelText("Close the briefing window")).toBeTruthy();
+    expect(screen.getByLabelText("Close this window")).toBeTruthy();
   });
 });

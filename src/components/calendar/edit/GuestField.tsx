@@ -7,7 +7,8 @@
 //
 // The box is a combobox in the CommandPalette's model: focus stays in it, the arrow keys move
 // through the suggestions under it (in flow, so the editor's scroll never clips them), and nothing
-// is picked until ArrowDown, so Enter adds what was typed (C12 critique C2-L3). Its Escape is its
+// is picked until ArrowDown, so Enter adds what was typed (C12 critique C2-L3). Before anything is typed
+// they are the people expected at this meeting, then those the user meets most (`expected`). Its Escape is its
 // own while it has something to close or clear, never the editor's. A guest added back who is on
 // Google's list (`base`, as it is now) is Google's entry, reply and all, so the save sends nothing for
 // them; anyone else is a new guest. The organiser's address is never added: Google refuses any change
@@ -29,6 +30,7 @@ import {
   isRoomAddress,
   matchSuggestions,
   mergeGuestSuggestions,
+  newGuest,
   responseLabel,
   sameAddress,
   splitAddresses,
@@ -51,6 +53,11 @@ interface Props {
    *  characters. Picking one adds the ADDRESS only (the name is PM's, for the list). Without it, or
    *  when it fails, only the calendar's suggestions show. */
   fromPeople?: (query: string) => Promise<GuestSuggestion[]>;
+  /** Who to offer while nothing is typed, the likeliest first: the people expected at this meeting, then
+   *  those the user meets most. */
+  expected?: readonly GuestSuggestion[];
+  /** The box was opened, so `expected` is wanted. */
+  onAsk?: () => void;
   /** The account saving it: never suggested. */
   me: string | null;
   /** The organiser's address, on the list or not: never suggested or added. */
@@ -74,6 +81,8 @@ const NOTE_MS = 4000;
 const PEOPLE_MIN = 2;
 const PEOPLE_DELAY_MS = 150;
 
+const NOBODY: readonly GuestSuggestion[] = [];
+
 const ALREADY = "Already on the list.";
 const ORGANISER = "That's the organiser, who is on it already.";
 const CUT_SHORT = "Google didn't send this event's whole guest list, so PM can't change it.";
@@ -84,6 +93,8 @@ export function GuestField({
   perms,
   suggestions,
   fromPeople,
+  expected = NOBODY,
+  onAsk,
   me,
   organizer,
   disabled,
@@ -197,12 +208,16 @@ export function GuestField({
   const present = guests.map((g) => g.email);
   const candidates = locked
     ? []
-    : mergeGuestSuggestions(
-        query === "" ? [] : people,
-        matchSuggestions(offered, text, present),
-        present,
-        [me, organizer].filter((a): a is string => !!a),
-      );
+    : query === ""
+      ? [...expected]
+      : mergeGuestSuggestions(
+          people,
+          matchSuggestions(offered, text, present),
+          present,
+          [me, organizer].filter((a): a is string => !!a),
+        );
+  // Another list under the keyboard: the highlight goes, as for a new answer from People.
+  useEffect(() => setActive(-1), [expected]);
   const showing = open && candidates.length > 0;
   const summary = guestSummary(guests);
 
@@ -239,19 +254,7 @@ export function GuestField({
         continue;
       }
       const back = base.find((g) => sameAddress(g.email, email));
-      next.push(
-        back
-          ? { ...back }
-          : {
-              email,
-              name: p.name,
-              response: null,
-              optional: false,
-              organizer: false,
-              self: false,
-              room: isRoomAddress(email),
-            },
-      );
+      next.push(back ? { ...back } : newGuest({ email, name: p.name }));
     }
     if (said) flash(said);
     if (next.length > guests.length) onChange(next);
@@ -272,9 +275,10 @@ export function GuestField({
 
   function pick(s: GuestSuggestion) {
     add([{ email: s.email, name: s.name }]);
+    // Picked from those offered before typing: the next one may be there too.
+    setOpen(trimmed(textRef.current) === "");
     setText("");
     reject(null);
-    setOpen(false);
     setActive(-1);
   }
 
@@ -389,6 +393,12 @@ export function GuestField({
           setActive(-1);
           if (e.target.value.trim() === "") reject(null);
         }}
+        onFocus={() => {
+          onAsk?.();
+          setOpen(true);
+        }}
+        // Closed with Escape or a pick, it opens again on a press.
+        onClick={() => setOpen(true)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         onBlur={onBlur}
@@ -418,10 +428,9 @@ export function GuestField({
             }`}
           >
             <span className="block truncate text-sm text-ink2">{s.name ?? s.email}</span>
-            {s.name && (
+            {(s.name || s.detail) && (
               <span className="block truncate text-xs text-ink3">
-                {s.email}
-                {s.detail ? ` · ${s.detail}` : ""}
+                {[s.name && s.email, s.detail].filter(Boolean).join(" · ")}
               </span>
             )}
           </li>

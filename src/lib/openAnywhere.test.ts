@@ -14,6 +14,8 @@ import {
   openAction,
   openChoices,
   openCommand,
+  openPlace,
+  openPlaces,
   useOpenRequests,
 } from "./openAnywhere";
 
@@ -48,9 +50,25 @@ describe("what Settings offers", () => {
       "mods",
     ]);
     expect(openChoices(CORE_NAV, "mod:atlas.gone").gone?.word).toBe("mod:atlas.gone");
-    for (const word of ["last", "new-document", "briefing-window"]) {
+    for (const word of ["last", "new-document", "calendar-window", "panel:upcoming"]) {
       expect(openChoices(CORE_NAV, word).gone).toBeNull();
     }
+  });
+
+  it("offers the small window as it was ticked, or with the usual pieces", () => {
+    const small = (chosen: string) => openChoices(CORE_NAV, chosen).windows[0].word;
+    expect(small("last")).toBe("panel:briefing+assistant");
+    expect(small("panel:tasks+assistant-one")).toBe("panel:tasks+assistant-one");
+  });
+
+  it("offers the mouse pointer for the small window only", () => {
+    const places = ["there", "here", "pointer"] as const;
+    const kde = (target: string) => ({ places: [...places], target, go: "pointer" as const });
+    expect(openPlaces(kde("panel:upcoming"))).toEqual(places);
+    expect(openPlace(kde("panel:upcoming"))).toBe("pointer");
+    expect(openPlaces(kde("calendar"))).toEqual(["there", "here"]);
+    expect(openPlace(kde("calendar"))).toBe("here");
+    expect(openPlace({ ...kde("calendar"), places: ["there", "pointer"] })).toBe("there");
   });
 
   it("shows the command for what is chosen", () => {

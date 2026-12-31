@@ -14,9 +14,12 @@
 //! names, the people it names, and the lines that hold its words.
 //!
 //! In a project's own chat everything is that project's. Nothing of another project, no Pinboard note and
-//! nothing of a mod goes in, because PM can't tell whose those are.
+//! nothing of a mod goes in, because PM can't tell whose those are, and no mail either.
 //!
 //! [`needs`] says which kinds a question plainly asks after, for the card that asks for them.
+//!
+//! Mail (#1499) is told of only where the question is about it, or where one holds all of its words, and only of
+//! the accounts the person lets the assistant read ([`super::mail_found`], which nothing else asks).
 //!
 //! This file may name four things of People and nothing else of it (`people/for_assistant.rs`, I-40).
 
@@ -26,12 +29,12 @@ use chrono::{DateTime, Days, NaiveDate, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection};
 
-use super::access::{Access, Area};
+use super::access::{self, Access, Area};
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
-use super::mod_data;
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
+use super::{mail_found, mod_data};
 use crate::briefing;
 use crate::calendar::{self, AgendaEvent, Attendee, CalendarEvent};
 use crate::clock;
@@ -145,6 +148,11 @@ pub fn needs(conn: &Connection, ask: &Ask<'_>) -> Result<Vec<Area>> {
     if crate::people::for_assistant::names_somebody(conn, ask.typed, about_people)? {
         areas.push(Area::People);
     }
+    // A yes for mail helps only where an account may be read, and a project's own chat has none. The assistant
+    // is asked here whether a question is about the person's own things, and that one is.
+    if ask.reader == Reader::Chat && (ask.scope.is_some() || !mail_found::may_be_read(conn)?) {
+        areas.retain(|a| *a != Area::Mail);
+    }
     areas.sort_unstable();
     areas.dedup();
     Ok(areas)
@@ -182,10 +190,32 @@ impl Found {
         self.asks_for_files
     }
 
+    /// The mails that were found, for a link to each. A subject is the mail's, so this has no `Debug`.
+    pub fn mails(&self) -> Vec<FoundMail> {
+        let mail = self.sections.iter().filter(|s| s.kind == Kind::Mail);
+        mail.flat_map(|s| &s.items)
+            .filter_map(|i| i.about.as_ref())
+            .filter_map(|about| match about.target {
+                Target::Mail { id } => Some(FoundMail {
+                    id,
+                    label: about.label.clone(),
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What PM looked in for this message, for the line under the answer.
     pub fn looked_in(&self) -> Vec<&'static str> {
         self.looked.iter().map(|k| k.title()).collect()
     }
+}
+
+/// A mail an answer was given, as the screen links to it.
+#[derive(Clone, serde::Serialize)]
+pub struct FoundMail {
+    pub id: i64,
+    pub label: String,
 }
 
 /// In how many days each is told apart, where a message asks after several.
@@ -291,18 +321,22 @@ impl Picker<'_> {
             sections.push(self.chats()?);
             sections.push(self.documents()?);
         }
+        let mut known = Vec::new();
         if self.may(Area::People) {
-            sections.push(self.people(&guests)?);
+            let people = self.people(&guests)?;
+            let items = people.iter().flat_map(|p| &p.items);
+            known = items
+                .filter_map(|i| i.about.as_ref())
+                .map(|a| a.label.clone())
+                .collect();
+            sections.push(people);
         }
         if self.may(Area::Notes) && self.ask.scope.is_none() {
             sections.push(self.pinboard()?);
             sections.push(self.mods()?);
         }
-        if self.question.asks(Kind::Mail) {
-            sections.push(Some(Gathered {
-                note: Some("A chat can't see mail yet"),
-                ..Gathered::new(Kind::Mail, Vec::new())
-            }));
+        if self.may(Area::Mail) && self.ask.scope.is_none() {
+            sections.push(self.mail(&known)?);
         }
         let most = match (self.question.everything, self.looked.is_empty()) {
             (true, _) => EVERYTHING_TOKENS,
@@ -334,7 +368,9 @@ impl Picker<'_> {
             .into_iter()
             .filter(|a| !self.may(*a))
             // A project's chat never has these.
-            .filter(|a| self.ask.scope.is_none() || *a != Area::Notes)
+            .filter(|a| self.ask.scope.is_none() || !matches!(a, Area::Notes | Area::Mail))
+            // For the assistant mail is a yes per account, and not one of its switches.
+            .filter(|a| self.ask.reader == Reader::Chat || *a != Area::Mail)
             .map(Area::says)
             .collect();
         if !not.is_empty() {
@@ -345,8 +381,9 @@ impl Picker<'_> {
                 }
             });
         }
+        text.push_str(&self.on_mail()?);
         text.push_str(
-            "\nNo chat can see mail. PM can't read at all: passwords, photo libraries, other apps and devices, or anything \
+            "\nPM can't read at all: passwords, photo libraries, other apps and devices, or anything \
              else that isn't named here.",
         );
         if let Some(then) = self.on_those_days(all_tasks) {
@@ -356,6 +393,31 @@ impl Picker<'_> {
             text.push_str("\nLooked up for this message, everything between the two marks:");
         }
         Ok(text)
+    }
+
+    /// Whether mail is among it, where the lines above don't say so.
+    fn on_mail(&self) -> Result<String> {
+        if self.ask.scope.is_some() {
+            return Ok("\nA project's own chat never sees mail.".into());
+        }
+        if !self.may(Area::Mail) {
+            return Ok(match self.ask.reader {
+                Reader::Chat => String::new(),
+                Reader::Assistant => "\nMail wasn't looked at for this.".into(),
+            });
+        }
+        let mail = mail_found::holds(self.conn)?;
+        Ok(match (mail.addresses.is_empty(), mail.kept) {
+            (true, 0) => "\nNo mail account is linked to PM.".into(),
+            (true, _) => "\nThe user keeps their mail from the assistant, and so from chats. They can allow it for \
+                          each account in Settings, under Connectors."
+                .into(),
+            (false, 0) => String::new(),
+            (false, 1) => "\nThe user keeps one more mail account from the assistant and from chats.".into(),
+            (false, n) => {
+                format!("\nThe user keeps {n} more mail accounts from the assistant and from chats.")
+            }
+        })
     }
 
     /// What the days asked for hold, in numbers alone: nobody's words. No line says that a day is empty, and
@@ -533,6 +595,16 @@ impl Picker<'_> {
             let mods = mod_data::names(self.conn)?.len();
             if mods > 0 {
                 parts.push(format!("what {} keep", of(mods, "other mod")));
+            }
+        }
+        if self.may(Area::Mail) && scope.is_none() {
+            let mail = mail_found::holds(self.conn)?;
+            if !mail.addresses.is_empty() {
+                parts.push(format!(
+                    "the mail of {} ({})",
+                    mail.addresses.join(" and "),
+                    count(mail.mails, "mail")
+                ));
             }
         }
         if self.may(Area::Learned) {
@@ -924,6 +996,12 @@ impl Picker<'_> {
     fn chats(&mut self) -> Result<Option<Gathered>> {
         let all = self.reading.chats(self.conn)?;
         let mut all = self.in_scope(all);
+        if !self.may(Area::Mail) {
+            let told = access::told_of_mail(self.conn)?;
+            all.items.retain(|i| {
+                !matches!(i.about.as_ref().map(|a| &a.target), Some(Target::Chat { id }) if told.contains(id))
+            });
+        }
         let asked = self.asks(Kind::Chats);
         if !asked {
             // Why a section nobody asked for is short is no news.
@@ -1017,6 +1095,33 @@ impl Picker<'_> {
         Ok(Some(Gathered {
             unread: if asked { who.others } else { 0 },
             ..Gathered::new(Kind::People, items)
+        }))
+    }
+
+    /// The mails that fit. `known` is whom the question is about among the contacts, where those may be seen.
+    fn mail(&mut self, known: &[String]) -> Result<Option<Gathered>> {
+        let asked = self.question.asks(Kind::Mail);
+        let found = mail_found::look(
+            self.conn,
+            &mail_found::Wanted {
+                question: &self.question,
+                asked,
+                people: known,
+                now: self.ask.now,
+                today: self.reading.date,
+                zone: self.ask.zone,
+            },
+        )?;
+        Ok(found.map(|mails| {
+            if asked || !mails.items.is_empty() {
+                self.looked.push(Kind::Mail);
+            }
+            Gathered {
+                unread: mails.others,
+                note: mails.note,
+                asked,
+                ..Gathered::new(Kind::Mail, mails.items)
+            }
         }))
     }
 

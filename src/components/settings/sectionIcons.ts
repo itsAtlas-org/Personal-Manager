@@ -109,6 +109,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-connectors-google": "google",
   "sec-connectors-microsoft": "squares",
   "sec-connectors-apple": "cloud",
+  "sec-connectors-other-mail": "mail",
   "sec-connectors-links": "link",
   "sec-connectors-calendars": "calendar",
   "sec-connectors-people": "people",

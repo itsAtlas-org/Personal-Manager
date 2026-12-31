@@ -9,7 +9,7 @@ import type { MailAccount } from "../../lib/types";
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout } from "../ui";
 
-const ASKS: Record<MailAccount["provider"], { who: string; how: string }> = {
+const ASKS: Record<Exclude<MailAccount["provider"], "server">, { who: string; how: string }> = {
   gmail: { who: "Google", how: "Google asks you to allow it once." },
   outlook: { who: "Microsoft", how: "Microsoft asks you to allow it once." },
   icloud: { who: "Apple", how: "PM uses the app-specific password it has." },
@@ -17,6 +17,12 @@ const ASKS: Record<MailAccount["provider"], { who: string; how: string }> = {
 
 export function TurnOnSending({ account }: { account: MailAccount }) {
   const { busy, error, run } = useBusyRun();
+  if (account.provider === "server")
+    return (
+      <p className="min-w-0 text-xs text-ink3">
+        PM can&rsquo;t send from {account.address} yet. It only reads the mail there.
+      </p>
+    );
   const { who, how } = ASKS[account.provider];
   const turnOn = async () => {
     if (account.provider === "gmail")

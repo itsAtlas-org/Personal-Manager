@@ -7,6 +7,7 @@
 import type { Ref } from "react";
 import { mailboxState } from "../lib/mail";
 import type { MailAccount } from "../lib/types";
+import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
 import { PartBar } from "./connectors/ServiceParts";
 import { MailSync } from "./connectors/SyncButton";
@@ -80,6 +81,7 @@ export function AppleMailPart({
                 )
               : mailbox && <MailSync account={mailbox} disabled={busy} />}
             {mailbox && <StopSending account={mailbox} />}
+            {mailbox && <AssistantReads account={mailbox} />}
             <Button
               variant="tertiary"
               size="sm"

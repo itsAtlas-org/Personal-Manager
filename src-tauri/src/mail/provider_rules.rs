@@ -86,6 +86,7 @@ impl Theirs {
 pub fn only_in_pm(provider: Provider, draft: &RuleDraft) -> Option<&'static str> {
     match provider {
         Provider::Icloud => Some("iCloud doesn't let PM make rules there, so this one runs in PM."),
+        Provider::Server => Some("PM can't make rules at this server, so this one runs in PM."),
         _ if draft.does.tag.is_some() => {
             Some("Tags are PM's own, so a rule that puts one on runs in PM.")
         }
@@ -168,7 +169,7 @@ impl Real {
                     token_key: outlook::token_key(&account.owner),
                 },
             )))),
-            Provider::Icloud => Err(NOT_ALLOWED),
+            Provider::Icloud | Provider::Server => Err(NOT_ALLOWED),
         }
     }
 }
