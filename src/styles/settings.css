@@ -6,6 +6,16 @@
 /* Settings, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
  * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
 
+/* It covers the app and lets nothing of it through, so the app isn't drawn meanwhile, nor the shade between
+ * them. Left in place, every layer under it was still put together for each frame, unseen: a light moving in
+ * Settings cost four times what it costs anywhere else. */
+.pm-app > :has(> .pm-scrim > .pm-settings) > :is(.pm-side, main) {
+  visibility: hidden;
+}
+.pm-scrim:has(> .pm-settings) {
+  background: none;
+}
+
 /* Settings is a dialog that fills the window below the title bar, so it wears the app's own grounds (a
  * sidebar and a page) and not a card's: it takes back the tokens `pm-paper` hands a dialog, and the
  * edge and shadow a look gives one. Dialogs opened from inside it keep theirs. */
