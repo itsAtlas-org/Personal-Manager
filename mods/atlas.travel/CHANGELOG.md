@@ -2,6 +2,12 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.7.0
+
+- Bring in past trips, which was called Bring in from Google, also reads the flights in a file from OpenFlights
+  or myFlightradar24, and puts them together as trips. You untick what isn't right.
+- Travel knows airports that closed or got other letters, such as Berlin Tegel (TXL), when a flight names one.
+
 ## 1.6.0
 
 - Where you've been shows how long you were in the air, as an estimate from the distance, and the airports and

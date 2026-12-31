@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.406.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel brings in your past flights from OpenFlights or myFlightradar24. Update it in the Mods tab.",
+    ],
+  },
+  {
     version: "3.405.0-alpha",
     date: "2026-12-31",
     highlights: [

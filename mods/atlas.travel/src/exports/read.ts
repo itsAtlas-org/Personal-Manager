@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The files a person chose, read on this computer: every zip of a Google Photos export, or the one file a
-// phone's Timeline makes. Only the small files with words in them are opened, never a picture.
+// The files a person chose, read on this computer: every zip of a Google Photos export, the one file a phone's
+// Timeline makes, or the table of a flight log. Only the small files with words in them are opened, never a picture.
 
+import { flightLog, type FlightLog } from "./flightLog";
 import { photoMoment, timeline, type Flown, type Found, type Moment } from "./moments";
 import { ExportError, zipEntries, zipText, type ZipEntry } from "./zip";
 import { say } from "../../../../src/kit/lib/words";
@@ -18,19 +19,27 @@ export interface Reading {
 export interface Exported extends Found {
   /** How many pictures' files were read, with or without a place. */
   photos: number;
+  /** What the flight logs hold, together, or null when none was among the files. */
+  log: FlightLog | null;
 }
 
 const NOTHING = say(
-  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, and the Timeline file from your phone.",
+  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, the Timeline file from your phone, and a .csv file from OpenFlights or myFlightradar24.",
 );
 const TOO_LARGE = say("That file is too large for a Timeline file.");
 const NO_TIMELINE = say("That isn't a Timeline file from Google.");
 const TGZ = say("Travel can't open .tgz files. When you make the export, choose .zip.");
 
+const NO_LOG = say(
+  "That .csv file isn't a list of flights. Its first line has to name the columns, with Date, From and To among them.",
+);
+
 /** A picture's file is about 1 KB. */
 const PHOTO_MOST = 1024 * 1024;
 /** Twenty years of Timeline are about 100 MB. */
 const TIMELINE_MOST = 400 * 1024 * 1024;
+/** A line is about 200 bytes. */
+const LOG_MOST = 20 * 1024 * 1024;
 /** Files read at the same time. */
 const AT_ONCE = 24;
 
@@ -47,6 +56,13 @@ const json = (text: string): unknown => {
 const isTimelineFile = (name: string): boolean =>
   /\/(?:\d{4}_[A-Z]+|Timeline|location-history)\.json$/i.test(name);
 
+const together = (a: FlightLog, b: FlightLog): FlightLog => ({
+  flights: [...a.flights, ...b.flights],
+  undated: a.undated + b.undated,
+  unplaced: a.unplaced + b.unplaced,
+  unknown: new Set([...a.unknown, ...b.unknown]),
+});
+
 /** Read the files, or say in words (`ExportError`) why one of them can't be. Null when it was stopped. */
 export async function readExport(
   files: readonly File[],
@@ -54,6 +70,7 @@ export async function readExport(
 ): Promise<Exported | null> {
   const moments = new Map<string, Moment>();
   const flights = new Map<string, Flown>();
+  let log: FlightLog | null = null;
   let photos = 0;
   const take = (found: Found) => {
     for (const moment of found.moments) moments.set(moment.key, moment);
@@ -63,6 +80,12 @@ export async function readExport(
   const work: { file: File; entry: ZipEntry }[] = [];
   for (const file of files) {
     if (/\.t(?:ar\.)?gz$/i.test(file.name)) throw new ExportError(TGZ);
+    if (/\.csv$/i.test(file.name)) {
+      const found = file.size > LOG_MOST ? null : flightLog(await file.text());
+      if (found === null) throw new ExportError(NO_LOG);
+      log = log === null ? found : together(log, found);
+      continue;
+    }
     if (!/\.zip$/i.test(file.name)) {
       if (file.size > TIMELINE_MOST) throw new ExportError(TOO_LARGE);
       const found = timeline(json(await file.text()));
@@ -98,6 +121,7 @@ export async function readExport(
   onProgress(0, work.length);
   await Promise.all(Array.from({ length: AT_ONCE }, reader));
   if (stopped()) return null;
-  if (photos === 0 && moments.size === 0 && flights.size === 0) throw new ExportError(NOTHING);
-  return { moments: [...moments.values()], flights: [...flights.values()], photos };
+  if (photos === 0 && moments.size === 0 && flights.size === 0 && log === null)
+    throw new ExportError(NOTHING);
+  return { moments: [...moments.values()], flights: [...flights.values()], photos, log };
 }
