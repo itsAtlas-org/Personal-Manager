@@ -22,12 +22,12 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 pm = { path = "../../src-tauri" }
-tauri = { version = "2" }
+tauri = { version = "2", features = [] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
 [profile.release]
-lto = "thin"
-codegen-units = 1
+# The whole engine in one piece takes more memory to build than a machine at GitHub has.
+lto = false
 strip = "symbols"

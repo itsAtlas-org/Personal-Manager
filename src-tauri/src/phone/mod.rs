@@ -8,6 +8,7 @@
 //! What a phone doesn't have at all answers with "no" here, so that the rest of the engine asks the same
 //! questions everywhere: folders can't be picked, windows can't be minimised, nothing floats on top.
 
+pub mod kept;
 pub mod keyring;
 pub mod watch;
 

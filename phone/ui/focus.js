@@ -1,0 +1,322 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Focus: the next thing, for when there's no time to look. Below it, today's tasks and who is waiting.
+import { esc, d, sp, p, ELL, ic, act, av, btn, scr, seg } from "./look.js";
+import { view } from "./view.js";
+import { V, M, DO, tabbed, MG, FADE, END, head, h1, h2, tools, field } from "./parts.js";
+import { TODAY, NOW, wd, label, hm, isoDay } from "./days.js";
+import { call, why } from "./engine.js";
+import { marginLine } from "./mail.js";
+import { until } from "./calendar.js";
+import { S, app, eventsOn, mailsIn, loadTasks } from "./store.js";
+
+V.Focus = (L, S) => {
+  const t = L.t,
+    b = L.b;
+  const day = eventsOn(TODAY),
+    al = day.filter((e) => e.all),
+    left = day.filter((e) => !e.all && e.e > NOW),
+    e = left[0],
+    then = left[1];
+  const c =
+    {
+      daybook: { bg: t.hot, ink: t.hot_ink },
+      poster: { bg: t.block1, ink: t.block1_ink },
+      strip: L.pp,
+      sky: L.pp,
+      plain: { bg: t.surface, ink: t.ink },
+    }[b] ?? t;
+  const st = {
+    daybook: `background: ${t.hot}; border-radius: 24px; padding: 16px 16px 14px 18px`,
+    front: `border-top: 3px double ${t.ink}; border-bottom: 1px solid ${t.ink}; padding: 14px 0 16px`,
+    strip: `background: ${c.bg}; border-radius: 3px; padding: 14px 14px 14px 26px; box-shadow: inset 12px 0 0 ${e?.c ?? t.accent}, 0 1px 0 rgba(0,0,0,0.25)`,
+    sky: `${L.glass}; border-radius: 28px; padding: 18px 18px 16px 20px`,
+    plain: `background: ${t.surface}; border-top: 3px solid ${t.ink}; padding: 14px 16px 16px`,
+    poster: `background: ${t.block1}; border-radius: 8px; padding: 16px 16px 14px 18px`,
+    margin: `border: 2px solid ${t.ink3}; border-radius: ${L.rCard}; padding: 13px 14px 14px 16px; background: ${t.bg}`,
+  }[b];
+  const pad = b === "margin" ? `${MG}px` : b === "front" || b === "plain" ? "16px" : "12px";
+  const b2 = (go, s, i, k) =>
+    act(
+      L,
+      go,
+      `flex: 1; min-width: 0; min-height: 48px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 700; white-space: nowrap; border-radius: ${L.rBtn}; ${k ? `background: ${c.ink}; color: ${c.bg}` : `box-shadow: inset 0 0 0 1.5px ${c.ink}`}`,
+      ic(i, 20, 2) + s,
+    );
+  const row = (e, lead) =>
+    act(
+      L,
+      "Event:" + e.id,
+      "width: 100%; min-height: 48px; display: flex; align-items: center; gap: 11px",
+      sp(`flex: none; width: 48px; font-weight: 700; font-family: ${t.num}`, lead ?? hm(e.s)) +
+        sp(`flex: none; width: 4px; height: 32px; border-radius: 9px; background: ${e.c}`) +
+        d(
+          "flex: 1; min-width: 0; line-height: 1.3",
+          d(`font-size: 16px; font-weight: 600; ${ELL}`, esc(e.n)) +
+            d(`font-size: 13px; color: ${t.ink3}; ${ELL}`, e.w ? esc(e.w) : `until ${hm(e.e)}`),
+        ),
+    );
+  const now = e && e.s <= NOW,
+    tom = eventsOn(TODAY + 1).find((x) => !x.all && !x.from),
+    others = e?.ppl.some((x) => !x.self && x.m),
+    size = (b === "front" ? 42 : b === "plain" ? 34 : 36) - (e?.n.length > 34 ? 8 : 0);
+  const hero = e
+    ? d(
+        `color: ${c.ink}; ${st}`,
+        act(
+          L,
+          "Event:" + e.id,
+          "display: block; width: 100%",
+          d(
+            "display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 15px; font-weight: 600",
+            sp("", now ? `Until ${hm(e.e)}` : `Next, ${until(e)}`) +
+              sp(`font-family: ${t.num}`, `${hm(e.s)} to ${hm(e.e)}`),
+          ) +
+            d(
+              `margin: 5px 0 7px; font-family: ${t.head}; font-size: ${size}px; line-height: 1.06; font-weight: ${b === "front" || b === "plain" ? 500 : 700}; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden`,
+              esc(e.n),
+            ) +
+            (e.w
+              ? d(
+                  "display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 500",
+                  ic(e.call ? "video" : "pin", 18, 2) + sp(`min-width: 0; ${ELL}`, esc(e.w)),
+                )
+              : ""),
+        ) +
+          (e.w || e.call || others
+            ? d(
+                "margin-top: 13px; display: flex; gap: 8px",
+                (e.call
+                  ? b2("!joinit:" + e.id, "Join", "video", 1)
+                  : e.w
+                    ? b2("!directions:" + e.id, "Directions", "route", 1)
+                    : "") + (others ? b2("!late:" + e.id, "Running late", "mail") : ""),
+              )
+            : ""),
+      )
+    : d(
+        `color: ${c.ink}; ${st}`,
+        d(
+          `font-family: ${t.head}; font-size: 30px; line-height: 1.1; font-weight: 700`,
+          S.accounts.length
+            ? day.some((x) => !x.all)
+              ? "Nothing more today"
+              : "Nothing planned today"
+            : "No calendar yet",
+        ) +
+          (S.accounts.length
+            ? ""
+            : d("margin-top: 12px; display: flex", b2("AddAccount", "Add an account", "plus", 1))) +
+          (tom
+            ? d(
+                "margin-top: 6px; font-weight: 500",
+                `Tomorrow starts at ${hm(tom.s)}, ${esc(tom.n)}`,
+              )
+            : ""),
+      );
+  const sec = (n, go, x) =>
+    d(
+      "display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin-top: 6px",
+      h2(L, n) +
+        (go
+          ? act(
+              L,
+              go,
+              `min-height: 40px; padding: 0 2px 0 12px; display: flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; color: ${t.accent_text}`,
+              x,
+            )
+          : ""),
+    );
+  const task = (x) =>
+    `<label data-key="t${esc(x.id)}" style="min-height: 44px; display: flex; align-items: center; gap: 12px; cursor: pointer"><input class="ck" type="checkbox" data-task="${esc(x.id)}"${x.done ? " checked" : ""}><span style="flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere${x.done ? "; opacity: 0.72; text-decoration: line-through" : ""}">${esc(x.t)}</span><span style="flex: none; font-size: 13px; color: ${/late$/.test(x.due) ? t.st_due : t.ink3}">${esc(x.due)}</span></label>`;
+  const wait = mailsIn("you").slice(0, 4),
+    tasks = [...S.tasks].sort((a, b) =>
+      (a.day ?? "9") < (b.day ?? "9") ? -1 : (a.day ?? "9") > (b.day ?? "9") ? 1 : 0,
+    ),
+    near = S.allTasks ? tasks : tasks.slice(0, 6);
+  const pd = (x) => (b === "margin" || b === "front" || b === "plain" ? x : d("padding: 0 5px", x));
+  const one =
+    hero +
+    pd(
+      (then ? sec("After that", "Day", `Calendar${ic("right", 15, 2.2)}`) + row(then) : "") +
+        (e && tom && view.h > 700 ? sec("Tomorrow starts with") + row(tom) : ""),
+    );
+  const two = pd(
+    sec("Tasks", "Task", ic("plus", 17, 2.2) + "Task") +
+      (tasks.length
+        ? near.map(task).join("") +
+          (tasks.length > near.length
+            ? act(
+                L,
+                "!alltasks",
+                `min-height: 40px; font-size: 14px; font-weight: 600; color: ${t.accent_text}`,
+                `Show ${tasks.length - near.length} more`,
+              )
+            : "")
+        : p(`color: ${t.ink3}`, "No tasks")) +
+      (wait.length
+        ? sec("Waiting on you", "!box:you", `Open${ic("right", 15, 2.2)}`) +
+          wait
+            .map((m) =>
+              act(
+                L,
+                "Read:" + m.id,
+                "width: 100%; min-height: 46px; display: flex; align-items: center; gap: 11px",
+                av(L, esc(m.ini), m.c, 34) +
+                  d(
+                    "flex: 1; min-width: 0; line-height: 1.3",
+                    d(`font-weight: 600; ${ELL}`, esc(m.n)) +
+                      d(`font-size: 14px; color: ${t.ink3}; ${ELL}`, esc(m.s)),
+                  ) +
+                  sp(`flex: none; font-size: 12px; color: ${t.ink3}`, m.t),
+              ),
+            )
+            .join("")
+        : ""),
+  );
+  return tabbed(
+    L,
+    S,
+    "Focus",
+    marginLine(L) +
+      head(
+        L,
+        sp("flex: none", h1(L, `${wd(TODAY)} ${label(TODAY)}`)) +
+          (al.length && view.w > 340
+            ? sp(
+                `min-width: 0; margin-left: 10px; font-size: 13px; color: ${t.ink3}; ${ELL}`,
+                al.map((x) => esc(x.n)).join(", "),
+              )
+            : ""),
+        tools(L, S, ["Add:top", "plus", "Add something"]),
+      ) +
+      scr(
+        `padding: 2px ${b === "margin" ? "12px" : pad} ${END(L)}px ${pad}${FADE(L)}`,
+        view.wide
+          ? d(
+              "display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 26px; align-items: start; padding: 0 8px",
+              d("", one) + d("margin-top: -6px", two),
+            )
+          : one + two,
+      ),
+  );
+};
+// what the add button opens: a few words right above it
+M.Add = (L, S, a) => [
+  "Add",
+  [
+    ["mail", "New mail", "Write"],
+    ["cal", "New event", "NewEvent"],
+    ["check", "New task", "Task"],
+    ["note", "New note", "!newnote"],
+    ["mic", "Speak a note", "Speak:board"],
+  ]
+    .map(([i, s, go]) =>
+      act(
+        L,
+        go,
+        "width: 100%; min-height: 48px; padding: 0 18px 0 16px; display: flex; align-items: center; gap: 14px; font-size: 16px; font-weight: 600; white-space: nowrap",
+        ic(i, 22) + s,
+      ),
+    )
+    .join(""),
+  { pop: a === "top" ? "top" : (S.bar.indexOf("Add") + 0.5) / S.bar.length || 0.5 },
+];
+M.Task = (L, S) => [
+  "New task",
+  d(
+    "padding: 4px 16px 0; display: flex; flex-direction: column; gap: 12px",
+    field(L, "ttxt", "task.t", "The task", {
+      main: 1,
+      enter: "savetask",
+      hint: "What needs doing?",
+      value: esc(S.task.t),
+      w: 600,
+    }) +
+      seg(
+        L,
+        ["Today", "Tomorrow", "No date"].map((x) => [x, "!taskday:" + x, S.task.day === x]),
+      ) +
+      btn(L, "!savetask", "Save", { i: "check", h: 46 }),
+  ),
+];
+
+/** Add a task to PM. */
+export async function addTask(title, day = "Today", why_ = "") {
+  const by = { Today: isoDay(TODAY), Tomorrow: isoDay(TODAY + 1) }[day] ?? null;
+  const t = await call("add_task", {
+    title,
+    why: why_ || null,
+    project: null,
+    milestoneId: null,
+    eventUid: null,
+    doStart: by,
+    doEnd: by,
+    deadline: null,
+    deadlineKind: "soft",
+    deadlineFrom: "date",
+    lane: "foreground",
+    stackId: null,
+    parked: false,
+  });
+  await loadTasks();
+  app.draw();
+  return t;
+}
+Object.assign(DO, {
+  alltasks() {
+    S.allTasks = 1;
+  },
+  taskday(x) {
+    S.task.day = x;
+  },
+  async savetask() {
+    const { t, day, why: w } = S.task,
+      s = t.trim();
+    if (!s) return app.say("Say what it is first", { icon: "text" });
+    S.task = { t: "", day: "Today" };
+    S.sheet = null;
+    try {
+      const id = await addTask(s, day, w);
+      app.say("Added to your tasks", {
+        act: "Undo",
+        then() {
+          call("delete_task", { id })
+            .then(loadTasks)
+            .then(
+              () => app.draw(),
+              (e) => app.say(why(e), { icon: "x" }),
+            );
+        },
+      });
+    } catch (e) {
+      S.task = { t: s, day, why: w };
+      app.say(why(e), { icon: "x" });
+    }
+  },
+  joinit(id) {
+    S.arg = id;
+    DO.join();
+  },
+});
+/** A task's box was ticked, or the tick taken away. */
+export async function tickTask(id, on) {
+  const x = S.tasks.find((t) => t.id === id);
+  if (!x) return;
+  x.done = on ? 1 : 0;
+  app.draw();
+  try {
+    await call("change_task_status", { id, status: on ? "done" : "todo" });
+    if (on) {
+      app.say("Done", { act: "Undo", then: () => tickTask(id, false) });
+      setTimeout(() => {
+        if (x.done) loadTasks().then(() => app.draw());
+      }, 10500);
+    }
+  } catch (e) {
+    x.done = on ? 0 : 1;
+    app.say(why(e), { icon: "x" });
+    app.draw();
+  }
+}

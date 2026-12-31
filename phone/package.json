@@ -8,10 +8,22 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite --port 1430",
+    "test": "node --test try/engine.test.mjs try/read.test.mjs try/words.test.mjs",
+    "test:page": "vite build && node --test try/page.test.mjs",
     "tauri": "tauri",
     "android": "tauri android build --apk --target aarch64"
   },
   "devDependencies": {
+    "@fontsource/archivo": "^6.0.2",
+    "@fontsource/familjen-grotesk": "^6.0.2",
+    "@fontsource/figtree": "^6.0.1",
+    "@fontsource/hanken-grotesk": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "@fontsource/ibm-plex-sans-condensed": "^6.0.2",
+    "@fontsource/instrument-sans": "^6.0.1",
+    "@fontsource/kalam": "^6.0.0",
+    "@fontsource/libre-franklin": "^6.0.2",
+    "@fontsource/newsreader": "^5.3.1",
     "@tauri-apps/cli": "2.13.1",
     "vite": "^8.4.5"
   }

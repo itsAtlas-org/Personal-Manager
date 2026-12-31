@@ -3318,7 +3318,6 @@ dependencies = [
  "argon2",
  "async-io",
  "base64 0.23.1",
- "blake2",
  "blake3",
  "block2",
  "chacha20poly1305",
@@ -3349,7 +3348,6 @@ dependencies = [
  "quick-xml 0.43.0",
  "regex",
  "reqwest 0.12.28",
- "ring",
  "rrule",
  "rusqlite",
  "semver",
@@ -3384,6 +3382,16 @@ dependencies = [
  "zip",
  "zstd",
  "zxcvbn",
+]
+
+[[package]]
+name = "pm-phone"
+version = "0.2.0"
+dependencies = [
+ "jni 0.21.1",
+ "pm",
+ "tauri",
+ "tauri-build",
 ]
 
 [[package]]

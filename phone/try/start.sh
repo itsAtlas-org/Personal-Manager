@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Bobby Yu
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Starts a simulated phone and installs the trial app on it, signed with a key made on the spot (see
+# Starts a simulated phone and installs PM on it, signed with a key made on the spot (see
 # .github/workflows/phone-trial.yml). go.mjs then goes through it.
 set -u
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"

@@ -1,193 +1,829 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Quick notes, spoken with the phone's own recognition, and a small test of it: the same sentence said to
-// PM and said to the keyboard, with the words that came out wrong.
+// The Pinboard: quick notes, typed or spoken, in folders if one likes. They live on this phone
+// (src-tauri/src/phone/kept.rs) until there is a link to the laptop.
+import { mix, rgba, esc, d, sp, p, ELL, ic, act, ib, btn, scr, full } from "./look.js";
+import { view } from "./view.js";
+import {
+  V,
+  M,
+  DO,
+  tabbed,
+  ROW,
+  MG,
+  FADE,
+  END,
+  head,
+  h1,
+  h2,
+  tools,
+  HID,
+  top,
+  bottom,
+  mic,
+  field,
+} from "./parts.js";
+import { TODAY, mondayOf, wd, label, hm, stamp, moment, dayOf, hourOf } from "./days.js";
+import { phone, why } from "./engine.js";
+import { marginLine, keepDraft } from "./mail.js";
+import { newEvent } from "./calendar.js";
+import { addTask } from "./focus.js";
+import { listener, sentence } from "./words.js";
+import { guess } from "./read.js";
+import { S, app, keepNote, dropNote, noteName, remindAll } from "./store.js";
 
-import { $, buzz, el, icon, keep, kept, phone, toast } from "./kit.js";
-
-const SAY = [
-  "Remind me to call the dentist on Thursday and ask whether the ten o'clock is still free",
-  "Idea for the spring fair, a table where people swap books and write one line about why",
-  "Buy oat milk, two lemons, a light bulb for the hall and something nice for Priya",
-];
-/** What Android's error numbers mean, as far as a person can do something about them. */
-const WRONG = {
-  1: "The phone wanted the network for this and had none.",
-  2: "The phone wanted the network for this and had none.",
-  3: "The microphone couldn't be used. Another app may be using it.",
-  6: "PM heard nothing. Speak soon after pressing.",
-  7: "PM heard you, but couldn't make out words.",
-  8: "The phone's recognition is busy. Try again in a moment.",
-  9: "PM may not use the microphone.",
-  11: "The phone's recognition stopped by itself. Try once more.",
-  12: "The phone doesn't know this language.",
-  13: "The phone still has to fetch this language. Try again in a few minutes, on Wi-Fi.",
+const N1 = (id) => S.notes.find((n) => n.id === id);
+const fresh = () => S.notes.filter((n) => n.fresh);
+const inside = (id) => S.notes.filter((n) => n.in === id);
+const words = (n) => (n.k === "list" ? n.items.map((x) => x[0]).join(", ") : (n.txt ?? ""));
+export const noteWords = (n) => [n.h, words(n)].filter(Boolean).join("\n");
+const mid = (i) =>
+  d(
+    "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 28px 24px; gap: 12px",
+    i,
+  );
+const when = (ms) => {
+  const at = new Date(ms),
+    n = dayOf(at);
+  return `${n === TODAY ? "today" : n === TODAY + 1 ? "tomorrow" : `${wd(n)} ${label(n)}`} at ${hm(hourOf(at))}`;
 };
 
-const plain = (t) =>
-  t
-    .toLowerCase()
-    .replace(/[’']/g, "")
-    .replace(/\b10\b/g, "ten")
-    .replace(/\b2\b/g, "two")
-    .replace(/\boclock\b/g, "")
-    .replace(/00\b/g, "")
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
+/* ── the board ── */
+const box = (L, on, s) =>
+  d(
+    "display: flex; gap: 8px; align-items: flex-start",
+    sp(
+      `flex: none; margin-top: 3px; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: ${["front", "strip", "plain"].includes(L.b) ? "0" : "5px"}; display: flex; align-items: center; justify-content: center`,
+      on ? ic("check", 12, 3.2) : "",
+    ) +
+      sp(
+        `min-width: 0; overflow-wrap: anywhere${on ? "; opacity: 0.72; text-decoration: line-through" : ""}`,
+        s,
+      ),
+  );
+const PIN = {
+  sage: "#1e7c4e",
+  coral: "#c52a45",
+  amber: "#8e5f16",
+  stone: "#5f6470",
+  teal: "#2a6bb0",
+  none: null,
+};
+const short = (s) => (s.length > 260 ? s.slice(0, 250).trimEnd() + "…" : s);
+const noteText = (L, n) =>
+  n.k === "list"
+    ? [...n.items]
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, 5)
+        .map(([s, o]) => box(L, o, esc(s)))
+        .join("") +
+      (n.items.length > 5 ? d("font-size: 13px; opacity: 0.8", `${n.items.length - 5} more`) : "")
+    : esc(short(n.txt ?? "")).replace(/\n/g, "<br>");
+const noteCard = (L, n) => {
+  const t = L.t,
+    dk = L.mode === "dark",
+    ink = dk ? "#ececec" : "#161616",
+    base = dk ? "#161616" : "#f5f5f5",
+    col = PIN[n.c],
+    bg = col ? mix(base, col, dk ? 0.17 : 0.14) : base,
+    edge = col ? (dk ? mix(col, "#ffffff", 0.35) : col) : ink,
+    b = L.b;
+  const tape = (c) =>
+    sp(
+      `position: absolute; top: -4px; left: 50%; width: 52px; height: 9px; margin-left: -26px; background: ${c}`,
+    );
+  const st = {
+    daybook: `background: ${bg}; border-radius: 13px; padding: 12px 12px 9px`,
+    front: `background: ${bg}; border: 1px solid ${t.ink}; border-top: 4px solid ${edge}; padding: 8px 10px`,
+    strip: `background: ${bg}; border-radius: 3px; box-shadow: inset 8px 0 0 ${edge}, 0 1px 0 rgba(0,0,0,0.3); padding: 9px 10px 8px 17px`,
+    sky: `background: ${rgba(bg, 0.9)}; border-radius: 17px; padding: 11px 12px 9px; box-shadow: inset 0 0 0 1px rgba(255,255,255,${dk ? 0.14 : 0.6}), 0 10px 24px -8px rgba(28,48,96,0.3)`,
+    plain: `background: ${bg}; border-top: 3px solid ${edge}; padding: 8px 10px`,
+    poster: `background: ${bg}; border-radius: 6px; padding: 10px 11px 9px`,
+    margin: `background: ${bg}; border-radius: 2px; padding: 12px 11px 8px; box-shadow: 0 8px 14px rgba(20,20,40,0.16)`,
+  }[b];
+  const f = n.k === "folder",
+    c = f ? inside(n.id).length : 0;
+  return act(
+    L,
+    "Note:" + n.id,
+    `position: relative; display: block; width: 100%; overflow-wrap: anywhere; color: ${ink}; ${st}`,
+    (b === "daybook" ? tape(t.hot) : b === "margin" ? tape(rgba("#8a8f9c", 0.55)) : "") +
+      d(
+        "display: flex; flex-direction: column; gap: 6px",
+        (n.h || f
+          ? d(
+              `display: flex; align-items: center; gap: 8px; font-family: ${t.head}; font-weight: ${b === "front" || b === "plain" ? 500 : b === "poster" ? 800 : 700}; font-size: ${b === "front" ? 19 : 16.5}px; line-height: 1.2`,
+              (f ? ic("folder", 22) : "") + esc(n.h || "A folder"),
+            )
+          : "") +
+          (f
+            ? ""
+            : d(
+                `display: flex; flex-direction: column; gap: 5px; font-size: ${n.h ? 14.5 : 15}px; line-height: 1.38`,
+                noteText(L, n) || (n.h ? "" : sp("opacity: 0.7", "Empty")),
+              )) +
+          d(
+            `display: flex; align-items: center; justify-content: space-between; margin-top: 1px; font-size: 12px; opacity: 0.86; font-family: ${t.num}`,
+            (f ? `${c} note${c === 1 ? "" : "s"}` : stamp(n.at)) +
+              sp(
+                "display: flex; gap: 5px",
+                (n.rem > Date.now() ? ic("bell", 15, 2) : "") + (n.mic ? ic("mic", 15, 2) : ""),
+              ),
+          ),
+      ),
+    esc(noteName(n)),
+    `data-key="${n.id}"`,
+  );
+};
+const board = (L, ns) => {
+  const flat = ["front", "plain"].includes(L.b);
+  const N = view.wide ? 3 : 2,
+    col = [...Array(N)].map(() => []),
+    h = Array(N).fill(0);
+  for (const n of ns) {
+    const i = h.indexOf(Math.min(...h));
+    col[i].push(n);
+    h[i] +=
+      70 +
+      (n.k === "list"
+        ? Math.min(5, n.items.length) * 26
+        : n.k === "folder"
+          ? 0
+          : Math.ceil(short(n.txt ?? "").length / 22) * 23) +
+      (n.h ? 20 : 0);
+  }
+  return d(
+    `display: grid; grid-template-columns: repeat(${N}, minmax(0, 1fr)); gap: ${flat ? 14 : L.b === "margin" ? 12 : 8}px; align-items: start; padding-top: 4px`,
+    col
+      .map((c) =>
+        d(
+          `display: flex; flex-direction: column; gap: ${flat ? 4 : L.b === "margin" ? 14 : 8}px; min-width: 0`,
+          c.map((n) => noteCard(L, n)).join(""),
+        ),
+      )
+      .join(""),
+  );
+};
+const pads = (L) => {
+  const flat = ["front", "plain"].includes(L.b);
+  return [flat ? 14 : 10, L.b === "margin" ? MG : flat ? 14 : 10];
+};
+V.Notes = (L, S) => {
+  const t = L.t,
+    c = L.paper,
+    k = fresh().length,
+    [r, l] = pads(L);
+  const bar = {
+    daybook: `background: ${t.accent_soft}; color: ${t.accent_text}; border-radius: 16px`,
+    front: `border-top: 3px solid ${t.ink}; border-bottom: 1px solid ${t.ink}`,
+    strip: `background: ${c.bg}; color: ${c.ink}; border-radius: 3px; box-shadow: inset 10px 0 0 ${t.hot}; padding-left: 22px`,
+    sky: `${L.glass}; color: ${c.ink}; border-radius: 99px`,
+    plain: `background: ${t.surface}`,
+    poster: `background: ${t.block1}; color: ${t.block1_ink}; border-radius: 6px`,
+    margin: `border: 1.5px solid ${t.ink4}; background: ${t.bg}; border-radius: 14px 5px 12px 4px/5px 12px 4px 14px`,
+  }[L.b];
+  return tabbed(
+    L,
+    S,
+    "Pinboard",
+    marginLine(L) +
+      head(L, h1(L, "Pinboard"), tools(L, S, ["!newnote", "plus", "New note"])) +
+      (k
+        ? d(
+            `flex: none; padding: 0 ${r}px 8px ${l}px`,
+            act(
+              L,
+              "Sort",
+              `width: 100%; min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-weight: 600; ${bar}`,
+              ic("spark", 22) +
+                sp("flex: 1", `Sort ${k} new note${k > 1 ? "s" : ""}`) +
+                ic("right", 20, 2),
+            ),
+          )
+        : "") +
+      (S.notes.length
+        ? scr(
+            `padding: 0 ${r}px ${END(L)}px ${l}px${FADE(L)}`,
+            board(
+              L,
+              S.notes.filter((n) => !n.in || !N1(n.in)),
+            ),
+          )
+        : mid(
+            d(`color: ${t.ink3}`, ic("board", 56, 1.4)) +
+              h2(L, "Nothing pinned yet") +
+              btn(L, "!newnote", "Write a note", { k: "tint", i: "plus" }),
+          )),
+  );
+};
 
-/** How many words would have to change to turn what was heard into what was said. */
-export function wrongWords(said, heard) {
-  const [a, b] = [plain(said), plain(heard)];
-  let line = b.map((_, j) => j + 1);
-  let corner = 0;
-  for (let i = 0; i < a.length; i++) {
-    corner = i;
-    let before = i + 1;
-    for (let j = 0; j < b.length; j++) {
-      const cost = Math.min(line[j] + 1, before + 1, corner + (a[i] === b[j] ? 0 : 1));
-      corner = line[j];
-      line[j] = before = cost;
+/* ── one note ── */
+V.Note = (L, S) => {
+  const t = L.t,
+    n = N1(S.arg),
+    z = "width: 46px; height: 46px",
+    f = L.ftc;
+  if (!n) return full(L, d("flex: none; padding: 0 8px", ib(L, "back", "left", "Back", { z: 26 })));
+  const ck = ([s, on], i) =>
+    d(
+      "min-height: 44px; display: flex; align-items: center; gap: 13px; font-size: 17px",
+      `<input class="ck" type="checkbox" data-tick="${n.id}:${i}" aria-label="${esc(s)}"${on ? " checked" : ""}><textarea id="it${i}" rows="1" data-grow data-item="${n.id}:${i}" data-enter="!additem" aria-label="Line ${i + 1}" autocapitalize="sentences" style="flex: 1; min-width: 0; border: 0; background: none; outline: none; resize: none; overflow: hidden; padding: 0; font: inherit; line-height: 1.35; color: inherit${on ? "; opacity: 0.72; text-decoration: line-through" : ""}">${esc(s)}</textarea>` +
+        ib(L, `!noitem:${i}`, "x", "Take this line out", { z: 17, c: t.ink3, s: "width: 34px" }),
+      `data-key="i${i}"`,
+    );
+  const it = (n.items ?? []).map((x, i) => [x, i]);
+  const done = it.filter(([x]) => x[1]);
+  const T = `<label><span style="${HID}">Title</span><input id="nh" data-in="note.h" autocapitalize="sentences" placeholder="Title" value="${esc(n.h ?? "")}" style="width: 100%; border: 0; background: none; outline: none; padding: 0; margin: 0 0 6px; ${L.h1}; font-size: 26px"></label>`;
+  const say =
+    n.rem > Date.now()
+      ? d(
+          `margin-top: 18px; font-size: 14px; color: ${t.ink3}; display: flex; align-items: center; gap: 8px`,
+          ic("bell", 18) + `Reminds you ${when(n.rem)}`,
+        )
+      : "";
+  const topbar = d(
+    "flex: none; display: flex; align-items: center; padding: 0 10px 0 8px",
+    ib(L, "back", "left", "Back to the Pinboard", { z: 26 }) +
+      d("flex: 1") +
+      (n.k === "folder" ? "" : ib(L, "!sharenote", "share", "Share")) +
+      ib(L, "NoteMore", "more", "More"),
+  );
+  if (n.k === "folder")
+    return full(
+      L,
+      topbar +
+        scr("padding: 2px 10px 14px", d("padding: 0 6px", T) + board(L, inside(n.id))) +
+        bottom(
+          L,
+          "justify-content: flex-end",
+          btn(L, "!newnote:" + n.id, "New note here", { i: "plus", h: 48 }),
+        ),
+    );
+  return full(
+    L,
+    topbar +
+      scr(
+        "padding: 2px 16px 14px",
+        (n.h != null || n.k === "list" ? T : "") +
+          (n.k === "list"
+            ? it
+                .filter(([x]) => !x[1])
+                .map(([x, i]) => ck(x, i))
+                .join("") +
+              `<label data-key="add" style="min-height: 44px; display: flex; align-items: center; gap: 13px; font-size: 17px; color: ${t.ink3}">${ic("plus", 24, 2)}<span style="${HID}">Add</span><input id="add" data-enter="additem" type="text" autocapitalize="sentences" enterkeyhint="done" autocomplete="off" placeholder="Add" style="flex: 1; min-width: 0; border: 0; background: none; outline: none; font: inherit; color: ${t.ink}"></label>` +
+              (done.length
+                ? d(
+                    `margin-top: 10px; padding-top: 10px; border-top: 1px solid ${L.line}`,
+                    sp(`font-size: 14px; font-weight: 600; color: ${t.ink3}`, "Done") +
+                      done.map(([x, i]) => ck(x, i)).join(""),
+                  )
+                : "")
+            : `<label><span style="${HID}">The note</span><textarea id="ntxt" data-in="note.txt" data-grow rows="4" autocapitalize="sentences" placeholder="A thought" style="display: block; width: 100%; box-sizing: border-box; border: 0; outline: none; resize: none; overflow: hidden; background: none; padding: 0; font: inherit; font-size: 18px; line-height: 1.5; color: ${t.ink}">${esc(n.txt ?? "")}</textarea></label>`) +
+          say,
+      ) +
+      bottom(
+        L,
+        "padding: 5px 10px 8px; gap: 2px",
+        ib(L, "!aslist", "list", "Checkboxes", {
+          s: z + (n.k === "list" ? `; background: ${f.accent_soft}` : ""),
+          c: n.k === "list" ? f.accent_text : f.ink2,
+        }) +
+          ib(L, "!bullets", "bullets", "Bullets", { s: z, c: f.ink2 }) +
+          ib(L, "!title", "text", "Title", { s: z, c: f.ink2 }) +
+          ib(L, "NoteRemind", "bell", "Remind me", {
+            s: z + (n.rem > Date.now() ? `; background: ${f.accent_soft}` : ""),
+            c: n.rem > Date.now() ? f.accent_text : f.ink2,
+          }) +
+          d("flex: 1") +
+          mic(L, "Speak:" + n.id, "Speak into this note"),
+      ),
+  );
+};
+M.NoteMore = (L, S) => {
+  const n = N1(S.arg),
+    dk = L.mode === "dark",
+    folder = n?.k === "folder";
+  if (!n) return ["This note", ""];
+  const r = (i, s, go) => act(L, go, ROW, ic(i, 23) + s);
+  return [
+    folder ? "This folder" : "This note",
+    (folder
+      ? ""
+      : d(
+          "display: flex; gap: 10px; padding: 8px 20px 12px",
+          Object.entries(PIN)
+            .map(([k, c]) =>
+              act(
+                L,
+                "!tint:" + k,
+                `width: 46px; height: 46px; border-radius: ${L.r14}; background: ${c ? mix(dk ? "#161616" : "#f5f5f5", c, 0.4) : dk ? "#161616" : "#f5f5f5"}; box-shadow: 0 0 0 ${n.c === k ? 3 : 1}px ${n.c === k ? L.t.accent : L.t.border2}`,
+                "",
+                k === "none" ? "No colour" : k,
+              ),
+            )
+            .join(""),
+        ) +
+        (n.in && N1(n.in)
+          ? r("folder", "Take it out of " + esc(N1(n.in).h || "its folder"), "!infolder:")
+          : r("folder", "Put it in a folder", "Folders")) +
+        r("cal", "Make it an event", "!noteev") +
+        r("check", "Make it a task", "!notetask")) +
+      r("trash", folder ? "Delete the folder, keep its notes" : "Delete", "!notedel"),
+  ];
+};
+M.Folders = (L, S) => [
+  "Put it in a folder",
+  field(L, "find", "find", "A new folder", {
+    i: "plus",
+    enter: "mkfolder",
+    value: esc(S.find),
+    s: "flex: none; margin: 6px 16px 10px",
+  }) +
+    scr(
+      "",
+      S.notes
+        .filter((n) => n.k === "folder")
+        .map((n) => act(L, "!infolder:" + n.id, ROW, ic("folder", 22) + esc(n.h || "A folder")))
+        .join("") +
+        (S.find.trim()
+          ? act(
+              L,
+              "!mkfolder",
+              `${ROW}; color: ${L.t.accent_text}; font-weight: 600`,
+              ic("plus", 22, 2) + `New folder “${esc(S.find.trim())}”`,
+            )
+          : ""),
+    ),
+];
+M.NoteRemind = (L, S) => {
+  const n = N1(S.arg),
+    now = new Date(),
+    h = hourOf(now),
+    opts = [
+      ...(h < 21 ? [["In three hours", Date.now() + 3 * 36e5]] : []),
+      ...(h < 17 ? [["This evening, 18:00", moment(TODAY, 18).getTime()]] : []),
+      ["Tomorrow, 09:00", moment(TODAY + 1, 9).getTime()],
+      ["Next Monday, 09:00", moment(mondayOf(TODAY) + 7, 9).getTime()],
+    ];
+  const r = (s, at) => act(L, "!noterem:" + at, ROW, ic(at ? "bell" : "x", 22) + s);
+  return [
+    "Remind me",
+    opts.map(([s, at]) => r(s, at)).join("") +
+      `<label style="position: relative; ${ROW}; box-sizing: border-box">${ic("clock", 22)}Another time<input type="datetime-local" data-remat aria-label="Another time" style="position: absolute; inset: 0; width: 100%; box-sizing: border-box; opacity: 0"></label>` +
+      (n?.rem ? r("No reminder", 0) : ""),
+  ];
+};
+let made = 0;
+const addNote = (o) => {
+  const n = {
+    id: Date.now().toString(36) + (made++).toString(36),
+    k: "text",
+    c: "none",
+    fresh: 1,
+    txt: "",
+    ...o,
+  };
+  S.notes.unshift(n);
+  keepNote(n, true);
+  return n;
+};
+export const newNote = (o) => {
+  const n = addNote({ fresh: 0, ...o });
+  return app.leave("Note", n.id);
+};
+const focusOn = (id) =>
+  setTimeout(() => {
+    const e = document.getElementById(id);
+    e?.focus({ preventScroll: true });
+    e?.setSelectionRange?.(e.value.length, e.value.length);
+  }, 60);
+/** An empty note isn't kept. */
+export function leaveNote(id) {
+  const n = N1(id);
+  if (n && n.k !== "folder" && !noteWords(n).trim()) {
+    S.notes = S.notes.filter((x) => x !== n);
+    dropNote(n).catch(() => {});
+  }
+}
+const removed = (gone, change) => {
+  S.notes = S.notes.filter((n) => !gone.includes(n));
+  for (const n of gone) dropNote(n).catch((e) => app.say(why(e), { icon: "x" }));
+  change?.();
+  remindAll();
+  return () => {
+    S.notes = [...gone, ...S.notes].sort((a, b) => b.at - a.at);
+    for (const n of gone) {
+      const at = n.at;
+      keepNote(n, true);
+      n.at = at;
     }
-  }
-  return b.length ? line.at(-1) : a.length;
-}
-
-let listening = null;
-async function listen(button, words, done) {
-  if (listening) return void phone("quiet").catch(() => {});
-  const label = $("span", button);
-  const idle = label.textContent;
-  const state = (listening = { from: 0, first: null, text: "" });
-  const stop = () => {
-    listening = null;
-    button.classList.remove("on");
-    label.textContent = idle;
+    app.draw();
   };
-  button.classList.add("on");
-  label.textContent = "Starting";
-  try {
-    await phone("speak", { language: navigator.language || "en-GB" }, (e) => {
-      if (listening !== state) return;
-      if (e.kind === "ready") {
-        buzz();
-        label.textContent = "Listening. Press to stop";
-      } else if (e.kind === "begin") state.from = performance.now();
-      else if (e.kind === "partial" && e.text) {
-        state.first ??= Math.round(performance.now() - state.from);
-        words(e.text);
-      } else if (e.kind === "fetching") toast("The phone is fetching this language");
-      else if (e.kind === "final") {
-        stop();
-        words(e.text);
-        done(e.text, state.first);
-      } else if (e.kind === "error") {
-        stop();
-        toast(WRONG[e.code] ?? `The phone's recognition stopped (${e.code}).`);
-      }
+};
+Object.assign(DO, {
+  newnote(f) {
+    S.sheet = null;
+    const n = addNote(f ? { in: f, fresh: 0 } : {});
+    const r = app.leave("Note", n.id);
+    focusOn("ntxt");
+    return r;
+  },
+  aslist() {
+    const n = N1(S.arg);
+    if (n.k === "list") {
+      n.txt = n.items.map((x) => x[0]).join("\n");
+      n.k = "text";
+      delete n.items;
+    } else {
+      n.items = (n.txt ?? "")
+        .split(/\n|, /)
+        .map((x) => x.replace(/^•\s*/, "").trim())
+        .filter(Boolean)
+        .map((x) => [x, 0]);
+      n.k = "list";
+      n.txt = "";
+    }
+    keepNote(n);
+  },
+  additem() {
+    const n = N1(S.arg),
+      e = document.getElementById("add"),
+      v = e?.value.trim();
+    if (v) {
+      n.items.push([v, 0]);
+      e.value = "";
+      keepNote(n);
+    }
+    focusOn("add");
+  },
+  noitem(i) {
+    const n = N1(S.arg);
+    n.items.splice(+i, 1);
+    keepNote(n);
+  },
+  bullets() {
+    const n = N1(S.arg);
+    if (n.k === "list") DO.aslist();
+    n.txt = /^•/m.test(n.txt)
+      ? n.txt.replace(/^•\s*/gm, "")
+      : (n.txt || " ")
+          .split("\n")
+          .map((x) => "• " + x.trimStart())
+          .join("\n");
+    keepNote(n);
+    focusOn("ntxt");
+  },
+  title() {
+    const n = N1(S.arg);
+    if (n.h == null) n.h = "";
+    focusOn("nh");
+  },
+  noterem(at) {
+    const n = N1(S.arg);
+    S.sheet = null;
+    n.rem = +at || 0;
+    keepNote(n);
+    S.on["al-ev"] = 1;
+    remindAll();
+    app.say(n.rem ? `Reminds you ${when(n.rem)}` : "No reminder", { icon: "bell" });
+  },
+  tint(c) {
+    const n = N1(S.arg);
+    n.c = c;
+    keepNote(n);
+  },
+  infolder(f) {
+    const n = N1(S.arg);
+    S.sheet = null;
+    if (f) {
+      n.in = f;
+      n.fresh = 0;
+    } else delete n.in;
+    keepNote(n);
+    app.say(f ? `In ${N1(f).h}` : "Back on the Pinboard", { icon: "folder" });
+  },
+  mkfolder() {
+    const h = S.find.trim();
+    if (!h) return;
+    S.find = "";
+    const n = N1(S.arg),
+      f = addNote({ k: "folder", h, fresh: 0 });
+    n.in = f.id;
+    n.fresh = 0;
+    keepNote(n);
+    S.sheet = null;
+    app.say(`In ${h}`, { icon: "folder" });
+  },
+  sharenote() {
+    phone("share", { text: noteWords(N1(S.arg)) }).catch((e) => app.say(why(e), { icon: "x" }));
+  },
+  noteev() {
+    const n = N1(S.arg);
+    S.sheet = null;
+    return newEvent({
+      txt: noteName(n).split("\n")[0].replace(/[.]$/, ""),
+      note: n.h ? words(n) : "",
     });
-  } catch (e) {
-    stop();
-    toast(String(e));
-  }
-}
-
-export function notes(tab) {
-  const mine = kept("notes", []);
-  tab.innerHTML = `<header class="head"><h1>Notes</h1></header><div class="scroll"><div class="pad">
-    <section><textarea class="field" rows="4" placeholder="Speak or type a note" aria-label="Note"></textarea>
-      <button class="hear" data-note>${icon("mic")}<span>Speak a note</span></button>
-      <button class="press" data-keep>Save the note</button><div data-list></div></section>
-    <section><h2>Which hears you better?</h2>
-      <p class="dim">Say this sentence to PM. Then press in the box and say it with your keyboard's own microphone.</p>
-      <p class="card" data-say></p>
-      <button class="hear" data-test>${icon("mic")}<span>Say it to PM</span></button>
-      <p class="card" data-heard hidden></p>
-      <textarea class="field" rows="3" placeholder="Say it with the keyboard here" aria-label="With the keyboard"></textarea>
-      <div class="pair"><button class="press" data-count>Count the wrong words</button><button class="press" data-next>Next sentence</button></div>
-      <p class="card" data-score hidden></p></section></div></div>`;
-  const [box, typed] = tab.querySelectorAll("textarea");
-  const show = () => {
-    const list = $("[data-list]", tab);
-    list.replaceChildren(
-      ...mine.map((n, i) => {
-        const card = el(
-          `<div class="card"><button class="icon" style="float:right;margin:-8px -8px 0 0" aria-label="Delete">${icon("bin", 20)}</button></div>`,
-        );
-        card.append(n);
-        $("button", card).onclick = () => {
-          const [gone] = mine.splice(i, 1);
-          keep("notes", mine);
-          show();
-          toast("Note deleted", "Undo", () => {
-            mine.splice(i, 0, gone);
-            keep("notes", mine);
-            show();
-          });
-        };
-        return card;
-      }),
-    );
-  };
-  show();
-  $("[data-note]", tab).onclick = (ev) => {
-    const before = box.value ? `${box.value.trim()} ` : "";
-    listen(
-      ev.currentTarget,
-      (t) => (box.value = before + t),
-      () => {},
-    );
-  };
-  $("[data-keep]", tab).onclick = () => {
-    if (!box.value.trim()) return toast("Speak or type something first");
-    mine.unshift(box.value.trim());
-    keep("notes", mine);
-    box.value = "";
-    show();
-  };
-
-  let n = 0;
-  let heard = null;
-  const say = $("[data-say]", tab);
-  const heardBox = $("[data-heard]", tab);
-  const score = $("[data-score]", tab);
-  const ask = () => {
-    say.textContent = SAY[n % SAY.length];
-    heard = null;
-    typed.value = "";
-    heardBox.hidden = score.hidden = true;
-  };
-  ask();
-  $("[data-next]", tab).onclick = () => {
-    n++;
-    ask();
-  };
-  $("[data-test]", tab).onclick = (ev) =>
-    listen(
-      ev.currentTarget,
-      (t) => {
-        heardBox.hidden = false;
-        heardBox.textContent = t;
+  },
+  async notetask() {
+    const n = N1(S.arg);
+    S.sheet = null;
+    try {
+      await addTask(noteName(n).split("\n")[0].replace(/[.]$/, ""), "Today", n.h ? words(n) : "");
+      app.say("In your tasks");
+    } catch (e) {
+      app.say(why(e), { icon: "x" });
+    }
+  },
+  notedel() {
+    const n = N1(S.arg);
+    S.sheet = null;
+    const mine = n.k === "folder" ? inside(n.id) : [];
+    for (const x of mine) {
+      delete x.in;
+      keepNote(x);
+    }
+    const back = removed([n]);
+    app.say(n.k === "folder" ? "Folder deleted" : "Note deleted", {
+      icon: "trash",
+      act: "Undo",
+      then() {
+        for (const x of mine) {
+          x.in = n.id;
+          keepNote(x);
+        }
+        back();
       },
-      (text, first) => (heard = { text, first }),
+    });
+    return app.back();
+  },
+});
+
+/* ── sorting new notes ── */
+const WHERE = {
+  cal: ["cal", "Add to calendar"],
+  task: ["check", "Make a task"],
+  keep: ["board", "Keep on the Pinboard"],
+};
+const plan = (n) => {
+  const [k, r] = guess(n.k === "text" ? noteWords(n) : "");
+  return n.k === "text" ? [k, r] : ["keep", r];
+};
+V.Sort = (L, S) => {
+  const t = L.t,
+    c = L.fc,
+    ns = fresh();
+  const one = (n) => {
+    const [k, r] = plan(n);
+    const [i, what] = WHERE[k],
+      det = k === "cal" ? `${wd(r.day)} ${label(r.day)}, ${hm(r.s)}` : k === "task" ? "Today" : "";
+    return d(
+      `padding: 12px 12px 11px 14px; ${L.fill}; ${L.b === "daybook" ? "border-radius: 20px" : ""}`,
+      p(
+        "font-size: 16px; line-height: 1.4; overflow-wrap: anywhere",
+        esc(short(noteWords(n))).replace(/\n/g, "<br>"),
+      ) +
+        d(
+          "margin-top: 9px; display: flex; align-items: center; gap: 7px",
+          act(
+            L,
+            `!sort:${n.id}:${k}`,
+            `flex: 1; min-width: 0; min-height: 46px; padding: 0 13px; display: flex; align-items: center; gap: 11px; ${L.prim}; border-radius: ${L.r14}`,
+            ic(i, 22, 2) +
+              d(
+                "flex: 1; min-width: 0; line-height: 1.25",
+                d("font-weight: 700; font-size: 15px", what) +
+                  (det ? d(`font-size: 13px; ${ELL}`, det) : ""),
+              ),
+          ) +
+            ib(L, "SortTo:" + n.id, "more", "Put it somewhere else", {
+              s: `width: 46px; height: 46px; border-radius: ${L.r14}; background: ${L.inset}`,
+              c: c.ink,
+            }),
+        ),
+      `data-key="${n.id}"`,
     );
-  $("[data-count]", tab).onclick = () => {
-    if (!heard || !typed.value.trim()) return toast("Say it both ways first");
-    const said = SAY[n % SAY.length];
-    const result = {
-      sentence: (n % SAY.length) + 1,
-      words: plain(said).length,
-      pm: wrongWords(said, heard.text),
-      keyboard: wrongWords(said, typed.value),
-      first: heard.first,
-    };
-    const all = kept("speech", []);
-    all.push(result);
-    keep("speech", all);
-    score.hidden = false;
-    score.textContent = `Wrong words out of ${result.words}: PM ${result.pm}, keyboard ${result.keyboard}.${
-      result.first === null
-        ? ""
-        : ` PM showed its first words after ${(result.first / 1000).toFixed(1)} s.`
-    }`;
   };
+  return full(
+    L,
+    top(L, "Sort") +
+      (ns.length
+        ? scr(
+            "padding: 6px 12px 14px",
+            d("display: flex; flex-direction: column; gap: 8px", ns.map(one).join("")),
+          )
+        : d(
+            "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 0 40px 80px; text-align: center",
+            ic("check", 60, 2) +
+              h2(L, "All sorted", "font-size: 24px") +
+              btn(L, "Notes", "Back to the Pinboard", { k: "tint" }),
+          )),
+  );
+};
+M.SortTo = (L, S, a) => [
+  "Put it somewhere else",
+  Object.entries(WHERE)
+    .map(([k, [i, s]]) => act(L, `!sort:${a}:${k}`, ROW, ic(i, 23) + s))
+    .join("") + act(L, `!sort:${a}:bin`, ROW, ic("trash", 23) + "Throw it away"),
+];
+DO.sort = async (id, k) => {
+  const n = N1(id);
+  S.sheet = null;
+  if (!n) return;
+  if (k === "keep") {
+    n.fresh = 0;
+    keepNote(n, true);
+    return;
+  }
+  // The event is looked at before it is saved: the words may have been heard wrong.
+  if (k === "cal") {
+    n.fresh = 0;
+    keepNote(n, true);
+    return app.put(newEvent({ txt: noteWords(n).split("\n")[0].replace(/[.]$/, "") }));
+  }
+  try {
+    if (k === "task") await addTask(noteWords(n).split("\n")[0].replace(/[.]$/, ""));
+    const back = removed([n]);
+    app.say(k === "bin" ? "Thrown away" : "In your tasks", { act: "Undo", then: back });
+  } catch (e) {
+    app.say(why(e), { icon: "x" });
+  }
+  app.draw();
+};
+
+/* ── speaking ── */
+// Android's own numbers (SpeechRecognizer.ERROR_…).
+const ERR = {
+  9: "PM may not use the microphone. Allow it in Android’s settings",
+  12: "This phone can’t turn your language into words",
+  13: "The words for your language aren’t on this phone yet",
+};
+let bars = [];
+/** Listen, for `to`: `board` makes a new note, a note's id adds to it, `write` and `event` fill those in. */
+export function listen(to, quick) {
+  const s = (S.speak = {
+    to: to || "board",
+    quick,
+    t0: Date.now(),
+    ear: listener(),
+    state: "",
+    wrong: "",
+  });
+  const show = () => {
+    if (S.speak !== s) return;
+    const w = document.getElementById("sp-w");
+    if (!w) return;
+    const [sure, maybe] = s.ear.parts();
+    const t = sure || maybe ? "" : s.wrong || s.state || "Say it";
+    w.replaceChildren(t || sure + (sure && maybe ? " " : ""));
+    if (maybe) {
+      const g = document.createElement("span");
+      g.style.opacity = 0.62;
+      g.textContent = maybe;
+      w.append(g);
+    }
+    w.scrollIntoView({ block: "end" });
+    w.parentNode.scrollTop = 1e6;
+  };
+  s.show = show;
+  s.done = new Promise((over) => {
+    s.over = over;
+  });
+  phone("speak", { language: navigator.language || "en-GB" }, (e) => {
+    if (S.speak !== s && !s.ending) return;
+    if (e.kind === "level") {
+      const h = Math.max(0.25, Math.min(1.25, (e.code / 10 + 2) / 9));
+      bars.push(h);
+      bars = bars.slice(-19);
+      document.querySelectorAll("[data-slot=bars] .bar").forEach((b, i) => {
+        b.style.transform = `scaleY(${bars[bars.length - 1 - Math.abs(9 - i)] ?? 0.3})`;
+      });
+      return;
+    }
+    if (e.kind === "ready") {
+      s.state = "";
+      s.wrong = "";
+    } else if (e.kind === "fetching") s.state = "Fetching the words for your language";
+    else if (e.kind === "error")
+      s.wrong = ERR[e.code] ?? "It can’t hear you right now. What you said so far is kept";
+    else if (e.kind === "over") s.over();
+    else s.ear.hear(e);
+    show();
+  }).catch((e) => {
+    s.wrong = why(e);
+    s.over();
+    show();
+  });
+  const tick = () => {
+    if (S.speak !== s) return;
+    const t = document.getElementById("sp-t"),
+      x = Math.floor((Date.now() - s.t0) / 1000);
+    if (t) t.textContent = `${Math.floor(x / 60)}:${String(x % 60).padStart(2, "0")}`;
+    setTimeout(tick, 250);
+  };
+  setTimeout(tick, 250);
+}
+/** Leaving this screen stops the microphone, whatever way it is left. */
+export function deaf() {
+  if (!S.speak) return;
+  S.speak.over();
+  S.speak = null;
+  phone("quiet").catch(() => {});
+}
+V.Speak = (L, S) => {
+  const t = L.t,
+    ink = t.hot_ink,
+    to = S.speak?.to;
+  const B = [14, 26, 44, 30, 58, 72, 40, 64, 86, 52, 34, 70, 48, 26, 60, 38, 20, 30, 14];
+  const R = { front: "0", strip: "3px", poster: "6px" }[L.b];
+  const side = `width: 60px; height: 60px; border-radius: ${R ?? "99px"}; background: ${rgba(ink, 0.12)}`;
+  return d(
+    `position: relative; width: 100%; height: 100%; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; padding: 8px 0 26px; background: ${t.hot}; color: ${ink}; font-family: ${t.ui}; font-size: 16px; line-height: 1.4`,
+    d(
+      "flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 26px",
+      `<span id="sp-t" data-slot="time" style="font-size: 17px; font-weight: 600">0:00</span>` +
+        ib(L, "!spoken:no", "x", "Throw it away", { c: ink }),
+    ) +
+      `<div class="scr" style="flex: 1; min-height: 0; overflow-y: auto; padding: 20px 28px 0"><h1 id="sp-w" data-slot="words" aria-live="polite" style="margin: 0; font-family: ${t.head}; font-size: 36px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; text-wrap: pretty; overflow-wrap: anywhere">Say it</h1></div>` +
+      `<div aria-hidden="true" data-slot="bars" style="flex: none; height: 96px; display: flex; align-items: center; justify-content: center; gap: 6px">${B.map((b) => `<span class="bar" style="width: 7px; height: ${b}px; border-radius: ${R === "0" ? 0 : 9}px; background: ${ink}; transform: scaleY(0.3)"></span>`).join("")}</div>` +
+      d(
+        "flex: none; margin-top: 26px; display: flex; align-items: center; justify-content: center; gap: 34px",
+        (to === "board"
+          ? ib(L, "!spoken:type", "keys", "Type instead", { c: ink, z: 28, s: side })
+          : "") +
+          act(
+            L,
+            "!spoken:yes",
+            `width: 104px; height: 104px; border-radius: ${R ?? "34px"}; background: ${ink}; color: ${t.hot}; display: flex; align-items: center; justify-content: center`,
+            ic("check", 52, 2.4),
+            "Done, keep it",
+          ) +
+          (to === "board"
+            ? ib(L, "!spoken:list", "list", "Make it a list", { c: ink, z: 28, s: side })
+            : ""),
+      ) +
+      p(
+        "margin-top: 18px; text-align: center; font-size: 15px; font-weight: 500",
+        "Words stay on this phone",
+      ),
+  );
+};
+DO.spoken = async (how) => {
+  const s = S.speak;
+  if (!s || s.ending) return;
+  if (how !== "no") {
+    s.ending = 1;
+    await phone("quiet").catch(() => {});
+    await Promise.race([s.done, new Promise((r) => setTimeout(r, 1200))]);
+  }
+  const said = sentence(s.ear.text());
+  S.speak = null;
+  if (how === "no") phone("quiet").catch(() => {});
+  app.put(keepSaid(s, how, said));
+};
+function keepSaid(s, how, said) {
+  const bare = said.replace(/[.]$/, "");
+  if (s.to === "event" && s.quick) {
+    if (how !== "no" && said) S.ev.txt = bare;
+    const m = app.back();
+    S.sheet = ["Quick", ""];
+    return m;
+  }
+  if (how === "no" || (!said && how !== "type")) return app.back();
+  if (s.to === "write") {
+    const D = S.draft;
+    D.text = (D.text ? D.text.trimEnd() + "\n\n" : "") + said;
+    keepDraft();
+    return app.back();
+  }
+  if (s.to === "event") {
+    S.ev.txt = bare;
+    S.ev.over = null;
+    return app.back();
+  }
+  if (s.to !== "board") {
+    const n = N1(s.to);
+    if (n) {
+      if (n.k === "list")
+        n.items.push(...said.split(/, | and then /).map((x) => [x.replace(/[.]$/, ""), 0]));
+      else n.txt = ((n.txt ?? "").trimEnd() + " " + said).trim();
+      keepNote(n, true);
+    }
+    return app.back();
+  }
+  const n = addNote(
+    how === "list"
+      ? { k: "list", h: "", items: bare.split(/, | and then /).map((x) => [x, 0]) }
+      : { txt: said, mic: said ? 1 : 0, c: "sage" },
+  );
+  if (how === "type" || how === "list") {
+    S.scr = "Notes";
+    S.arg = "";
+    const r = app.leave("Note", n.id);
+    if (how === "type") focusOn("ntxt");
+    return r;
+  }
+  app.say("Kept on the Pinboard", { icon: "board" });
+  return S.stack.length && S.on.lock && app.locked() ? app.back() : app.leave("Notes");
 }

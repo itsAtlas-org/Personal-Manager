@@ -1,0 +1,607 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// An engine that is made up, so that the page runs in any browser: `window.__TAURI__` with the answers of
+// PM's own commands, in the shapes of src/lib/types.ts. Every person, mail and event in it is invented.
+// `window.asked` keeps what the page asked for. `window.tell(event, payload)` speaks as the engine does.
+(() => {
+  const start = window.madeUp ?? {};
+  const kept = new Map(Object.entries(start.kept ?? {}));
+  const heard = new Map();
+  const asked = (window.asked = []);
+  const later = (ms) => new Promise((r) => setTimeout(r, ms));
+  const party = (name, address) => ({ name, address });
+  const today = new Date();
+  const at = (day, h, m = 0) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() + day, h, m).toISOString();
+  const date = (day) => {
+    const d = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + day));
+    return d.toISOString().slice(0, 10);
+  };
+
+  // --- accounts -----------------------------------------------------------------------------------
+  const live = { reading: false, more: false, offline: false, error: null };
+  let folder = 0;
+  const box = (address, own) => ({
+    source_id: `gmail:${address}`,
+    provider: "gmail",
+    owner: address,
+    address,
+    folders: [
+      ["INBOX", "inbox"],
+      ["Sent", "sent"],
+      ["All mail", "all"],
+      ["Drafts", "drafts"],
+      ["Spam", "junk"],
+      ["Bin", "trash"],
+      ...own.map((n) => [n, "other"]),
+    ].map(([name, role]) => ({ id: ++folder, name, role, unread: 0 })),
+    last_synced_at: at(0, 1),
+    needs_reconnect: false,
+    can_file: true,
+    can_send: true,
+    can_rule: false,
+    assistant: false,
+    live,
+  });
+  const boxes = start.empty
+    ? []
+    : [
+        box("sam.hart@gmail.com", ["Family", "Orders", "Travel", "House/Boat yard"]),
+        box("sam@harbourhouse.example", ["Clients", "Clients/Nair", "Contracts", "Invoices"]),
+      ];
+  const accounts = boxes.map((b) => ({
+    id: `gcal:${b.address}`,
+    provider: "google",
+    email: b.address,
+    label: b.address,
+    state: "ok",
+    last_synced_at: at(0, 1),
+  }));
+  const calendar = (i, id, name, color, primary, role = "owner") => ({
+    id: `${accounts[i].id}:${id}`,
+    source_id: accounts[i].id,
+    provider: "google",
+    remote_id: id,
+    name,
+    color,
+    selected: true,
+    is_primary: primary,
+    quiet: false,
+    kind: null,
+    access_role: role,
+    time_zone: "Europe/London",
+    default_reminders: [],
+    conference_types: ["hangoutsMeet"],
+    data_owner: null,
+  });
+  const calendars = start.empty
+    ? []
+    : [
+        calendar(0, "sam.hart@gmail.com", "Sam", "#4a7bd0", true),
+        calendar(0, "family", "Family", "#2f9468", false),
+        calendar(1, "sam@harbourhouse.example", "Harbour House", "#c2703d", true),
+        calendar(1, "holidays", "Bank holidays", "#8a63d2", false, "reader"),
+      ];
+
+  // --- the calendar ---------------------------------------------------------------------------------
+  const events = new Map();
+  let eventNo = 0;
+  function event(c, day, from, to, summary, more = {}) {
+    const all = from === null;
+    const id = `${calendars[c].id}:e${++eventNo}`;
+    const time = (h) => at(day + Math.floor(h / 24), Math.floor(h % 24), Math.round((h % 1) * 60));
+    events.set(id, {
+      id,
+      calendar_id: calendars[c].id,
+      summary,
+      description: null,
+      location: null,
+      start: all ? date(day) : time(from),
+      end: all ? date(day + to) : time(to),
+      all_day: all,
+      html_link: null,
+      uid: `u${eventNo}@example.com`,
+      attendees: [],
+      conference_url: null,
+      recurring: false,
+      status: "confirmed",
+      event_type: "default",
+      organizer_self: true,
+      edit_block: c === 3 ? "calendar_read_only" : null,
+      can_delete: c !== 3,
+      can_respond: false,
+      can_retime: c !== 3,
+      ...more,
+    });
+    return id;
+  }
+  const guest = (name, response, more = {}) => ({
+    name,
+    email: `${name.toLowerCase().replace(/ /g, ".")}@example.com`,
+    response,
+    optional: false,
+    organizer: false,
+    self: false,
+    ...more,
+  });
+  const me = (response) => guest("Sam Hart", response, { self: true });
+  if (!start.empty) {
+    for (let d = -21; d < 60; d++) {
+      const wd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + d).getDay();
+      if (wd > 0 && wd < 6) event(2, d, 9, 9.5, "Standup", { recurring: true });
+      if (wd === 2) event(0, d, 18, 19.5, "Swimming", { location: "Harbour Baths" });
+      if (wd === 4) event(1, d, 19, 22, "Dinner at Ann’s");
+    }
+    event(2, 0, 11, 12, "Drawings with Priya", {
+      location: "Pier 4, Harbour Street",
+      attendees: [guest("Priya Nair", "accepted", { organizer: true }), me("accepted")],
+    });
+    event(2, 0, 11.5, 12.5, "Call with Tom", {
+      conference_url: "https://meet.google.com/abc-defg-hij",
+      attendees: [guest("Tom Reyes", "accepted", { organizer: true }), me("needsAction")],
+      can_respond: true,
+      organizer_self: false,
+    });
+    event(0, 0, 23, 25, "Night train");
+    event(0, 1, 13, 13.25, "Pick up the parcel");
+    event(1, 1, null, 3, "Mira visits");
+    event(3, 2, null, 1, "Bank holiday");
+    event(2, 2, 10, 16, "Workshop <b>&amp;</b> lunch");
+    event(2, 40, 10, 11, "Second round of drawings");
+  }
+
+  // --- the mail ------------------------------------------------------------------------------------------
+  const mails = new Map();
+  const people = [
+    party("Tom Reyes", "tom@reyes.example"),
+    party("Priya Nair", "priya@nair.example"),
+    party("The Sail Shop", "orders@sail.example"),
+    party("Ann Reed", "ann@example.com"),
+    party("Mira Holm", "mira@example.com"),
+    party("Harbour Library", "library@example.org"),
+  ];
+  const subjects = [
+    ["Contract for the harbour room", "The signed copy is attached, and the big table can stay."],
+    ["Second round of drawings", "Here are the three views you asked for."],
+    ["Your order is on its way", "It should arrive on Thursday."],
+    ["Porto in March?", "I looked at trains, and there is one."],
+    ["Photos from the boat", "They came out better than I thought."],
+    ["Two books are due", "You can renew them once more."],
+  ];
+  if (!start.empty)
+    for (let i = 0; i < 90; i++) {
+      const b = boxes[i % 3 === 1 ? 1 : 0];
+      const n = i % 6;
+      mails.set(i + 1, {
+        box: b,
+        folder: b.folders[0].id,
+        to: [party("Sam Hart", b.address)],
+        cc: n === 1 ? [people[0]] : [],
+        files: n === 0 ? [{ name: "Contract.pdf", size: 184000 }] : [],
+        text: `Hello Sam,\n\n${subjects[n][1]}\n\nAll the best,\n${people[n].name}`,
+        guess: n < 3 ? b.folders[6 + (n % 2)].id : null,
+        row: {
+          id: i + 1,
+          source_id: b.source_id,
+          folder: "INBOX",
+          labels: [],
+          tags: [],
+          from: people[n],
+          to: [],
+          subject: i > 5 ? `${subjects[n][0]} (${Math.floor(i / 6)})` : subjects[n][0],
+          snippet: subjects[n][1],
+          received_at: new Date(Date.now() - i * 4.4e6 - 6e5).toISOString(),
+          unread: i < 7,
+          read_there: false,
+          flagged: i === 3,
+          answered: false,
+          files: n === 0 ? 1 : 0,
+        },
+      });
+    }
+  const waiting = new Set(start.empty ? [] : [4, 1]);
+  const sorted = () =>
+    [...mails.values()].sort((a, b) => (a.row.received_at < b.row.received_at ? 1 : -1));
+  function listed({ scope, words, after }) {
+    const role = (r) => (m) => m.box.folders.find((f) => f.id === m.folder).role === r;
+    const pick = {
+      inboxes: role("inbox"),
+      everything: () => true,
+      flagged: (m) => m.row.flagged,
+      waiting: (m) => scope.list === "you" && waiting.has(m.row.id),
+      newsletters: (m) => m.row.from.name === "The Sail Shop",
+      role: scope.role === "all" ? () => true : role(scope.role),
+      folder: (m) => m.folder === scope.id,
+    }[scope.kind];
+    if (!pick) throw `no such scope: ${scope.kind}`;
+    const q = (words ?? "").toLowerCase();
+    let rows = sorted()
+      .filter(pick)
+      .map((m) => m.row)
+      .filter((r) => !q || `${r.from.name} ${r.subject} ${r.snippet}`.toLowerCase().includes(q));
+    if (after) rows = rows.slice(rows.findIndex((r) => r.id === after.id) + 1);
+    const page = rows.slice(0, 60);
+    const last = page.at(-1);
+    return {
+      rows: page,
+      next: rows.length > 60 ? { received_at: last.received_at, id: last.id } : null,
+    };
+  }
+  const drafts = new Map();
+  let draftNo = 0;
+  let pressNo = 0;
+  const presses = new Map();
+  const tasks = start.empty
+    ? []
+    : [
+        ["Send the contract back", 0],
+        ["Book the train to Porto", 3],
+        ["Buy brass cleats", null],
+      ].map(([title, day], i) => ({
+        id: i + 1,
+        title,
+        status: "todo",
+        parked: false,
+        project_archived: false,
+        effective_deadline: day === null ? null : date(day),
+        deadline: day === null ? null : date(day),
+        do_start: null,
+        do_end: null,
+      }));
+
+  let client = !start.empty;
+  const engine = {
+    phone_kept: () => [...kept],
+    phone_keep: ({ key, value }) => void (value === null ? kept.delete(key) : kept.set(key, value)),
+    phone_mail: ({ id }) => (id === "1f" ? 2 : null),
+    follow_time_zone: () => ({ outcome: "unchanged" }),
+    mail_overview: () =>
+      boxes.map((b) => ({
+        ...b,
+        folders: b.folders.map((f) => ({
+          ...f,
+          unread: [...mails.values()].filter((m) => m.folder === f.id && m.row.unread).length,
+        })),
+      })),
+    calendar_overview: () => ({
+      google_client_configured: client,
+      microsoft_client_configured: false,
+      accounts,
+      calendars,
+      last_sync: at(0, 1),
+      window_days: 400,
+      mirror_start: at(-60, 0),
+      mirror_end: at(400, 0),
+      history_ready: true,
+      editing: Object.fromEntries(accounts.map((a) => [a.id, "on"])),
+      default_length: {},
+      auto_meet: {},
+      ask_access: {},
+    }),
+    list_all_calendar_events: ({ from, to }) =>
+      [...events.values()].filter(
+        (e) => new Date(e.end ?? e.start) > new Date(from) && new Date(e.start) < new Date(to),
+      ),
+    load_calendar_months: () => null,
+    check_google_calendars: () => null,
+    check_icloud_calendars: () => null,
+    sync_mail_if_due: () => null,
+    sync_mailbox: () => null,
+    sync_calendar: () => null,
+    accounts_not_everything: () => [],
+    search_calendar_events: ({ query }) =>
+      [...events.values()]
+        .filter((e) => e.summary.toLowerCase().includes(query.toLowerCase()))
+        .slice(0, 30),
+    create_calendar_event: ({ calendarId, draft }) => {
+      const c = calendars.findIndex((x) => x.id === calendarId);
+      if (c < 0) throw "no such calendar";
+      const t = draft.time;
+      const id = event(c, 0, 10, 11, draft.summary, {
+        location: draft.location || null,
+        ...(t.kind === "all_day"
+          ? { all_day: true, start: t.first_day, end: next(t.last_day) }
+          : span(t)),
+      });
+      tell("calendar://synced", {});
+      return { outcome: "saved", undo: null, made: id };
+    },
+    reschedule_calendar_event: ({ request }) => {
+      const e = events.get(request.event_id);
+      if (e.start !== request.seen.start || e.end !== request.seen.end)
+        return { outcome: "conflict" };
+      const was = { start: e.start, end: e.end };
+      Object.assign(e, span(request.to));
+      moved = () => Object.assign(e, was);
+      return { outcome: "saved", undo: { undo_token: "u1", undo_seconds: 8 } };
+    },
+    undo_calendar_change: ({ undoToken }) => {
+      if (undoToken !== "u1") throw "no such token";
+      moved();
+      return { outcome: "saved" };
+    },
+    respond_to_calendar_event: ({ eventId, response }) => {
+      const to = { yes: "accepted", maybe: "tentative", no: "declined" }[response];
+      events.get(eventId).attendees.find((a) => a.self).response = to;
+      return { outcome: "saved" };
+    },
+    get_calendar_event_for_edit: ({ eventId }) => ({ outcome: "ready", session: `s:${eventId}` }),
+    update_calendar_event: ({ session, draft }) => {
+      const e = events.get(session.slice(2));
+      if (draft.summary !== undefined) e.summary = draft.summary;
+      if (draft.time?.kind === "timed") Object.assign(e, span(draft.time));
+      return { outcome: "saved", undo: null };
+    },
+    delete_calendar_event: ({ eventId }) => {
+      const e = events.get(eventId);
+      events.delete(eventId);
+      gone.set("t1", e);
+      return { outcome: "held", undo_token: "t1", undo_seconds: 5, hidden: [] };
+    },
+    cancel_calendar_delete: ({ undoToken }) => {
+      const e = gone.get(undoToken);
+      events.set(e.id, e);
+      return true;
+    },
+    series_choices: () => ({ scopes: [] }),
+    list_mail: ({ wanted }) => listed(wanted),
+    mail_lists: () => ({ you: waiting.size, others: 0, newsletters: 3, tags: [], coming: false }),
+    mail_drafts: () => [...drafts.values()],
+    expected_mail_folders: ({ ids }) =>
+      Object.fromEntries(
+        ids.map((id) => {
+          const g = mails.get(id)?.guess;
+          return [
+            id,
+            { guess: g ? { folder: g, like: "sender", own: true } : null, likely: g ? [g] : [] },
+          ];
+        }),
+      ),
+    open_mail: ({ id }) => {
+      const m = mails.get(id);
+      if (!m) throw "PM doesn’t have this mail any more.";
+      return {
+        mail: {
+          row: m.row,
+          to: m.to,
+          cc: m.cc,
+          files: m.files,
+          text: m.text,
+          links: [],
+          cut: false,
+        },
+        no_text: null,
+      };
+    },
+    mail_page: ({ id }) =>
+      id % 6 === 3
+        ? {
+            nodes: [
+              { tag: "h2", inside: ["Your order is on its way"] },
+              {
+                tag: "p",
+                style: [["color", "#336699"]],
+                inside: ["It should arrive on Thursday. "],
+              },
+              { tag: "a", attrs: [["href", "https://sail.example/track"]], inside: ["Follow it"] },
+            ],
+            sheet: "",
+            pictures: {},
+            on_the_web: [1],
+            web_pictures: "ask",
+          }
+        : null,
+    mark_mail_opened: ({ ids, opened }) =>
+      ids.forEach((id) => (mails.get(id).row.unread = !opened)),
+    file_mail: ({ mails: list }) => {
+      const was = list.map(({ id }) => [id, mails.get(id).folder]);
+      for (const { id, folder } of list) mails.get(id).folder = folder;
+      presses.set(++pressNo, was);
+      return { press: pressNo, moved: list.map((x) => x.id), missing: 0, stopped: null };
+    },
+    undo_mail_filing: ({ press }) => {
+      for (const [id, f] of presses.get(press)) mails.get(id).folder = f;
+      return null;
+    },
+    make_mail_folder: ({ sourceId, name }) => {
+      const f = { id: ++folder, name, role: "other", unread: 0 };
+      boxes.find((b) => b.source_id === sourceId).folders.push(f);
+      return f.id;
+    },
+    put_mail_waiting: ({ id, waiting: on }) => void (on ? waiting.add(id) : waiting.delete(id)),
+    save_mail_file: () => "content://media/external/downloads/1",
+    show_pictures_from: () => null,
+    mail_web_picture: () => null,
+    start_mail_draft: ({ kind, sourceId, about }) => {
+      const m = about ? mails.get(about) : null;
+      const d = {
+        id: ++draftNo,
+        source_id: sourceId ?? m.row.source_id,
+        kind,
+        about,
+        from_name: "Sam Hart",
+        to: m && kind !== "forward" ? [m.row.from] : [],
+        cc: kind === "reply_all" ? m.cc : [],
+        bcc: [],
+        subject: m ? `${kind === "forward" ? "Fwd" : "Re"}: ${m.row.subject}` : "",
+        text: "",
+        quote: m
+          ? { head: `${m.row.from.name} wrote:`, text: m.text, forwarded: kind === "forward" }
+          : null,
+        state: "draft",
+        said: null,
+        came_from: null,
+        files: [],
+        files_left: 0,
+        changed_at: at(0, 1),
+      };
+      drafts.set(d.id, d);
+      return structuredClone(d);
+    },
+    save_mail_draft: ({ id, edit }) => {
+      const { quoted, ...rest } = edit;
+      const d = Object.assign(drafts.get(id), structuredClone(rest));
+      if (!quoted) d.quote = null;
+      return structuredClone(d);
+    },
+    look_at_mail_draft: ({ id }) => {
+      const d = drafts.get(id);
+      const b = boxes.find((x) => x.source_id === d.source_id);
+      const { to, cc, bcc, subject, text: words, files } = d;
+      return {
+        from: party(d.from_name, b.address),
+        to,
+        cc,
+        bcc,
+        added: [],
+        subject,
+        words,
+        files,
+        seal: "s",
+      };
+    },
+    send_mail_draft: ({ id }) => {
+      drafts.delete(id);
+      return "sent";
+    },
+    discard_mail_draft: ({ id }) => void drafts.delete(id),
+    attach_to_mail_draft: ({ id }) => {
+      const d = drafts.get(id);
+      d.files.push({ id: d.files.length + 1, name: "Plan.pdf", size: 52000, own: true });
+      return structuredClone(d);
+    },
+    drop_mail_draft_file: ({ id, file }) => {
+      const d = drafts.get(id);
+      d.files = d.files.filter((f) => f.id !== file);
+      return structuredClone(d);
+    },
+    let_mail_send: () => null,
+    mail_people: ({ words }) =>
+      people.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(words.toLowerCase())),
+    list_tasks: () => tasks,
+    add_task: ({ title, why, doStart, doEnd, deadline }) => {
+      if (!title) throw "invalid args `title` for command `add_task`";
+      const more = {
+        title,
+        why,
+        do_start: doStart,
+        do_end: doEnd,
+        deadline,
+        effective_deadline: deadline,
+      };
+      const t = { ...tasks[0], ...more, id: tasks.length + 1, status: "todo" };
+      tasks.push(t);
+      return t.id;
+    },
+    change_task_status: ({ id, status }) => void (tasks.find((t) => t.id === id).status = status),
+    delete_task: ({ id }) =>
+      void tasks.splice(
+        tasks.findIndex((t) => t.id === id),
+        1,
+      ),
+    set_google_client: () => void (client = true),
+    link_google_everything: async ({ email }) => {
+      tell("signin://open", {
+        id: 7,
+        provider: "google",
+        label: "Google",
+        url: "https://accounts.google.com/x",
+        opened: false,
+      });
+      await later(400);
+      tell("signin://closed", { id: 7 });
+      const address = email ?? "kim@example.com";
+      if (!boxes.some((b) => b.address === address)) {
+        boxes.push(box(address, ["Kept"]));
+        accounts.push({
+          ...accounts[0],
+          id: `gcal:${address}`,
+          provider: "google",
+          email: address,
+          label: address,
+          state: "ok",
+        });
+        calendars.push(calendar(accounts.length - 1, address, "Kim", null, true));
+      }
+      const services = ["calendar", "contacts", "mail"].map((service) => ({
+        service,
+        came: "on",
+        says: null,
+      }));
+      return { email: address, services };
+    },
+    link_icloud_account: () => {
+      throw "Apple didn’t take that password.";
+    },
+    cancel_sign_in: () => null,
+    unlink_google_mail: ({ email }) =>
+      void boxes.splice(
+        boxes.findIndex((b) => b.address === email),
+        1,
+      ),
+    disconnect_google_calendar_account: ({ email }) => {
+      const i = accounts.findIndex((a) => a.email === email);
+      const [a] = accounts.splice(i, 1);
+      for (let k = calendars.length - 1; k >= 0; k--)
+        if (calendars[k].source_id === a.id) calendars.splice(k, 1);
+    },
+    stop_contacts_syncing: () => null,
+  };
+  const gone = new Map();
+  let moved;
+  const span = (t) => ({
+    start: new Date(`${t.start_date}T${t.start_time}`).toISOString(),
+    end: new Date(`${t.end_date}T${t.end_time}`).toISOString(),
+  });
+  const next = (day) => new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10);
+
+  const android = {
+    status: () => ({
+      watched: [],
+      states: {},
+      notify: true,
+      unlimited: true,
+      lock: true,
+      speech: true,
+      phone: "Made up",
+    }),
+    speak: (_, channel) => {
+      window.voice = (kind, text = "", code = 0) => channel.onmessage({ kind, text, code });
+      window.voice("ready");
+    },
+    quiet: () => setTimeout(() => window.voice?.("over"), 20),
+    hear: (_, channel) => {
+      window.outside = (x) => channel.onmessage(x);
+    },
+    notify: () => ({ notify: true }),
+    ...start.android,
+  };
+
+  const tell = (window.tell = (name, payload) => {
+    for (const f of heard.get(name) ?? []) f({ event: name, payload });
+  });
+  window.__TAURI__ = {
+    core: {
+      Channel: class {
+        onmessage = () => {};
+      },
+      async invoke(name, args = {}) {
+        const { channel, ...plain } = args;
+        asked.push([name, structuredClone(plain)]);
+        await later(4);
+        if (name === "phone")
+          return (android[args.ask] ?? (() => null))(args.args, channel) ?? null;
+        if (!engine[name]) throw `no such command: ${name}`;
+        const r = await engine[name](args);
+        return r === undefined ? null : structuredClone(r);
+      },
+    },
+    event: {
+      async listen(name, f) {
+        heard.set(name, [...(heard.get(name) ?? []), f]);
+        return () => {};
+      },
+    },
+  };
+})();

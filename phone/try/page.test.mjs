@@ -1,0 +1,526 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Goes through the page in a browser, with the engine of made-up.js: `npm run test:page` after a build.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { after, before, describe, it } from "node:test";
+import { preview } from "vite";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const at = (p) => fileURLToPath(new URL(p, import.meta.url));
+let server;
+let browser;
+let url;
+before(async () => {
+  server = await preview({
+    root: at(".."),
+    configFile: at("../vite.config.js"),
+    preview: { port: 0 },
+    build: { outDir: at("../dist") },
+    logLevel: "error",
+  });
+  url = server.resolvedUrls.local[0];
+  browser = await chromium.launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const PIXEL = { width: 448, height: 920 };
+/** A page that is set up, with what `ui` says kept on the phone. Fails the test on any error in it. */
+async function open(t, { ui = {}, size = PIXEL, made = {}, notes = [], calm = false } = {}) {
+  const context = await browser.newContext({
+    viewport: size,
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: calm ? "reduce" : null,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  const wrong = [];
+  page.on("pageerror", (e) => wrong.push(e.stack));
+  page.on("console", (m) => ["error", "warning"].includes(m.type()) && wrong.push(m.text()));
+  t.after(async () => {
+    await context.close();
+    assert.deepEqual(wrong, []);
+  });
+  const kept = ui ? { ui: JSON.stringify({ ready: 1, hint: 1, ...ui }) } : {};
+  for (const n of notes) kept[`note.${n.id}`] = JSON.stringify({ at: Date.now(), ...n });
+  await page.addInitScript(`window.madeUp = ${JSON.stringify({ kept, ...made })}`);
+  await page.addInitScript({ path: at("made-up.js") });
+  await page.goto(url);
+  await page.waitForFunction(() => window.pm?.S.scr && document.querySelector("#base > *"));
+  await page.waitForTimeout(150);
+  const cdp = await context.newCDPSession(page);
+  const send = (type, points) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  return Object.assign(page, {
+    press: (what) =>
+      page.evaluate((w) => window.pm.press(w), what).then(() => page.waitForTimeout(60)),
+    S: (f) => page.evaluate(f),
+    asked: (name) =>
+      page.evaluate((n) => window.asked.filter((x) => x[0] === n).map((x) => x[1]), name),
+    /** Fingers along `path`, a list of positions of all of them. */
+    async finger(path, { hold = 0, pause = 16, end = "touchEnd" } = {}) {
+      await send("touchStart", path[0]);
+      if (hold) await page.waitForTimeout(hold);
+      for (const points of path.slice(1)) {
+        await send("touchMove", points);
+        await page.waitForTimeout(pause);
+      }
+      if (end) await send(end, []);
+      await page.waitForTimeout(400);
+    },
+  });
+}
+const line = (from, to, n = 8) =>
+  Array.from({ length: n + 1 }, (_, i) => [from.map((v, k) => v + ((to[k] - v) * i) / n)]);
+const middle = async (page, sel) => {
+  const b = await page.locator(sel).first().boundingBox();
+  return [b.x + b.width / 2, b.y + b.height / 2];
+};
+const said = (page) => page.locator("#toast").innerText();
+
+describe("the page", { concurrency: 4 }, () => {
+  it("sets itself up, with a sign-in at Google", async (t) => {
+    const p = await open(t, { ui: null, made: { empty: true } });
+    await p.tap("text=Set it up");
+    await p.tap("text=Google >> xpath=ancestor::div[2] >> button");
+    await p.waitForSelector("text=Your Google project");
+    await p.fill(
+      "#gid",
+      '{"installed":{"client_id":"1-a.apps.googleusercontent.com","client_secret":"made-up"}}',
+    );
+    await p.tap("text=Go on to Google");
+    await p.waitForSelector("text=kim@example.com is signed in");
+    assert.deepEqual(await p.asked("set_google_client"), [
+      { clientId: "1-a.apps.googleusercontent.com", clientSecret: "made-up" },
+    ]);
+    assert.ok(
+      (await p.asked("phone")).some(
+        (x) => x.ask === "open" && x.args.url.includes("accounts.google.com"),
+      ),
+    );
+    await p.tap("text=Another Google account >> xpath=ancestor::div[2] >> button");
+    await p.waitForTimeout(700);
+    await p.tap("text=Continue");
+    await p.tap("text=Continue");
+    await p.tap("text=Front Page");
+    await p.tap("text=Open PM");
+    await p.waitForTimeout(500);
+    const ui = await p.evaluate(() =>
+      JSON.parse(window.asked.findLast((x) => x[0] === "phone_keep")[1].value),
+    );
+    assert.equal(ui.look, "front");
+    assert.equal(ui.ready, 1);
+    assert.equal(await p.S(() => window.pm.S.scr), "Focus");
+  });
+
+  it("files, archives and takes back with a swipe", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    const first = await p.locator("[data-mail]").first().getAttribute("data-mail");
+    const [x, y] = await middle(p, "[data-mail]");
+    await p.finger(line([x - 60, y], [x + 120, y + 4]));
+    assert.match(await said(p), /Moved to Family/);
+    assert.equal(await p.locator(`[data-mail="${first}"]`).count(), 0);
+    assert.equal((await p.asked("file_mail")).length, 1);
+    await p.tap("text=Undo");
+    await p.waitForTimeout(200);
+    assert.equal(await p.locator("[data-mail]").first().getAttribute("data-mail"), first);
+    assert.equal((await p.asked("undo_mail_filing")).length, 1);
+    await p.finger(line([x + 60, y], [x - 120, y]));
+    assert.match(await said(p), /Archived/);
+    // A short one springs back and opens nothing.
+    const now = await p.locator("[data-mail]").first().getAttribute("data-mail");
+    await p.finger(line([x, y], [x + 40, y]));
+    assert.equal(await p.locator("[data-mail]").first().getAttribute("data-mail"), now);
+    assert.equal(await p.S(() => window.pm.S.scr), "Main");
+    assert.equal(await p.locator(".under").count(), 0);
+  });
+
+  it("reads on through a long list and keeps its place", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    const list = p.locator("[data-slot=mails]");
+    await list.evaluate((e) => e.scrollTo(0, 1e6));
+    await p.waitForTimeout(300);
+    assert.equal(await p.locator("[data-mail]").count(), 90);
+    await list.evaluate((e) => e.scrollTo(0, 2500));
+    await p.waitForTimeout(100);
+    await p.press("Read:30");
+    await p.waitForSelector("[data-slot=paper] > *");
+    await p.goBack();
+    await p.waitForTimeout(300);
+    assert.ok(Math.abs((await list.evaluate((e) => e.scrollTop)) - 2500) < 60);
+    assert.equal(await p.S(() => window.pm.S.scr), "Main");
+  });
+
+  it("answers a mail, and asks before it goes out", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    await p.press("Read:1");
+    await p.waitForSelector("[data-slot=paper] > *");
+    await p.tap('[aria-label="Reply"]');
+    await p.waitForSelector("#body");
+    await p.fill("#body", "Thank you, Tom.");
+    await p.tap("text=Send");
+    await p.waitForSelector("text=Send to Tom");
+    assert.equal((await p.asked("send_mail_draft")).length, 0);
+    assert.equal((await p.asked("save_mail_draft")).at(-1).edit.text, "Thank you, Tom.");
+    await p.tap("text=Send to Tom");
+    await p.waitForSelector("text=Sent to Tom Reyes");
+    assert.equal(await p.S(() => window.pm.S.scr), "Read");
+  });
+
+  it("adds a person and a file, and keeps a draft that is left with Back", async (t) => {
+    const p = await open(t);
+    await p.press("Write");
+    await p.waitForSelector("#body");
+    await p.press("People:to");
+    await p.fill("#who", "ann");
+    await p.waitForTimeout(100);
+    await p.tap("text=Ann Reed");
+    await p.tap('[aria-label="Attach a file"]');
+    await p.waitForSelector("text=Plan.pdf");
+    await p.fill("#subj", "Porto");
+    await p.goBack();
+    await p.waitForTimeout(200);
+    assert.match(await said(p), /Kept in Drafts/);
+    await p.press("Drafts");
+    assert.match(await p.locator("#base").innerText(), /To Ann Reed/);
+  });
+
+  it("makes an event from words", async (t) => {
+    const p = await open(t);
+    await p.press("NewEvent");
+    await p.fill("[data-in='ev.txt']", "Dinner with Ann at Harbour Baths tomorrow 19:30");
+    await p.waitForTimeout(80);
+    await p.tap("text=Save");
+    await p.waitForSelector("#toast >> text=Saved");
+    const [made] = await p.asked("create_calendar_event");
+    assert.equal(made.draft.location, "Harbour Baths");
+    assert.equal(made.draft.time.start_time, "19:30");
+  });
+
+  it("swipes a day on, squeezes the hours to a whole day, and leaves nothing under it", async (t) => {
+    const p = await open(t);
+    await p.press("ThreeDays");
+    const day = await p.S(() => window.pm.S.day);
+    await p.finger(line([350, 500], [215, 500], 10));
+    await p.waitForTimeout(700);
+    assert.equal(await p.S(() => window.pm.S.day), day + 1);
+    const pinch = Array.from({ length: 12 }, (_, i) => [
+      [220, 300 + i * 14],
+      [240, 640 - i * 14],
+    ]);
+    await p.finger(pinch);
+    await p.finger(pinch);
+    const [room, all] = await p.locator(".cal").evaluate((e) => [e.clientHeight, e.scrollHeight]);
+    assert.ok(all - room <= 1, `${all} in ${room}`);
+    await p.press("Main");
+    await p.press("Day");
+    assert.equal(await p.S(() => window.pm.S.day), day + 1);
+    assert.equal(
+      await p.locator(".cal").evaluate((e) => Math.round(e.scrollLeft / 135) >= 0),
+      true,
+    );
+  });
+
+  it("draws an event with a held finger, and moves one", async (t) => {
+    const p = await open(t);
+    await p.press("ThreeDays");
+    await p.locator(".cal").evaluate((e) => e.scrollTo(e.scrollLeft, 14 * 44));
+    await p.waitForTimeout(400);
+    // The second day, from about three o'clock on.
+    await p.finger(line([250, 330], [250, 418]), { hold: 420 });
+    const make = await p.S(() => window.pm.S.make);
+    assert.ok(make.e - make.s >= 1.75 && make.e - make.s <= 2.5, JSON.stringify(make));
+    await p.waitForSelector(".sheet");
+    await p.goBack();
+    await p.waitForTimeout(100);
+    assert.equal(await p.locator(".ghost").count(), 0);
+    const id = await p.S(() => window.pm.find("Drawings with Priya"));
+    const [x, y] = await middle(p, `[data-ev="${id}"]`);
+    await p.finger(line([x, y], [x + 135, y + 44]), { hold: 420 });
+    const [moved] = await p.asked("reschedule_calendar_event");
+    assert.ok(moved, "nothing was moved");
+    assert.equal(moved.request.to.start_time, "12:00");
+    assert.match(await said(p), /Moved to/);
+    await p.tap("text=Undo");
+    await p.waitForSelector("text=As it was before");
+  });
+
+  it("answers an invitation and deletes an event, with a way back", async (t) => {
+    const p = await open(t);
+    const id = await p.S(() => window.pm.find("Call with Tom"));
+    await p.press(`Event:${id}`);
+    await p.tap("text=Maybe");
+    await p.waitForSelector("text=They’ll see a maybe");
+    assert.equal((await p.asked("respond_to_calendar_event"))[0].eventId, id);
+    await p.press(`!evdel:${id}`);
+    await p.waitForSelector("text=Event deleted");
+    await p.tap("text=Undo");
+    await p.waitForSelector("text=It stays");
+    assert.equal(await p.S(() => window.pm.find("Call with Tom")), id);
+  });
+
+  it("keeps every word of a note that is spoken with pauses", async (t) => {
+    const p = await open(t);
+    await p.press("Speak:board");
+    await p.waitForFunction(() => window.voice);
+    await p.evaluate(async () => {
+      const wait = () => new Promise((r) => setTimeout(r, 20));
+      for (const [kind, text] of [
+        ["partial", "buy brass"],
+        ["piece", "Buy brass cleats"],
+        ["ready", ""],
+        ["partial", "and ask"],
+        ["piece", "and ask Ben about paint"],
+      ]) {
+        window.voice(kind, text);
+        await wait();
+      }
+    });
+    await p.tap('[aria-label="Done, keep it"]');
+    await p.waitForSelector("text=Kept on the Pinboard");
+    const note = await p.evaluate(() =>
+      JSON.parse(
+        window.asked.findLast((x) => x[0] === "phone_keep" && x[1].key.startsWith("note."))[1]
+          .value,
+      ),
+    );
+    assert.match(note.txt, /^Buy brass cleats and ask Ben about paint\.?$/i);
+    // And again, straight after.
+    await p.press("Speak:board");
+    assert.match(await p.locator("#sp-w").innerText(), /Say it/);
+  });
+
+  it("writes a note, makes it a list, ticks it, and forgets an empty one", async (t) => {
+    const p = await open(t);
+    await p.press("!newnote");
+    await p.goBack();
+    await p.waitForTimeout(100);
+    assert.equal(await p.S(() => window.pm.S.notes.length), 0);
+    await p.press("!newnote");
+    await p.fill("[data-in='note.txt']", "Milk\nBread");
+    await p.press("!aslist");
+    await p.locator("[data-tick]").first().check();
+    await p.fill("#add", "Butter");
+    await p.press("!additem");
+    await p.waitForTimeout(700);
+    const note = await p.evaluate(() => window.pm.S.notes[0]);
+    assert.deepEqual(note.items, [
+      ["Milk", 1],
+      ["Bread", 0],
+      ["Butter", 0],
+    ]);
+  });
+
+  it("carries a button of the bar to another place", async (t) => {
+    const p = await open(t);
+    const [x, y] = await middle(p, 'nav [data-k="Mail"]');
+    await p.finger(line([x, y], [40, y]), { hold: 620 });
+    assert.deepEqual(await p.S(() => window.pm.S.bar), [
+      "Mail",
+      "Focus",
+      "Calendar",
+      "Pinboard",
+      "Menu",
+    ]);
+    assert.equal(await p.S(() => window.pm.S.sheet?.[0]), "BarPick");
+    await p.tap('[data-bar="Pinboard"]');
+    assert.deepEqual(await p.S(() => window.pm.S.bar), ["Mail", "Focus", "Calendar", "Menu"]);
+    await p.tap('[data-bar="Focus"]');
+    await p.tap('[data-bar="Calendar"]');
+    assert.equal(await p.S(() => window.pm.S.bar.length), 3);
+    assert.equal(await p.locator('[data-bar="Calendar"]').isChecked(), true);
+  });
+
+  it("pulls a sheet down, and Back closes one thing at a time", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    await p.press("Read:1");
+    await p.press("MailMore:1");
+    const [x, y] = await middle(p, ".sheet h1");
+    await p.finger(line([x, y], [x, y + 200]));
+    assert.equal(await p.locator(".sheet").count(), 0);
+    await p.press("MoveTo:1");
+    await p.goBack();
+    await p.waitForTimeout(80);
+    assert.equal(await p.S(() => window.pm.S.scr), "Read");
+    assert.equal(await p.locator(".sheet").count(), 0);
+    await p.goBack();
+    await p.waitForTimeout(80);
+    assert.equal(await p.S(() => window.pm.S.scr), "Main");
+  });
+
+  it("stays locked for everything but a spoken note", async (t) => {
+    const p = await open(t, { ui: { on: { lock: 1 } }, made: { android: {} } });
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    for (const what of ["Main", "Read:1", "Settings", "Menu", "Notes"]) await p.press(what);
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    assert.equal(await p.locator(".sheet").count(), 0);
+    await p.evaluate(() =>
+      window.outside({ kind: "mail", account: "sam.hart@gmail.com", id: "1f" }),
+    );
+    await p.tap("text=Speak a note without unlocking");
+    await p.waitForFunction(() => window.voice);
+    await p.evaluate(() => window.voice("piece", "Call Ann"));
+    await p.tap('[aria-label="Make it a list"]');
+    await p.waitForTimeout(300);
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    assert.equal(await p.S(() => window.pm.S.notes.length), 1);
+    // The mail its notification named opens once it is unlocked.
+    await p.tap('[aria-label="Unlock with your fingerprint"]');
+    await p.waitForFunction(() => window.pm.S.scr === "Read");
+    assert.equal(await p.S(() => window.pm.S.arg), "2");
+  });
+
+  it("takes what another app shares", async (t) => {
+    const p = await open(t);
+    await p.evaluate(() =>
+      window.outside({
+        kind: "share",
+        text: "https://example.com/cleats",
+        title: "Brass <b>cleats",
+      }),
+    );
+    await p.waitForSelector("text=Save to PM");
+    assert.match(await p.locator(".sheet").innerText(), /Brass <b>cleats/);
+    await p.tap("text=New note");
+    await p.waitForTimeout(100);
+    assert.equal(await p.evaluate(() => window.pm.S.notes[0].h), "Brass <b>cleats");
+  });
+
+  it("adds a task, ticks it, and takes that back", async (t) => {
+    const p = await open(t);
+    await p.press("Task");
+    await p.fill("[data-in='task.t']", "Order the brass cleats");
+    await p.tap("text=Save");
+    await p.waitForSelector("#toast >> text=Added to your tasks");
+    assert.equal((await p.asked("add_task"))[0].title, "Order the brass cleats");
+    await p.locator("#base label", { hasText: "Order the brass" }).first().tap();
+    await p.waitForSelector("#toast >> text=Done");
+    await p.tap("text=Undo");
+    await p.waitForTimeout(100);
+    assert.deepEqual(
+      (await p.asked("change_task_status")).map((x) => x.status),
+      ["done", "todo"],
+    );
+  });
+
+  it("finds things everywhere", async (t) => {
+    const p = await open(t, {
+      notes: [{ id: "a1", k: "text", txt: "Paint for the drawings", c: "sage" }],
+    });
+    await p.press("Search");
+    await p.locator("#q").pressSequentially("drawings", { delay: 15 });
+    await p.waitForSelector("text=Second round of");
+    const text = await p.locator("#base").innerText();
+    assert.match(text, /Drawings with Priya/i);
+    assert.match(text, /Paint for the/);
+    assert.equal(await p.inputValue("#q"), "drawings");
+  });
+
+  // Every screen and sheet, in every look, on small and wide screens: nothing breaks, nothing sticks out.
+  const sizes = {
+    pixel: PIXEL,
+    small: { width: 360, height: 600 },
+    wide: { width: 750, height: 820 },
+  };
+  const looks = ["daybook", "front", "strip", "sky", "plain", "poster", "margin"];
+  for (const [name, size] of Object.entries(sizes))
+    for (const mode of ["Light", "Dark"])
+      it(`draws everything, ${name}, ${mode}`, async (t) => {
+        const notes = [
+          { id: "a1", k: "text", txt: "One thought", c: "sage" },
+          {
+            id: "b2",
+            k: "list",
+            h: "Boat",
+            items: [
+              ["Rope", 0],
+              ["Paint", 1],
+            ],
+            c: "amber",
+          },
+        ];
+        const p = await open(t, { ui: { mode }, size, notes, calm: true });
+        const wrong = await p.evaluate(async (all) => {
+          const { S, M, V, press } = window.pm;
+          const id = window.pm.find("Drawings with Priya");
+          const args = {
+            Read: "1",
+            Note: "a1",
+            Event: id,
+            Task: "",
+            AccountMore: "sam.hart@gmail.com",
+            AccountGone: "sam.hart@gmail.com",
+            MailMore: "1",
+            MoveTo: "1",
+            Pictures: "4",
+            Remind: id,
+            NoteRemind: "",
+            SortTo: "a1",
+            People: "to",
+            Sending: S.accounts[0],
+            Dates: "",
+          };
+          const skip = [
+            "Speak",
+            "Unlock",
+            "Ask",
+            "Signing",
+            "Sending",
+            "CheckSend",
+            "DraftMore",
+            "From",
+            "People",
+            "Quick",
+            "EvCal",
+            "Share",
+            "Write",
+            "NewEvent",
+          ];
+          const out = [];
+          const wait = () => new Promise((r) => setTimeout(r));
+          for (const look of all) {
+            S.look = look;
+            for (const name of [...Object.keys(V), ...Object.keys(M)]) {
+              if (skip.includes(name)) continue;
+              S.sheet = null;
+              if (name === "NoteRemind" || name === "NoteMore" || name === "Folders")
+                press("Note:a1");
+              if (name === "EventMore") press(`Event:${id}`);
+              press(args[name] ? `${name}:${args[name]}` : name);
+              await wait();
+              const where = document.querySelector(S.sheet ? "#over" : "#base");
+              if (!where.textContent.trim() && name !== "Hello")
+                out.push(`${look} ${name} is empty`);
+              for (const b of where.querySelectorAll("button:not(.scrim),h1,input,textarea")) {
+                const r = b.getBoundingClientRect();
+                if (!r.width || b.closest(".cal,[aria-hidden],[style*='overflow-x: auto'],.scrim"))
+                  continue;
+                if (r.left < -1 || r.right > innerWidth + 1)
+                  out.push(`${look} ${name} sticks out: ${b.textContent.slice(0, 30)}`);
+              }
+              const text = where.innerText;
+              if (/undefined|NaN|\[object|\bnull\b/.test(text))
+                out.push(
+                  `${look} ${name} says ${/.{0,20}(undefined|NaN|\[object|null).{0,20}/.exec(text)[0]}`,
+                );
+              S.stack = [];
+            }
+          }
+          return out;
+        }, looks);
+        assert.deepEqual(wrong, []);
+      });
+});

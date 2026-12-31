@@ -1,14 +1,14 @@
-name: Phone trial
+name: Phone
 
-# Opens the trial app (phone/) on a simulated Android phone and goes through it: every tab, the standing
-# service, the way from Rust to Android and back. Only on its own branch.
+# Opens PM for Android (phone/) on a simulated phone and goes through it: PM's engine, setup, the ways from
+# Rust to Android and back. Only on its own branch.
 #
 # What it saw goes into the run's notes, as words and as small pictures.
 
 on:
   push:
     branches: [phone-app]
-    paths: ["phone/**", ".github/workflows/phone-trial.yml"]
+    paths: ["phone/**", "src-tauri/**", ".github/workflows/phone-trial.yml"]
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   phone:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,23 +39,30 @@ jobs:
         working-directory: phone
         run: |
           npm ci
+          npm test 2>&1 | tail -40 > ../test.log || true
+          grep -q "^# fail 0" ../test.log || { grep -E "not ok|error|[+] " ../test.log | sed 's/^/::error::/'; exit 1; }
           npx tauri android build --apk --target x86_64 --features try --ci > ../build.log 2>&1 || { grep -E "error|FAILED|wrong|> " ../build.log | head -20 | sed 's/^/::error::/'; exit 1; }
       - name: Start a phone
         timeout-minutes: 10
         run: bash phone/try/start.sh
-      # In four parts, because GitHub keeps ten notes of each.
-      - name: Calendar
-        timeout-minutes: 6
-        run: node phone/try/go.mjs calendar
-      - name: Mail
+      # In parts, because GitHub keeps ten notes of each.
+      - name: The engine, the page and setup
         if: ${{ !cancelled() }}
         timeout-minutes: 6
-        run: node phone/try/go.mjs mail
-      - name: Notes
+        run: node phone/try/go.mjs start
+      - name: Fingers and Back
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs hands
+      - name: Notes, tasks and sharing
         if: ${{ !cancelled() }}
         timeout-minutes: 6
         run: node phone/try/go.mjs notes
-      - name: The standing service
+      - name: A reminder
         if: ${{ !cancelled() }}
         timeout-minutes: 6
-        run: node phone/try/go.mjs service
+        run: node phone/try/go.mjs reminders
+      - name: The ways to an account
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs accounts

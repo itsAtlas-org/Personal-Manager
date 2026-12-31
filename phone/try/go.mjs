@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Goes through the trial app on a phone that start.sh started: fingers by Android's own `input`, and a look
+// Goes through PM on a phone that start.sh started: fingers by Android's own `input`, and a look
 // into the page over WebView's inspector. What it saw becomes the run's notes, as words and small pictures.
 
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 
-const APP = "org.itsatlas.pm.trial";
+const APP = "org.itsatlas.pm";
 const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`;
 // as the home screen starts it
 const START = `am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/.MainActivity`;
@@ -118,8 +118,84 @@ const swipe = async (x, y, x2, y2, ms) => {
   await wait(1800);
 };
 
+const press = async (what, ms = 700) => {
+  await page(`window.pm.press(${JSON.stringify(what)})`);
+  await wait(ms);
+};
+const S = (what) => page(`window.pm.S.${what}`);
+const call = (name, args = {}) =>
+  page(
+    `window.__TAURI__.core.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)}).then((x) => JSON.stringify(x ?? null).slice(0, 600), (e) => "REFUSED " + (e?.message ?? JSON.stringify(e)))`,
+  );
+const phone = (ask, args = {}) => call("phone", { ask, args });
+const heard = () => sh("dumpsys notification --noredact");
+const front = () => sh("dumpsys activity activities").match(/topResumedActivity=.*/)?.[0] ?? "";
+/** Start it again, as after Android threw it out. */
+async function anew() {
+  sh(`am force-stop ${APP}`);
+  await wait(800);
+  const took = sh(START).match(/TotalTime: \d+/)?.[0] ?? "no start time";
+  await wait(3500);
+  await look();
+  return took;
+}
+
 const PARTS = {
-  async calendar() {
+  /** The engine answers, the page is dressed, and setup goes through. */
+  async start() {
+    check(
+      "the page is there",
+      (await S("scr")) === "Hello",
+      await page("document.body.innerText.slice(0, 200)"),
+    );
+    picture("hello");
+    const dressed = await page(
+      `(() => { const b = [...document.querySelectorAll("#base button")].at(-1); const s = getComputedStyle(b); return [b.getAttribute("style")?.length > 0, s.borderTopWidth, s.backgroundColor, document.adoptedStyleSheets[0].cssRules.length, document.fonts.size].join(" "); })()`,
+    );
+    check("its styles are let through", /^true 0px/.test(dressed), dressed);
+    for (const [name, args] of [
+      ["phone_kept"],
+      ["calendar_overview"],
+      ["mail_overview"],
+      ["mail_lists"],
+      ["mail_drafts"],
+      ["list_tasks", { project: null }],
+      [
+        "list_mail",
+        { wanted: { scope: { kind: "inboxes" }, stacked: true, unread_only: false, after: null } },
+      ],
+      [
+        "list_all_calendar_events",
+        { from: "2026-01-01T00:00:00Z", to: "2027-01-01T00:00:00Z", uid: null },
+      ],
+      ["search_calendar_events", { query: "train", hidden: [], limit: null }],
+      ["mail_people", { words: "ann" }],
+      ["accounts_not_everything"],
+      ["sync_mail_if_due"],
+      ["phone_mail", { account: "nobody@example.com", id: "1f" }],
+    ]) {
+      const got = await call(name, args);
+      check(name, !got.startsWith("REFUSED"), got.slice(0, 160));
+    }
+    const status = await phone("status");
+    check("Android answers", status.includes("Android"), status);
+    await tap(button("Set it up"));
+    check("on to the accounts", (await S("scr")) === "Signin");
+    picture("sign-in");
+    await press("Allow");
+    await press("Fit");
+    picture("fit");
+    await tap(button("Open PM"));
+    await wait(1200);
+    check("PM is open", (await S("scr")) === "Focus");
+    picture("focus");
+    check("and stays set up", true, await anew());
+    check("after a new start too", (await S("scr")) === "Focus", await S("scr"));
+  },
+
+  /** What a finger does, with nothing linked yet. */
+  async hands() {
+    await press("ThreeDays", 1500);
     const spot = () =>
       page(
         `(() => { const c = document.querySelector(".cal"); return [Math.round(c.scrollLeft), Math.round(c.scrollTop), devicePixelRatio, innerWidth, innerHeight, navigator.userAgent.match(/Chrome.\\d+/)[0]]; })()`,
@@ -141,172 +217,196 @@ const PARTS = {
       up[0] === side[0] && up[1] < side[1],
       up.slice(0, 2).join(" "),
     );
-    picture("calendar-swiped");
-    // Hold, then draw: a finger that goes down, waits and moves.
-    const free = await page(
-      `(() => { for (let y = 200; y < innerHeight - 260; y += 8) for (const x of [90, 210, 330]) { if ([0, 30, 60, 90].every((d) => document.elementFromPoint(x, y + d)?.className === "hours")) return [x, y, devicePixelRatio]; } })()`,
+    await press("!hours:1");
+    const [room, all] = await page(
+      `(() => { const c = document.querySelector(".cal"); return [c.clientHeight, c.scrollHeight]; })()`,
     );
-    if (free) {
-      const [top] = [(await at("document.body"))[1] - Math.round((free[2] * up[4]) / 2)];
-      const [x, y] = [Math.round(free[0] * free[2]), Math.round(free[1] * free[2]) + top];
-      sh(
-        `input motionevent DOWN ${x} ${y}; sleep 0.6; for k in 40 80 120 160 200; do input motionevent MOVE ${x} $((${y}+k)); done; sleep 0.3; input motionevent UP ${x} ${y + 200}`,
-      );
-      await wait(1500);
-      const sheet = await page(`document.querySelector(".box p")?.textContent ?? ""`);
-      check("holding and dragging draws an event", sheet !== "", sheet);
-      picture("calendar-drawn");
-      sh("input keyevent BACK");
-      await wait(1500);
-      check(
-        "back closes the sheet and drops the event",
-        (await page(`document.querySelectorAll(".layer, .ev.new").length`)) === 0,
-      );
-    } else check("a free hour to draw in", false);
-    // Leave with the back button and come again: the page must still be there.
+    check("a whole day fits and leaves nothing under it", all - room <= 1, `${all} in ${room}`);
+    picture("calendar-whole-day");
+    // Back: a sheet, a screen, and then PM itself is put aside and comes back as it was.
+    await press("Settings");
+    await press("Swipes");
+    picture("settings");
+    sh("input keyevent BACK");
+    await wait(900);
+    check("back closes the sheet", (await S("sheet")) === null && (await S("scr")) === "Settings");
+    sh("input keyevent BACK");
+    await wait(900);
+    check("back leaves the screen", (await S("scr")) === "ThreeDays", await S("scr"));
     sh("input keyevent BACK");
     await wait(1500);
-    sh(`${START}`);
-    await wait(4000);
-    picture("back-again");
-    check("the app is there after leaving with back", sh(`pidof ${APP}`).trim() !== "");
-    await look();
-    check("and its page works", (await spot())[0] > 0);
-  },
-
-  async mail() {
-    await tap(`document.querySelector('[data-tab="mail"]')`);
-    await wait(6000);
-    check("5,000 mails", (await page(`document.querySelectorAll(".row").length`)) === 5000);
-    for (let k = 0; k < 6; k++) sh("input swipe 500 1700 500 500 80");
+    check("back puts PM aside", !front().includes(APP), front());
+    sh(START);
     await wait(2500);
-    const far = await page(`Math.round(document.querySelector("#list").scrollTop)`);
-    check("the list flies", far > 3000, far);
-    picture("mail");
-    const row =
-      "[...document.querySelectorAll('.row')].find((r) => r.getBoundingClientRect().y > 200)";
-    let [x, y] = await at(row);
-    await swipe(200, y, 950, y, 250);
-    check(
-      "a swipe files a mail",
-      (await page(`document.querySelectorAll(".row.gone").length`)) === 1,
-      await page(`document.querySelector("#toast").textContent`),
-    );
-    picture("mail-swiped");
-    await tap(button("Undo"));
-    check(
-      "undo brings it back",
-      (await page(`document.querySelectorAll(".row.gone").length`)) === 0,
-    );
-    await tap(`${row}.querySelector("button")`);
-    check("a tap opens a mail", (await page(`document.querySelectorAll(".layer").length`)) === 1);
-    picture("mail-open");
-    sh("input keyevent BACK");
-    await wait(1200);
-    check("back closes it", (await page(`document.querySelectorAll(".layer").length`)) === 0);
-    check("smoothness is counted", true, await page(`localStorage.getItem("feel")`));
+    await look();
+    check("and it is where it was", (await S("scr")) !== undefined, await S("scr"));
+    await press("Menu");
+    picture("menu");
+    await press("back");
+    for (const look of ["sky", "strip", "margin"]) {
+      await page(`(window.pm.S.look = ${JSON.stringify(look)}, window.pm.press("Focus"))`);
+      await wait(900);
+      picture(`look-${look}`);
+    }
+    await page(`(window.pm.S.look = "daybook", window.pm.press("Focus"))`);
   },
 
+  /** Notes and tasks, kept in PM's own store. */
   async notes() {
-    await tap(`document.querySelector('[data-tab="notes"]')`);
-    await tap(`document.querySelector("#notes textarea")`);
-    await wait(3000);
+    await press("!newnote", 2500);
     sh("input text buy%smilk");
     await wait(2000);
     const where = await page(
-      `[document.hasFocus(), document.activeElement.tagName, innerHeight, document.querySelector("#notes textarea").value].join()`,
-    );
-    const seen = await page(
-      `(() => { const r = document.querySelector("#notes textarea").getBoundingClientRect(); return r.bottom < innerHeight; })()`,
+      `(() => { const e = document.activeElement, r = e.getBoundingClientRect(); return [e.tagName, e.value, Math.round(r.bottom), innerHeight].join(" "); })()`,
     );
     check(
-      "typing works, and the keyboard doesn't cover the note",
-      seen && (await page(`document.querySelector("#notes textarea").value`)) === "buy milk",
+      "the keyboard is up, and typing works",
+      where.includes("buy milk") && innerIsSmaller(where),
       where,
     );
-    picture("notes-typing");
+    picture("note-typing");
     sh("input keyevent BACK");
-    await wait(1000);
-    await page(`document.querySelector("[data-keep]").click()`);
-    check("a note is kept", (await page(`localStorage.getItem("notes")`)) === '["buy milk"]');
-    await tap(button("Speak a note"));
-    await wait(3000);
+    await wait(900);
+    sh("input keyevent BACK");
+    await wait(1200);
+    check(
+      "back to the Pinboard",
+      (await page(`document.querySelector("#base").innerText`)).includes("buy milk"),
+      await S("scr"),
+    );
+    await press("Task", 1500);
+    sh("input text order%scleats");
+    await wait(1200);
+    await press("!savetask", 1500);
+    check(
+      "a task is added",
+      (await call("list_tasks", { project: null })).includes("order cleats"),
+      await page(`document.querySelector("#toast").innerText`),
+    );
+    await press("Focus");
+    await page(`document.querySelector("[data-task]").click()`);
+    await wait(1500);
+    check(
+      "and ticked",
+      (await call("list_tasks", { project: null })).includes('"status":"done"'),
+      await page(`document.querySelector("#toast").innerText`),
+    );
+    await press("Speak:board", 3500);
+    picture("speaking");
     // This phone has no recognition of its own. It must say so, or listen, and not fall over.
     check(
       "speaking answers",
       true,
-      await page(
-        `document.querySelector("#toast").textContent + " / " + document.querySelector("[data-note]").textContent`,
-      ),
+      await page(`document.querySelector("#base").innerText.slice(0, 300)`),
+    );
+    await press("back");
+    await anew();
+    await press("Notes");
+    check(
+      "the note is there after a new start",
+      (await page(`document.querySelector("#base").innerText`)).includes("buy milk"),
+    );
+    // Shared from another app.
+    sh(
+      `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "https://example.com/cleats" --es android.intent.extra.SUBJECT "Cleats" -n ${APP}/.MainActivity`,
+    );
+    await wait(2500);
+    await look();
+    check(
+      "what is shared arrives",
+      (await S("sheet"))?.[0] === "Share",
+      JSON.stringify(await S("sheet")),
+    );
+    picture("share");
+    await press("back");
+  },
+
+  /** A reminder rings with PM closed, and opens it. */
+  async reminders() {
+    const id = await page(`JSON.stringify(window.pm.S.notes[0]?.id ?? "")`);
+    const list = [
+      {
+        id: `note.${JSON.parse(id)}`,
+        at: Date.now() + 25_000,
+        title: "Drawings with Priya",
+        text: "11:00, Pier 4",
+      },
+    ];
+    await phone("remind", { list });
+    sh("input keyevent HOME");
+    await wait(1500);
+    sh(`am kill ${APP}`);
+    for (let k = 0; k < 30 && !heard().includes("Drawings with Priya"); k++) await wait(3000);
+    check("a reminder rings with PM closed", heard().includes("Drawings with Priya"));
+    sh("cmd statusbar expand-notifications");
+    await wait(2000);
+    picture("reminder");
+    const box = (
+      sh("uiautomator dump /sdcard/w.xml >/dev/null; cat /sdcard/w.xml").match(
+        /text="Drawings with Priya"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/,
+      ) ?? []
+    )
+      .slice(1)
+      .map(Number);
+    if (box.length) sh(`input tap ${(box[0] + box[2]) / 2} ${(box[1] + box[3]) / 2}`);
+    await wait(5000);
+    await look();
+    check(
+      "and a tap opens what it is about",
+      (await S("scr")) === "Note",
+      `${box.join(" ")} ${await S("scr")}`,
     );
   },
 
-  async service() {
-    const running = () => sh(`dumpsys activity services ${APP}`).includes("isForeground=true");
-    const mailPid = () => sh(`pidof ${APP}:mail`).trim();
-    const state = () => page(`document.querySelector("[data-state]").textContent`);
-    sh(START);
-    await wait(2500);
-    await tap(`document.querySelector('[data-tab="trial"]')`);
-    await page(`document.querySelector("[data-mode]").scrollIntoView({ block: "center" })`);
-    picture("trial");
-    await tap(button("Battery only"));
-    await wait(3000);
-    check("battery only runs", running(), await state());
-    // Swiped away from the list of open apps: the service stays, and the app opens again.
-    const pid = mailPid();
-    const task = sh("am stack list").match(
-      new RegExp(`taskId=(\\d+): ${APP.replaceAll(".", "\\.")}`),
-    )?.[1];
-    sh(`am stack remove ${task}`);
-    await wait(3000);
-    check(
-      "swiping PM away keeps the service",
-      running() && pid !== "" && mailPid() === pid,
-      `task ${task}, process ${pid} then ${mailPid()}`,
-    );
-    said.push(sh(START).match(/TotalTime: \d+/)?.[0] ?? "no start time");
-    await wait(4000);
-    await look();
-    check("and it opens again", (await page(`document.querySelectorAll(".day").length`)) > 300);
-    await tap(`document.querySelector('[data-tab="trial"]')`);
-    await page(`document.querySelector("[data-mode]").scrollIntoView({ block: "center" })`);
-    check("and knows that the service runs", /battery/i.test(await state()), await state());
-    await tap(button("Off"));
-    await wait(3000);
-    check("off stops it", !running());
-    // A made-up account. iCloud refuses it, which takes the whole way: Android's service, Rust, the network
-    // and back.
+  /** The ways to an account, as far as they go without one. */
+  async accounts() {
     await page(
-      `(() => { const f = document.querySelector("[data-account]"); f.elements.name.value = "nobody@example.com"; f.elements.password.value = "made-up-made-up"; })()`,
+      `window.__got = "waiting"; window.__open = null; window.__TAURI__.event.listen("signin://open", (e) => (window.__open = e.payload)); window.__TAURI__.core.invoke("link_google_everything", { services: ["calendar", "contacts", "mail"], email: null, clientId: "1-made-up.apps.googleusercontent.com", clientSecret: "made-up" }).then((x) => (window.__got = JSON.stringify(x)), (e) => (window.__got = "REFUSED " + (e?.message ?? JSON.stringify(e)))); 1`,
     );
-    await tap(button("Mail connection"));
-    await wait(15_000);
-    await page(`document.querySelector("#trial").dispatchEvent(new Event("shown"))`);
-    await wait(1500);
-    const log =
-      sh(`run-as ${APP} cat files/trial.jsonl`) ||
-      (await page(`window.__TAURI__.core.invoke("phone", { ask: "log" }).then((l) => l.lines)`));
-    check("the mail connection reports back", /"kind":"(stopped|lost|listening)"/.test(log), log);
-    picture("trial-refused");
-    const quiet = await page(
-      `(async () => { const s = await window.__TAURI__.core.invoke("phone", { ask: "status" }); return JSON.stringify(s); })()`,
-    );
-    check("status", true, quiet);
-    await page(`window.__TAURI__.core.invoke("phone", { ask: "forget" })`);
-    await wait(800);
+    await wait(6000);
+    const open = await page("window.__open");
+    const url = open?.url ?? "";
     check(
-      "the account can be forgotten",
-      !(await page(
-        `window.__TAURI__.core.invoke("phone", { ask: "status" }).then((s) => s.account ?? "")`,
-      )),
+      "Google's sign-in is opened",
+      url.startsWith("https://accounts.google.com/"),
+      JSON.stringify(open)?.slice(0, 700),
     );
+    check("in the browser over PM", !front().includes(`${APP}/`), front());
+    picture("google");
+    const back = url && new URL(url).searchParams.get("redirect_uri");
+    const state = url && new URL(url).searchParams.get("state");
+    if (back) {
+      // What the browser is sent to when somebody says no.
+      const at = new URL(back);
+      sh(
+        `printf 'GET ${at.pathname}?error=access_denied\\&state=${state} HTTP/1.1\\r\\nHost: ${at.host}\\r\\nConnection: close\\r\\n\\r\\n' | nc -w 5 127.0.0.1 ${at.port}`,
+      );
+      await wait(4000);
+      await look();
+      check(
+        "and its answer arrives",
+        (await page("window.__got")) !== "waiting",
+        await page("window.__got"),
+      );
+      check("with PM in front again", front().includes(`${APP}/`), front());
+    } else check("it says where to come back to", false);
+    const apple = await call("link_icloud_account", {
+      appleId: "nobody@example.com",
+      appSecret: "abcd-efgh-ijkl-mnop",
+    });
+    check("Apple refuses a made-up account", apple.startsWith("REFUSED"), apple);
+    check("status", true, await phone("status"));
   },
 };
+/** Whether a field ends above the keyboard. `where` ends in its lower edge and the page's height. */
+function innerIsSmaller(where) {
+  const [bottom, high] = where.split(" ").slice(-2).map(Number);
+  return bottom <= high;
+}
 
 const part = process.argv[2];
 try {
-  if (part === "calendar") {
+  if (part === "start") {
     execFileSync("pip", ["install", "--quiet", "--break-system-packages", "pillow"], {
       stdio: "ignore",
     });

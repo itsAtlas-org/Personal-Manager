@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -211,9 +212,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.reject("PM doesn't open links of this kind.")
       return
     }
+    // A call or the way to a place belongs in its own app, when the phone has it.
+    val app = invoke.getArgs().optBoolean("app")
     activity.runOnUiThread {
       try {
-        if (link.scheme == "https" || link.scheme == "http") {
+        if (!app && (link.scheme == "https" || link.scheme == "http")) {
           CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, link)
         } else {
           activity.startActivity(Intent(Intent.ACTION_VIEW, link))
@@ -379,16 +382,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** The colour around the page, and whether the clock and the icons on it are dark. */
+  /**
+   * The colours around the page: `color` behind the clock, `below` behind the home bar. `light` and
+   * `lightBelow` say that they are light, so that what Android draws there is dark.
+   */
   @Command
   fun bars(invoke: Invoke) {
     val args = invoke.getArgs()
-    val color = Color.parseColor(args.getString("color"))
+    val above = Color.parseColor(args.getString("color"))
+    val below = Color.parseColor(args.getString("below"))
     activity.runOnUiThread {
-      activity.findViewById<View>(android.R.id.content).setBackgroundColor(color)
+      // The page covers the middle, where one turns into the other.
+      activity.findViewById<View>(android.R.id.content).background =
+        GradientDrawable().apply {
+          setColors(intArrayOf(above, above, below, below), floatArrayOf(0f, 0.5f, 0.5f, 1f))
+        }
       WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
         isAppearanceLightStatusBars = args.getBoolean("light")
-        isAppearanceLightNavigationBars = args.getBoolean("light")
+        isAppearanceLightNavigationBars = args.getBoolean("lightBelow")
       }
       invoke.resolve()
     }

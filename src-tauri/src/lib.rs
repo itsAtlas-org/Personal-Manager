@@ -3517,6 +3517,12 @@ fn start(context: tauri::Context) {
             commands::set_chat_access_rule,
             #[cfg(mobile)]
             phone::ask::phone,
+            #[cfg(mobile)]
+            phone::kept::phone_keep,
+            #[cfg(mobile)]
+            phone::kept::phone_kept,
+            #[cfg(mobile)]
+            phone::kept::phone_mail,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])
