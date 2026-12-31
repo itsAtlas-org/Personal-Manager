@@ -30,7 +30,7 @@ vi.mock("../../lib/ipc", () => {
 });
 
 import { CapabilityProvider } from "../../lib/capabilities";
-import { closeEditor, editDocument, editorShown } from "../../lib/docEditor/shown";
+import { dropAllText, editDocument, editorShown } from "../../lib/docEditor/shown";
 import { ReaderProvider } from "../../lib/reader";
 import { ThemeProvider } from "../../theme";
 import { DocumentEditorHost } from "./DocumentEditorHost";
@@ -94,7 +94,7 @@ beforeAll(() => {
 });
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
-  act(closeEditor);
+  act(dropAllText);
   cleanup();
 });
 

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.372.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Close a document while it is still being saved: PM goes on saving, and tells you if it couldn't.",
+    ],
+  },
+  {
     version: "3.371.0-alpha",
     date: "2026-12-31",
     highlights: [
