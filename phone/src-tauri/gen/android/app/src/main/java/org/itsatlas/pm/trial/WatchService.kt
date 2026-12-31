@@ -24,6 +24,9 @@ import kotlin.concurrent.thread
 /**
  * The small permanent notification, and the open mail connection behind it (src/watch.rs).
  *
+ * It has a process of its own (the manifest's ":mail"): the page can be left, swiped away or thrown out by
+ * Android, and the connection stays. The two share only small files.
+ *
  * It can also run without the connection, writing down only the battery. A night of each shows what
  * the connection costs.
  */
@@ -32,6 +35,11 @@ class WatchService : Service() {
   private var worker: Thread? = null
   private var network: ConnectivityManager.NetworkCallback? = null
   private var last: Network? = null
+  private var state = "off"
+    set(value) {
+      field = value
+      say(this, value)
+    }
 
   override fun onBind(intent: Intent?) = null
 
@@ -172,16 +180,21 @@ class WatchService : Service() {
     private const val EVERY = 20 * 60_000L
 
     @Volatile var running: WatchService? = null
-    @Volatile var state = "off"
 
-    private fun prefs(context: Context) = context.getSharedPreferences("watch", MODE_PRIVATE)
+    private fun read(context: Context, name: String) =
+      Shelf.read(context, name)?.decodeToString() ?: "off"
 
     /** `mail`, `battery` or `off`. */
-    fun mode(context: Context): String = prefs(context).getString("mode", "off") ?: "off"
+    fun mode(context: Context): String = read(context, "mode")
 
-    fun setMode(context: Context, mode: String) {
-      prefs(context).edit().putString("mode", mode).commit()
-    }
+    fun setMode(context: Context, mode: String) =
+      Shelf.write(context, "mode", mode.encodeToByteArray())
+
+    /** How it stands, in words, as last said by the service. */
+    fun state(context: Context): String = read(context, "state")
+
+    fun say(context: Context, state: String) =
+      Shelf.write(context, "state", state.encodeToByteArray())
 
     fun run(context: Context) {
       context.startForegroundService(Intent(context, WatchService::class.java))

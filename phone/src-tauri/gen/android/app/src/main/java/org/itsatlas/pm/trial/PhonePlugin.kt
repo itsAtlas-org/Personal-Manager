@@ -6,6 +6,7 @@ package org.itsatlas.pm.trial
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -62,10 +63,23 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun status(invoke: Invoke) {
     val power = activity.getSystemService(PowerManager::class.java)
+    val mode = WatchService.mode(activity)
+    val said = WatchService.state(activity)
+    val there =
+      activity.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any {
+        it.processName.endsWith(":mail")
+      }
     invoke.resolve(
       JSObject()
-        .put("mode", WatchService.mode(activity))
-        .put("state", if (WatchService.running == null) "off" else WatchService.state)
+        .put("mode", mode)
+        .put(
+          "state",
+          when {
+            mode == "off" -> if (said.startsWith("stopped")) said else "off"
+            there -> said
+            else -> "starting again"
+          },
+        )
         .put("account", Vault.read(activity)?.name)
         .put("unlimited", power.isIgnoringBatteryOptimizations(activity.packageName))
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
@@ -92,6 +106,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
     activity.stopService(Intent(activity, WatchService::class.java))
     WatchService.setMode(activity, args.mode)
+    WatchService.say(activity, if (args.mode == "off") "off" else "starting")
     if (args.mode != "off") WatchService.run(activity)
     invoke.resolve()
   }
@@ -99,6 +114,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun forget(invoke: Invoke) {
     WatchService.setMode(activity, "off")
+    WatchService.say(activity, "off")
     activity.stopService(Intent(activity, WatchService::class.java))
     Vault.forget(activity)
     invoke.resolve()

@@ -27,4 +27,9 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
   }
+
+  /** Back on a tab puts PM aside, as with any app. Ending it would mean a slow start the next time. */
+  override fun finishAfterTransition() {
+    if (!moveTaskToBack(true)) super.finishAfterTransition()
+  }
 }

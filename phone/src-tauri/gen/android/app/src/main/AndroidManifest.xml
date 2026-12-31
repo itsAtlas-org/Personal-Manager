@@ -38,6 +38,7 @@
 
         <service
             android:name=".WatchService"
+            android:process=":mail"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -47,6 +48,7 @@
 
         <receiver
             android:name=".Bell"
+            android:process=":mail"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -6,7 +6,6 @@ package org.itsatlas.pm.trial
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -20,8 +19,6 @@ object Vault {
 
   private const val KEY = "mail-account"
   private const val WAY = "AES/GCM/NoPadding"
-
-  private fun prefs(context: Context) = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
 
   private fun key(): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -46,12 +43,12 @@ object Vault {
     val cipher = Cipher.getInstance(WAY).apply { init(Cipher.ENCRYPT_MODE, key()) }
     val plain = JSONObject().put("name", account.name).put("password", account.password)
     val sealed = cipher.iv + cipher.doFinal(plain.toString().toByteArray())
-    prefs(context).edit().putString(KEY, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+    Shelf.write(context, KEY, sealed)
   }
 
   fun read(context: Context): Account? =
     runCatching {
-        val sealed = Base64.decode(prefs(context).getString(KEY, null), Base64.NO_WRAP)
+        val sealed = Shelf.read(context, KEY)!!
         val cipher = Cipher.getInstance(WAY)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, 12))
         val plain = JSONObject(String(cipher.doFinal(sealed, 12, sealed.size - 12)))
@@ -60,7 +57,7 @@ object Vault {
       .getOrNull()
 
   fun forget(context: Context) {
-    prefs(context).edit().remove(KEY).apply()
+    Shelf.drop(context, KEY)
     runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY) }
   }
 }

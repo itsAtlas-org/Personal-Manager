@@ -10,6 +10,8 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const APP = "org.itsatlas.pm.trial";
 const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`;
+// as the home screen starts it
+const START = `am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/.MainActivity`;
 const adb = (...args) =>
   execFileSync(ADB, args, {
     timeout: 60_000,
@@ -164,7 +166,7 @@ const PARTS = {
     // Leave with the back button and come again: the page must still be there.
     sh("input keyevent BACK");
     await wait(1500);
-    sh(`am start -n ${APP}/.MainActivity`);
+    sh(`${START}`);
     await wait(4000);
     picture("back-again");
     check("the app is there after leaving with back", sh(`pidof ${APP}`).trim() !== "");
@@ -236,6 +238,7 @@ const PARTS = {
 
   async service() {
     const running = () => sh(`dumpsys activity services ${APP}`).includes("isForeground=true");
+    const mailPid = () => sh(`pidof ${APP}:mail`).trim();
     const state = () => page(`document.querySelector("[data-state]").textContent`);
     await tap(`document.querySelector('[data-tab="trial"]')`);
     await page(`document.querySelector("[data-mode]").scrollIntoView({ block: "center" })`);
@@ -243,6 +246,25 @@ const PARTS = {
     await tap(button("Battery only"));
     await wait(3000);
     check("battery only runs", running(), await state());
+    // Swiped away from the list of open apps: the service stays, and the app opens again.
+    const pid = mailPid();
+    const task = sh("am stack list").match(
+      new RegExp(`taskId=(\\d+): ${APP.replaceAll(".", "\\.")}`),
+    )?.[1];
+    sh(`am stack remove ${task}`);
+    await wait(3000);
+    check(
+      "swiping PM away keeps the service",
+      running() && pid !== "" && mailPid() === pid,
+      `task ${task}, process ${pid} then ${mailPid()}`,
+    );
+    said.push(sh(START).match(/TotalTime: \d+/)?.[0] ?? "no start time");
+    await wait(4000);
+    await look();
+    check("and it opens again", (await page(`document.querySelectorAll(".day").length`)) > 300);
+    await tap(`document.querySelector('[data-tab="trial"]')`);
+    await page(`document.querySelector("[data-mode]").scrollIntoView({ block: "center" })`);
+    check("and knows that the service runs", /battery/i.test(await state()), await state());
     await tap(button("Off"));
     await wait(3000);
     check("off stops it", !running());
@@ -284,9 +306,7 @@ try {
     for (const p of ["POST_NOTIFICATIONS", "RECORD_AUDIO"])
       sh(`pm grant ${APP} android.permission.${p}`);
     sh("logcat -c");
-    said.push(
-      sh(`am start -W -n ${APP}/.MainActivity`).match(/TotalTime: \d+/)?.[0] ?? "no start time",
-    );
+    said.push(sh(`${START}`).match(/TotalTime: \d+/)?.[0] ?? "no start time");
     await wait(5000);
   }
   await look();
@@ -301,11 +321,11 @@ const log = sh("logcat -d")
   .split("\n")
   .filter((l) =>
     new RegExp(
-      `FATAL|Fatal signal|ANR in ${APP}|UnsatisfiedLink|AndroidRuntime: |chromium: .*(Uncaught|CONSOLE)`,
+      `FATAL|Fatal signal|RustStdoutStderr|Process ${APP}.*has died|Force finishing|Killing .*${APP}|ANR in ${APP}|UnsatisfiedLink|AndroidRuntime: |chromium: .*(Uncaught|CONSOLE)`,
     ).test(l),
   );
-if (log.some((l) => /FATAL EXCEPTION|Fatal signal|ANR in org/.test(l)))
-  check("nothing fell over", false, log.slice(0, 25).join("\n"));
+const fell = log.some((l) => /FATAL EXCEPTION|Fatal signal|ANR in org/.test(l));
+if (fell || bad) check("nothing fell over", !fell, log.slice(-25).join("\n"));
 sh("logcat -c");
 note(bad ? "error" : "notice", part, said.join("\n"));
 process.exit(bad ? 1 : 0);
