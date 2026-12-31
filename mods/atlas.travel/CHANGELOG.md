@@ -2,6 +2,10 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.8.1
+
+- The part that reads .zip and CSV files is shared with the World Map now. Nothing looks or works differently.
+
 ## 1.8.0
 
 - Where you've been says how much of the world you have seen, out of 195 countries, and lists your countries by
