@@ -67,7 +67,7 @@ use tauri::utils::config::{ScrollBarStyle, WindowConfig};
 use tauri::webview::{DownloadEvent, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Url, WebviewWindow, WebviewWindowBuilder, Wry};
 
-/// The three engines PM ships on. Each serves PM and mods from different origins and lets the
+/// The engines PM runs on: a computer's three, and a phone's. Each serves PM and mods from different origins and lets the
 /// navigation guard see different things.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -77,6 +77,8 @@ pub enum Platform {
     MacOs,
     /// WebView2.
     Windows,
+    /// Android's WebView, in the phone app. It runs no mods.
+    Android,
 }
 
 impl Platform {
@@ -85,17 +87,19 @@ impl Platform {
             Self::Windows
         } else if cfg!(target_os = "macos") {
             Self::MacOs
+        } else if cfg!(target_os = "android") {
+            Self::Android
         } else {
             Self::Linux
         }
     }
 
     /// The origin Tauri serves PM's own pages from (`tauri::protocol::origin`): its custom scheme on
-    /// WebKit, and wry's `http://<scheme>.localhost` stand-in on WebView2. The `https` form would be
+    /// WebKit, and wry's `http://<scheme>.localhost` stand-in on WebView2 and Android. The `https` form would be
     /// Tauri's with `useHttpsScheme` on, which PM leaves off (a test in `mods/mod.rs` pins that).
     pub const fn app_origin(self) -> &'static str {
         match self {
-            Self::Windows => "http://tauri.localhost",
+            Self::Windows | Self::Android => "http://tauri.localhost",
             Self::Linux | Self::MacOs => "tauri://localhost",
         }
     }
@@ -103,21 +107,23 @@ impl Platform {
     /// The origin every mod is served from: the `pmmod` scheme, under the same rule.
     pub const fn mod_origin(self) -> &'static str {
         match self {
-            Self::Windows => "http://pmmod.localhost",
+            Self::Windows | Self::Android => "http://pmmod.localhost",
             Self::Linux | Self::MacOs => "pmmod://localhost",
         }
     }
 
     /// Whether the navigation guard is asked about subframes as well as the top level. WebKit asks
-    /// about both (and can't say which it is asking about); WebView2 asks about the top level only.
+    /// about both (and can't say which it is asking about); WebView2 asks about the top level only. On a
+    /// phone no frame is ever a mod's, so none is let through.
     pub const fn guard_sees_subframes(self) -> bool {
-        !matches!(self, Self::Windows)
+        !matches!(self, Self::Windows | Self::Android)
     }
 
     /// Whether this engine is sealed through the sinkhole proxy. WKWebView ignored the proxy in
-    /// every form the spike tried, so macOS has feature switches instead and no sinkhole at all.
+    /// every form the spike tried, so macOS has feature switches instead and no sinkhole at all. A phone
+    /// has no mods to keep in.
     pub const fn uses_sinkhole(self) -> bool {
-        !matches!(self, Self::MacOs)
+        !matches!(self, Self::MacOs | Self::Android)
     }
 
     /// The switches that must all take for this engine to count as sealed. Only switches whose
@@ -141,6 +147,7 @@ impl Platform {
                 MACOS_FEATURES[3],
                 MACOS_NETWORK_RULES,
             ],
+            Self::Android => &[ANDROID_HAS_NO_SEAL],
         }
     }
 
@@ -155,13 +162,16 @@ impl Platform {
     pub const fn folder_wide_switches(self) -> &'static [&'static str] {
         match self {
             Self::Windows => &[WINDOWS_REPUTATION_OFF, WINDOWS_CRASH_UPLOAD_OFF],
-            Self::Linux | Self::MacOs => &[],
+            Self::Linux | Self::MacOs | Self::Android => &[],
         }
     }
 }
 
 // ---- The switches, and whether they took -------------------------------------------------------
 
+/// Android: a switch that nothing ever reports, so the engine never counts as sealed there and no mod
+/// starts on a phone.
+pub const ANDROID_HAS_NO_SEAL: &str = "android.no-seal";
 /// The sinkhole is listening.
 pub const SINKHOLE: &str = "sinkhole";
 /// WebKitGTK: the webview's network proxy points at PM's proxy ([`proxy_port`]: the sinkhole, or
@@ -954,7 +964,7 @@ pub fn build_retrying<T, E: std::fmt::Display>(
 ) -> Result<T, E> {
     let delays: &[Duration] = match platform {
         Platform::Windows => &WINDOWS_RETRY_DELAYS,
-        Platform::Linux | Platform::MacOs => &[],
+        Platform::Linux | Platform::MacOs | Platform::Android => &[],
     };
     retrying(delays, "building the window", attempt, wait)
 }
@@ -2196,6 +2206,21 @@ mod tests {
             false,
             NEVER
         ));
+        // Android has WebView2's name for PM's scheme, and no mod's page anywhere.
+        assert!(allows(
+            Platform::Android,
+            "http://tauri.localhost/",
+            false,
+            NEVER
+        ));
+        for s in [
+            "tauri://localhost/",
+            "https://tauri.localhost/",
+            "http://pmmod.localhost/atlas.map/index.html?entry=abc",
+            "https://example.com/",
+        ] {
+            assert!(!allows(Platform::Android, s, false, ALWAYS), "{s}");
+        }
         for s in [
             "tauri://localhost/",
             // `useHttpsScheme` is off, so this would be a real network URL.
@@ -2206,6 +2231,13 @@ mod tests {
         ] {
             assert!(!allows(Platform::Windows, s, false, ALWAYS), "{s}");
         }
+    }
+
+    #[test]
+    fn a_phone_never_counts_as_sealed_so_no_mod_starts_there() {
+        assert!(!verdict(Platform::Android.expected_switches(), &[]).sealed);
+        assert!(!Platform::Android.uses_sinkhole());
+        assert!(top_frame_script(Platform::Android, false).contains("http://tauri.localhost"));
     }
 
     #[test]
