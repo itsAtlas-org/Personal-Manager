@@ -273,7 +273,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Sidebar and calendar",
             hint: "Sidebar tabs and how the calendar opens",
             keywords:
-              "tabs pin hide order navigation calendar swipe scroll opens where you left it mods notice",
+              "tabs pin hide order navigation calendar swipe scroll arrow keys days opens where you left it mods notice",
           },
           {
             id: "sec-general-timezone",

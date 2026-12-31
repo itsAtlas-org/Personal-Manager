@@ -78,7 +78,7 @@ fn named(conn: &Connection, coming: &[Coming]) -> Result<Vec<EventPerson>> {
                     id: c.person,
                     ident: r.get(0)?,
                     name: r.get(1)?,
-                    given: r.get(2)?,
+                    given: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     only_this: c.only_this,
                 })
             })

@@ -330,18 +330,22 @@ export interface WebSearchState {
 }
 
 /** A speech model PM can download (Rust `speech::ModelView`). */
-export interface VoiceModel {
-  id: string;
-  name: string;
-  maker: string;
+export interface VoiceModel extends VoiceWeights {
   about: string;
-  /** The publisher's own page. */
-  page: string;
-  licence: { name: string; url: string; open: boolean; summary: string };
   memoryMb: number;
   /** Whether it can tell by itself which language it hears (`"auto"`). */
   detectsLanguage: boolean;
   languages: { code: string; name: string; rough: boolean }[];
+}
+
+/** A model that PM can fetch, and how much of it is here (Rust `speech::WeightsView`). */
+export interface VoiceWeights {
+  id: string;
+  name: string;
+  maker: string;
+  /** The publisher's own page. */
+  page: string;
+  licence: { name: string; url: string; open: boolean; summary: string };
   bytes: number;
   /** How many of them are on this computer. */
   here: number;
@@ -400,6 +404,8 @@ export interface VoiceStatus {
   models: VoiceModel[];
   /** The chosen one's id. */
   model: string;
+  /** The one that tells a meeting's voices apart. */
+  speakers: VoiceWeights;
   language: string;
   /** Who turns speech into words. */
   by: VoiceBy;
@@ -412,6 +418,8 @@ export interface VoiceStatus {
   job: VoiceJob | null;
   /** How the last job went wrong, until the next one begins. */
   trouble: string | null;
+  /** The id of the model that it is about, for the page that model is on. */
+  troubleWith: string | null;
   trial: VoiceTrial | null;
 }
 
@@ -449,27 +457,45 @@ export type DictationEvent =
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };
 
+/** Some words of a meeting, and who said them as far as PM can tell while it records: "You", "Others", or
+ *  null when nobody asks or nothing tells. */
+export interface MeetingLine {
+  who: string | null;
+  text: string;
+}
+
 /** How a meeting's recording goes (Rust `speech::recorder::View`). */
 export interface Meeting {
-  stage: "none" | "recording" | "writing" | "summing" | "saving" | "stuck" | "done";
+  stage: "none" | "recording" | "writing" | "voices" | "summing" | "saving" | "stuck" | "done";
   title: string;
-  /** How long it is, in seconds, and how much of that has no words yet. */
+  /** How long it is, in seconds, and how much of that is still to be worked through: for its words, or for
+   *  its voices. */
   seconds: number;
   behind: number;
-  /** How loud it is, from 0 to 1. */
+  /** How loud the microphone is, from 0 to 1, and how loud all that is recorded. */
   level: number;
+  heard: number;
   /** How it goes with what this computer plays: not asked for, nothing played yet, heard, or why it
    *  can't be had. */
   computer: { is: "off" | "quiet" | "heard" } | { is: "trouble"; why: string };
   /** The last passages, and the one being said. */
-  words: string[];
-  saying: string;
+  words: MeetingLine[];
+  saying: MeetingLine[];
   /** What is in the way, or why it ended by itself. */
   why: string | null;
   /** Its document, once it is there. */
   document: number | null;
   /** The sound is still here, for the user to save or to delete. */
   sound: boolean;
+}
+
+/** The pill that floats above the other windows while PM records (Rust `Pill`). */
+export interface MeetingPill {
+  on: boolean;
+  /** With the last words in it. */
+  words: boolean;
+  /** Whether it can stay above them on this desktop. */
+  stays: boolean;
 }
 
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
@@ -1221,7 +1247,7 @@ export interface Document {
   source_id: string | null;
   /** The immediate parent folder of a connector-synced item — `_id` is the connector-unique key and
    *  `_name` the leaf name for display; both null for a vault / chat / photo document. Drives the
-   *  Review "apply this filing to the rest of the folder" action. */
+   *  "Approve this and N more from this folder" action. */
   source_parent_folder_id: string | null;
   source_parent_folder_name: string | null;
   /** The folders ABOVE the item, root-most first — the breadcrumb (#736), mirroring the anchor
@@ -1385,7 +1411,7 @@ export interface ImageData {
   mime: string;
 }
 
-/** The AI's proposed organisation for a document, shown in the Review view. */
+/** The AI's proposed organisation for a document, shown under To review in Documents. */
 export interface MetadataProposal {
   project: string;
   tags: string[];
@@ -1408,6 +1434,16 @@ export interface ReviewDecision {
    *  values, so there is nothing to correct and the backend logs nothing. */
   had_proposal: boolean;
 }
+
+/** What approving one document changed: its filing before and after, for the list, and beside it what
+ *  `undo_review` needs, which is Rust's alone (`commands/review_undo.rs`) and goes back as it came. */
+export interface FiledDocument {
+  document_id: number;
+  before: DocumentFiling;
+  after: DocumentFiling;
+}
+
+export type DocumentFiling = Pick<Document, "project" | "linked_projects" | "tags" | "importance">;
 
 /** Streamed as proposals come back from `propose_metadata`. */
 export type ReviewEvent =
@@ -2266,6 +2302,8 @@ export interface MailRow {
   answered: boolean;
   /** How many files it has. */
   files: number;
+  /** In a stacked list, the older mails of its conversation that the list has too, the newest first. */
+  rest?: MailRow[];
 }
 
 export interface MailPage {
@@ -2342,6 +2380,8 @@ export interface MailFiled {
 }
 export interface OpenedMail {
   mail: MailMessage;
+  /** Its whole conversation, the oldest first, with what the person sent. Left out when it is alone. */
+  talk?: MailRow[];
   no_text: string | null;
 }
 
@@ -6160,6 +6200,20 @@ export interface ExpectedGuest {
   why: ExpectedWhy;
 }
 
+/** Somebody at a meeting PM recorded (`people::at_meeting::Attended`). */
+export interface Attended {
+  name: string;
+  /** Their first name and nicknames. */
+  called: string[];
+  you: boolean;
+}
+
+/** The calendar event a recording was of. */
+export interface AtMeeting {
+  title: string;
+  people: Attended[];
+}
+
 /** Who a card ticked: someone in People (also one in Trash, who is brought back) or a new guest. */
 export type PersonRef = { id: number } | { new: { name: string; email: string } };
 
@@ -6630,7 +6684,7 @@ export interface WorkName {
   lines: string[];
 }
 
-/** What waits in Review out of the watched documents and the work log. */
+/** What waits for the user out of the watched documents and the work log. */
 export interface EntriesWaiting {
   entries: EntryFiling[];
   names: WorkName[];

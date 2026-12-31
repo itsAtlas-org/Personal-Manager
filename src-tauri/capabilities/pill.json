@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pill-window",
+  "description": "The pill that floats while PM records a meeting (pill.rs). It can be dragged, since it has no frame, and it can LISTEN, for how the recording goes (`meeting://status`) and what the user chose for the pill (`meeting://pill`). Neither emit nor emit-to is granted. Stopping the recording, hiding the pill, opening the Meetings tab and the pill's size and place are PM's own commands or Rust's, which are not ACL-gated.",
+  "windows": ["pill"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

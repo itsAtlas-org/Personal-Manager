@@ -26,12 +26,16 @@ fn class_and_billing(e: &Error) -> (FailureClass, Billing) {
 
 #[tokio::test]
 async fn a_recording_goes_as_a_form_and_its_words_come_back_priced() {
-    let answer = r#"{"language_code":"eng","text":"Buy milk.","words":[]}"#;
+    let answer = r#"{"language_code":"eng","text":"Buy milk.","words":[
+        {"text":"Buy","start":0.1,"end":0.4,"type":"word"},
+        {"text":" ","start":0.4,"end":0.5,"type":"spacing"},
+        {"text":"milk.","start":0.5,"end":0.9,"type":"word"}]}"#;
     let (url, asked) = once(http("200 OK", answer));
-    let done = transcribe_at(&url, KEY, b"RIFFsound", 3600.0, Some("en"))
+    let (done, words) = transcribe_at(&url, KEY, b"RIFFsound", 3600.0, Some("en"))
         .await
         .unwrap();
     assert_eq!(done.text, "Buy milk.");
+    assert_eq!(words, [Word("Buy".into(), 0.1), Word(" milk.".into(), 0.5)]);
     assert!((done.usage.cost.unwrap() - 0.20).abs() < 1e-9);
     let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
     assert!(asked.contains(&format!("xi-api-key: {KEY}\r\n")), "{asked}");
@@ -43,6 +47,21 @@ async fn a_recording_goes_as_a_form_and_its_words_come_back_priced() {
     ] {
         assert!(asked.contains(part), "{part:?} in {asked}");
     }
+}
+
+/// The text is what counts: times that aren't its words' own are none.
+#[test]
+fn a_list_that_is_not_the_text_has_no_words() {
+    let list = json!([
+        { "text": "你", "start": 0.1, "type": "word" },
+        { "text": "好", "start": 0.3, "type": "word" },
+    ]);
+    let words = [Word("你".into(), 0.1), Word("好".into(), 0.3)];
+    assert_eq!(words_of("你好", &list), words);
+    for text in ["你", "你好吗", ""] {
+        assert!(words_of(text, &list).is_empty(), "{text}");
+    }
+    assert!(words_of("Hi.", &Value::Null).is_empty());
 }
 
 /// The key is in a header of ElevenLabs' own, which would go along to another host. Neither a recording nor a

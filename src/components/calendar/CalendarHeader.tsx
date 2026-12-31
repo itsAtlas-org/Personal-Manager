@@ -126,6 +126,10 @@ export function CalendarHeader({
   const characterKeys = useCharacterShortcuts();
   const prevKeys = pageKeyHint("prev", vertical);
   const nextKeys = pageKeyHint("next", vertical);
+  // In the day grids ← and → go as far as Options says, a day unless changed, while ‹ and › page all
+  // that's on screen: there the buttons say how far they go, and name no key.
+  const page = view === "week" ? 7 : view === "day" ? options.dayCount : 0;
+  const pageWords = page === 1 ? "a day" : `${page} days`;
   const todayKeys = todayKeyHint(characterKeys);
 
   return (
@@ -146,13 +150,13 @@ export function CalendarHeader({
               <div className="flex items-center gap-1">
                 {/* Each says its keys, in the repo's "label · key" form (and aria-keyshortcuts, which a
                 screen reader announces): the keys are the only way to them otherwise. */}
-                <Tooltip label={`Previous · ${prevKeys.glyphs}`}>
+                <Tooltip label={page > 0 ? `Back ${pageWords}` : `Previous · ${prevKeys.glyphs}`}>
                   <Button
                     variant="tertiary"
                     size="bar"
                     onClick={onPrev}
                     aria-label="Previous"
-                    aria-keyshortcuts={prevKeys.shortcuts}
+                    aria-keyshortcuts={page > 0 ? undefined : prevKeys.shortcuts}
                   >
                     ‹
                   </Button>
@@ -168,13 +172,13 @@ export function CalendarHeader({
                     Today
                   </Button>
                 </Tooltip>
-                <Tooltip label={`Next · ${nextKeys.glyphs}`}>
+                <Tooltip label={page > 0 ? `Forward ${pageWords}` : `Next · ${nextKeys.glyphs}`}>
                   <Button
                     variant="tertiary"
                     size="bar"
                     onClick={onNext}
                     aria-label="Next"
-                    aria-keyshortcuts={nextKeys.shortcuts}
+                    aria-keyshortcuts={page > 0 ? undefined : nextKeys.shortcuts}
                   >
                     ›
                   </Button>

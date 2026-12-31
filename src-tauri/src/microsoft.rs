@@ -28,6 +28,7 @@ use crate::error::{Error, Result};
 use crate::oauth_loopback;
 use crate::secret::Secret;
 use crate::secrets;
+use crate::shared_http::{new_client, Shared};
 
 /// `/common` so both personal Microsoft accounts (consumers) and work/school accounts (orgs) can
 /// sign in; the user's app registration must allow both account types for this to resolve.
@@ -125,11 +126,18 @@ fn client_id() -> Result<String> {
         .ok_or_else(|| Error::Other("Add your Microsoft client ID in Settings first.".into()))
 }
 
-fn http() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(Error::from)
+/// The client of everything PM only reads at Microsoft. What signs in or changes something takes
+/// [`new_client`] instead.
+static READS: Shared = Shared::new();
+
+/// Send one read, built by `build`.
+async fn read(
+    build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+) -> Result<reqwest::Response> {
+    let build = &build;
+    READS
+        .read(|client| async move { Ok(build(&client).send().await?) })
+        .await
 }
 
 /// Run the OAuth consent flow and RETURN the token without persisting it: open the browser to
@@ -272,14 +280,17 @@ async fn say_get(
     most: usize,
 ) -> Result<GraphReply> {
     only_graph(url)?;
-    let mut request = http()?
-        .get(url)
-        .timeout(wait)
-        .bearer_auth(token.access_token.expose());
-    if !prefer.is_empty() {
-        request = request.header("Prefer", prefer.join(", "));
-    }
-    let resp = request.send().await?;
+    let resp = read(|client| {
+        let request = client
+            .get(url)
+            .timeout(wait)
+            .bearer_auth(token.access_token.expose());
+        match prefer.is_empty() {
+            true => request,
+            false => request.header("Prefer", prefer.join(", ")),
+        }
+    })
+    .await?;
     let status = resp.status().as_u16();
     let retry_after = resp
         .headers()
@@ -307,7 +318,7 @@ pub async fn authorized_send_mail(token_key: &str, mail: String) -> Result<Graph
         token = do_refresh(&client_id, token_key, false).await?;
     }
     let say = |token: Token, mail: String| async move {
-        let resp = http()?
+        let resp = new_client()?
             .post(format!("{GRAPH_API}/me/sendMail"))
             .timeout(FILE_WAIT)
             .bearer_auth(token.access_token.expose())
@@ -357,7 +368,7 @@ pub async fn authorized_rules(token_key: &str, change: RuleChange<'_>) -> Result
     }
     let mut again = true;
     loop {
-        let client = http()?;
+        let client = new_client()?;
         let request = match change {
             RuleChange::Make(rule) => client.post(&url).json(rule),
             RuleChange::Delete(_) => client.delete(&url),
@@ -417,11 +428,7 @@ pub fn scope_set_has(granted: &str, wanted: &str) -> bool {
 /// to learn which account a fresh token grants (`/me`), before it is saved under that account's key.
 /// No refresh (the token is seconds old).
 pub async fn get_json_with_token(token: &Token, url: &str) -> Result<serde_json::Value> {
-    let resp = http()?
-        .get(url)
-        .bearer_auth(token.access_token.expose())
-        .send()
-        .await?;
+    let resp = read(|client| client.get(url).bearer_auth(token.access_token.expose())).await?;
     json_or_err(resp).await
 }
 
@@ -488,7 +495,7 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
         // Skips `load_token`/`do_refresh` entirely: a poisoned link costs no keychain read and
         // can never trigger a refresh. Still DB-free, so rule #4 is unaffected.
         eprintln!("microsoft: following a non-Graph link unauthenticated");
-        return Ok(http()?.get(url).send().await?);
+        return read(|client| client.get(url)).await;
     }
     let client_id = client_id()?;
     let mut token = load_token(token_key)?;
@@ -498,18 +505,14 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
         token = do_refresh(&client_id, token_key, false).await?;
     }
 
-    let mut resp = http()?
-        .get(url)
-        .bearer_auth(token.access_token.expose())
-        .send()
-        .await?;
+    let ask = |token: &Token| {
+        let bearer = token.access_token.clone();
+        read(move |client| client.get(url).bearer_auth(bearer.expose()))
+    };
+    let mut resp = ask(&token).await?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         token = do_refresh(&client_id, token_key, true).await?;
-        resp = http()?
-            .get(url)
-            .bearer_auth(token.access_token.expose())
-            .send()
-            .await?;
+        resp = ask(&token).await?;
     }
     if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
         let wait = resp
@@ -520,11 +523,7 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
             .unwrap_or(2)
             .min(60);
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        resp = http()?
-            .get(url)
-            .bearer_auth(token.access_token.expose())
-            .send()
-            .await?;
+        resp = ask(&token).await?;
     }
     Ok(resp)
 }
@@ -677,7 +676,11 @@ async fn exchange_code(
         ("client_id", client_id),
         ("code_verifier", verifier),
     ];
-    let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    let resp = new_client()?
+        .post(TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
     token_from_response(resp).await
 }
 
@@ -704,7 +707,11 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
         ("refresh_token", refresh.expose()),
         ("client_id", client_id),
     ];
-    let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    let resp = new_client()?
+        .post(TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
     if !resp.status().is_success() {
         let status = resp.status();
         let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());

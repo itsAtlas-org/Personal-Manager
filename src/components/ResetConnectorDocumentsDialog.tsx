@@ -62,7 +62,7 @@ export function ResetConnectorDocumentsDialog({
     >
       <p>
         PM removes the {files} it indexed from your connected accounts and folders, then syncs each
-        of them from scratch. They come back as new files, unsorted, for Review to file again.
+        of them from scratch. They come back as new files, unsorted, to be reviewed again.
       </p>
       <ul className="mt-2 list-disc pl-5">
         <li>The files themselves, in Drive, OneDrive or your folders, aren&rsquo;t touched.</li>

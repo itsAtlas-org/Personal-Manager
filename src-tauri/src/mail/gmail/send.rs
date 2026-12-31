@@ -100,6 +100,7 @@ impl<A: HandOver> Client<A> {
             return Fate::Sent;
         }
         eprintln!("{}", log_line(Asked::Send, &[], status, &body));
+        self.note_refusal(status, &body);
         // Google broke off somewhere on the way.
         if status >= 500 {
             return Fate::Unsure;
@@ -150,10 +151,7 @@ mod tests {
                 says: RefCell::new(vec![Ok((200, "{}"))]),
                 heard: RefCell::default(),
             };
-            let mut client = Client {
-                ask: &made,
-                pace: super::super::Pace::new(),
-            };
+            let mut client = Client::new(&made);
             assert_eq!(client.send(&mail, thread).await, Fate::Sent);
             let heard = made.heard.take().remove(0);
             assert_eq!(heard["kind"], "multipart/related; boundary=pm-upload");
@@ -178,10 +176,7 @@ mod tests {
             says: RefCell::new(says),
             heard: RefCell::default(),
         };
-        let mut client = Client {
-            ask: &made,
-            pace: super::super::Pace::new(),
-        };
+        let mut client = Client::new(&made);
         let fate = client.send("To: Mia\r\n\r\nSix\u{3e}?\r\n", thread).await;
         (fate, made.heard.into_inner())
     }

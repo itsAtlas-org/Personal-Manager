@@ -20,6 +20,7 @@ use crate::google_refusal::GoogleRefusal;
 use crate::oauth_loopback;
 use crate::secret::Secret;
 use crate::secrets;
+use crate::shared_http::{new_client, Shared};
 
 const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
@@ -284,11 +285,33 @@ fn client_creds_for_saving(token_key: &str, email: &str) -> Result<(String, Secr
     }
 }
 
-fn http() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(Error::from)
+/// The client of everything PM only reads at Google. What signs in or changes something takes
+/// [`new_client`] instead.
+static READS: Shared = Shared::new();
+
+/// [`authorized_send_with`] for a read.
+async fn authorized_read<F>(
+    token_key: &str,
+    policy: SendPolicy,
+    build: F,
+) -> Result<reqwest::Response>
+where
+    F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+{
+    let build = &build;
+    READS
+        .read(|client| async move {
+            authorized_send_with(&client, token_key, policy, |c, bearer| build(c, bearer)).await
+        })
+        .await
+}
+
+/// A read with a token in hand.
+async fn read_with(token: &Token, url: &str) -> Result<reqwest::Response> {
+    let bearer = token.access_token.expose();
+    READS
+        .read(|client| async move { Ok(client.get(url).bearer_auth(bearer).send().await?) })
+        .await
 }
 
 /// Google's OAuth token-revocation endpoint (RFC 7009). Revoking a token here severs the grant at
@@ -310,7 +333,7 @@ pub async fn revoke(token_json: &str) -> Result<()> {
         .as_ref()
         .map(|s| s.expose().to_string())
         .unwrap_or_else(|| token.access_token.expose().to_string());
-    let resp = http()?
+    let resp = new_client()?
         .post(REVOKE_ENDPOINT)
         .form(&[("token", to_revoke.as_str())])
         .send()
@@ -468,7 +491,7 @@ pub async fn authorized_get_text(
     max_bytes: usize,
     wait: std::time::Duration,
 ) -> Result<(u16, String)> {
-    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+    let resp = authorized_read(token_key, SendPolicy::CHECK, |c, bearer| {
         c.get(url).query(query).timeout(wait).bearer_auth(bearer)
     })
     .await?;
@@ -487,7 +510,7 @@ pub async fn authorized_post_text(
     max_bytes: usize,
     wait: std::time::Duration,
 ) -> Result<(u16, String)> {
-    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+    let resp = authorized_send_with(&new_client()?, token_key, SendPolicy::CHECK, |c, bearer| {
         c.post(url).json(body).timeout(wait).bearer_auth(bearer)
     })
     .await?;
@@ -503,7 +526,7 @@ pub async fn authorized_delete_text(
     max_bytes: usize,
     wait: std::time::Duration,
 ) -> Result<(u16, String)> {
-    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+    let resp = authorized_send_with(&new_client()?, token_key, SendPolicy::CHECK, |c, bearer| {
         c.delete(url).timeout(wait).bearer_auth(bearer)
     })
     .await?;
@@ -520,7 +543,7 @@ pub async fn authorized_post_whole(
     max_bytes: usize,
     wait: std::time::Duration,
 ) -> Result<(u16, String)> {
-    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+    let resp = authorized_send_with(&new_client()?, token_key, SendPolicy::CHECK, |c, bearer| {
         c.post(url)
             .header(reqwest::header::CONTENT_TYPE, kind)
             .body(body.clone())
@@ -557,7 +580,7 @@ pub enum Dated {
 /// its "since" by it, never by this computer's, which can run hours off) or must tell a 410 apart
 /// from a failure. `policy` sets how long a 429 is waited out.
 pub async fn authorized_get_dated(token_key: &str, url: &str, policy: SendPolicy) -> Result<Dated> {
-    let resp = authorized_send_with(&http()?, token_key, policy, |c, bearer| {
+    let resp = authorized_read(token_key, policy, |c, bearer| {
         c.get(url).bearer_auth(bearer)
     })
     .await?;
@@ -588,7 +611,7 @@ pub async fn authorized_get_with_keys(
     url: &str,
     resource_keys: Option<&str>,
 ) -> Result<serde_json::Value> {
-    let resp = authorized_send(&http()?, token_key, |c, bearer| {
+    let resp = authorized_read(token_key, SendPolicy::BACKGROUND, |c, bearer| {
         let rb = c.get(url).bearer_auth(bearer);
         match resource_keys {
             Some(k) => rb.header("X-Goog-Drive-Resource-Keys", k),
@@ -613,7 +636,7 @@ pub async fn authorized_get_bytes_with_keys(
     max_bytes: usize,
     resource_keys: Option<&str>,
 ) -> Result<Vec<u8>> {
-    let resp = authorized_send(&http()?, token_key, |c, bearer| {
+    let resp = authorized_read(token_key, SendPolicy::BACKGROUND, |c, bearer| {
         let rb = c.get(url).bearer_auth(bearer);
         match resource_keys {
             Some(k) => rb.header("X-Goog-Drive-Resource-Keys", k),
@@ -631,11 +654,7 @@ pub async fn authorized_get_bytes_with_keys(
 /// consent to learn which account a fresh Drive token grants, before it is saved under that
 /// account's key. No refresh (the token is seconds old).
 pub async fn get_json_with_token(token: &Token, url: &str) -> Result<serde_json::Value> {
-    let resp = http()?
-        .get(url)
-        .bearer_auth(token.access_token.expose())
-        .send()
-        .await?;
+    let resp = read_with(token, url).await?;
     json_or_err(resp).await
 }
 
@@ -645,11 +664,7 @@ pub async fn get_json_with_token(token: &Token, url: &str) -> Result<serde_json:
 /// answers a failure in fixed words of its own, where [`json_or_err`] would keep the start of
 /// Google's reply inside the error.
 pub async fn get_raw_with_token(token: &Token, url: &str) -> Result<(u16, String)> {
-    let resp = http()?
-        .get(url)
-        .bearer_auth(token.access_token.expose())
-        .send()
-        .await?;
+    let resp = read_with(token, url).await?;
     let status = resp.status().as_u16();
     // A body that can't be read is an empty one: the status alone says what happened.
     let body = resp.text().await.unwrap_or_default();
@@ -804,7 +819,9 @@ async fn read_capped_bytes(resp: reqwest::Response, max: usize) -> Result<Vec<u8
 /// A refusal as an error, noted in the log by its status and reason codes only.
 async fn refused(resp: reqwest::Response) -> Error {
     let status = resp.status();
-    let refusal = GoogleRefusal::new(status, &resp.text().await.unwrap_or_default());
+    let asked = resp.url().clone();
+    let refusal =
+        GoogleRefusal::new(status, &resp.text().await.unwrap_or_default()).asked_of(&asked);
     eprintln!("{}", refusal.log_line());
     Error::Google(refusal)
 }
@@ -844,7 +861,11 @@ async fn exchange_code(
         ("client_secret", client_secret),
         ("code_verifier", verifier),
     ];
-    let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    let resp = new_client()?
+        .post(TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
     token_from_response(resp).await
 }
 
@@ -877,7 +898,11 @@ async fn do_refresh(token_key: &str, force: bool) -> Result<Token> {
         ("client_id", client_id.as_str()),
         ("client_secret", client_secret.expose()),
     ];
-    let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    let resp = new_client()?
+        .post(TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
     if !resp.status().is_success() {
         let status = resp.status();
         let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());

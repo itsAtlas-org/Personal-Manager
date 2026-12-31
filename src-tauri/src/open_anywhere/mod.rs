@@ -60,14 +60,13 @@ const WAITS: Duration = Duration::from_secs(5 * 60);
 const STORE_WAIT: Duration = Duration::from_millis(1500);
 
 /// The core tabs a request can name, by their ids in `src/lib/nav.ts`.
-const TABS: [&str; 9] = [
+const TABS: [&str; 8] = [
     "focus",
     "chat",
     "calendar",
     "mail",
     "people",
     "documents",
-    "review",
     "teach",
     "mods",
 ];
@@ -94,6 +93,8 @@ impl Target {
             // What the small window was called while it only held the briefing and the box.
             "briefing-window" => Self::Panel(Panel::USUAL),
             "new-document" => Self::NewDocument,
+            // A tab until its files became a view of Documents, which the page opens for it.
+            "review" => Self::Tab(word.to_string()),
             tab if TABS.contains(&tab) => Self::Tab(tab.to_string()),
             other => {
                 if let Some(pieces) = other.strip_prefix("panel:") {
@@ -825,7 +826,11 @@ mod tests {
             "panel:briefing+assistant",
             "panel:tasks+upcoming+assistant-texting",
         ];
-        for word in words.into_iter().chain(TABS).chain(["mod:atlas.map"]) {
+        for word in words
+            .into_iter()
+            .chain(TABS)
+            .chain(["mod:atlas.map", "review"])
+        {
             assert_eq!(Target::from_word(word).unwrap().word(), word);
         }
     }

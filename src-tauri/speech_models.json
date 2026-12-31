@@ -7,7 +7,10 @@
     "",
     "`licence` is read by a person, from the publisher's own page, never from a converted copy's tag, and `just",
     "model-licences` fails without it. `rough` languages are the ones the publisher lists as working less well.",
-    "Changing any file of a model means a new `id`: that is the name of its folder on people's computers."
+    "Changing any file of a model means a new `id`: that is the name of its folder on people's computers.",
+    "",
+    "`speakers` is the one that tells a meeting's voices apart (sidecar/pm_speakers.py), for whoever wants that too. It",
+    "was measured on 15 hours of public recordings of meetings before it came here."
   ],
   "version": 1,
   "models": [
@@ -224,5 +227,38 @@
         }
       ]
     }
-  ]
+  ],
+  "speakers": {
+    "id": "nemotron-3-diarization",
+    "name": "Nemotron 3 Diarization",
+    "maker": "NVIDIA",
+    "repo": "DimQ1/nemotron-3-diarization-onnx",
+    "revision": "abdef3b34628e38018558aeb701478c9a67458f8",
+    "page": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
+    "licence": {
+      "id": "OpenMDW-1.1",
+      "name": "OpenMDW 1.1",
+      "url": "https://openmdw.ai/license/1-1/",
+      "open": true,
+      "summary": "An open licence for models, from the Linux Foundation. Use, change and share the model freely, also at work, and keep its notices when you pass it on. Your rights end if you sue somebody over the model itself.",
+      "reviewed": "2026-12-30: the publisher's page (nvidia/Nemotron-3-Diarization, revision 52a43267) says \"Use of this model is governed by the OpenMDW License Agreement, version 1.1\" and \"ready for commercial or non-commercial use\"."
+    },
+    "files": [
+      {
+        "path": "int8/diar_step.int8.onnx",
+        "bytes": 104653656,
+        "sha256": "a67c6ee1d8afa85ac4fb237442e40644abae91b96786d3015e95bac1f0a79f0a"
+      },
+      {
+        "path": "int8/diar_frontend.onnx",
+        "bytes": 1186102,
+        "sha256": "d989c70605b36e3a1ccbf9c49d50f4c6e7ef9cb70a9a4688531f47e29619751b"
+      },
+      {
+        "path": "int8/diar_config.json",
+        "bytes": 13184,
+        "sha256": "c9ca962306f145b4ddd7f74399cbbae6c37f4435364a6489a97b4ba1056791e3"
+      }
+    ]
+  }
 }

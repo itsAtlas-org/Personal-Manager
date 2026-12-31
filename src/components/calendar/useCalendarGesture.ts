@@ -39,6 +39,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   autoScrollDelta,
   exceedsThreshold,
+  gapAnnouncement,
   gapText,
   ghostEvent,
   grabAllowed,
@@ -118,6 +119,10 @@ export interface GestureView {
 }
 
 export interface CalendarGesture extends GestureView {
+  /** Create where the mouse is resting, as a click there would (Shift+C), an event under it or not:
+   *  the slot in the hours, or the whole day in the all-day row and Month. False, and nothing done,
+   *  when the mouse isn't over the grid or nothing may be created on it. */
+  createHere: () => boolean;
   /** For the reason's element: it follows the pointer without a render per move. */
   chipRef: (el: HTMLElement | null) => void;
 }
@@ -344,6 +349,8 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
   const chipEl = useRef<HTMLElement | null>(null);
   // The calendar the press on empty space creates in, set at that press, for its outline's colour.
   const createCal = useRef<string | null>(null);
+  // `createHere`, which needs what the effect below holds.
+  const hereRef = useRef<() => boolean>(() => false);
 
   useEffect(() => {
     let state: GesturePhase = IDLE;
@@ -769,11 +776,53 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
       raf = requestAnimationFrame(tick);
     };
 
+    /** Where the mouse rests, or null: it has left the window, or the last thing used was a finger,
+     *  which rests nowhere. */
+    let resting: { x: number; y: number } | null = null;
+    const onRest = (e: PointerEvent) => {
+      resting = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
+    };
+    const onLeave = () => {
+      resting = null;
+    };
+
+    hereRef.current = () => {
+      const h = hostRef.current;
+      const wrapper = h.wrapper();
+      if (!resting || !wrapper || !h.surfaceOk()) return false;
+      // Mid-drag the key does nothing: the drag has the pointer.
+      if (now().phase !== "idle") return true;
+      const { x, y } = resting;
+      // Asked of the page now, not kept from the last move: the arrow keys and the wheel move the
+      // days on under a mouse that rests. Anything drawn over the grid isn't the grid.
+      const t = document.elementFromPoint(x, y);
+      if (!t || !wrapper.contains(t) || !t.closest("[data-surface]")) return false;
+      const found = measure(wrapper);
+      if (!found || t === found.scroller) return false;
+      const at = targetIn(found, x, y);
+      if (!at || h.createIn() === null) return false;
+      const plan = planClick(at, { lengthMin: h.lengthFor(null), zone: h.zone() });
+      if (!plan) return false;
+      if (plan.ok) {
+        h.onCreate({ effect: "create", timing: plan.timing, drag: false }, anchorFor(plan.timing));
+      } else if (plan.why === "gap") {
+        h.announce(gapAnnouncement(plan.at));
+      }
+      return true;
+    };
+
     // Passive: it never prevents the default (see the header).
+    window.addEventListener("pointermove", onRest, { capture: true, passive: true });
+    window.addEventListener("pointerdown", onRest, { capture: true, passive: true });
+    document.documentElement.addEventListener("pointerleave", onLeave);
     window.addEventListener("pointerdown", onDown, { capture: true, passive: true });
     // A scroll doesn't bubble, but the window sees every element's on the way down.
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
+      hereRef.current = () => false;
+      window.removeEventListener("pointermove", onRest, { capture: true });
+      window.removeEventListener("pointerdown", onRest, { capture: true });
+      document.documentElement.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("pointerdown", onDown, { capture: true });
       window.removeEventListener("scroll", onScroll, { capture: true });
       cancel("unmount");
@@ -791,6 +840,11 @@ export function useCalendarGesture(host: GestureHost): CalendarGesture {
     }
   }, []);
 
+  const createHere = useCallback(() => hereRef.current(), []);
+
   // `createCal` is set at the press, before the phase it draws for.
-  return useMemo(() => ({ ...viewOf(phase, createCal.current), chipRef }), [phase, chipRef]);
+  return useMemo(
+    () => ({ ...viewOf(phase, createCal.current), chipRef, createHere }),
+    [phase, chipRef, createHere],
+  );
 }

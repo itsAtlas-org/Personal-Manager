@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A small segmented toggle. Generalises ReviewView's importance picker and backs the Settings
+// A small segmented toggle. Generalises the importance picker and backs the Settings
 // System / Mode / Depth pickers. Active segment = accent fill; the group is one token-bordered
 // strip.
 //

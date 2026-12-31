@@ -35,6 +35,9 @@ const WORDS: Record<UnsavedAsk["by"], { discard: string; back: string }> = {
 
 function closingWords(): string {
   const shown = editorShown();
+  if (shown.state === "open" && shown.session.saving != null) {
+    return `PM goes on saving “${shown.session.shownTitle}”, but what you’ve typed in it since you pressed Save will be lost.`;
+  }
   return shown.state === "open" && shown.session.id != null
     ? `What you’ve typed in “${shown.session.title}” since you last saved it will be lost.`
     : "This document hasn’t been saved, so closing it loses what you’ve written.";

@@ -74,8 +74,10 @@ export function contentHash(entries) {
  */
 export function speechProblems(list) {
   const problems = [];
-  const models = list.models ?? [];
+  const models = [...(list.models ?? [])];
   if (models.length === 0) problems.push(`${SPEECH_FILE}: lists no model`);
+  // The one that tells a meeting's voices apart is fetched the same way.
+  if (list.speakers) models.push(list.speakers);
   const seen = new Set();
   for (const m of models) {
     const say = (what) =>

@@ -300,13 +300,13 @@ describe("reviewRowMenuItems", () => {
     expect(names(full).filter((n) => n !== "—")).toEqual([
       "Open",
       "Approve",
-      "Apply this filing to 4 other files…",
+      "Approve it and 4 more from its folder…",
       "Copy title",
     ]);
     const held = reviewRowMenuItems("A.pdf", { open, applyCount: 4 });
     expect(names(held).filter((n) => n !== "—")).toEqual(["Open", "Copy title"]);
     expect(names(reviewRowMenuItems("A", { open, applyFolder: vi.fn(), applyCount: 1 }))).toContain(
-      "Apply this filing to 1 other file…",
+      "Approve it and 1 more from its folder…",
     );
   });
 

@@ -85,6 +85,9 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
         if run.report.more {
             break;
         }
+        if folder.role == Role::Inbox {
+            store.looked();
+        }
     }
     if !run.report.more {
         run.conversations(source_id).await?;
@@ -114,7 +117,8 @@ struct Run<'a, S, A> {
 
 impl<S: Store, A: Ask> Run<'_, S, A> {
     fn time_is_up(&mut self) -> bool {
-        self.report.more |= Instant::now() >= self.until;
+        // The next pass follows at once and begins with the inbox.
+        self.report.more |= Instant::now() >= self.until || self.store.is_asked();
         self.report.more
     }
 
