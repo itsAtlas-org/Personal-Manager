@@ -3486,6 +3486,9 @@ export interface MapDataInfo {
   credit: string;
   /** The areas the person downloaded, the newest first. */
   areas: MapAreaInfo[];
+  /** The folder an area that is downloaded now goes to, and whether that is PM's own. */
+  folder: string;
+  folderIsOwn: boolean;
   /** PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
    *  chose. */
   listUnread: boolean;
@@ -3499,13 +3502,13 @@ export interface MapDataInfo {
   listsComing: string[];
   /** The ones that didn't come, until they are asked for again or PM closes. */
   listsMissed: PlaceListMissed[];
-  /** The countries GeoNames has a list of postcodes for, by two capitals. */
-  listCountries: string[];
+  /** The ones that a press on Download would get. */
+  listsToGet: string[];
 }
 
 /** A list of GeoNames' on this computer. PM places an address by it, and asks nobody. */
 export interface PlaceListInfo {
-  /** A country by its two capitals (ISO 3166-1), or "towns". */
+  /** A country by its two capitals (ISO 3166-1), "towns", or "world" once all of the countries' are here. */
   name: string;
   bytes: number;
   /** When it was downloaded, in milliseconds since 1970. */
@@ -3516,12 +3519,6 @@ export interface PlaceListInfo {
 export interface PlaceListMissed {
   name: string;
   why: string;
-}
-
-/** A country whose list would put somebody on the map, and how many people. */
-export interface PeopleCountry {
-  code: string;
-  people: number;
 }
 
 /** West, south, east, north, in degrees. `west` is the larger where the area crosses the 180th

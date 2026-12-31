@@ -394,7 +394,7 @@ lasting on them yet:
 | `calendar.synced` (event) | `calendar.read` | The calendar changed; ask `calendar.agenda` again. |
 | `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the areas the person downloaded, the credit to show. |
 | `map.tile` | `map.tiles` | One square of the map, by its numbers. |
-| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on a country's list of postcodes, or on neither. |
+| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on the postcodes, or on neither. |
 | `map.changed` (event) | `map.tiles` | Streaming was turned on or off, how near it goes changed, an area changed, or the credit did; ask `map.status` again. |
 | `people.places` | `people.places` | Where the people in the address book are: their addresses and where they are now, up to 500 rows a page. |
 | `people.done` | `people.places` | Say that your page shows nobody any more, so that PM may stream streets to it again. |
@@ -634,8 +634,8 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   where somebody is now, up to 500 of them, and the cursor of the next page or `null`. A row is `{ person,
   name, id, kind, label, text, since, position, needs }`. `position` is `{ lat, lon, precision }`, worked out
   by PM on this computer, or `null` where it can't be or isn't clear, and then `needs` may name the country
-  whose list would help. `ui.openMapData({ country })` opens PM's window on that list; downloading it is the
-  person's press. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
+  whose postcodes would help. `ui.openMapData({ country })` opens PM's window at the postcodes; the person
+  downloads the whole world's there by one press, so ask for it once and not for each country. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
 - While people are on the map, show the credit for the lists beside the map's own: "Places: GeoNames,
   CC BY 4.0", and Royal Mail's when the UK's list is here. `map.status()` has the text that applies in
   `placesAttribution`, or `null` when no list is here.

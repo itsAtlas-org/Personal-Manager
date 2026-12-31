@@ -16,7 +16,6 @@ const ipc = vi.hoisted(() => ({
   setMapStreaming: vi.fn(),
   setMapTownLevel: vi.fn(),
   clearMapData: vi.fn(),
-  peopleCountries: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 // The primitives reach for `useTheme`; the real provider pulls in IPC.
@@ -41,7 +40,9 @@ const base: MapDataInfo = {
   lists: [],
   listsComing: [],
   listsMissed: [],
-  listCountries: ["FR", "GB", "NL"],
+  listsToGet: ["towns", "world", "GB", "NL", "CA"],
+  folder: "/home/pm/map/areas",
+  folderIsOwn: true,
 };
 let now: MapDataInfo;
 const onClose = vi.fn();
@@ -60,7 +61,6 @@ const press = (what: HTMLElement) => act(async () => void fireEvent.click(what))
 
 beforeEach(() => {
   vi.useFakeTimers();
-  ipc.peopleCountries.mockResolvedValue([]);
   ipc.setMapTownLevel.mockImplementation(async (on: boolean) => (now = { ...now, townLevel: on }));
   ipc.getMapData.mockImplementation(async () => now);
   ipc.setMapStreaming.mockImplementation(async (on: boolean) => (now = { ...now, streaming: on }));
@@ -100,10 +100,9 @@ describe("MapDataWindow", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "To get one, go close to the place on the map and press Download there.",
     );
-    // Only for the lists, which are for the people, and none of those is ticked.
+    // Only for the postcodes, which are for the people.
     const download = screen.getByRole("button", { name: /Download/ });
-    expect(download.textContent).toBe("Download selected");
-    expect(download.getAttribute("aria-disabled")).toBe("true");
+    expect(download.getAttribute("aria-label")).toBe("Download the postcodes and towns");
   });
 
   it("shows people at town level until the person says otherwise, on a switch that was there a moment", async () => {

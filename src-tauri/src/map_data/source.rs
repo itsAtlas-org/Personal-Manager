@@ -18,7 +18,7 @@
 //! its own (`download`).
 //!
 //! **A second site**, GeoNames ([`LISTS_HOST`]), has the lists that say where a postcode or a town is
-//! ([`Source::list`], for `lists`). It goes by the same rules, and learns which country's file is asked for.
+//! ([`Source::list`], for `lists`). It goes by the same rules, and learns that the world's lists are asked for.
 //!
 //! **Nothing here is logged**, and a failure is one of [`FetchError`]'s bare words: which square failed
 //! is where someone looked.
@@ -39,7 +39,7 @@ const HOST: &str = "tiles.openfreemap.org";
 /// Where the lists of postcodes and towns come from (`lists`).
 const LISTS_HOST: &str = "download.geonames.org";
 /// The countries whose own file has only the first half of each code: the whole ones are in another.
-const WHOLE_ELSEWHERE: [&str; 3] = ["CA", "GB", "NL"];
+pub(super) const WHOLE_ELSEWHERE: [&str; 3] = ["CA", "GB", "NL"];
 /// A list as it arrives, zipped. The largest is the UK's, 15 MB.
 pub const MAX_LIST: usize = 32 << 20;
 /// How long one may take in all, on a slow line, and how long without another byte of it.
@@ -316,6 +316,8 @@ impl<F: HopFetcher> Source<F> {
     pub async fn list(&self, name: &str) -> Result<Option<Vec<u8>>, Fault> {
         let path = if name == super::lists::TOWNS {
             "/export/dump/cities500.zip".to_owned()
+        } else if name == super::lists::WORLD {
+            "/export/zip/allCountries.zip".to_owned()
         } else if WHOLE_ELSEWHERE.contains(&name) {
             ["/export/zip/", name, "_full.csv.zip"].concat()
         } else {

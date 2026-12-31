@@ -46,8 +46,8 @@ area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
 nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
-no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
-`download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
+no nearer than a town, until it shows them no more or you say otherwise), the lists of the world's postcodes and towns, if you press Download for them (from GeoNames,
+`download.geonames.org`, which sees your internet address and that you asked for the whole world's, never a country; PM looks
 addresses up in them on your computer and sends none), the model that reads Hindi in
 pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
 photo stays on your computer), the speech model you press Download for in

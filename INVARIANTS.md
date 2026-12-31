@@ -2041,19 +2041,19 @@ one of three ways that don't stand in for each other:
   (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
   next part is another press: nothing goes on by itself, not after a
   failure and not at the next start. A part asks for no square that is already here.
-- **A list**, which is one country's postcodes or the world's towns (`map_data/lists.rs`): the ones that
-  are ticked when "Download selected" is pressed, each named beside its box. GeoNames
-  hears which countries' files, never an address: those are looked up in the lists here (`geo.rs`). An
+- **The world's postcodes and towns** (`map_data/lists.rs`), a press on Download beside them. They are five
+  files, and one press gets the ones that aren't here: the towns, the postcodes of every country, and those
+  of the three countries of which that file has only the first half of each code. There is no choosing a
+  country, so GeoNames hears that somebody wants the world's lists and nothing of where they know people. It
+  never hears an address either: those are looked up in the lists here (`geo.rs`). An
   address has a position only where they point to one place, or to a town far larger than any other of its
   name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
-  in their own country's list, so until that one is here a town may be taken for the only one of its name,
+  among the postcodes, so until those are here a town may be taken for the only one of its name,
   and now and then a village is still taken for a namesake in the same region.
-  The window offers the countries the person's own addresses are in, counted on this computer, and any
-  other one the person adds there.
 
 Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
-a press on Download puts one area in the line, and one on "Download selected" the lists that are ticked. A
-waiting one can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
+a press on Download puts one area in the line, and the one beside the postcodes their files. A
+waiting area can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
 closing PM drops it. An area that waits in it is one part like any other, so the next part of a large one is
 never begun by itself.
 
@@ -2080,7 +2080,7 @@ here, an area or a kept square, is drawn at any zoom.
 
 A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
 path or a header. It can ask for the window, on an area or a country, which fills in the form there or
-ticks that country in the list there, and starts nothing.
+begins the window at the postcodes, and starts nothing.
 PM takes no address from the site's description but one under its own path, follows no redirect, and dials
 no address that isn't on the public internet.
 
@@ -2089,8 +2089,9 @@ area's edges and name say the same. So none of them is in a log line, an error o
 `Bounds` and what holds an area have no `Debug`, and the kept squares are encrypted with a key in the store
 (`map_cache_key`, never in a backup). An area is a plain `.mbtiles` file, which other programs can open. In
 a folder the person chose, whoever can open that folder can read it, and the window says so beside the
-choice. The folder is the system's own window's answer, kept in Rust: PM's page only shows it, and a mod
-never learns it. A mod does learn which areas there are and what they are called, and its permission's words
+choice. It is one folder for every area downloaded from then on, remembered in `map.json`, and PM's own until
+the person chooses another. The folder is the system's own window's answer, kept in Rust: PM's page only shows
+it, and a mod never learns it. A mod does learn which areas there are and what they are called, and its permission's words
 say so.
 
 **What PM deletes.** "Remove PM data" and uninstalling the last mod that draws the map take the kept
