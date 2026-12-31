@@ -1101,6 +1101,7 @@ describe("the openUrl guard's reading", () => {
 const OPEN_URL_CALLERS: Record<string, number> = {
   "src/lib/linkFailure.ts": 1,
   "src/components/SignInStrip.tsx": 1,
+  "src/components/SignInWait.tsx": 1,
   "src/components/calendar/edit/MeetField.tsx": 1,
   "src/components/calendar/parts/CalendarEventPopover.tsx": 2,
   "src/components/calendar/parts/useMailLink.ts": 1,
