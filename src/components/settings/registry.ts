@@ -194,7 +194,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Corners and motion"),
             hint: say("Square or round, and how much moves"),
             keywords: sayToFind(
-              "corners rounded square soft animation animations motion calm transitions click ripple ripples cursor pointer",
+              "corners rounded square soft animation animations motion calm transitions click ripple ripples cursor pointer light glow lighting",
             ),
           },
           {

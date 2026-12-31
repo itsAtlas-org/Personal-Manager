@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.403.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "On Linux PM does much less work for each frame, so moving about is smoother, most of all in Settings.",
+      "The soft light that follows the pointer can be switched off: Settings › Look, Corners and motion, Pointer light.",
+    ],
+  },
+  {
     version: "3.402.0-alpha",
     date: "2026-12-31",
     highlights: [

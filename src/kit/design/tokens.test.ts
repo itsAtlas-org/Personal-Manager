@@ -17,6 +17,7 @@ const BASE: A11yTheme = {
   fontScale: 1,
   motion: "full",
   ripples: true,
+  glow: true,
   font: "theme",
   corners: "theme",
   dots: "medium",
@@ -57,6 +58,15 @@ describe("applyTheme accessibility axes", () => {
     expect(ripples()).toBe("off");
     applyTheme(el, "daybook", "light", "ink", "standard", BASE);
     expect(ripples()).toBe("on");
+  });
+
+  it("says whether the light follows the pointer", () => {
+    const el = document.createElement("div");
+    const light = () => el.style.getPropertyValue("--pm-light");
+    applyTheme(el, "daybook", "light", "ink", "standard", { ...BASE, glow: false });
+    expect(light()).toBe("off");
+    applyTheme(el, "daybook", "light", "ink", "standard", BASE);
+    expect(light()).toBe("on");
   });
 
   it("clears the reduced-motion stamp when it's toggled back off", () => {
