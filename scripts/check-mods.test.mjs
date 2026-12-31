@@ -48,7 +48,8 @@ import {
 } from "./check-mods.mjs";
 import {
   BESIDE_PEOPLE_PLACES,
-  CONTRIBUTIONS_BESIDE_PEOPLE_PLACES,
+  BESIDE_PEOPLE_RELATIONS,
+  CONTRIBUTIONS_BESIDE_PEOPLE,
   FIRST_PARTY_PERMISSIONS,
   PERMISSIONS,
 } from "./pack-mod.mjs";
@@ -88,10 +89,9 @@ const packageRs = (perms = PERMISSIONS, over = {}) =>
   rustList("FIRST_PARTY_PERMISSIONS", over.firstParty ?? FIRST_PARTY_PERMISSIONS) +
   `pub const PEOPLE_PLACES: &str = "${over.peoplePlaces ?? "people.places"}";\n` +
   rustList("BESIDE_PEOPLE_PLACES", over.beside ?? BESIDE_PEOPLE_PLACES) +
-  rustList(
-    "CONTRIBUTIONS_BESIDE_PEOPLE_PLACES",
-    over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE_PLACES,
-  );
+  `pub const PEOPLE_RELATIONS: &str = "${over.peopleRelations ?? "people.relations"}";\n` +
+  rustList("BESIDE_PEOPLE_RELATIONS", over.besideRelations ?? BESIDE_PEOPLE_RELATIONS) +
+  rustList("CONTRIBUTIONS_BESIDE_PEOPLE", over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE);
 const policyRs = (api = "1, 0", oldest = 1) =>
   `pub const MOD_API_VERSION: (u16, u16) = (${api});\npub const MOD_API_OLDEST_MAJOR: u16 = ${oldest};\n`;
 
@@ -343,7 +343,9 @@ describe("the manifest", () => {
       ["FIRST_PARTY_PERMISSIONS", { firstParty: ["map.tiles"] }],
       ["PEOPLE_PLACES", { peoplePlaces: "people.homes" }],
       ["BESIDE_PEOPLE_PLACES", { beside: ["storage", "ui.tab"] }],
-      ["CONTRIBUTIONS_BESIDE_PEOPLE_PLACES", { contributions: ["nav.tab"] }],
+      ["PEOPLE_RELATIONS", { peopleRelations: "people.friends" }],
+      ["BESIDE_PEOPLE_RELATIONS", { besideRelations: ["storage"] }],
+      ["CONTRIBUTIONS_BESIDE_PEOPLE", { contributions: ["nav.tab"] }],
     ]) {
       expectRefused(
         goodTree({ "src-tauri/src/mods/package.rs": packageRs(PERMISSIONS, over) }),
@@ -586,8 +588,10 @@ describe("rustConstants", () => {
     expect(c.firstParty).toEqual(FIRST_PARTY_PERMISSIONS);
     expect(c.peoplePlaces).toBe("people.places");
     expect(c.besidePeoplePlaces).toEqual(BESIDE_PEOPLE_PLACES);
-    expect(c.contributionsBesidePeoplePlaces).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
-    expect(c.api).toEqual([1, 13]);
+    expect(c.peopleRelations).toBe("people.relations");
+    expect(c.besidePeopleRelations).toEqual(BESIDE_PEOPLE_RELATIONS);
+    expect(c.contributionsBesidePeople).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE);
+    expect(c.api).toEqual([1, 14]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {
@@ -607,7 +611,9 @@ describe("rustConstants", () => {
       "FIRST_PARTY_PERMISSIONS",
       "PEOPLE_PLACES",
       "BESIDE_PEOPLE_PLACES",
-      "CONTRIBUTIONS_BESIDE_PEOPLE_PLACES",
+      "PEOPLE_RELATIONS",
+      "BESIDE_PEOPLE_RELATIONS",
+      "CONTRIBUTIONS_BESIDE_PEOPLE",
     ]) {
       const text = packageRs().replace(`const ${name}:`, `const GONE_${name}:`);
       expect(() =>

@@ -1,0 +1,278 @@
+{
+  "about": "Who knows whom (#1406, mod API 1.14) by example: what each call takes and answers, and what the mod kit turns away. src/components/mods/relationDataContract.test.ts holds the mod kit to it (src/kit/relationData.ts), and PM's Rust side reads the same file (src-tauri/src/mods/api/relation_tests.rs). Everybody here is invented.",
+  "calls": {
+    "people.relations": {
+      "permission": "people.relations",
+      "args": {
+        "accepted": [
+          {},
+          {
+            "cursor": "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+          }
+        ],
+        "refused": [
+          {
+            "cursor": 1
+          },
+          {
+            "cursor": "not one PM gave"
+          },
+          {
+            "query": "Baker"
+          },
+          []
+        ]
+      },
+      "replies": {
+        "accepted": [
+          {
+            "people": [],
+            "next": null,
+            "others": 0
+          },
+          {
+            "people": [
+              {
+                "person": "2c3d4e5f60718293a4b5c6d7e8f90a1b",
+                "name": "Mia Miller",
+                "me": true,
+                "toYou": [],
+                "labels": [],
+                "relations": []
+              },
+              {
+                "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                "name": "Bea Baker",
+                "me": false,
+                "toYou": ["friend", "colleague"],
+                "labels": ["Family / Leeds", "Choir"],
+                "relations": [
+                  {
+                    "word": "Sister",
+                    "person": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+                    "name": null
+                  },
+                  {
+                    "word": "",
+                    "person": null,
+                    "name": "Cy Cooper"
+                  }
+                ]
+              },
+              {
+                "person": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+                "name": "<img src=x onerror=alert(1)>",
+                "me": false,
+                "toYou": [],
+                "labels": [],
+                "relations": [
+                  {
+                    "word": "Neighbour",
+                    "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                    "name": null
+                  }
+                ]
+              }
+            ],
+            "next": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+            "others": 12
+          }
+        ],
+        "refused": [
+          {
+            "why": "nothing at all",
+            "reply": null
+          },
+          {
+            "why": "no word on the next page",
+            "reply": {
+              "people": [],
+              "others": 0
+            }
+          },
+          {
+            "why": "an empty cursor",
+            "reply": {
+              "people": [],
+              "next": "",
+              "others": 0
+            }
+          },
+          {
+            "why": "not how many others there are",
+            "reply": {
+              "people": [],
+              "next": null
+            }
+          },
+          {
+            "why": "others that is no count",
+            "reply": {
+              "people": [],
+              "next": null,
+              "others": -1
+            }
+          },
+          {
+            "why": "somebody without a name",
+            "reply": {
+              "people": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "",
+                  "me": false,
+                  "toYou": [],
+                  "labels": [],
+                  "relations": []
+                }
+              ],
+              "next": null,
+              "others": 0
+            }
+          },
+          {
+            "why": "nobody saying whether it is the user",
+            "reply": {
+              "people": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "toYou": [],
+                  "labels": [],
+                  "relations": []
+                }
+              ],
+              "next": null,
+              "others": 0
+            }
+          },
+          {
+            "why": "labels that aren't texts",
+            "reply": {
+              "people": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "me": false,
+                  "toYou": [],
+                  "labels": [1],
+                  "relations": []
+                }
+              ],
+              "next": null,
+              "others": 0
+            }
+          },
+          {
+            "why": "a relation to nobody",
+            "reply": {
+              "people": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "me": false,
+                  "toYou": [],
+                  "labels": [],
+                  "relations": [
+                    {
+                      "word": "Sister",
+                      "person": null,
+                      "name": null
+                    }
+                  ]
+                }
+              ],
+              "next": null,
+              "others": 0
+            }
+          },
+          {
+            "why": "a relation to a person and a typed name",
+            "reply": {
+              "people": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "me": false,
+                  "toYou": [],
+                  "labels": [],
+                  "relations": [
+                    {
+                      "word": "Sister",
+                      "person": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+                      "name": "Cy Cooper"
+                    }
+                  ]
+                }
+              ],
+              "next": null,
+              "others": 0
+            }
+          },
+          {
+            "why": "a relation without a word for it",
+            "reply": {
+              "people": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "me": false,
+                  "toYou": [],
+                  "labels": [],
+                  "relations": [
+                    {
+                      "person": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+                      "name": null
+                    }
+                  ]
+                }
+              ],
+              "next": null,
+              "others": 0
+            }
+          }
+        ]
+      }
+    },
+    "ui.openContact": {
+      "permission": "people.relations",
+      "args": {
+        "accepted": [
+          {
+            "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+          }
+        ],
+        "refused": [
+          {},
+          {
+            "person": ""
+          },
+          {
+            "person": 7
+          },
+          {
+            "person": "0a1b",
+            "name": "Bea"
+          }
+        ]
+      },
+      "replies": {
+        "accepted": [
+          {
+            "opened": true
+          }
+        ],
+        "refused": []
+      }
+    }
+  },
+  "events": {
+    "people.relationsChanged": {
+      "permission": "people.relations",
+      "payload": {}
+    }
+  },
+  "limits": {
+    "peoplePerPage": 500
+  }
+}

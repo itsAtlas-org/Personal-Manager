@@ -37,11 +37,14 @@
 //      that changes anything. Rules 4, 5 and 7 cover it as well: the DAV client, the sender, the iCloud
 //      host, the Apple account code and the Apple commands are as off-limits to a model path, a mod and
 //      the MCP server as Google's (INVARIANTS.md I-40, I-42).
-//   9. One read reaches a mod, and only a map of Atlas's own: names, addresses and where people are now
-//      (`people.places`, #1269). `people/for_mods.rs` builds it, holds no statement that writes and no
-//      word for an email, a phone, a note or a birthday, and only `mods/api/place_calls.rs` may name it.
-//      Neither of the two may name anything that reaches the network, so an address and a way out never
-//      stand in one file; and both must be there, or this rule would pass by looking at nothing. The
+//   9. Two reads reach a mod, and only a map of Atlas's own each: names, addresses and where people are now
+//      (`people.places`, #1269), and names, labels and who is related to whom (`people.relations`, #1406).
+//      `people/for_mods.rs` builds the first and `people/relations_for_mods.rs` the second. Each holds no
+//      statement that writes and no word for an email, a phone, a note or a birthday, the second none for an
+//      address either, and only `mods/api/place_calls.rs` may name the first, only
+//      `mods/api/relation_calls.rs` the second. None of the four may name anything that reaches the network,
+//      so an address and a way out never
+//      stand in one file; and all must be there, or this rule would pass by looking at nothing. The
 //      one thing PM tells such a map by itself of a person (`map.showPlace`, "Show on map" on a record) is
 //      sent from the same file and nowhere else, and it is the three keys `people.places` gives a row: no
 //      name, no address and no position.
@@ -207,9 +210,11 @@ const ALSO_KEPT_OFF = (path) =>
 /** Fewest model-path modules there can plausibly be; below this the matching has broken. */
 const MODEL_PATH_FLOOR = 10;
 
-/** The one read of the address book a mod has (rule 9): what it may be told, and the call that tells it. */
+/** The two reads of the address book a mod may have (rule 9): what each may be told, and the call that tells it. */
 const FOR_MODS = "src-tauri/src/people/for_mods.rs";
 const PLACE_CALLS = "src-tauri/src/mods/api/place_calls.rs";
+const RELATIONS_FOR_MODS = "src-tauri/src/people/relations_for_mods.rs";
+const RELATION_CALLS = "src-tauri/src/mods/api/relation_calls.rs";
 
 /** The one read of the address book the assistant has (rule 10), and the gatherer that takes it. */
 const FOR_ASSISTANT = "src-tauri/src/people/for_assistant.rs";
@@ -217,12 +222,13 @@ const GATHER = "src-tauri/src/assistant/gather.rs";
 const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
 const LETTERS = "src-tauri/src/assistant/letters.rs";
 
-/** The one thing each of these may take from the address book, scrubbed from the text before the rules
+/** What each of these may take from the address book, scrubbed from the text before the rules
  *  read it, so it can't stand in for more:
  *  - the project rename moves the `updated_at` of the people linked to the project (`projects.rs`, spec
  *    6.4), a timestamp and no contact value;
  *  - `people.places` reads names, addresses and where people are now for a map of Atlas's own (#1269),
  *    through the one function that builds that and nothing else;
+ *  - `people.relations` reads names, labels and who is related to whom for another (#1406), the same way;
  *  - a web search PM chose by itself is dropped when its words hold a contact's name (`web_decide.rs`,
  *    #1391): words in, yes or no out, and it can only stop something from being sent;
  *  - the assistant's gatherer reads the people who matter now, in full (#1441), through one function that
@@ -236,6 +242,7 @@ const LETTERS = "src-tauri/src/assistant/letters.rs";
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
+  [RELATION_CALLS, /\bcrate::people::relations_for_mods::(relations|Cursor|To)\b/g],
   ["src-tauri/src/web_decide.rs", /\bcrate::people::name_check::names_a_contact\b/g],
   [
     "src-tauri/src/commands/connectors.rs",
@@ -249,14 +256,12 @@ const MAY_NAME_PEOPLE = new Map([
   [LETTERS, /\bcrate::people::for_assistant::(for_a_letter|whom_to_write|Letter)\b/g],
 ]);
 
-/** What may name `for_mods`: the module that declares it, itself, and the call. */
-const NAMES_FOR_MODS = new Set(["src-tauri/src/people/mod.rs", FOR_MODS, PLACE_CALLS]);
-/** What the read may not hold: a way to write, and a word for any other thing PM knows of a person. */
+/** What either read may not hold: a way to write, and a word for any other thing PM knows of a person. */
 const FOR_MODS_NEVER = [
   [/\b(INSERT|UPDATE|DELETE|REPLACE)\b/i, "a statement that writes"],
   [/e_?mail|phone|\bnotes?\b|birthday|born_on/i, "something else of a person"],
 ];
-/** What neither of the two may name: a way out to the network. `map_data::geo` looks in the lists on this
+/** What none of the four may name: a way out to the network. `map_data::geo` looks in the lists on this
  *  computer and `map_data::address` reads what one says; every other part of the map is, or leads to, one that asks a website. */
 const NO_WAY_OUT = [
   [/\bnetfetch\b|\bnet_fetch\b/, "PM's fetching code"],
@@ -266,6 +271,19 @@ const NO_WAY_OUT = [
     "a part of the map other than `map_data::geo` and `address`",
   ],
   [/\.\s*(fetch\w*|hops|run|begin\w*)\s*(::<[^>]*>)?\(/, "something that fetches"],
+];
+
+/** The two, each with the name of its module, the function its call takes and what else it may not hold. What may
+ *  name one is the module that declares it, itself, and its call. */
+const MODS_READS = [
+  { read: FOR_MODS, call: PLACE_CALLS, module: "for_mods", takes: "places", never: [] },
+  {
+    read: RELATIONS_FOR_MODS,
+    call: RELATION_CALLS,
+    module: "relations_for_mods",
+    takes: "relations",
+    never: [[/address|location|\bplaces?\b/i, "where somebody lives"]],
+  },
 ];
 
 /** What may name `for_assistant`: the module that declares it, itself, the gatherer, what a chat is given and
@@ -784,33 +802,38 @@ export function scan(root) {
     problems.push(`${OUTLOOK_PASS} no longer reads through \`microsoft::authorized_read\``);
   }
 
-  // 9. The one read a mod has. What ships is read, comments aside.
-  for (const [path, text] of rust) {
-    if (NAMES_FOR_MODS.has(path)) continue;
+  // 9. The two reads a mod may have. What ships is read, comments aside.
+  for (const { read, call, module, takes, never: more } of MODS_READS) {
     // Not a function that happens to be called that (`Policy::for_mods()`), nor the file's own path.
-    const at = where(path, codeOf(text), /(?<!\/)\bfor_mods\b(?!\s*\()/);
-    if (at) {
-      problems.push(
-        `${at} names \`people::for_mods\`, what a map of Atlas's own may read of the address book; only ` +
-          `${PLACE_CALLS} may`,
-      );
+    const named = new RegExp(`(?<!/)\\b${module}\\b(?!\\s*\\()`);
+    for (const [path, text] of rust) {
+      if (["src-tauri/src/people/mod.rs", read, call].includes(path)) continue;
+      const at = where(path, codeOf(text), named);
+      if (at) {
+        problems.push(
+          `${at} names \`people::${module}\`, what a map of Atlas's own may read of the address book; only ` +
+            `${call} may`,
+        );
+      }
     }
-  }
-  for (const path of [FOR_MODS, PLACE_CALLS]) {
-    const text = new Map(rust).get(path);
-    if (text === undefined) {
-      problems.push(`${path} is missing, so nothing checks what a mod is told of people`);
-      continue;
+    for (const path of [read, call]) {
+      const text = new Map(rust).get(path);
+      if (text === undefined) {
+        problems.push(`${path} is missing, so nothing checks what a mod is told of people`);
+        continue;
+      }
+      const code = codeOf(text);
+      const never = path === read ? [...FOR_MODS_NEVER, ...more, ...NO_WAY_OUT] : NO_WAY_OUT;
+      for (const [re, what] of never) {
+        const at = where(path, code, re);
+        if (at) {
+          problems.push(`${at} is what a mod may read of the address book, and names ${what}`);
+        }
+      }
     }
-    const code = codeOf(text);
-    const never = path === FOR_MODS ? [...FOR_MODS_NEVER, ...NO_WAY_OUT] : NO_WAY_OUT;
-    for (const [re, what] of never) {
-      const at = where(path, code, re);
-      if (at) problems.push(`${at} is what a mod may read of the address book, and names ${what}`);
+    if (!holds(call, new RegExp(`\\bcrate::people::${module}::${takes}\\b`))) {
+      problems.push(`${call} no longer reads people through \`${module}::${takes}\``);
     }
-  }
-  if (!holds(PLACE_CALLS, /\bcrate::people::for_mods::places\b/)) {
-    problems.push(`${PLACE_CALLS} no longer reads people through \`for_mods::places\``);
   }
   for (const [path, text] of rust) {
     // A test file is declared behind `#[cfg(test)]` somewhere else, so nothing in it says so.

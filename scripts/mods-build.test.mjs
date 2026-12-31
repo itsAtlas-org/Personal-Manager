@@ -309,6 +309,7 @@ describe("the real mods/atlas.map", () => {
     // 1.12 moved it by three: `map.layer.set`, `map.layers` and `map.layersDone` among the map's calls.
     // 1.13 moved it by four: `ui.pickBookings` and `ui.pickDocuments` in PAGE_ACTIONS, `bookings.picked` and
     // `documents.picked` in MOD_EVENTS.
+    // 1.14 moved it by one: `people.relationsChanged` in MOD_EVENTS.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
@@ -331,11 +332,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "61f5e3669338813876d4f101b80c24617ff72979b7f21524b178dda25f058ec2",
+      "assets/app.js": "576435d91e0b1910bc4b80649a4ea6a450b43623eac289f56e53ec370a8a4f34",
       "assets/style.css": "529d27823cb4066367370853f68c5581808bbc28f010b933a0fa4b5b9adbdaa8",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "ef0e31659fae36dcfbfca4aa2a68bf57955fde195701f9a1280eb8ec393a19c1",
+      "71e3648b2130234593a3468367e38f251b2ae4f86bfdfb892b696bbffba8325b",
     );
   }, 60_000);
 
