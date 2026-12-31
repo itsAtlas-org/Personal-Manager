@@ -65,7 +65,7 @@ has the drive sees a backup's name and size, and a small file with a random numb
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
 telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
-about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. The report to send has nothing of yours in it: no names, words, files or accounts, nothing you did, and no times of day. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
 It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime

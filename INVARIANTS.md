@@ -2520,8 +2520,13 @@ look at it, and can hand a report to whoever fixes PM.
   first, with `words` and the assistant's log under a second tick.
 - **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
   it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
-  project or an account. A report reads `words` only when it is asked to, and the page's half is checked against
+  project or an account. Only a report for the person themselves reads `words`, and the page's half is checked against
   what a name in code can be made of. A mod that isn't Atlas's is only "mod".
+- **There are two reports** (Atlas, 31-12-2026; `report::With`). *To send* is what the dialog opens on: anyone can
+  send it without a fear of what is in it, so it has no `words`, nothing the person did, nothing of the assistant's
+  log, and no time of day, which would tell when somebody is at their computer. *For myself* has what is ticked, and
+  the times. The first lines of the text and the name of the file say which one it is. Whatever is added to the
+  record goes into the second only, unless it is as harmless as a name in PM's code.
 - **PM's `eprintln!` is the one in `lib.rs`.** It puts the format text and the filled-in line in the two halves, so
   every line PM writes to stderr is in the record without being told to be. That makes the first argument public:
   nothing of the person's is ever put together into a literal, which the compiler sees to.
@@ -2534,7 +2539,8 @@ look at it, and can hand a report to whoever fixes PM.
 - **What a person does needs their yes** (Atlas, 31-12-2026). `RecordAsk` asks once, no earlier than PM's second
   start, and Settings has it as a switch. Until then, `note` drops every `Kind::is_action`. An entry is the name of
   the command a press led to, or a tab and how long it was in use: never a button's words, a typed key or a number
-  that points to something of theirs. A report has a tick of its own for them, and the page shows it with them in.
+  that points to something of theirs. It is for the person, and for people who work on PM or a
+  mod: only a report for themselves has it.
 - **The assistant's log is the one part with the person's own words** (Atlas, 31-12-2026; `own_record/asked.rs`,
   `record_asked` and `record_asked_steps`): a line typed in the Focus box, the model's reply, what PM suggested or
   answered, and the yes, no or change that followed. So it is off until it is turned on in the Developer tab, takes no
