@@ -280,6 +280,21 @@ pub fn sync_mail_if_due(window: tauri::Window, app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// PM's number for the mail a notification on the phone was about (see [`store::numbered`]).
+#[cfg(mobile)]
+#[tauri::command]
+pub fn phone_mail(
+    window: tauri::Window,
+    app: AppHandle,
+    account: String,
+    id: String,
+) -> Result<Option<i64>> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    store::numbered(&conn, &account, &id)
+}
+
 #[cfg(test)]
 mod tests {
     /// A mailbox is one person's: every command opens with the one guard, before it touches the store,
@@ -301,7 +316,7 @@ mod tests {
             );
             found += 1;
         }
-        assert_eq!(found, 13);
+        assert_eq!(found, 14);
         let guard = shipped.split("fn require_own_mail").nth(1).unwrap();
         let guard = guard.split("\n}\n").next().unwrap();
         assert!(

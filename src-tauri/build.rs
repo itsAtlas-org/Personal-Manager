@@ -13,5 +13,11 @@ fn main() {
     if cfg("CARGO_CFG_TARGET_OS") == "windows" && cfg("CARGO_CFG_TARGET_ENV") == "msvc" {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
     }
+    // On a phone this crate is the engine inside another app (`phone/`), and Tauri's build step runs for
+    // both. Each writes the list of plugins with an Android half into that app's project, and the last one
+    // wins. The app's own is the one that counts, so this one doesn't get to know where the project is.
+    if cfg("CARGO_CFG_TARGET_OS") == "android" {
+        std::env::remove_var("TAURI_ANDROID_PROJECT_PATH");
+    }
     tauri_build::build()
 }

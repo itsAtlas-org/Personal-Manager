@@ -486,6 +486,11 @@ async fn a_mailbox_is_read_once_and_each_mail_stands_once() {
     let (mail, at) = store::mail(&store.conn, old.id).unwrap().unwrap();
     assert!(mail.text.is_none());
     assert_eq!(at.unwrap().remote_id.as_deref(), Some("a1"));
+    // The phone's notifications know a mail by Gmail's id alone.
+    let numbered = |of: &str, id: &str| store::numbered(&store.conn, of, id).unwrap();
+    assert_eq!(numbered("Mia@example.org", "a1"), Some(old.id));
+    assert_eq!(numbered("mia@example.org", "nothing"), None);
+    assert_eq!(numbered("sam@example.org", "a1"), None);
     // The recent ones in full, the old one and the spam by their headers alone.
     assert_eq!(gmail.asked_for("format=full"), 4);
     assert_eq!(gmail.asked_for("format=metadata"), 2);

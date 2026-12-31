@@ -2225,6 +2225,12 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   `Mail.Read`, which writes nothing, for `Mail.Send` once the person turned sending on, and for
   `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
   other verb or permission outside `send.rs` and `rules.rs`.
+- **On a phone, a line to the inbox stays open where the person wants new mail at once** (`phone/watch.rs`, phones
+  only). It goes with their switch, one for each account, and signs in to Gmail's or iCloud's own mail server and to
+  nothing of ours. It opens the inbox with `EXAMINE` and reads the sender and the subject of a mail that has just
+  come with `BODY.PEEK`, for Android's notification, so it stays unread. It has none of PM's store and writes
+  nothing. Gmail's mail server takes no smaller permission than all of Gmail (`GMAIL_WHOLE_SCOPE`), so the phone
+  asks Google for that one too, which a desktop never does. What PM does with it is no more than on a desktop.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and

@@ -23,6 +23,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 pm = { path = "../../src-tauri" }
 tauri = { version = "2", features = [] }
+# The engine's plugins with an Android half have to stand here too: Tauri takes their Kotlin from this list alone.
+tauri-plugin-dialog = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

@@ -3392,6 +3392,7 @@ dependencies = [
  "pm",
  "tauri",
  "tauri-build",
+ "tauri-plugin-dialog",
 ]
 
 [[package]]

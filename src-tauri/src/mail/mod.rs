@@ -1033,7 +1033,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 24] = [
+        const MAY: [&str; 26] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
@@ -1059,6 +1059,11 @@ mod tests {
             "backup/strip.rs",
             "db/migrations.rs",
             "lib.rs",
+            // A mail's file goes to the phone's downloads, on the press that does it on a desktop.
+            "phone/files.rs",
+            // Reads who wrote and the subject of a mail that has just come, for Android's notification.
+            // It opens the inbox read-only and has none of PM's store.
+            "phone/watch.rs",
         ];
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {

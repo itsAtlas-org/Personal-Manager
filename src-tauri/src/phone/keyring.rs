@@ -170,7 +170,7 @@ mod tests {
     fn nothing_on_disk_says_what_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path(), 7);
-        s.set("pm/mail::sam@example.com", "a long password")
+        s.set("pm/calendar::sam@example.com", "a long password")
             .unwrap();
         for file in std::fs::read_dir(dir.path()).unwrap() {
             let file = file.unwrap();

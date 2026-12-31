@@ -3522,7 +3522,7 @@ fn start(context: tauri::Context) {
             #[cfg(mobile)]
             phone::kept::phone_kept,
             #[cfg(mobile)]
-            phone::kept::phone_mail,
+            commands::phone_mail,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

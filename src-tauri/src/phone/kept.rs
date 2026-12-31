@@ -8,7 +8,7 @@
 //! On the desktop notes are the Pinboard's, which is a mod with a storage of its own. Mods don't run on the
 //! phone. Once the two are linked, these rows are what goes over.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 
 use crate::error::{Error, Result};
 
@@ -69,31 +69,6 @@ pub fn phone_keep(
     keep(&*state.conn()?, &key, value.as_deref())
 }
 
-/// PM's own number for a mail that a notification names. Gmail's id is in hex there, as in Gmail's own links.
-/// `None` when PM hasn't read that mail yet, or its provider has no ids (iCloud).
-fn mail(conn: &Connection, account: &str, id: &str) -> Result<Option<i64>> {
-    let found = conn
-        .query_row(
-            "SELECT m.id FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
-               JOIN connector_sources s ON s.id = f.source_id \
-              WHERE m.remote_id = ?1 AND lower(s.account_email) = lower(?2)",
-            [id, account],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(found)
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-pub fn phone_mail(
-    state: tauri::State<'_, crate::AppState>,
-    account: String,
-    id: String,
-) -> Result<Option<i64>> {
-    mail(&*state.conn()?, &account, &id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,27 +94,18 @@ mod tests {
         rows.sort();
         let row = |k: &str, v: &str| (k.to_string(), v.to_string());
         assert_eq!(rows, [row("note.a1", "one more"), row("ui", "{}")]);
-        for key in ["", "ui2", "note.", "note.a b", "note.a%", "../ui", "google_token"] {
+        for key in [
+            "",
+            "ui2",
+            "note.",
+            "note.a b",
+            "note.a%",
+            "../ui",
+            "google_token",
+        ] {
             assert!(keep(&conn, key, Some("x")).is_err(), "{key}");
             assert!(keep(&conn, key, None).is_err(), "{key}");
         }
-    }
-
-    #[test]
-    fn a_mail_is_found_by_the_id_its_notification_has() {
-        let conn = store();
-        conn.execute_batch(
-            "CREATE TABLE connector_sources (id TEXT, account_email TEXT);
-             CREATE TABLE mail_folders (id INTEGER, source_id TEXT);
-             CREATE TABLE mail_messages (id INTEGER, folder_id INTEGER, remote_id TEXT);
-             INSERT INTO connector_sources VALUES ('g1', 'Sam@example.com'), ('g2', 'sail@example.com');
-             INSERT INTO mail_folders VALUES (1, 'g1'), (2, 'g2');
-             INSERT INTO mail_messages VALUES (10, 1, '1f'), (11, 2, '1f'), (12, 2, NULL);",
-        )
-        .expect("mails");
-        assert_eq!(mail(&conn, "sam@example.com", "1f").expect("read"), Some(10));
-        assert_eq!(mail(&conn, "sail@example.com", "1f").expect("read"), Some(11));
-        assert_eq!(mail(&conn, "sam@example.com", "2f").expect("read"), None);
     }
 
     #[test]

@@ -144,6 +144,21 @@ pub fn known(conn: &Connection, labels: &Labels) -> Result<HashSet<String>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
+/// PM's own number for a mail that a phone's notification names by Gmail's id. `None` when PM hasn't read
+/// that mail yet.
+#[cfg_attr(not(any(mobile, test)), allow(dead_code))]
+pub fn numbered(conn: &Connection, address: &str, id: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT m.id FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+               JOIN connector_sources s ON s.id = f.source_id \
+              WHERE m.remote_id = ?1 AND s.account_email = ?2 COLLATE NOCASE",
+            [id, address],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// A mail as Gmail gave it.
 pub struct GmailMail {
     pub id: String,
