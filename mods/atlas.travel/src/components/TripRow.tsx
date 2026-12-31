@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// One trip in a list: what it is called, when, and all that is in it.
+
+import { Button } from "../../../../src/kit";
+import { formatHM } from "../../../../src/kit/lib/format";
+import { journeyName } from "../trips/calendar";
+import { parts, towns, tripName } from "../trips/trip";
+import type { Day, Journey, Stay, Trip } from "../trips/types";
+import { awayText, dayText, daysText, endText, placeText } from "./words";
+
+/** What a press on the trip opens. */
+export type Opened =
+  | { form: "trip"; trip: Trip }
+  | { form: "journey"; trip: Trip; journey: Journey | null }
+  | { form: "stay"; trip: Trip; stay: Stay | null };
+
+const joined = (parts: readonly string[]): string => parts.filter((p) => p !== "").join(" · ");
+
+export function TripRow({
+  trip,
+  today,
+  onOpen,
+}: {
+  trip: Trip;
+  today: Day;
+  onOpen: (opened: Opened) => void;
+}) {
+  const name = tripName(trip);
+  const places = towns(trip).map(placeText).join("; ");
+  const ahead = trip.to >= today;
+  return (
+    <li className="space-y-3 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 flex-1 basis-56 space-y-0.5 text-xs text-ink3">
+          <h3 className="break-words font-head text-base font-semibold text-ink">{name}</h3>
+          <p className="font-num">{daysText(trip)}</p>
+          {places !== "" && <p className="break-words">{places}</p>}
+          {trip.note !== "" && <p className="break-words">{trip.note}</p>}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-col sm:items-end">
+          {ahead && <p className="font-num text-sm text-ink2">{awayText(trip.from, today)}</p>}
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="sm"
+              aria-label={`Add a flight or journey to ${name}`}
+              onClick={() => onOpen({ form: "journey", trip, journey: null })}
+            >
+              Add a flight
+            </Button>
+            <Button
+              size="sm"
+              aria-label={`Add a place to ${name}`}
+              onClick={() => onOpen({ form: "stay", trip, stay: null })}
+            >
+              Add a place
+            </Button>
+            <Button
+              size="sm"
+              variant="tertiary"
+              aria-label={`Edit the trip ${name}`}
+              onClick={() => onOpen({ form: "trip", trip })}
+            >
+              Edit
+            </Button>
+          </div>
+        </div>
+      </div>
+      {trip.journeys.length + trip.stays.length > 0 && (
+        <ul aria-label={`In ${name}`} className="space-y-2">
+          {parts(trip).map((part) => {
+            if (part.kind === "stay") {
+              const { stay } = part;
+              return (
+                <Line
+                  key={stay.id}
+                  title={stay.where === "" ? stay.town : `${stay.where}, ${stay.town}`}
+                  about={daysText(stay)}
+                  reference={stay.reference}
+                  onEdit={() => onOpen({ form: "stay", trip, stay })}
+                />
+              );
+            }
+            const { journey } = part;
+            return (
+              <Line
+                key={journey.id}
+                title={journeyName(journey)}
+                about={joined([
+                  dayText(journey.day),
+                  journey.time === "" ? "" : formatHM(journey.time),
+                  journey.number,
+                  `${endText(journey.from)} to ${endText(journey.to)}`,
+                ])}
+                reference={journey.reference}
+                onEdit={() => onOpen({ form: "journey", trip, journey })}
+              />
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function Line({
+  title,
+  about,
+  reference,
+  onEdit,
+}: {
+  title: string;
+  about: string;
+  reference: string;
+  onEdit: () => void;
+}) {
+  return (
+    <li className="flex items-start justify-between gap-4 border-l-2 border-rule pl-3">
+      <div className="min-w-0 text-xs text-ink3">
+        <p className="break-words text-sm text-ink2">{title}</p>
+        <p className="break-words font-num">{about}</p>
+        {reference !== "" && (
+          <p className="break-words">
+            Booking reference <span className="select-all font-num text-ink2">{reference}</span>
+          </p>
+        )}
+      </div>
+      <Button
+        size="sm"
+        variant="tertiary"
+        className="shrink-0"
+        aria-label={`Edit ${title}`}
+        onClick={onEdit}
+      >
+        Edit
+      </Button>
+    </li>
+  );
+}
