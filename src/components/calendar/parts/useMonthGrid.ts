@@ -25,7 +25,7 @@ import {
   weekdayShort,
   type BandInput,
 } from "../../../lib/calendar-layout";
-import { localFormat } from "../../../lib/format";
+import { dayInWords } from "../../../lib/format";
 
 /** How many band lanes a month cell shows before extra bands fold into the "+N more" count. */
 export const MONTH_MAX_BAND_LANES = 3;
@@ -252,7 +252,7 @@ export function dayList(events: readonly CalendarEvent[], day: Date): CalendarEv
 }
 
 /** "Friday 25 December", in the reader's own words for it. */
-export const longDay = localFormat({ weekday: "long", day: "numeric", month: "long" });
+export const longDay = dayInWords;
 
 /** Monday-first weekday labels ("Mon"…"Sun"), for the grid/stream header. */
 export function weekdayLabels(): string[] {

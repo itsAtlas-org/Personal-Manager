@@ -575,6 +575,12 @@ reader (`src/styles/doc-view.css`; its own colours were chosen for that), and th
 dropping the `-YYYY` when the date is in the current year (`21-06` this year, `21-06-2027`
 otherwise). Implemented in `src/kit/lib/format.ts` (`src/lib/format.ts` re-exports it).
 
+The clock, numbers, money and the names of months and weekdays follow Settings › General › Region
+format instead (the computer's own, British or American), in PM and its mods. The same `format.ts`
+writes them, with the locale `src/kit/lib/region.ts` holds; ESLint refuses `toLocaleString` and
+`Intl.…Format(undefined)`. A test that needs one format sets it (`setRegionLocale`): CI runs the page
+tests in both.
+
 ## Non-negotiable rules (spec §7, §8.7)
 
 1. **Never commit personal data or secrets.** Code lives in Git; the user's data

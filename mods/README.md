@@ -176,7 +176,12 @@ The variables you will want: `--bg`, `--panel`, `--surface`, `--border`, `--ink`
 `--ink4` (use it for the edge of a field or button), `--accent`, `--accent-text` (accent-coloured
 words), `--accent-ink` (words on an accent fill), `--accent-soft`, `--st-due` and the other status
 colours, `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
-look arrives as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`. Looks and schemes may be added, so
+look arrives as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`. The person's region
+format arrives as `--pm-region`, a language tag ("en-GB"): give it to `Intl` for times, numbers, money and the names
+of months and weekdays, so 15:30 or 3:30 PM matches PM, and write them again on `theme.changed`. A mod built on
+PM's kit gives the variables to `wearRegion` (`mods/region.ts`) and has `useRegionLocale` at the top of its page.
+A PM too old to send it leaves it out: use `Intl`'s own then. Dates in numbers are day, month, year for
+everyone. Looks and schemes may be added, so
 dress by the variables and treat an id you don't know as fine. The full list is in
 [`design-system-docs/DESIGN_TOKENS.md`](../design-system-docs/DESIGN_TOKENS.md). A frame loads only
 its own fonts, so name a fallback after `--head` and `--ui`.

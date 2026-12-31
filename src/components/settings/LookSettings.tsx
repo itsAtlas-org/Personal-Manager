@@ -29,6 +29,7 @@ import {
 import { ExampleFocus } from "../look/ExampleFocus";
 import { radioKeys } from "../look/radioKeys";
 import { ResetLink } from "./ResetControls";
+import { formatClock } from "../../lib/format";
 
 const FONTS: ReadonlyArray<{ value: FontChoice; label: string }> = [
   { value: "theme", label: "Look’s own" },
@@ -204,10 +205,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                           Sunrise and sunset: {now} now
                           {modeCoords ? ` · ${formatCoords(modeCoords)}` : ""}
                           {modeNextChange
-                            ? ` · ${mode === "dark" ? "light" : "dark"} from ${modeNextChange.toLocaleTimeString(
-                                [],
-                                { hour: "2-digit", minute: "2-digit" },
-                              )}`
+                            ? ` · ${mode === "dark" ? "light" : "dark"} from ${formatClock(modeNextChange)}`
                             : ""}
                           .
                         </>

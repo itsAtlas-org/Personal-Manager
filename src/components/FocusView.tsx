@@ -54,7 +54,7 @@ import type {
   ProjectProposal,
   ProjectSize,
 } from "../lib/types";
-import { formatDate, formatDateOnly, formatEventWhen } from "../lib/format";
+import { formatDate, formatDateOnly, formatEventWhen, dayInWords } from "../lib/format";
 import { useFocusModPanels, useFocusStrip } from "../lib/focusModPanels";
 import type { ModView } from "../lib/nav";
 import { runMutation } from "../lib/runMutation";
@@ -897,11 +897,7 @@ export function FocusView({
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <span className="pm-focus-date text-sm text-ink3" aria-hidden="true">
-            {new Date().toLocaleDateString("en-GB", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-            })}
+            {dayInWords(new Date())}
           </span>
           {hasLevels && (
             <SegmentedControl

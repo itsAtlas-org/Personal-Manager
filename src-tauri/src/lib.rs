@@ -204,6 +204,7 @@ mod project_activity;
 mod projects;
 mod python_fetch;
 mod region;
+mod region_format;
 mod registry;
 // The JSON a background reply must be, for a local server that can hold a model to it (#787).
 mod reply_shape;
@@ -2768,6 +2769,7 @@ pub fn run() {
             settings::set_time_zone_mode,
             settings::follow_time_zone,
             settings::os_time_zone,
+            region_format::os_region_format,
             // The travel check's opt-in location (#1180, PR 3b): main window reads only.
             location::commands::get_travel_location,
             location::commands::set_travel_location,

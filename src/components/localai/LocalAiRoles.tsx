@@ -17,7 +17,7 @@ import type {
   LocalTestResult,
   ListRole,
 } from "../../lib/types";
-import { formatGib } from "../../lib/format";
+import { formatGib, formatNumber } from "../../lib/format";
 import { powerOf } from "../../lib/powerRoute";
 import { CloudModelDialog, type CloudAsk } from "./CloudModelDialog";
 import { TUNING_TITLE } from "./locate";
@@ -286,9 +286,9 @@ export function LocalAiRoles({
             // it alone would have the panel contradict PM's behaviour without saying so.
             <p className="text-xs text-ink4">
               Your server says this model can go up to{" "}
-              <span className="text-ink2">{status.served_window.toLocaleString()} tokens</span> —
-              but that is the model's own limit, not what your server actually loaded it with, and
-              the two are often far apart. Until PM can confirm the real one it sizes its work
+              <span className="text-ink2">{formatNumber(status.served_window)} tokens</span> — but
+              that is the model's own limit, not what your server actually loaded it with, and the
+              two are often far apart. Until PM can confirm the real one it sizes its work
               cautiously, so background work may be doing less than your server could take. One
               local reply is enough for PM to read the real number.
             </p>
@@ -301,9 +301,7 @@ export function LocalAiRoles({
                 {status.served_window_proven ? (
                   <>
                     Your server is serving{" "}
-                    <span className="text-ink2">
-                      {status.served_window.toLocaleString()} tokens
-                    </span>{" "}
+                    <span className="text-ink2">{formatNumber(status.served_window)} tokens</span>{" "}
                     of context.
                   </>
                 ) : (
@@ -313,9 +311,7 @@ export function LocalAiRoles({
                   // about PM.
                   <>
                     PM is sizing its work for{" "}
-                    <span className="text-ink2">
-                      {status.served_window.toLocaleString()} tokens
-                    </span>{" "}
+                    <span className="text-ink2">{formatNumber(status.served_window)} tokens</span>{" "}
                     because it hasn't been able to read your server's real window.
                   </>
                 )}{" "}

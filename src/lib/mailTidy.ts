@@ -6,6 +6,7 @@
 
 import { emptyRule, type RuleForm } from "./mailRules";
 import type { MailMove, MailPile } from "./types";
+import { formatNumber, localFormat } from "./format";
 
 /** How old mail has to be to be tidied, in days. */
 export const TIDY_AGES = [
@@ -15,8 +16,7 @@ export const TIDY_AGES = [
   { days: 0, words: "All of it" },
 ] as const;
 
-const count = (n: number) => n.toLocaleString("en-GB");
-export const mailsWords = (n: number) => (n === 1 ? "1 mail" : `${count(n)} mails`);
+export const mailsWords = (n: number) => (n === 1 ? "1 mail" : `${formatNumber(n)} mails`);
 
 export const pileName = (pile: Pick<MailPile, "kind" | "name">) =>
   pile.kind === "newsletters"
@@ -25,15 +25,15 @@ export const pileName = (pile: Pick<MailPile, "kind" | "name">) =>
       ? "More than a year old"
       : pile.name;
 
-const month = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+const monthOf = localFormat({ month: "short", year: "numeric" });
+const month = (iso: string) => monthOf(new Date(iso));
 
 /** `3 senders, 12 unread, Mar 2024 to Nov 2026`. */
 export function pileWords(pile: MailPile): string {
   const [from, to] = [month(pile.oldest), month(pile.newest)];
   return [
-    pile.senders > 1 && `${count(pile.senders)} senders`,
-    pile.unread > 0 && `${count(pile.unread)} unread`,
+    pile.senders > 1 && `${formatNumber(pile.senders)} senders`,
+    pile.unread > 0 && `${formatNumber(pile.unread)} unread`,
     from === to ? from : `${from} to ${to}`,
   ]
     .filter(Boolean)
@@ -51,7 +51,7 @@ export function movePart(move: MailMove): number {
 
 /** What a move is doing. `folder` is where to, as the page calls it. */
 export function moveWords(move: MailMove, folder: string): string {
-  const at = `${count(move.moved)} of ${count(move.mails)}`;
+  const at = `${formatNumber(move.moved)} of ${formatNumber(move.mails)}`;
   switch (move.state) {
     case "moving":
       return `${at} moved to ${folder}`;
@@ -60,7 +60,7 @@ export function moveWords(move: MailMove, folder: string): string {
     case "done":
       return `${mailsWords(move.moved)} moved to ${folder}`;
     case "back":
-      return `Putting back, ${count(move.moved)} to go`;
+      return `Putting back, ${formatNumber(move.moved)} to go`;
     case "back_stopped":
       return `${mailsWords(move.moved)} still in ${folder}`;
   }

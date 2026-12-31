@@ -2,6 +2,11 @@
 
 Finances's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.2
+
+- Money, months and times follow PM's Region format (Settings, General): as this computer writes them, the
+  British way or the American way. An older PM leaves it to the computer, as before.
+
 ## 1.3.1
 
 - Add to Finances, on a repeating event in PM's Calendar, opens this tab with that event waiting for its

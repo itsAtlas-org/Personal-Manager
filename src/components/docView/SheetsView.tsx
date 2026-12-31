@@ -16,6 +16,8 @@ import {
 } from "../../lib/docView";
 import { LongRows } from "../LongRows";
 import { cn } from "../ui/cn";
+import { formatNumber } from "../../lib/format";
+import { useRegionLocale } from "../../kit/lib/region";
 
 const ROW_PX = 22;
 const NUMBERS_PX = 44;
@@ -29,6 +31,7 @@ export const SheetsView = memo(function SheetsView({
   zoom: number;
   title: string;
 }) {
+  useRegionLocale();
   const [at, setAt] = useState(0);
   const sheet = doc.sheets[at] ?? doc.sheets[0];
   return (
@@ -178,8 +181,7 @@ function Grid({
       </table>
       {sheet.of && (
         <p className="pm-view-cut">
-          Showing the first {sheet.rows.length.toLocaleString()} of {sheet.of.toLocaleString()}{" "}
-          rows.
+          Showing the first {formatNumber(sheet.rows.length)} of {formatNumber(sheet.of)} rows.
         </p>
       )}
     </div>

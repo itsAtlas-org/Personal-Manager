@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { MiniMonth } from "./MiniMonth";
+import { monthAndYear } from "../lib/format";
 
 interface Props {
   /** The day drawn as selected, and the month opened on. Null opens on `today`. */
@@ -36,7 +37,7 @@ export function MonthPicker({ selected, onPick, isDisabled, footer }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the month, not the Date identity
   }, [selectedMonthKey]);
 
-  const monthLabel = view.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = monthAndYear(view);
   return (
     <div className="w-60 p-1">
       <div className="mb-1 flex items-center justify-between">

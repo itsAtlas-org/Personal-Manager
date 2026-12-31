@@ -11,7 +11,7 @@
 
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { Reminder, RemindersDraft } from "../../../lib/types";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
@@ -21,6 +21,10 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 
 import { ReminderList } from "./ReminderList";
 import { ServiceContext, serviceOf } from "./service";
+import { BRITISH, setRegionLocale } from "../../../kit/lib/region";
+
+// The times in the lists are asserted as the British format writes them.
+beforeEach(() => setRegionLocale(BRITISH));
 
 const own = (...list: [string, number][]): RemindersDraft => ({
   use_default: false,

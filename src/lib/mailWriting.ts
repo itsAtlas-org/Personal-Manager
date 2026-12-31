@@ -4,15 +4,13 @@
 // What the assistant used for a mail it wrote (#1498), in words, as pure functions. What it may look at is
 // decided in Rust (assistant/letters.rs); this only says it.
 
-import { formatDateOnly } from "./format";
+import { formatDateOnly, weekdayName } from "./format";
 import type { MailWritten, MailWrittenFrom } from "./types";
 
 /** "Thursday 31-12-2026": the name of the day too, so that a wrong date is easy to spot. */
 export function dayWords(day: string): string {
-  const at = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(at.getTime())) return day;
-  const name = at.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
-  return `${name} ${formatDateOnly(day)}`;
+  const at = new Date(`${day}T12:00:00`);
+  return Number.isNaN(at.getTime()) ? day : `${weekdayName(at)} ${formatDateOnly(day)}`;
 }
 
 /** A detail as the assistant got it, said to the person. That the mail goes to them they know. */

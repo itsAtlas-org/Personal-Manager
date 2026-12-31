@@ -4,7 +4,7 @@
 // The Work / Day / 24h time-grid range control. Replaces the plain SegmentedControl so Work and Day
 // can each carry a ▾ that opens a small popover to edit their visible-hour window (24h is fixed, so
 // it has no chevron). Editing a range also selects it, so the grid reflects the change live. Values
-// are decimal hours, displayed as 24h HH:MM so the vocabulary stays locale-independent.
+// are decimal hours, shown on the region's clock.
 //
 // The bounds are picked from half-hour <Select> slots, NOT typed into <input type="time">. Blink
 // implements the native time widget and only ever emits a complete "HH:MM", but WebKitGTK (Linux)
@@ -31,6 +31,7 @@ import { hoursToHM, slots } from "../../lib/calendarEdit/timeSlots";
 import type { Coords } from "../../theme";
 import { cn } from "../ui";
 import { Popover, Select } from "../ui";
+import { formatHM } from "../../lib/format";
 
 /** The narrowest window the geometry accepts, mirroring sanitizeBounds' `endHour - startHour < 1`. */
 const MIN_WINDOW_H = 1;
@@ -184,7 +185,7 @@ export function HoursFields({
         >
           {startSlots.map((h) => (
             <option key={h} value={h}>
-              {hoursToHM(h)}
+              {formatHM(hoursToHM(h))}
             </option>
           ))}
         </Select>
@@ -205,7 +206,7 @@ export function HoursFields({
         >
           {endSlots.map((h) => (
             <option key={h} value={h}>
-              {hoursToHM(h)}
+              {formatHM(hoursToHM(h))}
             </option>
           ))}
         </Select>

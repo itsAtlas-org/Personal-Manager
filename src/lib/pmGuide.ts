@@ -147,6 +147,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-focus", "settings/general/sec-general-focus"],
   ["settings-open-anywhere", "settings/general/sec-general-open"],
   ["settings-timezone", "settings/general/sec-general-timezone"],
+  ["settings-region", "settings/general/sec-general-region"],
   ["settings-help-mode", "settings/general/sec-general-help"],
 
   ["settings-appearance", "settings/look/sec-general-appearance"],

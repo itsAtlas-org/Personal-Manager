@@ -13,6 +13,7 @@ import { createMoneyStore } from "../money/store";
 import type { MoneyStore, Subscription } from "../money/types";
 import { readPicked } from "../money/waiting";
 import { memoryPm, sub, type MemoryPm } from "../testing";
+import { AMERICAN, BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
 
 const TODAY = "2026-12-20";
 let pm: MemoryPm;
@@ -20,11 +21,14 @@ let store: MoneyStore;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 20, 12) });
+  // Money as Americans write it, whatever this computer is set to.
+  setRegionLocale(AMERICAN);
 });
 afterEach(() => {
   store.close();
   cleanup();
   connectPm(null);
+  setRegionLocale(null);
   vi.useRealTimers();
 });
 
@@ -96,6 +100,14 @@ describe("the page", () => {
     expect(row).toContain("Every month");
     expect(row).toContain("Student price");
     expect(screen.getByText("All together").parentElement?.textContent).toContain("294.00 a year");
+  });
+
+  it("writes its money the other way as soon as PM's region format changes", async () => {
+    await show([sub({ id: "one", name: "Example Gym", amount: 123456, currency: "USD" })]);
+    expect(rows("Coming up")[0]).toContain("$1,234.56");
+    expect(rows("Coming up")[0]).not.toContain("US$");
+    act(() => setRegionLocale(BRITISH));
+    expect(rows("Coming up")[0]).toContain("US$1,234.56");
   });
 
   it("lists the next charge first, and a total for each currency", async () => {

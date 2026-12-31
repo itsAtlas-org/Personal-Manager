@@ -5,7 +5,7 @@
 // and why a part ended. Pure. The limits named here are OpenFreeMap's terms, which Rust keeps to
 // (`map_data/download.rs`).
 
-import { formatBytes, formatDateFull } from "../../lib/format";
+import { formatBytes, formatDateFull, formatNumber } from "../../lib/format";
 import type { MapAreaBounds, MapAreaInfo, MapAreaSize } from "../../lib/types";
 
 const KM_PER_DEGREE = 111.2;
@@ -93,7 +93,7 @@ function why(area: MapAreaInfo): string {
 
 /** How an area stands, in a line or two. */
 export function areaWords(area: MapAreaInfo): string {
-  const here = `${area.squares.toLocaleString("en-GB")} of ${area.of.toLocaleString("en-GB")} squares`;
+  const here = `${formatNumber(area.squares)} of ${formatNumber(area.of)} squares`;
   switch (area.state) {
     case "ready":
       return `${formatBytes(area.bytes)}, downloaded ${formatDateFull(area.at)}.`;

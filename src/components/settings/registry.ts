@@ -253,7 +253,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "general",
         label: "General",
         Icon: GeneralIcon,
-        hint: "Focus, opening PM, time zone, help and setup",
+        hint: "Focus, opening PM, time zone, region format, help and setup",
         keywords: "preferences",
         sections: [
           {
@@ -280,6 +280,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Time zone",
             hint: "Which day counts as today",
             keywords: "timezone time zone travel location clock region today",
+          },
+          {
+            id: "sec-general-region",
+            label: "Region format",
+            hint: "How times, numbers and money are written",
+            keywords:
+              "region format locale clock 12 24 hour am pm british american uk us numbers money currency month weekday names",
           },
           {
             id: "sec-general-help",
@@ -625,7 +632,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           },
           {
             id: "sec-data-license",
-            label: "License",
+            label: "Licence",
             hint: "The terms PM is under",
             keywords: "license licence agpl open source copyright",
           },

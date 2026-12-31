@@ -114,6 +114,7 @@ import { writeFocusReplies } from "../lib/focusPrefs";
 import { useTargetOpener } from "../lib/targets";
 import { FocusBox } from "./FocusBox";
 import { ThemeProvider } from "../theme";
+import { BRITISH, setRegionLocale } from "../kit/lib/region";
 
 const onAsk = vi.fn<(text: string) => void | Promise<void>>();
 const onOpenProject = vi.fn<(project: string) => void | Promise<void>>();
@@ -163,6 +164,7 @@ const press = (name: string | RegExp) =>
   act(async () => fireEvent.click(screen.getByRole("button", { name })));
 
 beforeEach(() => {
+  setRegionLocale(BRITISH);
   m.talk = { exchanges: [], running: null, lookups: [] };
   m.asked = null;
   localStorage.clear();
@@ -187,6 +189,7 @@ afterEach(() => {
   if (screen.queryByLabelText("Tell PM what changed, or ask"))
     fireEvent.change(line(), { target: { value: "" } });
   cleanup();
+  setRegionLocale(null);
 });
 
 let batch = 0;
@@ -339,7 +342,7 @@ describe("the Focus box", () => {
       await type("move the dentist to Friday at 10", change("move the dentist to Friday at 10"));
       const yes = await screen.findByRole("button", { name: "Move it" });
       const said = screen.getAllByText(/^Move/)[0].textContent;
-      expect(said).toMatch(/02-01-2031 .*3:30.* → 03-01-2031 .*10:00/);
+      expect(said).toMatch(/02-01-2031 .*15:30.* → 03-01-2031 .*10:00/);
       expect(onCalendar).not.toHaveBeenCalled();
       await act(async () => void fireEvent.click(yes));
       expect(onCalendar).toHaveBeenCalledWith({

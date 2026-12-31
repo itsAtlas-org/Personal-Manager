@@ -17,6 +17,7 @@ import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChang
 import { showMainWindow } from "./lib/ipc";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
 import { keepTerminalsTable } from "./lib/calendarPrefs";
+import { watchRegionFormat } from "./lib/regionFormat";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
 import { PillRoot } from "./PillRoot";
@@ -42,6 +43,7 @@ const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("
 
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
+watchRegionFormat();
 pointerFeedback(window);
 keepTerminalsTable();
 

@@ -136,6 +136,10 @@ import {
   savedNotice,
 } from "../../../lib/calendarEdit/editReasons";
 import { createTargets } from "../../../lib/calendarEdit/createTargets";
+import { BRITISH, setRegionLocale } from "../../../kit/lib/region";
+
+// The times in the lists are asserted as the British format writes them.
+beforeEach(() => setRegionLocale(BRITISH));
 
 /** Why a description shows read-only (C19). */
 const FORMATTING = reasonText("unsupported_formatting");

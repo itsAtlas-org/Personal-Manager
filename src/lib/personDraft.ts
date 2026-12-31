@@ -34,6 +34,7 @@ import {
 import { insertFlatLine } from "./places";
 import { isSocial, networkOf, shownName, siteName, socialValue } from "./social";
 import type { LeapDay, Person, PersonDetailDraft, PersonDetailKind, PersonDraft } from "./types";
+import { formatNumber } from "./format";
 
 /** Said under the birthday when it is 29 February and the choice is still open. */
 export const LEAP_DAY_NEEDED = "Choose which day to mark the birthday in other years.";
@@ -244,7 +245,7 @@ export type Problems = Record<string, string>;
 const chars = (s: string) => [...s].length;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const tooLong = (what: string, n: number, max: number, unit: string) =>
-  `The ${what} is too long (${n.toLocaleString("en-GB")} of ${max.toLocaleString("en-GB")} ${unit} allowed).`;
+  `The ${what} is too long (${formatNumber(n)} of ${formatNumber(max)} ${unit} allowed).`;
 
 /** The mode each of a row's date fields takes. */
 const WHEN_MODE: DateMode = "any";

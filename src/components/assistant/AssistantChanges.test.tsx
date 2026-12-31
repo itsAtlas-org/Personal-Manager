@@ -44,15 +44,20 @@ vi.mock("../../lib/ipc", () => ({
 import { AssistantAsk } from "./AssistantAsk";
 import { AssistantLog } from "./AssistantLog";
 import { AssistantWaiting } from "./AssistantWaiting";
+import { BRITISH, setRegionLocale } from "../../kit/lib/region";
 
 const done = (ids: number[]): AssistantOutcome[] => ids.map((id) => ({ result: "done", id }));
 
 beforeEach(() => {
+  setRegionLocale(BRITISH);
   for (const f of [waiting, log, revise, undoLast, setSmall]) f.mockReset();
   decide.mockReset().mockImplementation(async (ids) => done(ids));
   undo.mockReset().mockImplementation(async (ids) => done(ids));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setRegionLocale(null);
+});
 
 const task: AssistantChange = {
   kind: "add_task",
@@ -313,7 +318,7 @@ describe("AssistantLog", () => {
     const onCalendar = vi.fn();
     render(<AssistantLog onCalendar={onCalendar} />);
     const row = (await screen.findByText("Moved the event")).closest("li")!;
-    expect(row.textContent).toMatch(/When: 31-12-2030 .*3:30.* → 01-01-2031 .*11:00/);
+    expect(row.textContent).toMatch(/When: 31-12-2030 .*15:30.* → 01-01-2031 .*11:00/);
     expect(row.textContent).toMatch(/Which: this one and those after it/);
     expect(row.textContent).toMatch(/You asked: “move the dentist to friday at 11”/);
     expect(screen.getByText("Added the event")).toBeTruthy();

@@ -65,6 +65,7 @@ import {
   type RepeatValue,
 } from "./recurrenceDraft";
 import { durationLabel, timeChoices } from "./timeSlots";
+import { formatHM } from "../format";
 
 /** One guest as the editor holds it: Google's entry as the editor opened it, or one the user added
  *  (no name or reply yet). */
@@ -561,7 +562,7 @@ export function endTimeChoices(
   const start = halfInstant(base, t, "start", held);
   const startDay = start === null ? null : wallDateOf(start, t.end_zone);
   if (start === null || startDay === null) {
-    return all.map((hm) => ({ value: hm, label: hm, after: true }));
+    return all.map((hm) => ({ value: hm, label: formatHM(hm), after: true }));
   }
   const sameDay = t.end_date === startDay;
   const out: EndChoice[] = [];
@@ -570,11 +571,11 @@ export function endTimeChoices(
     if (at !== null && at > start) {
       out.push({
         value: hm,
-        label: sameDay ? `${hm} (${durationLabel(at - start)})` : hm,
+        label: sameDay ? `${formatHM(hm)} (${durationLabel(at - start)})` : formatHM(hm),
         after: true,
       });
     } else if (hm === t.end_time) {
-      out.push({ value: hm, label: hm, after: false });
+      out.push({ value: hm, label: formatHM(hm), after: false });
     }
   }
   return out;

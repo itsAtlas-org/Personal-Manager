@@ -4631,9 +4631,9 @@ describe("An event the Focus box asks for (#1447)", () => {
     const editor = await screen.findByRole("dialog", { name: "New event" });
     expect(within(editor).getByDisplayValue("Lunch")).toBeTruthy();
     expect(within(editor).getAllByDisplayValue(/03-01-2031|2031-01-03/).length).toBeGreaterThan(0);
-    expect(within(editor).getByDisplayValue("10:00")).toBeTruthy();
-    const ends = within(editor).getByLabelText("End time") as HTMLSelectElement;
-    expect(ends.selectedOptions[0].textContent).toMatch(/^11:30/);
+    // What they hold, whichever clock they are shown on.
+    expect(within(editor).getByLabelText<HTMLSelectElement>("Start time").value).toBe("10:00");
+    expect(within(editor).getByLabelText<HTMLSelectElement>("End time").value).toBe("11:30");
     expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
   });
 });

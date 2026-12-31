@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { useHelp } from "../../lib/help";
 import { getTimeZoneSetting, setTimeZone, setTimeZoneMode } from "../../lib/ipc";
@@ -62,6 +62,8 @@ import {
 import { ResetLink, TabResetSection } from "./ResetControls";
 import { ZoneSearchList } from "../calendar/ZoneSearchList";
 import { zoneOption } from "../../lib/zoneLabel";
+import { RegionFormatSettings } from "./RegionFormatSettings";
+import { chooseRegionFormat, onRegionFormat, regionFormat } from "../../lib/regionFormat";
 
 /** The General Settings tab: Focus, the key that opens PM, the sidebar and calendar, time zone, help
  *  mode and the way back into setup. Everything here persists as it changes, so there is nothing to
@@ -250,6 +252,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   // The Mods notice, folded on a mod's first screen by "Don't show this again". Its one home is the
   // row below (it appears only while folded); Reset General brings the notice back too.
   const modsNotice = useModsNoticeFolded();
+  const regionIsDefault = useSyncExternalStore(onRegionFormat, regionFormat) === "computer";
   // The whole tab, minus the deliberately-excluded time zone (device-derived, not a preference).
   const generalIsDefault =
     focusIsDefault &&
@@ -257,7 +260,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
     chatSectionsDefault &&
     sidebarIsDefault &&
     !modsNotice.folded &&
-    helpIsDefault;
+    helpIsDefault &&
+    regionIsDefault;
 
   function resetFocus() {
     // Everything the Focus tab owns (layout, Upcoming mode / hours / days, panel visibility) —
@@ -286,6 +290,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
     setChatSectionsDefault(true);
     resetNavPlacement(); // every tab back where it ships: nothing pinned, hidden or moved
     help.setEnabled(false);
+    chooseRegionFormat("computer");
     void modsNotice.showAgain(); // the Mods notice, back on a new mod's first screen
     // Time zone is intentionally left alone — it's derived from the device, not a taste preference.
   }
@@ -633,6 +638,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         )}
       </div>
 
+      <RegionFormatSettings />
+
       <div
         id="sec-general-help"
         data-settings-section
@@ -672,8 +679,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
             timed events and the Runway's events all show again), the Chats sidebar's folds, the
             chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
             their original order), the Mods notice (shown in full again on a new mod's first
-            screen), and help mode to their defaults. Your look, your time zone and the key that
-            opens PM are left as they are.
+            screen), the region format (the same as this computer) and help mode to their defaults.
+            Your look, your time zone and the key that opens PM are left as they are.
           </>
         }
       />

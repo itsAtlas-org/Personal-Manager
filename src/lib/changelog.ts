@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.379.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Settings › General has a Region format: the same as your computer, British (15:30) or American (3:30 PM). It decides how times, numbers, money and the names of months and weekdays are written, in PM and in its mods.",
+      "Update Finances (1.3.2), News (1.4.1) and the Pinboard (1.6.2) in the Mods tab to have them follow it.",
+    ],
+  },
+  {
     version: "3.378.0-alpha",
     date: "2026-12-31",
     highlights: [

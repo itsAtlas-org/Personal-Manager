@@ -39,10 +39,13 @@ import { subscribeUntilCleanup } from "./lib/subscribe";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
 import { useExternalLinks } from "./lib/useExternalLinks";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
+import { useRegionLocale } from "./kit/lib/region";
 
 type Gate = "checking" | "open" | "locked" | "curtain";
 
 export default function CalendarWindow() {
+  // Every time and number under here is written anew when the region format changes.
+  useRegionLocale();
   useExternalLinks();
   useEffect(() => installAxisScrollNormalizer(), []);
   useEffect(() => followStoredPrefs(), []);
