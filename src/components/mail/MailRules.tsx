@@ -54,7 +54,7 @@ import { Button, Callout, Dialog, Input, Select, Skeleton, Toggle } from "../ui"
 import { FolderPick } from "./FolderPick";
 
 /** Who asks the person whether PM may make rules there. */
-const ASKS = { gmail: "Google", outlook: "Microsoft", icloud: "Apple" };
+const ASKS = { gmail: "Google", outlook: "Microsoft", icloud: "Apple", server: "" };
 
 interface Props {
   accounts: readonly MailAccount[];
@@ -454,7 +454,9 @@ function Form(p: {
           <p className="text-xs text-ink3">
             {account?.provider === "outlook"
               ? "PM can’t move Outlook mail yet, so a rule that runs in PM can only put a tag on it."
-              : "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail."}
+              : account?.provider === "server"
+                ? "PM can’t move this account’s mail yet, so a rule can only put a tag on it."
+                : "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail."}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

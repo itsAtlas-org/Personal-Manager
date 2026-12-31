@@ -82,7 +82,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
   },
   "mail-refresh": {
     title: "Refresh your mail",
@@ -259,6 +259,10 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-outlook-mail": {
     title: "Outlook Mail",
     body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves and deletes nothing there, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
+  },
+  "settings-server-mail": {
+    title: "Other email",
+    body: "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM only reads such a mailbox: it can't move or send mail there yet. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",

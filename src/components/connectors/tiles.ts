@@ -11,7 +11,12 @@ import type { ServiceTile } from "./AccountCard";
 
 export type TileState = Pick<ServiceTile, "status" | "tone">;
 
-const MAIL_NAMES = { gmail: "Gmail", outlook: "Outlook Mail", icloud: "iCloud Mail" } as const;
+const MAIL_NAMES = {
+  gmail: "Gmail",
+  outlook: "Outlook Mail",
+  icloud: "iCloud Mail",
+  server: "Email",
+} as const;
 
 /** A mailbox's "Sync now": none while PM can't sign in. */
 export const mailSync = (a: MailAccount): SyncItem | undefined =>

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.367.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail from Yahoo, Fastmail, GMX, your work or your own domain: link it in Settings › Connectors › Other email with its password. PM finds the server and only reads the mail.",
+    ],
+  },
+  {
     version: "3.366.0-alpha",
     date: "2026-12-30",
     highlights: [

@@ -43,6 +43,7 @@ fn sign_in(address: &str) -> SignIn {
         rules: false,
         name: String::new(),
         assistant: None,
+        server: None,
     }
 }
 

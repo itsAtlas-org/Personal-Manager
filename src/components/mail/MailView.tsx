@@ -115,6 +115,7 @@ const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
   { provider: "icloud", why: "Apple needs a new app-specific password for" },
   { provider: "gmail", why: "PM is signed out of Gmail for" },
   { provider: "outlook", why: "PM is signed out of Outlook for" },
+  { provider: "server", why: "The mail server didn’t take the password of" },
 ];
 
 export function MailView({
@@ -683,6 +684,7 @@ export function MailView({
                 <Button variant="primary" onClick={() => onLinkAccount("outlook")}>
                   Link Outlook
                 </Button>
+                <Button onClick={() => onLinkAccount("server")}>Another provider</Button>
               </div>
             </>
           )}

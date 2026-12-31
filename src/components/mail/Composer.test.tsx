@@ -7,6 +7,7 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startsFrom } from "../../lib/mailDraft";
 import type {
   MailAccount,
   MailDraft,
@@ -211,6 +212,24 @@ describe("sending", () => {
     write("Send from", outlook.source_id);
     await press("Turn on sending");
     expect(ipc.linkOutlookMail).toHaveBeenCalledWith("ann@example.org", true);
+  });
+
+  it("says where PM can't send from yet, and starts a new mail from another account", async () => {
+    const tom = account({
+      source_id: "servermail:tom@pier4.example",
+      provider: "server",
+      owner: "tom@pier4.example",
+      address: "tom@pier4.example",
+      can_send: false,
+      can_rule: false,
+    });
+    const mia = account({ can_send: false });
+    expect(startsFrom([tom, mia], tom.source_id)).toBe(mia);
+    expect(startsFrom([tom], null)).toBe(tom);
+    show(ready, [mia, tom]);
+    write("Send from", tom.source_id);
+    expect(screen.getByText(/can’t send from tom@pier4\.example yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Turn on sending|Check and send/ })).toBeNull();
   });
 });
 

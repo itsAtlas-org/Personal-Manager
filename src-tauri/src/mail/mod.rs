@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Mail: PM's own encrypted copy of the mailboxes a person links, for the Mail tab (#1450): iCloud Mail,
-//! with the app-specific password PM already holds for the Apple account, and Gmail and Outlook, each with
-//! a sign-in of its own.
+//! with the app-specific password PM already holds for the Apple account, Gmail and Outlook, each with
+//! a sign-in of its own, and mailboxes on a server the person names, with its password.
 //!
-//! - [`imap`]: iCloud's client. It talks to Apple's mail server and nothing else.
+//! - [`imap`]: the client for iCloud, whose server is written in it, and for the servers a person names.
+//! - [`server`]: which server that is, whether its password opens it, and where that password may go.
 //! - [`gmail`]: Gmail's client and its pass, only through Gmail's API. It reads; [`gmail::change`] is the
 //!   one part that changes a label.
 //! - [`outlook`]: Outlook's client and its pass, only through Microsoft Graph. It reads.
@@ -17,7 +18,7 @@
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`files`]: a file that came with a mail, fetched when the person asks for it.
 //! - [`store`]: the tables, and the only code that touches them.
-//! - [`sync`]: one iCloud account's pass.
+//! - [`sync`]: the pass of an account read by IMAP.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
 //!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
 //! - [`rules`]: what the person's own rules do with mail that comes.
@@ -55,6 +56,7 @@ pub mod piles;
 pub mod provider_rules;
 pub mod rules;
 pub mod send;
+pub mod server;
 pub mod shape;
 pub mod shown;
 pub mod smtp;
@@ -87,10 +89,11 @@ pub const KEEP_TEXT_DAYS: i64 = 90;
 pub const CHANGED: &str = "mail://changed";
 
 const CADENCE: Duration = Duration::from_secs(5 * 60);
-/// While PM is on screen somebody may be waiting for a mail. Apple has a sign-in and a question about every
-/// folder each time, and says nothing of its limits: it is asked half as often.
+/// While PM is on screen somebody may be waiting for a mail. A server read by IMAP, Apple's
+/// or another, has a sign-in and a question about every folder each time, and says nothing of its limits: it
+/// is asked half as often.
 const ON_SCREEN: Duration = Duration::from_secs(60 - EARLY);
-const ON_SCREEN_ICLOUD: Duration = Duration::from_secs(2 * 60 - EARLY);
+const ON_SCREEN_IMAP: Duration = Duration::from_secs(2 * 60 - EARLY);
 /// A pass begins a moment after its tick, so the tick it is due at would come that moment too soon.
 const EARLY: u64 = 5;
 const TICK: Duration = Duration::from_secs(60);
@@ -145,13 +148,8 @@ pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignI
             Ok(()) => {
                 client.logout().await;
                 return Ok(Some(SignIn {
-                    address: address.to_string(),
                     login: login.to_string(),
-                    files: false,
-                    sends: false,
-                    rules: false,
-                    name: String::new(),
-                    assistant: None,
+                    ..SignIn::with_provider(address.to_string())
                 }));
             }
             Err(MailError::SignedOut) => {}
@@ -467,6 +465,7 @@ pub fn may_sign_in(account: &Account) -> bool {
         Provider::Icloud => icloud_accounts::may_have_password(&account.owner),
         Provider::Gmail => gmail::may_read(&account.owner),
         Provider::Outlook => outlook::may_read(&account.owner),
+        Provider::Server => server::may_have_password(account),
     }
 }
 
@@ -482,8 +481,12 @@ fn gmail_client(account: &Account) -> gmail::Client<gmail::Google> {
     })
 }
 
-/// Sign in to an iCloud mailbox with the password the keychain has.
+/// Sign in to a mailbox PM reads by IMAP, iCloud's or one on a server the person named, with the password
+/// the keychain has.
 async fn signed_in(account: &Account) -> std::result::Result<imap::Line, MailError> {
+    if account.provider == Provider::Server {
+        return server::signed_in(account).await;
+    }
     let password = icloud_accounts::read_password(&account.owner)
         .map_err(|_| MailError::Failed("PM couldn't read the app-specific password."))?
         .ok_or(MailError::SignedOut)?;
@@ -501,7 +504,7 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
         Provider::Outlook => {
             outlook::sync::pass(store, &outlook_client(store.account), source, now).await
         }
-        Provider::Icloud => {
+        Provider::Icloud | Provider::Server => {
             let mut client = signed_in(store.account).await?;
             let report = sync::pass(store, &mut client, source, now).await?;
             client.logout().await;
@@ -519,7 +522,7 @@ fn on_screen(app: &AppHandle) -> bool {
 /// How long after a pass the scheduler comes back to an account while PM is on screen.
 fn on_screen_every(provider: Provider) -> Duration {
     match provider {
-        Provider::Icloud => ON_SCREEN_ICLOUD,
+        Provider::Icloud | Provider::Server => ON_SCREEN_IMAP,
         Provider::Gmail | Provider::Outlook => ON_SCREEN,
     }
 }
@@ -736,7 +739,7 @@ pub async fn fetch_text(
             })
         }
         (Provider::Gmail | Provider::Outlook, None) => Err(MailError::Gone),
-        (Provider::Icloud, _) => {
+        (Provider::Icloud | Provider::Server, _) => {
             let mut client = signed_in(&account).await?;
             let text = sync::one_text(&mut client, at).await?;
             client.logout().await;
@@ -762,6 +765,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("letter.rs", shipped(include_str!("letter.rs"))),
         ("outbox.rs", include_str!("outbox.rs")),
         ("send.rs", include_str!("send.rs")),
+        ("server.rs", include_str!("server.rs")),
         ("smtp.rs", shipped(include_str!("smtp.rs"))),
         ("gmail/send.rs", shipped(include_str!("gmail/send.rs"))),
         ("outlook/send.rs", shipped(include_str!("outlook/send.rs"))),
@@ -934,7 +938,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 21] = [
+        const MAY: [&str; 22] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
@@ -948,6 +952,7 @@ mod tests {
             "commands/connectors.rs",
             "commands/mail_page.rs",
             "commands/mail_rules.rs",
+            "commands/mail_server.rs",
             "commands/mail_tidy.rs",
             "commands/mail_writing.rs",
             "commands/mail_writing_tests.rs",

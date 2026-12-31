@@ -258,11 +258,13 @@ release remain the open post-v1 work.
     changes filing can make), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
     asks), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with
     `store/gmail.rs` and `store/outlook.rs` (the mail, its folders and labels), `sync.rs` (one iCloud
-    account's pass) and the scheduler in `mod.rs`. Filing, in iCloud, and in a Gmail account once the person
-    turned it on, not in Outlook yet (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
+    account's pass, and one of a server the person named: `server.rs` finds it and keeps its password to it, I-49)
+    and the scheduler in `mod.rs`. Filing, in iCloud, and in a Gmail account once the person
+    turned it on, not in Outlook or on a named server yet (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
     `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
     belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`), a Google one's
-    (`commands/mail_google.rs`) or a Microsoft one's (`commands/mail_outlook.rs`). Nothing of it may reach a model, a
+    (`commands/mail_google.rs`), a Microsoft one's (`commands/mail_outlook.rs`) or a named server's
+    (`commands/mail_server.rs`). Nothing of it may reach a model, a
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
     run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only

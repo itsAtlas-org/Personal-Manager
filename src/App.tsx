@@ -1571,6 +1571,7 @@ export default function App() {
                               : CONNECTOR_ANCHORS.appleContacts,
                           ],
                           outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
+                          server: ["Other email", CONNECTOR_ANCHORS.otherMail],
                         }[provider];
                         writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);

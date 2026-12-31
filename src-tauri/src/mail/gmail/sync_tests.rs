@@ -671,6 +671,7 @@ async fn an_account_goes_with_all_that_was_its_own() {
         rules: false,
         name: String::new(),
         assistant: None,
+        server: None,
     };
     store::link(&store.conn, "mia@icloud.com", &sign_in).unwrap();
     let accounts = store::accounts(&store.conn).unwrap();

@@ -12,10 +12,12 @@
 //! read-only, and reads a message with `BODY.PEEK`, which leaves it unread (INVARIANTS.md I-47; tests
 //! read every command's words and who says them).
 //!
-//! **It goes to one place.** [`connect`] is the only way to a network, always over TLS with the
-//! certificate checked, and always to [`HOST`]. The app-specific password is written once, by
-//! [`Command::Login`], into a buffer that is wiped (INVARIANTS.md I-42). Nothing the server says
-//! reaches an error or a log: every failure is one of [`MailError`]'s fixed sentences.
+//! **Where it goes.** [`reach`] is the only way to a network, always over TLS with the certificate checked.
+//! [`connect`] takes it to [`HOST`], Apple's server, with the app-specific password (INVARIANTS.md I-42), and
+//! `mail/server.rs` to the server a person named, with the password they gave for that one (I-49).
+//! The password is written once, by [`Command::Login`] into a buffer that is wiped, or after
+//! [`Command::LoginThen`]. Nothing the server says reaches an error or a log: every failure is one of
+//! [`MailError`]'s fixed sentences.
 
 pub mod parse;
 
@@ -36,7 +38,7 @@ use crate::mail::text::{self, Answering};
 use crate::secret::Secret;
 use parse::{Fetched, Response, Value, Verdict};
 
-/// The one mail server PM reads from: iCloud Mail's, as Apple publishes it.
+/// iCloud Mail's server, as Apple publishes it.
 pub const HOST: &str = "imap.mail.me.com";
 const PORT: u16 = 993;
 
@@ -76,7 +78,7 @@ pub enum MailError {
 }
 
 pub const DIDNT_UNDERSTAND: MailError =
-    MailError::Failed("iCloud Mail answered in a way PM didn't understand.");
+    MailError::Failed("The mail server answered in a way PM didn't understand.");
 
 /// A file of a mail that PM doesn't fetch.
 pub const TOO_LARGE: MailError =
@@ -130,7 +132,17 @@ pub enum Command<'a> {
         name: &'a str,
         password: &'a Secret,
     },
+    /// The same for a password with letters outside ASCII, which can't stand in the line: its `size` bytes
+    /// follow once the server says so.
+    LoginThen {
+        name: &'a str,
+        size: usize,
+    },
+    /// What the server can do.
+    Capability,
     Folders,
+    /// With what each is for, from a server that says it only when asked (RFC 6154).
+    FoldersAndUses,
     Status {
         folder: &'a str,
     },
@@ -206,7 +218,12 @@ impl Command<'_> {
                 line.push_str(&password);
                 return Ok(line);
             }
+            Command::LoginThen { name, size } => {
+                format!("LOGIN {} {{{size}}}", quoted(name)?.as_str())
+            }
+            Command::Capability => "CAPABILITY".to_string(),
             Command::Folders => "LIST \"\" \"*\"".to_string(),
+            Command::FoldersAndUses => "LIST \"\" \"*\" RETURN (SPECIAL-USE)".to_string(),
             Command::Status { folder } => format!(
                 "STATUS {} (MESSAGES UIDNEXT UIDVALIDITY UNSEEN)",
                 quoted(folder)?.as_str()
@@ -324,6 +341,12 @@ pub struct Listed {
     pub marks: Vec<String>,
 }
 
+impl Listed {
+    pub fn is_marked(&self, mark: &str) -> bool {
+        self.marks.iter().any(|m| m.eq_ignore_ascii_case(mark))
+    }
+}
+
 /// The most messages one move takes, so that what the server says of it stays a short answer.
 pub const MOVE_AT_ONCE: usize = 200;
 
@@ -384,23 +407,67 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Wire for T {}
 pub struct Client<S> {
     stream: BufReader<S>,
     sent: u32,
+    /// What the server says it can do, once it was asked.
+    can: Vec<String>,
 }
 
 /// A conversation over the network.
 pub type Line = Client<TlsStream<TcpStream>>;
 
+/// Why there is no safe line to a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unreached {
+    /// Nobody knows the name, or there is no network to ask on.
+    NoName,
+    NoAnswer,
+    /// It answers, and not in a way that is encrypted from the first byte.
+    NotSafe,
+    /// Its certificate isn't a good one for that name: something may stand in between.
+    NotItself,
+}
+
+impl From<Unreached> for MailError {
+    fn from(e: Unreached) -> Self {
+        match e {
+            Unreached::NoName | Unreached::NoAnswer => MailError::Offline,
+            Unreached::NotSafe | Unreached::NotItself => MailError::Failed(
+                "PM couldn't confirm that it was talking to iCloud Mail, so it stopped.",
+            ),
+        }
+    }
+}
+
 /// Open a conversation with iCloud Mail over TLS, up to its greeting.
 pub async fn connect() -> Answer<Line> {
-    let tcp = TcpStream::connect((HOST, PORT));
-    let tcp = tokio::time::timeout(CONNECT_WAIT, tcp)
+    Client::greeted(reach(HOST, PORT).await?).await
+}
+
+/// A safe line to a server, on which nothing has been said yet.
+pub(super) async fn reach(
+    host: &str,
+    port: u16,
+) -> std::result::Result<TlsStream<TcpStream>, Unreached> {
+    let open = async {
+        let found = tokio::net::lookup_host((host, port)).await;
+        let places: Vec<_> = found.map_err(|_| Unreached::NoName)?.collect();
+        let tcp = TcpStream::connect(places.as_slice()).await;
+        tcp.map_err(|_| Unreached::NoAnswer)
+    };
+    let tcp = tokio::time::timeout(CONNECT_WAIT, open)
         .await
-        .map_err(|_| MailError::Offline)?
-        .map_err(|_| MailError::Offline)?;
-    Client::greeted(secured(tcp, HOST).await?).await
+        .map_err(|_| Unreached::NoAnswer)??;
+    with_tls(tcp, host).await
 }
 
 /// `line` with TLS on it, once the other end has shown that it is `host`.
-pub(super) async fn secured<S: Wire>(line: S, host: &'static str) -> Answer<TlsStream<S>> {
+pub(super) async fn secured<S: Wire>(line: S, host: &str) -> Answer<TlsStream<S>> {
+    Ok(with_tls(line, host).await?)
+}
+
+pub(super) async fn with_tls<S: Wire>(
+    line: S,
+    host: &str,
+) -> std::result::Result<TlsStream<S>, Unreached> {
     use tokio_rustls::rustls::{self, pki_types::ServerName};
     let setup = || -> Option<_> {
         let roots = rustls::RootCertStore {
@@ -413,22 +480,22 @@ pub(super) async fn secured<S: Wire>(line: S, host: &'static str) -> Answer<TlsS
         .ok()?
         .with_root_certificates(roots)
         .with_no_client_auth();
-        Some((config, ServerName::try_from(host).ok()?))
+        Some((config, ServerName::try_from(host.to_owned()).ok()?))
     };
-    let (config, name) =
-        setup().ok_or(MailError::Failed("PM couldn't set up a safe connection."))?;
+    let (config, name) = setup().ok_or(Unreached::NotSafe)?;
     let connector = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config));
     tokio::time::timeout(CONNECT_WAIT, connector.connect(name, line))
         .await
-        .map_err(|_| MailError::Offline)?
+        .map_err(|_| Unreached::NoAnswer)?
         .map_err(|e| {
-            // A certificate that doesn't check out is not "offline": something stands in between.
-            if e.kind() == std::io::ErrorKind::InvalidData {
-                MailError::Failed(
-                    "PM couldn't confirm that it was talking to iCloud Mail, so it stopped.",
-                )
-            } else {
-                MailError::Offline
+            use rustls::Error as Tls;
+            match e.get_ref().and_then(|e| e.downcast_ref::<Tls>()) {
+                Some(Tls::InvalidCertificate(_) | Tls::NoCertificatesPresented) => {
+                    Unreached::NotItself
+                }
+                // It speaks, and not TLS as PM needs it.
+                Some(_) => Unreached::NotSafe,
+                None => Unreached::NoAnswer,
             }
         })
 }
@@ -439,6 +506,7 @@ impl<S: Wire> Client<S> {
         let mut client = Client {
             stream: BufReader::new(stream),
             sent: 0,
+            can: Vec::new(),
         };
         let mut read = 0;
         match client.next(&mut read).await? {
@@ -451,9 +519,41 @@ impl<S: Wire> Client<S> {
         }
     }
 
+    /// Ask the server what it can do, and say whether that is to be read from.
+    pub async fn reads_mail(&mut self) -> Answer<bool> {
+        let answers = self.run(&Command::Capability).await?;
+        self.can = answers
+            .iter()
+            .filter_map(|a| match a {
+                Said::Data(values) => values.split_first().filter(|(w, _)| w.is("CAPABILITY")),
+                Said::Status(_) => None,
+            })
+            .flat_map(|(_, can)| can.iter().filter_map(Value::text))
+            .map(|word| word.to_ascii_uppercase())
+            .collect();
+        Ok(self.can("IMAP4REV1") || self.can("IMAP4REV2"))
+    }
+
+    fn can(&self, word: &str) -> bool {
+        self.can.iter().any(|w| w == word)
+    }
+
+    /// Whether the server lets anybody in with a name and a password. It was asked what it can do.
+    pub fn takes_passwords(&self) -> bool {
+        !self.can("LOGINDISABLED")
+    }
+
     /// Sign in. A refusal is [`MailError::SignedOut`] unless the server says it is only busy.
     pub async fn login(&mut self, name: &str, password: &Secret) -> Answer<()> {
-        match self.run(&Command::Login { name, password }).await {
+        let secret = password.expose();
+        let said = if secret.is_ascii() {
+            self.run(&Command::Login { name, password }).await
+        } else {
+            let size = secret.len();
+            self.say(&Command::LoginThen { name, size }, secret.as_bytes())
+                .await
+        };
+        match said {
             Ok(_) => Ok(()),
             Err(Refusal::Said(Verdict::No, code)) => Err(match code.as_deref() {
                 Some(
@@ -466,7 +566,13 @@ impl<S: Wire> Client<S> {
     }
 
     pub async fn folders(&mut self) -> Answer<Vec<Listed>> {
-        let answers = self.run(&Command::Folders).await?;
+        let uses = self.can("SPECIAL-USE") && self.can("LIST-EXTENDED");
+        let ask = if uses {
+            Command::FoldersAndUses
+        } else {
+            Command::Folders
+        };
+        let answers = self.run(&ask).await?;
         Ok(answers
             .iter()
             .filter_map(|a| match a {
@@ -542,10 +648,13 @@ impl<S: Wire> Client<S> {
     }
 
     pub async fn search(&mut self, which: Which) -> Answer<Vec<u32>> {
-        // No list at all is no answer: read as "nothing there", it would empty the folder in PM.
-        self.numbers(&Command::Search(which))
-            .await?
-            .ok_or(DIDNT_UNDERSTAND)
+        let found = self.numbers(&Command::Search(which)).await?;
+        match which {
+            // No list at all is no answer: read as "nothing there", it would empty the folder in PM.
+            Which::All => found.ok_or(DIDNT_UNDERSTAND),
+            // Some servers say nothing where no mail is starred or answered.
+            _ => Ok(found.unwrap_or_default()),
+        }
     }
 
     /// Which of `uids` are still in the open folder.
@@ -900,7 +1009,13 @@ mod tests {
                 name: "mia",
                 password: &password,
             },
+            Command::LoginThen {
+                name: "mia",
+                size: 9,
+            },
+            Command::Capability,
             Command::Folders,
+            Command::FoldersAndUses,
             Command::Status { folder: "INBOX" },
             Command::Examine { folder: "INBOX" },
             Command::Search(Which::All),
@@ -926,7 +1041,10 @@ mod tests {
             // A new command has to be added above, and so be read by the test below.
             match c {
                 Command::Login { .. }
+                | Command::LoginThen { .. }
+                | Command::Capability
                 | Command::Folders
+                | Command::FoldersAndUses
                 | Command::Status { .. }
                 | Command::Examine { .. }
                 | Command::Search(_)
@@ -1067,7 +1185,7 @@ mod tests {
     #[test]
     fn a_command_is_one_line_whatever_a_folder_is_called() {
         assert_eq!(
-            lines()[9],
+            lines()[12],
             "UID FETCH 4:6,9,12 (UID BODY.PEEK[1.2]<0.262144>)"
         );
         assert_eq!(
@@ -1095,9 +1213,21 @@ mod tests {
     }
 
     #[test]
-    fn the_password_goes_to_apples_mail_server_alone() {
+    fn mail_has_one_way_to_a_network_and_apples_password_one_server() {
         assert_eq!((HOST, PORT), ("imap.mail.me.com", 993));
-        // One way to a network in all of mail but for sending's (`smtp.rs`), and each names one host.
+        // One way in all of mail but for sending's (`smtp.rs`). Apple's password goes with `connect`, which
+        // names one host, and only `server.rs`, which has no hand on that password, says another.
+        for (name, source) in crate::mail::sources() {
+            let calls = source.matches("reach(").count();
+            let may = match name {
+                // Its definition, and `connect`.
+                "imap/mod.rs" => 2,
+                "server.rs" => 2,
+                _ => 0,
+            };
+            assert_eq!(calls, may, "{name}");
+            assert!(name != "server.rs" || !source.contains("icloud_accounts"));
+        }
         for (name, source) in crate::mail::sources() {
             let opens = source.matches("TcpStream::connect(").count();
             let may = ["imap/mod.rs", "smtp.rs"].contains(&name);

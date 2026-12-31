@@ -36,6 +36,8 @@ the mail of a Google account you link under Gmail (from Google's Gmail API, `gma
 you turn on filing for that account; then PM also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever
 read but for the mail you send and, once you allow it, the rules you have PM make there),
+the mail of a mailbox you link under Other email (from the one mail server you name or accept there, only ever read; to
+find it PM asks the domain of the address you type whether a mail server is there, with no password),
 the web pictures of a mail when you press Show pictures, or of every mail from a sender you said so for (from
 wherever the sender keeps them, over https, with no cookie and nothing about you or PM; that site sees your
 internet address and that the picture was fetched, which can tell the sender that you opened the mail),
@@ -230,6 +232,16 @@ mail you send and the rules you make, PM gives Microsoft Graph nothing but reads
 `microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
 is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
+
+**Mail at other providers.** A mailbox at Yahoo, Fastmail, a work or a domain of your own is linked with its server's
+name, a user name and a password. The password goes only to that server, over a connection that is encrypted from
+the start, and only after the server showed a valid certificate for its name. PM has no way to go on without one.
+The password is in the OS keychain with the server's name beside it, as `mail_server_password::<address>`, never in the
+database, a backup or a log, and PM uses it for no other server, also when a restored vault names one. A stolen
+password opens all that your provider lets it open, which can be the whole mailbox: where your provider offers
+app passwords, use one. PM only reads such a mailbox. The mail PM copies is kept as Gmail's is. Removing the mailbox
+deletes the copy and the password here; to end an app password, delete it at your provider too. (INVARIANTS.md
+I-49.)
 
 **Sending mail.** PM sends from an account only after you turned that on for it, and each mail only when you press
 Send on a page that shows who gets it, every word and the name of every file. No setting skips that page, and the assistant, mods and

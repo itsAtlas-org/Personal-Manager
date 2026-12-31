@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use super::gmail::sync::Standing as GmailStanding;
 use super::imap::{Listed, Status};
 use super::outlook::sync::Standing as OutlookStanding;
+use super::server::Place;
 use super::shape::{MailFile, Shape, TextPart};
 use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
@@ -49,6 +50,8 @@ pub enum Provider {
     Icloud,
     Gmail,
     Outlook,
+    /// A mail server the person named (`mail/server.rs`).
+    Server,
 }
 
 impl Provider {
@@ -56,6 +59,7 @@ impl Provider {
         match word {
             GOOGLE => Provider::Gmail,
             MICROSOFT => Provider::Outlook,
+            OWN_SERVER => Provider::Server,
             _ => Provider::Icloud,
         }
     }
@@ -92,14 +96,27 @@ pub fn outlook_source_id(email: &str) -> String {
     format!("{OUTLOOK_ID_PREFIX}{}", key_of(email))
 }
 
+/// `connector_sources.provider` of an account on a server the person named.
+pub const OWN_SERVER: &str = "mail_server";
+/// The id prefix of its row: `servermail:<address>`. As one-way a door.
+pub const SERVER_ID_PREFIX: &str = "servermail:";
+
+pub fn server_source_id(address: &str) -> String {
+    format!("{SERVER_ID_PREFIX}{}", key_of(address))
+}
+
 /// How PM signs in to an account's mailbox, kept in its row's `cursor`. No secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignIn {
     /// The address mail comes to, which isn't always the Apple ID.
     pub address: String,
-    /// The name Apple's mail server took: the address, or the part before the `@`. Gmail's and
-    /// Outlook's are empty: PM signs in there with the provider's own sign-in.
+    /// The name Apple's mail server took: the address, or the part before the `@`. On a server the person
+    /// named, the user name they gave. Gmail's and Outlook's are empty: PM signs in there with the
+    /// provider's own sign-in.
     pub login: String,
+    /// The server, where the person named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<Place>,
     /// The person turned filing on, and Google lets PM change this Gmail account's labels. Nothing asks
     /// it of an iCloud account, whose password allows it from the start.
     #[serde(default)]
@@ -120,10 +137,11 @@ pub struct SignIn {
 
 impl SignIn {
     /// Of an account whose mailbox is opened with the provider's own sign-in.
-    fn with_provider(address: String) -> SignIn {
+    pub(super) fn with_provider(address: String) -> SignIn {
         SignIn {
             address,
             login: String::new(),
+            server: None,
             files: false,
             sends: false,
             rules: false,
@@ -134,7 +152,7 @@ impl SignIn {
 
     /// Whether both open the same mailbox. What PM may do there is beside the point.
     pub fn same_mailbox(&self, other: &SignIn) -> bool {
-        (&self.address, &self.login) == (&other.address, &other.login)
+        (&self.address, &self.login, &self.server) == (&other.address, &other.login, &other.server)
     }
 }
 
@@ -143,7 +161,7 @@ impl SignIn {
 pub struct Account {
     pub source_id: String,
     pub provider: Provider,
-    /// The Apple ID, or the Google or Microsoft address, whose sign-in opens it.
+    /// The Apple ID, or the address of any other account, whose sign-in opens it.
     pub owner: String,
     pub sign_in: SignIn,
     /// The sign-in was refused: nothing is asked until it is reconnected.
@@ -318,6 +336,25 @@ fn put_row(
     Ok(())
 }
 
+/// The same for a mailbox on a server the person named. Another server or user name is another mailbox, and
+/// nothing of the first one stays.
+pub fn link_server(conn: &Connection, address: &str, login: &str, place: &Place) -> Result<()> {
+    let (id, address) = (server_source_id(address), key_of(address));
+    let mut sign_in = SignIn {
+        login: login.to_string(),
+        server: Some(place.clone()),
+        ..SignIn::with_provider(address.clone())
+    };
+    if let Some(now) = account(conn, &id)? {
+        if now.sign_in.same_mailbox(&sign_in) {
+            sign_in = now.sign_in;
+        } else {
+            unlink_server(conn, &address)?;
+        }
+    }
+    put_row(conn, &id, OWN_SERVER, &address, &sign_in)
+}
+
 /// A new password took `sign_in` for an account that may have been taken out meanwhile: then nothing.
 pub fn put_sign_in(conn: &Connection, apple_id: &str, sign_in: &SignIn) -> Result<()> {
     if account(conn, &icloud_source_id(apple_id))?.is_some() {
@@ -337,6 +374,10 @@ pub fn unlink_gmail(conn: &Connection, email: &str) -> Result<()> {
 
 pub fn unlink_outlook(conn: &Connection, email: &str) -> Result<()> {
     drop_row(conn, &outlook_source_id(email))
+}
+
+pub fn unlink_server(conn: &Connection, address: &str) -> Result<()> {
+    drop_row(conn, &server_source_id(address))
 }
 
 fn drop_row(conn: &Connection, source_id: &str) -> Result<()> {
@@ -368,7 +409,7 @@ pub fn mark_synced(conn: &Connection, source_id: &str) -> Result<()> {
 // --- folders ----------------------------------------------------------------------------------------
 
 /// What a folder is for. The owner of `mail_folders.role`'s values (INVARIANTS.md I-12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Inbox,
@@ -420,36 +461,130 @@ impl Role {
             .unwrap_or(Role::Other)
     }
 
-    /// What a folder on the server is for, by what the server says of it, else by the names iCloud uses.
-    /// `None` for one that can't be opened, or that only repeats the others.
-    fn of(listed: &Listed) -> Option<Role> {
-        let marked = |m: &str| listed.marks.iter().any(|x| x.eq_ignore_ascii_case(m));
-        let left = ["\\Noselect", "\\NonExistent", "\\All"];
-        if left.iter().any(|m| marked(m)) {
-            return None;
-        }
+    /// Whether a folder can't be opened, or only repeats the others.
+    fn is_no_folder(listed: &Listed) -> bool {
+        let left = ["\\Noselect", "\\NonExistent", "\\All", "\\Flagged"];
+        left.iter().any(|m| listed.is_marked(m))
+    }
+
+    /// What a folder is for, as its server says.
+    fn marked(listed: &Listed) -> Option<Role> {
         if listed.path.eq_ignore_ascii_case("INBOX") {
             return Some(Role::Inbox);
         }
-        let by_mark = [
+        [
             ("\\Sent", Role::Sent),
             ("\\Archive", Role::Archive),
             ("\\Drafts", Role::Drafts),
             ("\\Junk", Role::Junk),
             ("\\Trash", Role::Trash),
-        ];
-        if let Some((_, role)) = by_mark.into_iter().find(|(m, _)| marked(m)) {
-            return Some(role);
-        }
-        match listed.path.to_ascii_lowercase().as_str() {
-            "junk" => Some(Role::Junk),
-            "deleted messages" | "trash" => Some(Role::Trash),
-            "drafts" => Some(Role::Drafts),
-            "sent messages" => Some(Role::Sent),
-            "archive" => Some(Role::Archive),
-            _ => Some(Role::Other),
+        ]
+        .into_iter()
+        .find(|(m, _)| listed.is_marked(m))
+        .map(|(_, role)| role)
+    }
+
+    /// By the names iCloud uses, where it says nothing.
+    fn called_at_icloud(path: &str) -> Role {
+        match path.to_ascii_lowercase().as_str() {
+            "junk" => Role::Junk,
+            "deleted messages" | "trash" => Role::Trash,
+            "drafts" => Role::Drafts,
+            "sent messages" => Role::Sent,
+            "archive" => Role::Archive,
+            _ => Role::Other,
         }
     }
+
+    /// By the names other servers and mail programs give the folders they make, in the languages they most
+    /// often come in.
+    fn called_elsewhere(name: &str) -> Role {
+        match name.to_lowercase().as_str() {
+            "sent"
+            | "sent items"
+            | "sent mail"
+            | "sent messages"
+            | "sent-mail"
+            | "gesendet"
+            | "gesendete elemente"
+            | "gesendete objekte"
+            | "envoyés"
+            | "éléments envoyés"
+            | "messages envoyés"
+            | "enviados"
+            | "elementos enviados"
+            | "posta inviata" => Role::Sent,
+            "drafts" | "draft" | "entwürfe" | "brouillons" | "borradores" | "bozze" => {
+                Role::Drafts
+            }
+            "junk"
+            | "spam"
+            | "junk mail"
+            | "junk e-mail"
+            | "junk email"
+            | "bulk"
+            | "bulk mail"
+            | "spamverdacht"
+            | "courrier indésirable" => Role::Junk,
+            "trash"
+            | "bin"
+            | "deleted"
+            | "deleted items"
+            | "deleted messages"
+            | "papierkorb"
+            | "gelöschte elemente"
+            | "corbeille"
+            | "papelera"
+            | "cestino" => Role::Trash,
+            "archive" | "archives" | "archiv" => Role::Archive,
+            _ => Role::Other,
+        }
+    }
+}
+
+/// The folders of an account PM keeps a copy of, each with what it is for and what it is called in PM.
+fn placed<'l>(source_id: &str, listed: &'l [Listed]) -> Vec<(&'l Listed, Role, String)> {
+    let folders = || listed.iter().filter(|l| !Role::is_no_folder(l));
+    if !source_id.starts_with(SERVER_ID_PREFIX) {
+        return folders()
+            .map(|l| {
+                let role = Role::marked(l).unwrap_or_else(|| Role::called_at_icloud(&l.path));
+                (l, role, shown_name(l, role))
+            })
+            .collect();
+    }
+    // Some servers have every folder inside the inbox, which says nothing to the person.
+    let inside = |l: &Listed| {
+        let sep = l.separator.as_deref().filter(|s| !s.is_empty())?;
+        let (inbox, rest) = l.path.split_at_checked("INBOX".len())?;
+        let rest = rest.strip_prefix(sep)?;
+        inbox
+            .eq_ignore_ascii_case("INBOX")
+            .then(|| rest.to_string())
+    };
+    let is_inbox = |l: &Listed| Role::marked(l) == Some(Role::Inbox);
+    let all_inside = folders().all(|l| is_inbox(l) || inside(l).is_some());
+    // A name says what a folder is for where the server marks none for that, and one folder only.
+    let mut taken: HashSet<Role> = folders().filter_map(Role::marked).collect();
+    folders()
+        .map(|l| {
+            let bare = Listed {
+                path: match inside(l).filter(|_| all_inside) {
+                    Some(path) => path,
+                    None => l.path.clone(),
+                },
+                ..l.clone()
+            };
+            let role = Role::marked(l).unwrap_or_else(|| {
+                let role = Role::called_elsewhere(&shown_name(&bare, Role::Other));
+                match role == Role::Other || taken.insert(role) {
+                    true => role,
+                    false => Role::Other,
+                }
+            });
+            (l, role, shown_name(&bare, role))
+        })
+        .collect()
 }
 
 /// A folder PM keeps a copy of.
@@ -487,23 +622,20 @@ fn shown_name(listed: &Listed, role: Role) -> String {
 /// the inbox first. A folder that is gone there goes here, with its mail. The list is never empty (every
 /// mailbox has an inbox), so one without an inbox is an answer PM doesn't act on.
 pub fn put_folders(conn: &Connection, source_id: &str, listed: &[Listed]) -> Result<Vec<Folder>> {
-    let kept: Vec<(&Listed, Role)> = listed
-        .iter()
-        .filter_map(|l| Some((l, Role::of(l)?)))
-        .collect();
-    if kept.iter().any(|(_, role)| *role == Role::Inbox) {
+    let kept = placed(source_id, listed);
+    if kept.iter().any(|(_, role, _)| *role == Role::Inbox) {
         let tx = conn.unchecked_transaction()?;
-        let names: HashSet<&str> = kept.iter().map(|(l, _)| l.path.as_str()).collect();
+        let names: HashSet<&str> = kept.iter().map(|(l, ..)| l.path.as_str()).collect();
         for folder in folders(&tx, source_id)? {
             if !names.contains(folder.path.as_str()) {
                 tx.execute("DELETE FROM mail_folders WHERE id = ?1", [folder.id])?;
             }
         }
-        for (l, role) in &kept {
+        for (l, role, name) in &kept {
             tx.execute(
                 "INSERT INTO mail_folders(source_id, path, name, role) VALUES (?1, ?2, ?3, ?4) \
                  ON CONFLICT(source_id, path) DO UPDATE SET name = excluded.name, role = excluded.role",
-                params![source_id, l.path, shown_name(l, *role), role.word()],
+                params![source_id, l.path, name, role.word()],
             )?;
         }
         tx.commit()?;
@@ -813,7 +945,7 @@ pub fn folder_rows(conn: &Connection) -> Result<HashMap<String, Vec<FolderRow>>>
                     Provider::Outlook => !kept::<OutlookStanding>(seen.as_deref()).whole,
                     // Said below: one folder knows it for all of them.
                     Provider::Gmail => false,
-                    Provider::Icloud => seen.is_none(),
+                    Provider::Icloud | Provider::Server => seen.is_none(),
                 },
             },
             (provider == Provider::Gmail && role == Role::All)
@@ -1226,8 +1358,11 @@ pub fn has_message(conn: &Connection, message_id: &str) -> Result<bool> {
 
 /// The path of the folder of an iCloud mailbox that is for `role`.
 pub fn folder_for(listed: &[Listed], role: Role) -> Option<String> {
-    let found = listed.iter().find(|l| Role::of(l) == Some(role));
-    found.map(|l| l.path.clone())
+    listed
+        .iter()
+        .filter(|l| !Role::is_no_folder(l))
+        .find(|l| Role::marked(l).unwrap_or_else(|| Role::called_at_icloud(&l.path)) == role)
+        .map(|l| l.path.clone())
 }
 
 /// Whether a mail lies in Spam.
