@@ -414,20 +414,13 @@
     var(--glass-rim), 0 2px 6px var(--glass-press), 0 28px 64px -8px var(--glass-shade),
     0 12px 28px var(--glass-shade);
 }
-/* The sky is a layer of its own behind the window, drawn once. As the window's own background, held still
- * with `fixed`, all of it was drawn again for every small change on top of it: a card lifting, a light
- * moving. On Linux that is the processor's work, and it stuttered. The window makes no stacking context for
- * it: what is laid over the app from outside the window would then change places with what is inside. */
+/* The sky is the window's own background, so it is one picture with the words and panes drawn on it. On a
+ * layer of its own behind the window it made everything else a second see-through sheet as large as the
+ * window, and the graphics chip blended the two for every frame: three times the work of any other look,
+ * whenever anything moved. What moves often (the pointer's light, a lifting row) has a layer of its own
+ * instead, so the sky isn't drawn again under it. Never `background-attachment: fixed`: with that all of it
+ * is drawn again for every small change. */
 :root[data-system="sky"] .pm-shell {
-  background: none;
-}
-:root[data-system="sky"] .pm-shell::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  will-change: transform;
   background:
     radial-gradient(
       58rem 34rem at 86% -8%,
@@ -440,11 +433,12 @@
       transparent 72%
     ),
     linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2));
+  background-repeat: no-repeat;
 }
 /* A dialog that fills the window below the title bar: the same sky, cut off where the dialog starts. */
-:root[data-system="sky"] .pm-dialog.pm-shell::before {
-  position: absolute;
-  top: -2.25rem;
+:root[data-system="sky"] .pm-dialog.pm-shell {
+  background-position: 0 -2.25rem;
+  background-size: 100% calc(100% + 2.25rem);
 }
 :root[data-system="sky"] :is(.pm-titlebar, .pm-app, .pm-app main, .pm-page) {
   background: transparent;
@@ -1017,9 +1011,23 @@
   z-index: 90;
   pointer-events: none;
 }
+/* It fades in and out where it lies, and stays on the page in between: a layer that comes and goes makes the
+ * engine draw what is under it again, at every panel the pointer crosses. */
 .pm-glow {
+  top: 0;
+  left: 0;
   overflow: hidden;
   contain: strict;
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+  will-change: transform, opacity;
+}
+.pm-glow[data-lit] {
+  opacity: 1;
+}
+/* No light, so nothing to move about either. */
+:root:is([data-system="plain"], [data-contrast="high"]) .pm-glow {
+  display: none;
 }
 /* One finished picture that is only ever shifted. Neither a gradient drawn again at each step nor a blend
  * with the page below: on Linux both are worked out on the processor, for every frame. */
@@ -1033,13 +1041,18 @@
   will-change: transform;
 }
 .pm-press {
+  top: 0;
+  left: 0;
   width: 2.25rem;
   height: 2.25rem;
   margin: -1.125rem 0 0 -1.125rem;
   border: 2px solid var(--accent-text);
   border-radius: 50%;
   opacity: 0;
-  animation: pm-press 0.4s ease-out;
+  will-change: transform, opacity;
+}
+.pm-press[data-go] {
+  animation: var(--mark, pm-press) var(--mark-time, 0.4s) var(--mark-pace, ease-out);
 }
 :root[data-system="daybook"] .pm-press {
   width: 3rem;
@@ -1051,7 +1064,7 @@
   /* An edge, for a press on something in the highlighter's own colour. */
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent);
   rotate: -7deg;
-  animation-name: pm-press-stroke;
+  --mark: pm-press-stroke;
 }
 :root[data-system="front"] .pm-press {
   width: 3.5rem;
@@ -1060,11 +1073,11 @@
   border: 0;
   border-radius: 0;
   background: var(--ink);
-  animation-name: pm-press-stroke;
+  --mark: pm-press-stroke;
 }
 :root[data-system="strip"] .pm-press {
   border-radius: 0;
-  animation-timing-function: steps(4);
+  --mark-pace: steps(4);
 }
 :root[data-system="sky"] .pm-press {
   width: 3rem;
@@ -1076,7 +1089,7 @@
     transparent 30%,
     color-mix(in srgb, var(--accent-text) 60%, transparent)
   );
-  animation-duration: 0.55s;
+  --mark-time: 0.55s;
 }
 /* White light shows on the night sky alone. */
 :root[data-system="sky"][data-mode="dark"] .pm-press {
@@ -1085,7 +1098,7 @@
 }
 :root[data-system="plain"] .pm-press {
   border-color: var(--ink);
-  animation-duration: 0.22s;
+  --mark-time: 0.22s;
 }
 :root[data-system="poster"] .pm-press {
   border: 3px solid var(--ink);
