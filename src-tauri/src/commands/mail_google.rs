@@ -429,6 +429,14 @@ mod tests {
     }
 
     #[test]
+    fn it_asks_whether_the_account_is_new_before_it_saves() {
+        crate::commands::shared::asks_before_it_saves(
+            include_str!("mail_google.rs"),
+            "async fn link(",
+        );
+    }
+
+    #[test]
     fn both_commands_are_the_main_windows_and_the_owners() {
         let source = include_str!("mail_google.rs");
         let shipped = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
