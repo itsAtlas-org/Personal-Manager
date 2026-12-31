@@ -190,6 +190,7 @@ mod people_google;
 mod people_icloud;
 mod people_microsoft;
 mod photos;
+mod pill;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
 mod pm_public;
@@ -2666,6 +2667,9 @@ pub fn run() {
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
+            commands::meeting_pill,
+            commands::set_meeting_pill,
+            commands::destroy_meeting_pill,
             commands::start_meeting,
             commands::stop_meeting,
             commands::write_meeting,
