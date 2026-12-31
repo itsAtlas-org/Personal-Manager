@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Mail at any other provider in Settings (#1500): type the address, PM looks for its mail server, then the
-// password. Also sign in again, and remove it. The mail itself is in the Mail tab, where PM only reads it.
+// password. Also sign in again, stop sending, and remove it. The mail itself is in the Mail tab, where the person
+// turns sending on with the first mail they write (mail/SendingServer.tsx).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -24,6 +25,7 @@ import { useOnBoard } from "./connectors/board";
 import { PartBar, ServiceParts, type AccountPart } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog, Input } from "./ui";
 import { AssistantReads } from "./mail/AssistantLeave";
+import { StopSending } from "./mail/StopSending";
 import { say, sayAs } from "../kit/lib/words";
 
 const OWN_PASSWORD = (who: string, where: string) =>
@@ -138,6 +140,7 @@ export function ServerMailConnection() {
                 )}
                 <MailSync account={a} disabled={busy !== null} />
                 <AssistantReads account={a} />
+                <StopSending account={a} />
                 <Button
                   variant="tertiary"
                   size="sm"
@@ -148,6 +151,11 @@ export function ServerMailConnection() {
                   {say("Remove")}
                 </Button>
               </PartBar>
+              {!a.can_file && a.last_synced_at !== null && !a.needs_reconnect && (
+                <p className="text-xs text-ink3">
+                  {say("Its server can’t move mail in one step, so PM doesn’t move mail there.")}
+                </p>
+              )}
               {again === a.owner && a.server && (
                 <PasswordForm
                   found={{ address: a.owner, server: a.server.place, known: null }}
@@ -176,12 +184,12 @@ export function ServerMailConnection() {
             <>
               <p>
                 {say(
-                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It only reads. It can’t move or send mail there yet.",
+                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It moves a mail when you press a folder, if the mailbox’s server can do that in one step, and sends what you press Send on, once you turn on sending. It never deletes mail there.",
                 )}
               </p>
               <p>
                 {say(
-                  "PM keeps the password in this computer’s keychain and gives it only to the server you name, over an encrypted connection, after checking that it is that server.",
+                  "PM keeps the password in this computer’s keychain and gives it only to the server you name, and to the server for sending you see when you turn on sending, over an encrypted connection, after checking that it is that server.",
                 )}
               </p>
               <p>
@@ -263,7 +271,7 @@ function AddMailbox({ more, onLinked }: { more: boolean; onLinked: () => Promise
       }}
     >
       <p className="text-xs text-ink3">
-        {say("Yahoo, Fastmail, your work or school, or your own domain. PM only reads the mail.")}
+        {say("Yahoo, Fastmail, your work or school, or your own domain.")}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 flex-1 basis-60 flex-col gap-1 text-xs text-ink3">
@@ -383,7 +391,7 @@ function PasswordForm({
       </label>
       <p className="text-xs text-ink4">
         {say(
-          "PM keeps it in this computer’s keychain and gives it only to {x}, over an encrypted connection.",
+          "PM keeps it in this computer’s keychain and gives it only to {x}, over an encrypted connection. If you turn on sending, the server for that gets it too.",
           { x: server.trim() || say("this server") },
         )}
       </p>

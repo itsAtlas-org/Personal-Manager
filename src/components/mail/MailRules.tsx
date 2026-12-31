@@ -468,7 +468,9 @@ function Form(p: {
                   "PM can’t move Outlook mail yet, so a rule that runs in PM can only put a tag on it.",
                 )
               : account?.provider === "server"
-                ? say("PM can’t move this account’s mail yet, so a rule can only put a tag on it.")
+                ? say(
+                    "This mailbox’s server can’t move mail in one step, so a rule can only put a tag on it.",
+                  )
                 : say(
                     "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail.",
                   )}

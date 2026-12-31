@@ -5,17 +5,20 @@
 //! lets apps in with a password, such as Yahoo and Fastmail (#1500). Read with the same client and the
 //! same pass as iCloud Mail.
 //!
-//! **Where the password may go** (INVARIANTS.md I-49). To the one server it was given for, and only once that
-//! server has shown a certificate for its name on a line that is encrypted from the first byte. The
-//! keychain item holds the server's name beside the password, and [`read_password`] gives it out for that
-//! name alone: a row that names another server, by a restored vault or a repaired one, has no password.
-//! PM finds a server without the password ([`find`]), and asks nobody but the address's own domain.
+//! **Where the password may go** (INVARIANTS.md I-49). To the one server it was given for, and to the server
+//! for sending the person was shown when they turned sending on, and to each only once it has shown a
+//! certificate for its name on an encrypted line. The keychain item holds the names of both beside the
+//! password, and [`read_password`] and [`to_send`] give it out for those names alone: a row that names
+//! another server, by a restored vault or a repaired one, has no password. PM finds a server without the
+//! password ([`find`], [`find_sending`]), and asks nobody but the address's own domain and the one the
+//! mailbox is already at.
 //!
 //! **Who can't be linked.** Google, Microsoft and Apple have a sign-in of their own in PM. Proton, Tuta and
 //! HEY let no other app in, or only through a program of theirs. [`Whose`] says so before anything is
 //! asked.
 //!
-//! PM only reads such a mailbox so far: it can't file in it (`filed::can_file`) or send from it.
+//! PM files in such a mailbox where the server can move a mail in one step (`filed::can_file`), and sends
+//! from it once the person turned that on (`send::turn_on_for_server`).
 
 use std::time::Duration;
 
@@ -23,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::imap::{self, Client, MailError, Unreached, Wire};
 use super::letter::is_address;
+use super::smtp::{self, Shut};
 use super::store::{self, Account};
 use crate::contacts_accounts::key_of;
 use crate::error::{Error, Result};
@@ -31,6 +35,9 @@ use crate::secrets;
 
 /// Where mail servers listen for a line that is encrypted from the first byte.
 const PORT: u16 = 993;
+/// The same for a server that takes mail for sending, and the port where it begins in the open and PM goes on
+/// only once the line is safe ([`smtp::begins_open`]).
+const SENDING_PORTS: [u16; 2] = [465, 587];
 /// How long PM waits for a server it only guesses at.
 const GUESS_WAIT: Duration = Duration::from_secs(12);
 
@@ -51,21 +58,36 @@ impl Place {
 
     /// What the person typed: a name, with `:port` when it isn't the usual one.
     pub fn read(typed: &str) -> Result<Place> {
+        let odd =
+            "That isn't the name of a server. It looks like imap.example.org, with a port after \
+                   a colon if it isn't 993.";
+        Self::read_as(typed, "imaps://", PORT, odd).map(|(place, _)| place)
+    }
+
+    /// The same for sending: every door that may be meant, the likeliest first. One where a port was typed.
+    fn read_sending(typed: &str) -> Result<Vec<Place>> {
+        let odd =
+            "That isn't the name of a server. It looks like smtp.example.org, with a port after \
+                   a colon if it isn't 465 or 587.";
+        let (place, named) = Self::read_as(typed, "smtps://", SENDING_PORTS[0], odd)?;
+        Ok(match named {
+            true => vec![place],
+            false => doors(&place.host).to_vec(),
+        })
+    }
+
+    /// What was typed, and whether it has a port.
+    fn read_as(typed: &str, scheme: &str, usual: u16, odd: &str) -> Result<(Place, bool)> {
         let typed = typed.trim().to_ascii_lowercase();
-        let typed = typed.strip_prefix("imaps://").unwrap_or(&typed);
+        let typed = typed.strip_prefix(scheme).unwrap_or(&typed);
         let typed = typed.trim_end_matches('/');
         let (host, port) = match typed.rsplit_once(':') {
             Some((host, port)) => (host, port.parse().ok().filter(|p| *p > 0)),
-            None => (typed, Some(PORT)),
+            None => (typed, Some(usual)),
         };
+        let named = typed.contains(':');
         let host = host.trim_end_matches('.');
-        let odd = || {
-            Error::Other(
-                "That isn't the name of a server. It looks like imap.example.org, with a port after \
-                 a colon if it isn't 993."
-                    .into(),
-            )
-        };
+        let odd = || Error::Other(odd.into());
         if host == "localhost" || is_number(host) {
             return Err(Error::Other(
                 "PM needs the server's name, not its number: the certificate is checked against the \
@@ -76,10 +98,9 @@ impl Place {
         if !is_name(host) {
             return Err(odd());
         }
-        Ok(Place {
-            host: host.into(),
-            port: port.ok_or_else(odd)?,
-        })
+        let port = port.ok_or_else(odd)?;
+        let host = host.into();
+        Ok((Place { host, port }, named))
     }
 
     /// As the person would type it.
@@ -89,6 +110,19 @@ impl Place {
             port => format!("{}:{port}", self.host),
         }
     }
+
+    /// The same for a server for sending. Always with the port: there are two usual ones.
+    pub fn shown_for_sending(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+}
+
+/// The two doors a server for sending may have.
+fn doors(host: &str) -> [Place; 2] {
+    SENDING_PORTS.map(|port| Place {
+        host: host.into(),
+        port,
+    })
 }
 
 /// Whether it is an address in numbers (`192.0.2.1`, `[::1]`), which no certificate PM checks speaks for.
@@ -306,6 +340,56 @@ async fn is_there(place: &Place) -> bool {
     )
 }
 
+/// The names the server for sending may have, the likeliest first, for a mailbox at `host` with an address at
+/// `domain`: beside the one PM reads from, that one itself, and at the address's own domain.
+fn sending_guesses(host: &str, domain: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Some((first, rest)) = host.split_once('.') {
+        // `imappro.zoho.com` has its `smtppro.zoho.com`.
+        if let (Some(after), true) = (first.strip_prefix("imap"), rest.contains('.')) {
+            names.push(format!("smtp{after}.{rest}"));
+            names.push(format!("mail.{rest}"));
+        }
+    }
+    names.push(host.to_string());
+    names.push(format!("smtp.{domain}"));
+    names.push(format!("mail.{domain}"));
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|name| {
+        is_name(name) && Whose::of_server(name).is_none() && seen.insert(name.clone())
+    });
+    names
+}
+
+/// The first of `places` where a server for sending answers. They are asked at once, without a name or a
+/// password.
+async fn first_sending(places: Vec<Place>) -> Option<Place> {
+    let knocks = places.iter().map(|place| async {
+        tokio::time::timeout(GUESS_WAIT, smtp::is_there(place))
+            .await
+            .unwrap_or(false)
+    });
+    let there = futures_util::future::join_all(knocks).await;
+    let found = places.into_iter().zip(there).find(|(_, there)| *there);
+    found.map(|(place, _)| place)
+}
+
+/// The server for sending of a mailbox the person linked, as they would type it: the one they said yes to
+/// before, or one PM finds. That yes stands beside the password: a name that only the row has isn't shown as
+/// if PM knew it. Network, so no lock may be held.
+pub async fn find_sending(account: &Account) -> Option<String> {
+    let sign_in = &account.sign_in;
+    let place = match to_send(account) {
+        Ok(Some((place, _))) => place,
+        _ => {
+            let (_, domain) = address_of(&sign_in.address).ok()?;
+            let names = sending_guesses(&sign_in.server.as_ref()?.host, &domain);
+            first_sending(names.iter().flat_map(|name| doors(name)).collect()).await?
+        }
+    };
+    Some(place.shown_for_sending())
+}
+
 // --- signing in ---------------------------------------------------------------------------------------------
 
 /// Why a server didn't let PM in, as far as the person can do something about it.
@@ -457,14 +541,15 @@ pub fn parse_password(typed: &str, place: &Place) -> Result<Secret> {
 }
 
 /// Ask the server whether `password` opens the mailbox, and whether there is an inbox in it, before
-/// anything is saved. Network, so no lock may be held.
-pub async fn opens(wish: &Wish, password: &Secret) -> Result<()> {
+/// anything is saved. Answers whether it can move a mail in one step. Network, so no lock may be held.
+pub async fn opens(wish: &Wish, password: &Secret) -> Result<bool> {
     let try_it = async {
         let mut client = enter(&wish.place, &wish.login, password).await?;
+        let moves = client.moves_mail();
         let folders = client.folders().await?;
         client.logout().await;
         let inbox = folders.iter().any(|f| f.path.eq_ignore_ascii_case("INBOX"));
-        inbox.then_some(()).ok_or(Trouble::NotMail)
+        inbox.then_some(moves).ok_or(Trouble::NotMail)
     };
     try_it
         .await
@@ -475,23 +560,73 @@ pub async fn opens(wish: &Wish, password: &Secret) -> Result<()> {
 pub(super) async fn signed_in(account: &Account) -> std::result::Result<imap::Line, MailError> {
     let place = account.sign_in.server.as_ref();
     let place = place.ok_or(MailError::SignedOut)?;
-    let password = read_password(&account.owner, place)
-        .map_err(|_| MailError::Failed("PM couldn't read the password of this mail account."))?
-        .ok_or(MailError::SignedOut)?;
+    let password = password_of(account)?;
     enter(place, &account.sign_in.login, &password)
         .await
         .map_err(Trouble::quiet)
+}
+
+/// The server the person typed for sending, once it took the mailbox's password. Nothing goes out, and nothing
+/// is saved. Network, so no lock may be held.
+pub async fn opens_to_send(account: &Account, typed: &str, password: &Secret) -> Result<Place> {
+    let places = Place::read_sending(typed)?;
+    // The first is the one to speak of when none answers.
+    let mut place = places[0].clone();
+    if let Some(whose) = Whose::of_server(&place.host) {
+        return Err(Error::Other(whose.words().into()));
+    }
+    if places.len() > 1 {
+        place = first_sending(places).await.unwrap_or(place);
+    }
+    smtp::lets_in(&place, &account.sign_in.login, password)
+        .await
+        .map_err(|shut| Error::Other(words_for_sending(shut, &place)))?;
+    Ok(place)
+}
+
+/// Why a server for sending didn't let PM in, for the person, who just saw or typed its name.
+fn words_for_sending(shut: Shut, place: &Place) -> String {
+    let (host, port) = (&place.host, place.port);
+    match shut {
+        Shut::Reach(trouble @ (Unreached::NoName | Unreached::NoAnswer | Unreached::NotItself)) => {
+            Trouble::Reach(trouble).words(place)
+        }
+        Shut::Reach(Unreached::NotSafe) => format!(
+            "{host} has no encrypted connection on port {port} that PM can use, so PM didn't send your \
+             password. Most servers for sending have one on port 465 or 587."
+        ),
+        Shut::NotSending => format!(
+            "{host} answered, but not as a server PM can send mail with. PM needs the one for SMTP."
+        ),
+        Shut::NoPasswords => format!(
+            "{host} doesn't let apps sign in with a password, so PM can't send mail with it."
+        ),
+        Shut::Refused => format!(
+            "{host} is the right kind of server, but it didn't take this mailbox's user name and \
+             password. Some providers have SMTP turned off until you turn it on in their settings."
+        ),
+        Shut::Busy => Trouble::Busy.words(place),
+    }
+}
+
+/// Whether a provider puts a copy of what it sends in Sent by itself (Zoho's help pages, looked up
+/// 2026-12-31). It takes a moment, and PM's own copy would be a second one.
+pub fn keeps_its_own_copy(place: &Place) -> bool {
+    place.host.split('.').any(|label| label.starts_with("zoho"))
 }
 
 // --- the keychain -------------------------------------------------------------------------------------------
 
 const BLOB_VERSION: u8 = 1;
 
-/// What the keychain item holds: the password, and the one server it was given for. Never printed.
+/// What the keychain item holds: the password, the one server it was given for, and the one for sending the
+/// person turned on with it. Never printed.
 #[derive(Serialize, Deserialize)]
 struct Kept {
     v: u8,
     server: Place,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sends: Option<Place>,
     password: Secret,
 }
 
@@ -500,32 +635,90 @@ pub fn password_key(address: &str) -> String {
         .expect("a mail server's account is a password-bearing pair")
 }
 
-fn blob(place: &Place, password: &Secret) -> Result<String> {
+fn blob(place: &Place, sends: Option<&Place>, password: &Secret) -> Result<String> {
     serde_json::to_string(&Kept {
         v: BLOB_VERSION,
         server: place.clone(),
+        sends: sends.cloned(),
         password: password.clone(),
     })
     .map_err(|_| Error::Other("PM couldn't prepare the password to save it.".into()))
 }
 
-/// The password in a keychain item, if it was given for `place`.
-fn given_for(raw: &str, place: &Place) -> Option<Secret> {
+/// What a keychain item holds, if the password in it was given for `place`.
+fn given_for(raw: &str, place: &Place) -> Option<Kept> {
     serde_json::from_str::<Kept>(raw)
         .ok()
         .filter(|kept| kept.v == BLOB_VERSION && kept.server == *place)
-        .map(|kept| kept.password)
 }
 
-/// Save a password for its server. The caller holds the key's refresh lock.
-pub fn store_password(wish: &Wish, password: &Secret) -> Result<()> {
-    let blob: Secret = blob(&wish.place, password)?.into();
-    secrets::set_mail_server_secret_for(&password_key(&wish.address), blob.expose())
+fn kept(address: &str, place: &Place) -> Result<Option<Kept>> {
+    Ok(secrets::get_mail_server_secret_for(&password_key(address))?
+        .and_then(|raw| given_for(raw.expose(), place)))
+}
+
+fn keep(address: &str, place: &Place, sends: Option<&Place>, password: &Secret) -> Result<()> {
+    let blob: Secret = blob(place, sends, password)?.into();
+    secrets::set_mail_server_secret_for(&password_key(address), blob.expose())
+}
+
+/// Save a password for its server. A new one for the same server is for the server for sending the old one was
+/// for too, which is the answer. The caller holds the key's refresh lock.
+pub fn store_password(wish: &Wish, password: &Secret) -> Result<Option<Place>> {
+    let before = kept(&wish.address, &wish.place).ok().flatten();
+    let sends = before.and_then(|kept| kept.sends);
+    keep(&wish.address, &wish.place, sends.as_ref(), password)?;
+    Ok(sends)
+}
+
+/// Let the mailbox's password be used for sending at `by` as well, if it is still `tried`, the one that server
+/// took. The caller holds the key's refresh lock.
+pub fn let_send_by(account: &Account, by: &Place, tried: &Secret) -> Result<()> {
+    let place = account.sign_in.server.as_ref();
+    let now = match place {
+        Some(place) => read_password(&account.owner, place)?.map(|password| (place, password)),
+        None => None,
+    };
+    match now {
+        Some((place, password)) if password.expose() == tried.expose() => {
+            keep(&account.owner, place, Some(by), &password)
+        }
+        _ => Err(Error::Other(
+            "This mailbox's password changed meanwhile. Try again.".into(),
+        )),
+    }
 }
 
 fn read_password(address: &str, place: &Place) -> Result<Option<Secret>> {
-    Ok(secrets::get_mail_server_secret_for(&password_key(address))?
-        .and_then(|raw| given_for(raw.expose(), place)))
+    Ok(kept(address, place)?.map(|kept| kept.password))
+}
+
+const NOT_READ: MailError =
+    MailError::Failed("PM couldn't read the password of this mail account.");
+
+/// The password that opens an account's mailbox.
+pub fn password_of(account: &Account) -> std::result::Result<Secret, MailError> {
+    let place = account.sign_in.server.as_ref();
+    let place = place.ok_or(MailError::SignedOut)?;
+    read_password(&account.owner, place)
+        .map_err(|_| NOT_READ)?
+        .ok_or(MailError::SignedOut)
+}
+
+/// The server for sending of an account and the password for it, as long as the password was given for that
+/// very server. `None` when it wasn't.
+pub fn to_send(account: &Account) -> std::result::Result<Option<(Place, Secret)>, MailError> {
+    let sign_in = &account.sign_in;
+    let place = sign_in.server.as_ref().ok_or(MailError::SignedOut)?;
+    let kept = kept(&account.owner, place)
+        .map_err(|_| NOT_READ)?
+        .ok_or(MailError::SignedOut)?;
+    Ok(sends_as_said(kept, sign_in.sends_by.as_ref()))
+}
+
+fn sends_as_said(kept: Kept, by: Option<&Place>) -> Option<(Place, Secret)> {
+    let by = by.filter(|by| kept.sends.as_ref() == Some(by))?;
+    Some((by.clone(), kept.password))
 }
 
 /// Whether PM may hold what opens an account. A keychain that can't say counts as yes: what Connectors shows

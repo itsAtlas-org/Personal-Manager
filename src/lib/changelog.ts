@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.401.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail at other providers: move mail to folders and send from those mailboxes too. Turn on sending where you write the mail.",
+    ],
+  },
+  {
     version: "3.400.0-alpha",
     date: "2026-12-31",
     highlights: [
