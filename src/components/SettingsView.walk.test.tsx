@@ -102,6 +102,16 @@ describe("the walk", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("makes way for a page of Settings that is picked instead", async () => {
+    open({ initialTab: "look" });
+    const rail = within(screen.getByRole("navigation", { name: "Settings pages" }));
+    expect(rail.queryByRole("button", { current: "page" })).toBeNull();
+    // The page behind it too, which is no change of page.
+    await press("Look");
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(rail.getByRole("button", { current: "page" }).textContent).toContain("Look");
+  });
+
   it("goes on where it was stopped", async () => {
     open();
     await start("Look", "Accessibility");

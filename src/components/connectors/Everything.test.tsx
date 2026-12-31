@@ -103,6 +103,8 @@ it("asks an account that is linked only for what it doesn't allow yet", async ()
   expect(ipc.linkGoogleEverything).not.toHaveBeenCalled();
   await press("Allow all of it");
   expect(ipc.linkGoogleEverything).toHaveBeenCalledWith(["calendar", "mail"], { email: ANA });
+  // Answered, the ask is put away.
+  expect(screen.queryByRole("button", { name: "Allow all of it" })).toBeNull();
 });
 
 it("says what each thing came to when not all of it did", async () => {

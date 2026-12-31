@@ -150,7 +150,11 @@ export function SettingsView({
   // (the backup schedule's "Keep last"), registered by their controls.
   const pending = useSettingsPending();
 
+  /** The start and the end of the walk stand where the page would be: going to a page puts them away. */
+  const showPage = () => setWalk((w) => (typeof w === "string" ? null : w));
+
   function applyTab(next: SettingsTab) {
+    showPage();
     setTab(next);
     setPicked(null);
     contentRef.current?.scrollTo({ top: 0 });
@@ -298,6 +302,7 @@ export function SettingsView({
   function pickHit(hit: SettingsHit) {
     void leaveTab(() => {
       if (hit.tab !== tab) applyTab(hit.tab);
+      showPage();
       setTarget({ id: hit.section ?? PAGE_TITLE_ID, focus: "found" });
     });
   }
@@ -415,7 +420,7 @@ export function SettingsView({
                           return (
                             <div key={t.id}>
                               <NavItem
-                                active={tab === t.id}
+                                active={walk === null && tab === t.id}
                                 onClick={() => selectTab(t.id)}
                                 leading={<t.Icon className="h-4 w-4" />}
                                 trailing={

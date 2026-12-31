@@ -6,7 +6,7 @@
 // the tiles that link one thing at a time, and an account that doesn't let PM do everything yet offers the
 // rest of it. What came of it is said per thing, because one can fail and leave the others linked.
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ACCOUNT_SERVICES,
   GOOGLE_APIS,
@@ -196,7 +196,13 @@ export function RestOfAccount({
   everything: Everything;
 }) {
   const [asking, setAsking] = useState(false);
-  const { busy, link } = everything;
+  const { busy, came, link } = everything;
+  // Answered: the outcome above says how, and what is left is another ask.
+  const [answer, setAnswer] = useState(came);
+  if (answer !== came) {
+    setAnswer(came);
+    if (came?.email.toLowerCase() === account.toLowerCase()) setAsking(false);
+  }
   return (
     <div data-help="connectors-everything" className="conn-foot">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -237,17 +243,22 @@ export function EverythingOutcome({
   company: SignInCompany;
   everything: Everything;
 }) {
+  // The press was in a card further down, and the page in the browser took minutes.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error || came) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, came]);
   if (error)
     return (
-      <Callout as="p" className="mb-3">
-        {error}
-      </Callout>
+      <div ref={box} className="mb-3">
+        <Callout as="p">{error}</Callout>
+      </div>
     );
   if (!came) return null;
   const { on, rest } = outcomeWords(company, came);
   const says = new Map(came.services.map((s) => [s.service, s.says]));
   return (
-    <div role="status" className="conn-outcome">
+    <div ref={box} role="status" className="conn-outcome">
       <div className="min-w-0 flex-1">
         {on && (
           <p className="text-ink2">
