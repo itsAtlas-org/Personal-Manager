@@ -425,6 +425,18 @@ describe("Disconnect a backup destination", () => {
 });
 
 // Settings has no Save button: the schedule saves as it changes, and "Keep last" once it's typed.
+describe("Where backups go", () => {
+  it("has a card for each place, Google Drive first", async () => {
+    await mountPanel();
+    const cards = [...document.querySelectorAll(".backup-place")];
+    expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual([
+      "Google Drive",
+      "Proton Drive",
+      expect.stringMatching(/folder/i),
+    ]);
+  });
+});
+
 describe("A folder or a USB drive", () => {
   const USB = "/media/usb/backups";
   const HEADING = "A folder or a USB drive";
