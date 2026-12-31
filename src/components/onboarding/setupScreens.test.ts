@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// "Everything" in setup is only true while each section of Settings has a screen, or a reason for none.
+
+import { describe, expect, it } from "vitest";
+
+import { MCP_SECTION_ID, SETTINGS_TABS, type SettingsTab } from "../settings/registry";
+import { chaptersOf, NOT_ASKED, SCREENS, screenWith, stepFor, type Level } from "./setupScreens";
+
+const all = { localAi: true, apps: true, voice: true };
+const none = { localAi: false, apps: false, voice: false };
+const steps = (level: Level, features = all, also: string[] = []) =>
+  chaptersOf({ level, features, projects: true, vault: true, lock: true, also }).flatMap(
+    (c) => c.steps,
+  );
+
+const shown = SCREENS.flatMap((s) =>
+  s.parts.flatMap((p) => [...p.sections, ...(p.more ?? [])].map((id) => ({ tab: p.tab, id }))),
+);
+
+describe("the screens of setup", () => {
+  it("have every section of Settings, once, or say why not", () => {
+    const sections = SETTINGS_TABS.flatMap((t) => t.sections.map((s) => ({ tab: t.id, id: s.id })));
+    const nowhere = sections.filter(
+      ({ tab, id }) => !(id in NOT_ASKED) && !shown.some((s) => s.tab === tab && s.id === id),
+    );
+    expect(nowhere, "give it a screen in setupScreens.ts, or a line in NOT_ASKED").toEqual([]);
+    const known = new Set<string>([...sections.map((s) => s.id), MCP_SECTION_ID]);
+    expect(shown.filter((s) => !known.has(s.id))).toEqual([]);
+    expect(Object.keys(NOT_ASKED).filter((id) => !known.has(id))).toEqual([]);
+    expect(shown.filter((s) => s.id in NOT_ASKED)).toEqual([]);
+    expect(new Set(shown.map((s) => s.id)).size).toBe(shown.length);
+  });
+
+  it("ask more with each level, and leave out what is switched off", () => {
+    expect(steps("quick")).toEqual(["look", "add", "projects", "think", "vault", "done"]);
+    const detailed = steps("detailed");
+    const everything = steps("everything");
+    expect(detailed.every((s) => everything.includes(s))).toBe(true);
+    expect(everything.length).toBeGreaterThan(detailed.length);
+    expect(everything).toEqual(expect.arrayContaining(["local", "apps", "voice"]));
+    for (const off of ["local", "local-room", "apps", "voice"]) {
+      expect(steps("everything", none)).not.toContain(off);
+    }
+  });
+
+  it("write what the later ones need first", () => {
+    const order = steps("everything");
+    expect(order.indexOf("models")).toBeGreaterThan(order.indexOf("think"));
+    expect(order.indexOf("files")).toBeGreaterThan(order.indexOf("vault"));
+  });
+
+  it("lead a link to the screen that has the page, and add it where the level doesn't", () => {
+    expect(stepFor("accessibility", all)).toBe("reading");
+    expect(stepFor("connectors", all)).toBe("add");
+    expect(stepFor("localai", none)).toBeNull();
+    expect(screenWith("sec-localai-endpoint")?.id).toBe("local");
+    expect(screenWith("sec-localai-machine")).toBeUndefined();
+    expect(stepFor("storage" as SettingsTab, all)).toBeNull();
+    expect(steps("quick", all, ["local"])).toEqual([
+      "look",
+      "add",
+      "projects",
+      "think",
+      "local",
+      "vault",
+      "done",
+    ]);
+  });
+});

@@ -62,6 +62,7 @@ function fixture(extra = {}) {
         .join(""),
     "src-tauri/src/commands/icloud.rs": `use crate::icloud_accounts;\n${icloudCommands.join("")}`,
     "src-tauri/src/commands/contacts_microsoft.rs": `use crate::contacts_sync;\n${outlookCommands.join("")}`,
+    "src-tauri/src/commands/everything.rs": `use crate::contacts_accounts;`,
     "src-tauri/src/contacts_sync/pass_microsoft.rs": `use crate::people_microsoft::map;\nfn read() { crate::microsoft::authorized_read(key, url, prefer); }`,
     "src-tauri/src/people_microsoft/map.rs": `use crate::people::card::CardDetail;`,
     "src-tauri/src/icloud_accounts.rs": `const HOST: &str = "https://contacts.icloud.com/";`,

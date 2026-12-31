@@ -78,6 +78,7 @@ const BY_KIND: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-icloud-drive", connector(CONNECTOR_ANCHORS.files)],
   ["settings-local-", connector(CONNECTOR_ANCHORS.files)],
   ["connectors-google-", connector(CONNECTOR_ANCHORS.signIns)],
+  ["connectors-everything", connector(CONNECTOR_ANCHORS.signIns)],
   ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.signIns)],
   ["connectors-ics", connector(CONNECTOR_ANCHORS.calendars)],
 ];
@@ -135,6 +136,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-indexing-speed", connector(CONNECTOR_ANCHORS.speed)],
   ["settings-connectors", "settings/connectors"],
   ["connectors-google-", connector(CONNECTOR_ANCHORS.google)],
+  ["connectors-everything", connector(CONNECTOR_ANCHORS.google)],
   ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.microsoft)],
   ["connectors-ics", connector(CONNECTOR_ANCHORS.links)],
 

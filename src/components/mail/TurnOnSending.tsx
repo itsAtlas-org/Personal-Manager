@@ -8,6 +8,8 @@ import { letMailSend, linkGoogleMail, linkOutlookMail } from "../../lib/ipc";
 import type { MailAccount } from "../../lib/types";
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout } from "../ui";
+import { OrEverything } from "./WholeMail";
+import { allowWholeMail } from "./allowMail";
 
 const ASKS: Record<Exclude<MailAccount["provider"], "server">, { who: string; how: string }> = {
   gmail: { who: "Google", how: "Google asks you to allow it once." },
@@ -41,6 +43,15 @@ export function TurnOnSending({ account }: { account: MailAccount }) {
         >
           {busy ? `Waiting for ${who}…` : "Turn on sending"}
         </Button>
+        <OrEverything
+          account={account}
+          disabled={busy !== null}
+          onTurnOn={() =>
+            void run("everything", async () => {
+              await allowWholeMail(account);
+            })
+          }
+        />
         <span className="min-w-0 text-xs text-ink3">
           For {account.address}. {how} Each mail still asks before it goes.
         </span>

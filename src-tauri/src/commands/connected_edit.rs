@@ -200,6 +200,35 @@ pub async fn allow_connected_editing(
     }
 }
 
+/// The yes to a page that asked for everything (`commands::everything`) is the yes to this as well: PM may
+/// change files there if the sign-in just saved can. For the connect that keeps it, under its guard.
+pub(super) fn drive_allowed_with_everything(
+    conn: &rusqlite::Connection,
+    token_key: &str,
+) -> Result<()> {
+    allowed_with_everything(conn, Home::GoogleDrive, token_key)
+}
+
+/// The same for OneDrive.
+pub(super) fn onedrive_allowed_with_everything(
+    conn: &rusqlite::Connection,
+    token_key: &str,
+) -> Result<()> {
+    allowed_with_everything(conn, Home::OneDrive, token_key)
+}
+
+/// Whether the person let PM change the files that a sign-in reaches.
+pub(super) fn files_may_change(conn: &rusqlite::Connection, token_key: &str) -> Result<bool> {
+    connected_edit::said_yes(conn, token_key)
+}
+
+fn allowed_with_everything(conn: &rusqlite::Connection, home: Home, token_key: &str) -> Result<()> {
+    if connected_edit::granted(home, token_key)? {
+        connected_edit::set_allowed(conn, token_key, true)?;
+    }
+    Ok(())
+}
+
 const NOT_GIVEN: &str =
     "PM wasn't allowed to change your files, so nothing changed and it can still \
                          read them. Try again and leave every box ticked.";

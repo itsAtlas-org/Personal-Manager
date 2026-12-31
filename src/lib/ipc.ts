@@ -8,6 +8,9 @@ import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AccountLeft,
+  AccountService,
+  LinkedEverything,
   AssistantAppTalk,
   AssistantChange,
   EventChange,
@@ -2127,6 +2130,22 @@ export const turnOnIcloudMail = (appleId: string, address: string | null) =>
 /** Take PM's copy of an Apple account's mail away. Nothing in the mailbox changes. */
 export const removeIcloudMail = (appleId: string) =>
   invoke<AppleRelease>("remove_icloud_mail", { appleId });
+
+/** Link several things of a Google account with one sign-in in the browser, each with the right to change
+ *  things there. `email` names an account PM knows, so signing in as another is refused; a Client ID and
+ *  secret sign in through that account's own project. One that can't be linked leaves the others linked.
+ *  Follow with `syncCalendar` for the events. */
+export const linkGoogleEverything = (
+  services: AccountService[],
+  o: { email?: string; clientId?: string; clientSecret?: string } = {},
+) => invoke<LinkedEverything>("link_google_everything", { services, ...o });
+
+/** The same for a Microsoft account. */
+export const linkMicrosoftEverything = (services: AccountService[], email?: string) =>
+  invoke<LinkedEverything>("link_microsoft_everything", { services, email });
+
+/** The Google and Microsoft accounts that don't let PM do everything yet. No network. */
+export const accountsNotEverything = () => invoke<AccountLeft[]>("accounts_not_everything");
 
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own

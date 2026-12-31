@@ -661,8 +661,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         <SectionLabel>Run setup again</SectionLabel>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 max-w-prose flex-1 text-sm text-ink3">
-            Walk through the setup steps again. Your vault, files and anything saved stay as they
-            are.
+            Go through the setup steps again, or through every setting one screen at a time. What
+            you don&rsquo;t change stays as it is.
           </p>
           <Button onClick={onRunSetup}>Run setup again</Button>
         </div>

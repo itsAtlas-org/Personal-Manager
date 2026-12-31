@@ -19,7 +19,9 @@ import {
   driveStatus,
   icloudAccountsStatus,
   linkGoogleContacts,
+  linkGoogleEverything,
   linkGoogleMail,
+  linkMicrosoftEverything,
   linkOutlookContacts,
   linkIcloudAccount,
   linkOutlookMail,
@@ -35,15 +37,25 @@ import {
 import { isIcloudAddress } from "../../lib/contactsWords";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type {
+  AccountService,
   AppleAccount,
   CalendarOverview,
   ContactsMode,
   DriveStatus,
+  LinkedEverything,
   MailAccount,
   OneDriveStatus,
 } from "../../lib/types";
 import { useContactsState } from "../people/useContactsState";
-import { heldFor, type LinkedAccount, type Service, type SignInState } from "./signInSteps";
+import {
+  PART_OF,
+  heldFor,
+  isWhole,
+  type LinkedAccount,
+  type Service,
+  type SignInState,
+  type Whole,
+} from "./signInSteps";
 
 export interface Typed {
   googleId: string;
@@ -82,6 +94,11 @@ export function useSignIns() {
   const [mode, setMode] = useState<ContactsMode>("once");
   const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<{ from: Busy; message: string } | null>(null);
+  // Which of an account's things "everything" links, and what the last one came to.
+  const [without, setWithout] = useState<ReadonlySet<AccountService>>(new Set());
+  const [came, setCame] = useState<Partial<Record<Whole, LinkedEverything>>>({});
+  // Mail alone, with filing, sending and rules asked for on the same page.
+  const [wholeMail, setWholeMail] = useState(false);
   // Apple refused the password PM holds, so its guide asks for a new one.
   const [askApple, setAskApple] = useState(false);
 
@@ -153,6 +170,8 @@ export function useSignIns() {
       ),
       googleAccounts,
       linked: {
+        "google-everything": known("google-everything", []),
+        "microsoft-everything": known("microsoft-everything", []),
         "google-calendar": known("google-calendar", calendars("gcal:")),
         "outlook-calendar": known("outlook-calendar", calendars("outlook:")),
         "apple-calendar": known("apple-calendar", calendars("icloudcal:")),
@@ -200,14 +219,33 @@ export function useSignIns() {
 
   const link = (service: Service) =>
     run(service, async () => {
-      const name = await signIn(service);
-      setFresh((f) => ({ ...f, [service]: name }));
+      const linked = isWhole(service)
+        ? await signInWhole(service)
+        : { [service]: await signIn(service) };
+      setFresh((f) => ({ ...f, ...linked }));
       // Linking lists the calendars; their events come with a sync, which nobody waits for here.
-      if (service.endsWith("-calendar")) void syncCalendar().catch(() => {});
+      if (Object.keys(linked).some((s) => s.endsWith("-calendar")))
+        void syncCalendar().catch(() => {});
     });
 
+  /** One sign-in for all that is ticked; answers with the account under each service it linked. */
+  async function signInWhole(whole: Whole): Promise<Partial<Record<Service, string>>> {
+    const parts = PART_OF[whole];
+    const wanted = (Object.keys(parts) as AccountService[]).filter((s) => !without.has(s));
+    const out =
+      whole === "google-everything"
+        ? await linkGoogleEverything(wanted)
+        : await linkMicrosoftEverything(wanted);
+    const linked = out.services.filter((s) => s.came !== "not");
+    if (linked.length === 0) throw new Error(out.services[0]?.says ?? "Nothing was linked.");
+    setCame((c) => ({ ...c, [whole]: out }));
+    return Object.fromEntries(
+      [whole, ...linked.map((s) => parts[s.service])].map((s) => [s, out.email]),
+    );
+  }
+
   /** The sign-in itself; answers with the account it was for. */
-  async function signIn(service: Service): Promise<string> {
+  async function signIn(service: Exclude<Service, Whole>): Promise<string> {
     switch (service) {
       case "google-calendar": {
         const a = await connectGoogleCalendarAccount();
@@ -222,9 +260,9 @@ export function useSignIns() {
       case "outlook-contacts":
         return (await linkOutlookContacts(mode)).email;
       case "google-mail":
-        return linkGoogleMail({});
+        return linkGoogleMail(wholeMail ? { filing: true, sending: true, rules: true } : {});
       case "outlook-mail":
-        return linkOutlookMail(null);
+        return wholeMail ? linkOutlookMail(null, true, true) : linkOutlookMail(null);
       case "google-drive":
         return (await connectDrive()).email;
       case "onedrive":
@@ -296,6 +334,11 @@ export function useSignIns() {
     tick: (key: string) => setTicked((t) => new Set(t).add(key)),
     mode,
     setMode,
+    without,
+    setWithout,
+    came,
+    wholeMail,
+    setWholeMail,
     busy,
     error,
     clearError: () => setError(null),

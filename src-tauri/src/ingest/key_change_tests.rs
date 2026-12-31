@@ -639,13 +639,13 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../commands/connectors.rs"),
-            "pub async fn connect_drive(",
+            "async fn do_connect_drive(",
             "google::run_consent(",
             "store_unchanged(&state, epoch",
         ),
         (
             include_str!("../commands/connectors.rs"),
-            "pub async fn connect_onedrive(",
+            "async fn do_connect_onedrive(",
             "microsoft::run_consent(",
             "store_unchanged(&state, epoch",
         ),
@@ -657,7 +657,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../commands/calendars.rs"),
-            "pub async fn connect_outlook_calendar(",
+            "async fn do_connect_outlook_calendar(",
             "microsoft::run_consent(",
             "store_unchanged(&state, epoch",
         ),

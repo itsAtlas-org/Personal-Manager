@@ -3,31 +3,18 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalendarAsk } from "../lib/calendarAsk";
-import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
 import { useMeetingsOn, useVoiceInputOn } from "../lib/dictation/on";
 import { APP_SUGGESTED, useAppSuggested } from "../lib/appSuggestions";
 import { useMcpOffered } from "../lib/mcpOffered";
-import { BackupSettings } from "./BackupSettings";
 import { AttentionDot } from "./AttentionDot";
-import { ConnectorsSettings } from "./ConnectorsSettings";
-import { LocalAiSettings } from "./localai/LocalAiSettings";
-import { AssistantSettings } from "./assistant/AssistantSettings";
-import { AiModelsSettings } from "./settings/AiModelsSettings";
-import { ConnectedApps } from "./settings/ConnectedApps";
-import { DataSecuritySettings } from "./settings/DataSecuritySettings";
-import { DeveloperSettings } from "./settings/DeveloperSettings";
-import { LookSettings } from "./settings/LookSettings";
-import { GeneralSettings } from "./settings/GeneralSettings";
-import { AccessibilitySettings } from "./settings/AccessibilitySettings";
-import { SearchSettings } from "./settings/SearchSettings";
-import { VoiceSettings } from "./settings/VoiceSettings";
+import { SettingsPage } from "./settings/SettingsPage";
+import { useIndexingSpeed } from "./settings/useIndexingSpeed";
 import { ModNoticeStrips } from "./mods/ModNoticeStrips";
 import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
 import { FileRunStrip } from "./FileRunStrip";
 import { SignInStrip } from "./SignInStrip";
-import { StorageSettings } from "./StorageSettings";
 import { VaultChangeFailedStrip } from "./VaultChange";
 import { useSettingsLayout } from "../lib/settingsLayout";
 import { scrollBehavior } from "../theme";
@@ -108,8 +95,7 @@ export function SettingsView({
   };
   const appSuggested = useAppSuggested();
   const [error, setError] = useState<string | null>(null);
-  // Indexing speed: "fast" (default) or "gentle" (paced for low-end machines).
-  const [indexingSpeed, setIndexingSpeedState] = useState<"fast" | "gentle">("fast");
+  const indexing = useIndexingSpeed(setError);
   // Active tab. The scrolling content pane is reset to the top on a
   // tab change so each tab opens from its first section.
   const [chosenTab, setTab] = useState<SettingsTab>(initialTab ?? "look");
@@ -260,29 +246,6 @@ export function SettingsView({
     });
   }
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const settings = await getSettings();
-        setIndexingSpeedState(settings.indexing_speed === "gentle" ? "gentle" : "fast");
-      } catch (e) {
-        setError(String(e));
-      }
-    })();
-  }, []);
-
-  async function changeIndexingSpeed(next: "fast" | "gentle") {
-    setError(null);
-    const prev = indexingSpeed;
-    setIndexingSpeedState(next); // optimistic — revert if the write fails
-    try {
-      await setIndexingSpeed(next);
-    } catch (e) {
-      setIndexingSpeedState(prev);
-      setError(String(e));
-    }
-  }
-
   // ── Settings: a rail of pages beside the page you are on. Every page saves as it changes. ────────
   const title = SETTINGS_TABS.find((t) => t.id === tab)?.label;
   // Every section stays mounted, the ones not open hidden: syncs, listeners and half-typed text in them go
@@ -428,61 +391,21 @@ export function SettingsView({
                       <span aria-hidden>‹ </span>All of {title}
                     </button>
                   )}
-                  {tab === "look" && (
-                    <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
-                  )}
-
-                  {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
-
-                  {tab === "accessibility" && <AccessibilitySettings />}
-
-                  {tab === "ai" && (
-                    <AiModelsSettings
-                      onOpenTeach={onOpenTeach}
-                      onOpenLocalAi={() => selectTab("localai")}
-                    />
-                  )}
-
-                  {tab === "assistant" && (
-                    <AssistantSettings
-                      onCalendar={onCalendar}
-                      onOpenModels={() => {
-                        selectTab("ai");
-                        setTarget({ id: "sec-ai-route-assistant", focus: "heading" });
-                      }}
-                    />
-                  )}
-
-                  {tab === "localai" && features.localAi && (
-                    <LocalAiSettings
-                      onBetterFitChange={onBetterFitChange}
-                      onLocate={(id) => setTarget({ id })}
-                      onOpenAiModels={() => selectTab("ai")}
-                    />
-                  )}
-
-                  {tab === "search" && <SearchSettings />}
-
-                  {tab === "voice" && features.voice && <VoiceSettings />}
-
-                  {tab === "connectors" && (
-                    <ConnectorsSettings
-                      indexingSpeed={indexingSpeed}
-                      onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
-                    />
-                  )}
-
-                  {tab === "apps" && features.apps && <ConnectedApps />}
-
-                  {tab === "data" && <DataSecuritySettings />}
-
-                  {tab === "backup" && <BackupSettings />}
-
-                  {tab === "storage" && (
-                    <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
-                  )}
-
-                  {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
+                  <SettingsPage
+                    tab={tab}
+                    features={features}
+                    indexing={indexing}
+                    onTab={(to, place) => {
+                      selectTab(to);
+                      if (place) setTarget({ id: place, focus: "heading" });
+                    }}
+                    onLocate={(id) => setTarget({ id })}
+                    onRunSetup={onRunSetup}
+                    onOpenDev={onOpenDev}
+                    onOpenTeach={onOpenTeach}
+                    onCalendar={onCalendar}
+                    onBetterFitChange={onBetterFitChange}
+                  />
                 </div>
               </ChosenSection>
             </div>

@@ -14,13 +14,14 @@
 import { useSyncExternalStore } from "react";
 
 import { allowConnectedEditing, answerQuit, documentEditPolicy, documentEditText } from "../ipc";
+import { stopSignInsFor } from "../signInPages";
 import type { Document, DocumentElsewhere } from "../types";
 import type { DocumentSession } from "./session";
 
 export type EditorShown =
   | { state: "closed" }
-  /** `waiting` says what for, when it is more than a moment. */
-  | { state: "opening"; title: string; waiting?: string }
+  /** `waitingFor` is set while Google's or Microsoft's page is open in the browser, which can take minutes. */
+  | { state: "opening"; title: string; waitingFor?: DocumentElsewhere["home"] }
   /** PM may only read the account this one is in: the first Edit asks for more. */
   | { state: "asking"; title: string; home: DocumentElsewhere["home"]; doc: Document }
   | { state: "failed"; title: string; message: string }
@@ -94,11 +95,11 @@ export function goBackTo(session: DocumentSession): void {
 async function open(
   title: string,
   make: () => Promise<EditorShown>,
-  waiting?: string,
+  waitingFor?: DocumentElsewhere["home"],
 ): Promise<void> {
   if (shown.state === "open" || shown.state === "opening") return;
   const mine = ++asked;
-  show({ state: "opening", title, waiting });
+  show({ state: "opening", title, waitingFor });
   let next: EditorShown;
   try {
     next = await make();
@@ -117,6 +118,10 @@ const place = (project: string) => (project === "Unsorted" ? "" : project);
 export const providerOf = (home: DocumentElsewhere["home"]): string =>
   home === "one_drive" ? "Microsoft" : "Google";
 
+/** What the backend calls the sign-in that asks to change files there (`ask_for_it` in connected_edit.rs). */
+export const editingSignIn = (home: DocumentElsewhere["home"]): string =>
+  home === "one_drive" ? "OneDrive editing" : "Google Drive editing";
+
 const openConnected = async (doc: Document): Promise<EditorShown> => {
   const connected = await import("./connected");
   return { state: "open", session: await connected.openConnected(doc) };
@@ -132,7 +137,7 @@ export function allowEditing(): Promise<void> {
       await allowConnectedEditing(doc.id);
       return openConnected(doc);
     },
-    `Waiting for ${providerOf(home)}. Its page has opened in your browser.`,
+    home,
   );
 }
 
@@ -172,10 +177,22 @@ export function newDocument(project = ""): Promise<void> {
   });
 }
 
-/** Close the window. A save on its way goes on without it. */
+/** Whether a file is being written, and not still waiting for Google or Microsoft to allow it. */
+const writing = (session: DocumentSession): boolean =>
+  session.saving != null && session.permitting == null;
+
+/** Close the window. A save on its way goes on without it; a wait for Google or Microsoft ends with it, so
+ *  nothing is left asking. */
 export function closeEditor(): void {
   asked++;
-  if (shown.state === "open" && shown.session.saving != null) leaveSaving(shown.session);
+  const waiting =
+    shown.state === "opening"
+      ? shown.waitingFor
+      : shown.state === "open"
+        ? shown.session.permitting
+        : null;
+  if (waiting) stopSignInsFor(editingSignIn(waiting));
+  if (shown.state === "open" && writing(shown.session)) leaveSaving(shown.session);
   show({ state: "closed" });
 }
 
@@ -289,7 +306,7 @@ let waitingForSave = false;
 export function quitHeld(): void {
   void answerQuit(false).catch(() => {});
   const go = () => void answerQuit(true).catch(() => {});
-  const saving = () => holding().some((s) => s.saving != null);
+  const saving = () => holding().some(writing);
   if (!saving() || waitingForSave) {
     waitingForSave = false;
     beforeLosingText("quit", go);

@@ -66,6 +66,10 @@ export const GUARDED = [
       // A disconnected account takes the person's yes with it.
       "src-tauri/src/drive.rs": /\bconnected_edit::set_allowed\(conn, [^;]*, false\)/g,
       "src-tauri/src/onedrive.rs": /\bconnected_edit::set_allowed\(conn, [^;]*, false\)/g,
+      // "Link everything at once": the yes to that page is the yes to this too, and what is left to ask.
+      "src-tauri/src/commands/connectors.rs":
+        /\bconnected_edit::(drive|onedrive)_allowed_with_everything\b/g,
+      "src-tauri/src/commands/everything.rs": /\bconnected_edit::files_may_change\b/g,
     },
   },
   {

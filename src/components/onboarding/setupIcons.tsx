@@ -68,6 +68,16 @@ const PATHS = {
   sunrise: (
     <path d="M12 2.5v6M9 5.25l3-2.75 3 2.75M6.5 17.5a5.5 5.5 0 0 1 11 0M2.5 17.5h19M4.3 10.8l1.4 1.4M19.7 10.8l-1.4 1.4M7 21h10" />
   ),
+  bolt: <path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z" />,
+  sliders: (
+    <>
+      <path d="M3 6.5h8M17 6.5h4M3 12h3M12 12h9M3 17.5h10M19 17.5h2" />
+      <circle cx="14" cy="6.5" r="2.75" />
+      <circle cx="9" cy="12" r="2.75" />
+      <circle cx="16" cy="17.5" r="2.75" />
+    </>
+  ),
+  layers: <path d="m12 3 9 5-9 5-9-5zM3 12.5l9 5 9-5M3 16.75l9 5 9-5" />,
 } satisfies Record<string, ReactNode>;
 
 export type SetupIconName = keyof typeof PATHS;

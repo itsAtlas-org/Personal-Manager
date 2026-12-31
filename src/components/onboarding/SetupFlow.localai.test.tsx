@@ -113,6 +113,7 @@ async function toThinking(onDone: () => void = () => {}) {
   render(<SetupFlow onDone={onDone} />);
   press("Continue");
   press("Continue");
+  press("Continue");
   await act(async () => {});
 }
 

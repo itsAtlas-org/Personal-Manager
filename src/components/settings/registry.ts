@@ -297,8 +297,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-general-setup",
             label: "Run setup again",
-            hint: "Walk through the setup steps once more",
-            keywords: "onboarding setup wizard first run start again tour welcome",
+            hint: "The setup steps again, or every setting in turn",
+            keywords: "onboarding setup wizard first run start again tour welcome all settings",
           },
         ],
       },

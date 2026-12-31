@@ -380,16 +380,23 @@ pub fn set_calendar_quiet(
 /// store the token under that account's key, and register the account + its calendars (all selected
 /// by default). The sign-in uses `own` (a project pasted for this account), else the client already
 /// saved for `saved_account` (an Advanced-Protection account connected to another Google service),
-/// else the shared client.
-async fn do_connect_google_calendar(
+/// else the shared client. `part` is this service's part of a page that asked for everything
+/// (`commands::everything`): nobody is asked again, and editing is on if it holds the permission.
+pub(super) async fn do_connect_google_calendar(
     app: &AppHandle,
     own: Option<(String, String)>,
     saved_account: Option<String>,
+    part: Option<google::Token>,
 ) -> Result<calendar::CalendarAccount> {
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
-    let token = match (&own, &saved_account) {
-        (Some((id, secret)), _) => {
+    let editing = part
+        .as_ref()
+        .and_then(|t| t.scope.as_deref())
+        .is_some_and(|s| google::scope_set_has(s, google::CALENDAR_EVENTS_SCOPE));
+    let token = match (part, &own, &saved_account) {
+        (Some(part), ..) => part,
+        (None, Some((id, secret)), _) => {
             google::run_consent_with_client(
                 app,
                 google::CALENDAR_SCOPE,
@@ -399,7 +406,7 @@ async fn do_connect_google_calendar(
             )
             .await?
         }
-        (None, Some(email)) => {
+        (None, None, Some(email)) => {
             google::run_consent_with_saved_project(
                 app,
                 email,
@@ -408,7 +415,9 @@ async fn do_connect_google_calendar(
             )
             .await?
         }
-        (None, None) => google::run_consent(app, google::CALENDAR_SCOPE, "Google Calendar").await?,
+        (None, None, None) => {
+            google::run_consent(app, google::CALENDAR_SCOPE, "Google Calendar").await?
+        }
     };
     let raw = calendar::fetch_calendar_list_with_token(&token).await?;
     let email = raw
@@ -460,8 +469,11 @@ async fn do_connect_google_calendar(
             calendar::remember_default_length_if_connected(&conn, &account, &email, default_length);
         let _ = calendar::remember_auto_meet_if_connected(&conn, &account, &email, auto_meet);
         // A read-only connect asked Google for reading only, so it turns editing off even when the
-        // account had it: only the "Turn on editing" consent sets the choice.
-        calendar_editing::set_choice(&conn, &email, None)?;
+        // account had it: only the "Turn on editing" consent and the one for everything set the choice.
+        calendar_editing::set_choice(&conn, &email, editing.then_some(Choice::On))?;
+        if editing {
+            calendar_editing::mark_write_granted(&conn, &email)?;
+        }
         let inputs: Vec<_> = raw.iter().map(|c| c.to_input()).collect();
         // Connect UPSERTS the (in-hand, single-page) list but never prunes: a reconnect must not delete
         // page-two calendars a prior full sync registered. The first `sync_calendar` reconcile prunes off
@@ -488,7 +500,7 @@ pub async fn connect_google_calendar_account(
 ) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
     let own = own_client(client_id, client_secret)?;
-    do_connect_google_calendar(&app, own, saved_project_account(account)).await
+    do_connect_google_calendar(&app, own, saved_project_account(account), None).await
 }
 
 /// Disconnect one Google Calendar account: drop its registry source (cascading its calendars +
@@ -725,9 +737,24 @@ async fn migrate_legacy_google_calendar(app: &AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
+    do_connect_outlook_calendar(&app, None).await
+}
+
+/// `part` as for Google ([`do_connect_google_calendar`]).
+pub(super) async fn do_connect_outlook_calendar(
+    app: &AppHandle,
+    part: Option<microsoft::Token>,
+) -> Result<calendar::CalendarAccount> {
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
-    let token = microsoft::run_consent(&app, microsoft::CALENDAR_SCOPE, "Outlook Calendar").await?;
+    let editing = part
+        .as_ref()
+        .and_then(|t| t.scope.as_deref())
+        .is_some_and(outlook_editing::can_write);
+    let token = match part {
+        Some(part) => part,
+        None => microsoft::run_consent(app, microsoft::CALENDAR_SCOPE, "Outlook Calendar").await?,
+    };
     let (email, name) = outlook_calendar::me_account(&token).await?;
     // Normalise the account identity so a differently-cased reconnect doesn't duplicate the account
     // (Graph's `mail`/`userPrincipalName` casing can vary); keep `name` for the human-readable label.
@@ -751,8 +778,8 @@ pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::Calend
         store_unchanged(&state, epoch, "Microsoft")?;
         microsoft::require_sign_in(&token_key)?;
         calendar::upsert_source(&conn, &account, "microsoft", Some(&email), &name)?;
-        // This sign-in asked for reading only, so editing goes off with it, as for Google.
-        outlook_editing::set_choice(&conn, &email, None)?;
+        // A sign-in that asked for reading only turns editing off with it, as for Google.
+        outlook_editing::set_choice(&conn, &email, editing.then_some(Choice::On))?;
         // Upsert-only on connect (never prune); the first `sync_calendar` reconcile prunes off a complete list.
         calendar::register_calendars(&conn, &account, "microsoft", &raw, false, |_| true)?;
         calendar::list_sources(&conn, Some("microsoft"))?

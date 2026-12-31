@@ -489,28 +489,32 @@ export function BackupSettings() {
       className="mt-5 max-w-2xl border-t border-border pt-4"
       data-help="settings-backup"
     >
-      <SectionLabel
-        explain={
-          <Explain title="What is a backup?">
-            <p>
-              One encrypted file holding a complete copy of your vault: every note, the database and
-              your settings.
-            </p>
-            <p>
-              You lock it with a passphrase you choose. To restore it, here or on another computer,
-              you need that file and that passphrase.
-            </p>
-          </Explain>
-        }
-      >
-        Encrypted backup
-      </SectionLabel>
-      {/* The no-recovery sentence stays on the page: the one line whose absence costs a vault. */}
-      <p className="mt-1 text-sm text-ink3">
-        There&rsquo;s no way to recover a backup without its passphrase, so keep it somewhere safe.
-      </p>
+      {/* Setup, which asks for the passphrase and the places alone, has a heading of its own. */}
+      <div className="pm-set-intro">
+        <SectionLabel
+          explain={
+            <Explain title="What is a backup?">
+              <p>
+                One encrypted file holding a complete copy of your vault: every note, the database
+                and your settings.
+              </p>
+              <p>
+                You lock it with a passphrase you choose. To restore it, here or on another
+                computer, you need that file and that passphrase.
+              </p>
+            </Explain>
+          }
+        >
+          Encrypted backup
+        </SectionLabel>
+        {/* The no-recovery sentence stays on the page: the one line whose absence costs a vault. */}
+        <p className="mt-1 text-sm text-ink3">
+          There&rsquo;s no way to recover a backup without its passphrase, so keep it somewhere
+          safe.
+        </p>
 
-      <BackupStatusSummary schedule={schedule} destinations={destinations} />
+        <BackupStatusSummary schedule={schedule} destinations={destinations} />
+      </div>
 
       {running && kind === "export" && (
         <p className="mt-3 text-sm text-ink3">PM is exporting your data.</p>

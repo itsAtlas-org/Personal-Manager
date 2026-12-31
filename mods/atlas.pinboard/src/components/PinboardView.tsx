@@ -1936,7 +1936,7 @@ const NoteBody = memo(function NoteBody({
           status
             ? status.reviewed
               ? `Filed under ${status.project}`
-              : "Waiting in the Review queue"
+              : "Waiting to be reviewed"
             : "Saved to your vault as a document"
         }
       >
