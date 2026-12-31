@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The language PM is shown in: chosen in setup or in Settings, General, and kept in a small file of this
-//! computer's own, `data_dir/language.json`, `{"v":1,"language":"de"}`.
+//! The language PM is shown in, kept in a small file of this computer's own, `data_dir/language.json`,
+//! `{"v":1,"language":"de","testing":true}`.
+//!
+//! The languages other than English are being tested: they can only be chosen while "Test more languages" is
+//! on in Settings, Developer (`testing`). Then the choice is there, in Settings, General, and in setup.
 //!
 //! Not in the store: the lock screen, a vault that won't open and the tray's menu speak before the store is
 //! open. And two people who share a vault each have their own. A file that is missing or can't be read is
-//! English, but for a PM that has never been used ([`decide`]), which starts in the computer's language.
+//! English, with the switch off.
 //!
 //! The page's own texts are translated in the page (`src/kit/lib/words.ts`). What Rust draws itself, the tray's
 //! menu and the windows' names, it says through [`say`]. A log is always English.
@@ -130,112 +133,126 @@ impl AppLanguage {
             ),
         }
     }
+}
 
-    /// The one a system's name for a language means (`de_AT.UTF-8`, `zh-CN`), if PM has it. Traditional
-    /// Chinese isn't Simplified: someone who reads it is better off choosing.
-    pub fn of_system(tag: &str) -> Option<Self> {
-        let tag = tag.split(['.', '@']).next().unwrap_or_default();
-        let mut parts = tag.split(['-', '_']);
-        let first = parts.next()?.to_ascii_lowercase();
-        let rest: Vec<String> = parts.map(str::to_ascii_lowercase).collect();
-        match first.as_str() {
-            "en" => Some(Self::English),
-            "de" => Some(Self::German),
-            "hi" => Some(Self::Hindi),
-            "zh" => {
-                let traditional = !rest.iter().any(|p| p == "hans")
-                    && rest
-                        .iter()
-                        .any(|p| ["hant", "tw", "hk", "mo"].contains(&p.as_str()));
-                (!traditional).then_some(Self::SimplifiedChinese)
-            }
-            _ => None,
+/// What the file holds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    v: u32,
+    language: AppLanguage,
+    #[serde(default)]
+    testing: bool,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self {
+            v: VERSION,
+            language: AppLanguage::English,
+            testing: false,
         }
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct File {
-    v: u32,
-    language: AppLanguage,
+impl Kept {
+    fn now() -> Self {
+        Self {
+            language: current(),
+            testing: testing(),
+            ..Self::default()
+        }
+    }
+
+    /// The language PM is shown in with this: English while the switch is off, whatever was chosen before
+    /// there was one.
+    fn in_force(&self) -> AppLanguage {
+        if self.testing {
+            self.language
+        } else {
+            AppLanguage::English
+        }
+    }
+
+    fn choosing(self, language: AppLanguage) -> Result<Self> {
+        if language != AppLanguage::English && !self.testing {
+            return Err(Error::Other(
+                "Turn on \"Test more languages\" in Settings, Developer first.".into(),
+            ));
+        }
+        Ok(Self { language, ..self })
+    }
+
+    /// Off puts PM back into English, or somebody would be left in a language with no way out of it.
+    fn switched(self, on: bool) -> Self {
+        let language = if on {
+            self.in_force()
+        } else {
+            AppLanguage::English
+        };
+        Self {
+            language,
+            testing: on,
+            ..self
+        }
+    }
 }
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
+static TESTING: AtomicBool = AtomicBool::new(false);
 
 /// The language PM is shown in. Needs no store and never waits.
 pub fn current() -> AppLanguage {
     AppLanguage::ALL[usize::from(CURRENT.load(Ordering::Relaxed)).min(3)]
 }
 
-fn hold(language: AppLanguage) {
-    let at = AppLanguage::ALL.iter().position(|l| *l == language);
-    CURRENT.store(at.unwrap_or(0) as u8, Ordering::Relaxed);
+/// Whether the languages other than English can be chosen.
+pub fn testing() -> bool {
+    TESTING.load(Ordering::Relaxed)
 }
 
-fn read(dir: &Path) -> Option<AppLanguage> {
+fn hold(kept: &Kept) {
+    let language = kept.in_force();
+    let at = AppLanguage::ALL.iter().position(|l| *l == language);
+    CURRENT.store(at.unwrap_or(0) as u8, Ordering::Relaxed);
+    TESTING.store(kept.testing, Ordering::Relaxed);
+}
+
+fn read(dir: &Path) -> Option<Kept> {
     let path = dir.join(FILE);
     if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES) {
         return None;
     }
-    let file: File = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
-    (file.v == VERSION).then_some(file.language)
+    let kept: Kept = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+    (kept.v == VERSION).then_some(kept)
 }
 
-fn write(dir: &Path, language: AppLanguage) -> Result<()> {
-    let bytes = serde_json::to_vec_pretty(&File {
-        v: VERSION,
-        language,
-    })
-    .map_err(|e| Error::Other(format!("encode the chosen language: {e}")))?;
+fn write(dir: &Path, kept: &Kept) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(kept)
+        .map_err(|e| Error::Other(format!("encode the chosen language: {e}")))?;
     crate::vault::write_atomic(&dir.join(FILE), &bytes)?;
     Ok(())
 }
 
-/// A PM that nobody has used yet: its first window says what the computer's languages are ([`decide`]).
-static UNDECIDED: AtomicBool = AtomicBool::new(false);
-
-/// Whether PM has been used in this folder: it holds a file. A new one holds the empty folders
-/// `paths::data_dir` makes and nothing else, as long as this is asked before anything writes there.
-fn is_used(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|mut found| {
-        found.any(|entry| entry.is_ok_and(|e| !e.file_type().is_ok_and(|t| t.is_dir())))
-    })
-}
-
-/// Before the first window and before anything writes in the data folder. Somebody who has had English
-/// until now keeps it; a PM nobody has used waits for [`decide`].
+/// Before the first window.
 pub fn at_launch(dir: &Path) {
-    let chosen = read(dir);
-    hold(chosen.unwrap_or_default());
-    UNDECIDED.store(chosen.is_none() && !is_used(dir), Ordering::Relaxed);
-}
-
-/// The first of the computer's languages PM has, for a PM that nobody has used yet.
-fn first_of(system: &[String]) -> AppLanguage {
-    system
-        .iter()
-        .find_map(|tag| AppLanguage::of_system(tag))
-        .unwrap_or_default()
-}
-
-/// The language a window starts in. `system` is what its web engine says the computer's languages are, the
-/// preferred one first, and counts once: in a PM nobody has used yet. It is written down then, or the next
-/// launch would take this PM for one that has been in English all along.
-pub fn decide(dir: &Path, system: &[String]) -> AppLanguage {
-    if UNDECIDED.swap(false, Ordering::Relaxed) {
-        let language = first_of(system);
-        hold(language);
-        if let Err(e) = write(dir, language) {
-            eprintln!("language: not written down ({e})");
-        }
-    }
-    current()
+    hold(&read(dir).unwrap_or_default());
 }
 
 /// The person's choice: written down first, so that a failure changes nothing.
 pub fn choose(dir: &Path, language: AppLanguage) -> Result<()> {
-    write(dir, language)?;
-    hold(language);
+    keep(dir, &Kept::now().choosing(language)?)
+}
+
+/// Turns the choice of languages on or off, and says whether PM's language changed with it.
+pub fn set_testing(dir: &Path, on: bool) -> Result<bool> {
+    let before = current();
+    keep(dir, &Kept::now().switched(on))?;
+    Ok(current() != before)
+}
+
+fn keep(dir: &Path, kept: &Kept) -> Result<()> {
+    write(dir, kept)?;
+    hold(kept);
     Ok(())
 }
 
@@ -286,15 +303,18 @@ mod tests {
     fn a_choice_reads_back_and_anything_else_is_no_choice() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), None, "no file");
+        let on = Kept::default().switched(true);
         for language in AppLanguage::ALL {
-            write(dir.path(), language).unwrap();
-            assert_eq!(read(dir.path()), Some(language));
+            let kept = on.choosing(language).unwrap();
+            write(dir.path(), &kept).unwrap();
+            assert_eq!(read(dir.path()), Some(kept));
+            assert_eq!(kept.in_force(), language);
         }
         for text in [
             "",
             "{}",
-            r#"{"v":2,"language":"de"}"#,
-            r#"{"v":1,"language":"fr"}"#,
+            r#"{"v":2,"language":"de","testing":true}"#,
+            r#"{"v":1,"language":"fr","testing":true}"#,
         ] {
             std::fs::write(dir.path().join(FILE), text).unwrap();
             assert_eq!(read(dir.path()), None, "{text}");
@@ -302,42 +322,40 @@ mod tests {
     }
 
     #[test]
-    fn a_new_pm_has_folders_and_no_file() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(!is_used(dir.path()));
-        std::fs::create_dir(dir.path().join("vault")).unwrap();
-        assert!(!is_used(dir.path()), "what paths::data_dir makes");
-        std::fs::write(dir.path().join("pm.sqlite"), "").unwrap();
-        assert!(is_used(dir.path()));
-        assert!(!is_used(&dir.path().join("gone")));
-    }
-
-    #[test]
-    fn a_new_pm_takes_the_first_of_the_computers_languages_it_has() {
-        let first =
-            |tags: &[&str]| first_of(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>());
-        assert_eq!(first(&["fr-FR", "de-AT", "en"]), AppLanguage::German);
-        assert_eq!(first(&["fr-FR"]), AppLanguage::English);
-        assert_eq!(first(&[]), AppLanguage::English);
-    }
-
-    #[test]
-    fn a_systems_name_for_a_language() {
+    fn another_language_needs_the_switch_and_goes_with_it() {
         use AppLanguage::*;
-        for (tag, language) in [
-            ("en-GB", Some(English)),
-            ("de", Some(German)),
-            ("hi_IN.UTF-8", Some(Hindi)),
-            ("zh_CN.UTF-8", Some(SimplifiedChinese)),
-            ("zh-Hans-HK", Some(SimplifiedChinese)),
-            ("zh", Some(SimplifiedChinese)),
-            ("zh-Hant-TW", None),
-            ("zh_TW", None),
-            ("C", None),
-            ("", None),
-        ] {
-            assert_eq!(AppLanguage::of_system(tag), language, "{tag}");
-        }
+        let new = Kept::default();
+        assert_eq!((new.in_force(), new.testing), (English, false));
+        assert!(new.choosing(German).is_err());
+        assert!(new.choosing(English).is_ok());
+
+        let on = new.switched(true);
+        assert_eq!(
+            on.in_force(),
+            English,
+            "nothing changes until one is chosen"
+        );
+        let hindi = on.choosing(Hindi).unwrap();
+        assert_eq!(hindi.in_force(), Hindi);
+        assert_eq!(hindi.switched(true), hindi);
+
+        let off = hindi.switched(false);
+        assert_eq!(off.in_force(), English);
+        assert_eq!(
+            off.switched(true).in_force(),
+            English,
+            "it starts from English"
+        );
+    }
+
+    /// Written by a build from before there was a switch.
+    #[test]
+    fn a_language_chosen_before_the_switch_waits_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), r#"{"v":1,"language":"de"}"#).unwrap();
+        let kept = read(dir.path()).unwrap();
+        assert_eq!(kept.in_force(), AppLanguage::English);
+        assert_eq!(kept.switched(true).in_force(), AppLanguage::English);
     }
 
     #[test]

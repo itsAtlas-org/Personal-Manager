@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.394.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "German, Hindi and Simplified Chinese can be tried out: Settings, Developer, Test more languages.",
+    ],
+  },
+  {
     version: "3.393.0-alpha",
     date: "2026-12-31",
     highlights: [
@@ -88,7 +95,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.384.0-alpha",
     date: "2026-12-31",
     highlights: [
-      "PM speaks German, Hindi and Simplified Chinese: choose it in the setup or in Settings, General.",
+      "PM can be shown in German, Hindi and Simplified Chinese. It is being tested: turn on Test more languages in Settings, Developer.",
     ],
   },
   {

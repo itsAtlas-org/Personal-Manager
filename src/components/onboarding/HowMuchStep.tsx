@@ -4,6 +4,7 @@
 // Setup's first question: how much of it there is. The answer decides which screens follow
 // (setupScreens.ts), and can be changed at the end.
 
+import { useMoreLanguages } from "../../lib/moreLanguages";
 import { LanguageChoice } from "../LanguageChoice";
 import { radioKeys } from "../look/radioKeys";
 import { Button } from "../ui";
@@ -39,9 +40,10 @@ export function HowMuchStep({
     detailed: say("Also reading, your assistant, your day and backups."),
     everything: say("Every choice there is in Settings, one screen at a time."),
   };
+  const languages = useMoreLanguages();
   return (
     <div className="space-y-5">
-      <LanguageChoice from={again ? "setup-again" : "first-setup"} />
+      {languages && <LanguageChoice from={again ? "setup-again" : "first-setup"} />}
       <div
         role="radiogroup"
         aria-label={say("How much to set up")}

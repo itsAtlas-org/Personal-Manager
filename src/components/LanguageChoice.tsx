@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The languages PM can be in, each by its own name, for setup and for Settings, General.
+// The languages PM can be in, each by its own name, for setup and for Settings: General and Developer. Shown
+// only while they are being tested (`lib/moreLanguages.ts`).
 
 import { useState } from "react";
 

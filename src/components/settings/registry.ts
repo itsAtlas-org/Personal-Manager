@@ -133,6 +133,8 @@ export interface SettingsSectionDef {
   keywords: string;
   /** On the Connectors page: the grouping this section belongs to; both, where it isn't said. */
   by?: ConnectorGrouping;
+  /** There only while the languages PM is being translated into can be chosen (`lib/moreLanguages.ts`). */
+  withMoreLanguages?: true;
 }
 
 export interface SettingsTabDef {
@@ -267,6 +269,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             id: "sec-general-language",
             label: say("Language"),
             hint: say("The language PM is shown in"),
+            withMoreLanguages: true,
             keywords:
               "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation",
           },
@@ -787,6 +790,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: sayToFind("developer mode dev tools unsigned mods"),
           },
           {
+            id: "sec-dev-languages",
+            label: say("More languages"),
+            hint: say("Test PM in German, Hindi or Chinese"),
+            keywords:
+              "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation test",
+          },
+          {
             id: "sec-dev-api",
             label: say("API version"),
             hint: say("What mods can build against"),
@@ -842,7 +852,15 @@ export interface SettingsFeatures {
   voice: boolean;
   /** How the Connectors page is sorted now: search offers only the sections it has then. */
   connectorsBy?: ConnectorGrouping;
+  /** The languages being tested can be chosen. */
+  languages?: boolean;
 }
+
+/** Whether a page has this section with these features: what search offers and the assistant names. */
+export const sectionThere = (
+  s: SettingsSectionDef,
+  { connectorsBy = "company", languages = false }: Partial<SettingsFeatures>,
+): boolean => (!s.by || s.by === connectorsBy) && (!s.withMoreLanguages || languages);
 
 /** Whether a tab is on the rail with these features. */
 export function tabShown(id: SettingsTab, features: SettingsFeatures): boolean {
@@ -935,7 +953,7 @@ export function searchSettings(query: string, features: SettingsFeatures): Setti
   for (const group of visibleGroups(SETTINGS_GROUPS, features)) {
     for (const tab of group.tabs) {
       const sections = tab.sections.flatMap((s) => {
-        if (s.by && s.by !== (features.connectorsBy ?? "company")) return [];
+        if (!sectionThere(s, features)) return [];
         const score = rank(typed, s.label, s.keywords, `${s.hint} ${tab.label}`);
         const hit = { tab: tab.id, section: s.id, name: s.label, page: tab.label, hint: s.hint };
         return score === null ? [] : [{ score, hit }];
