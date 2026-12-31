@@ -163,8 +163,9 @@ pub struct View {
     /// How long it is, in seconds, and how much of that has no words yet.
     pub seconds: f64,
     pub behind: f64,
-    /// How loud it is, from 0 to 1.
+    /// How loud the microphone is, from 0 to 1, and how loud all that is recorded.
     pub level: f32,
+    pub heard: f32,
     /// How it goes with what the computer plays, while PM records.
     pub computer: Computer,
     /// The last passages, and the one being said.
@@ -185,6 +186,7 @@ impl View {
             seconds: 0.0,
             behind: 0.0,
             level: 0.0,
+            heard: 0.0,
             computer: Computer::Off,
             words: Vec::new(),
             saying: String::new(),
@@ -206,6 +208,7 @@ const DROP: u8 = 3;
 struct State {
     stage: Stage,
     level: f32,
+    heard: f32,
     computer: Computer,
     words: Vec<Passage>,
     saying: String,
@@ -505,6 +508,7 @@ impl Meeting {
             state: Mutex::new(State {
                 stage,
                 level: 0.0,
+                heard: 0.0,
                 computer: Computer::Off,
                 words: Vec::new(),
                 saying: String::new(),
@@ -545,6 +549,7 @@ impl Meeting {
                 seconds(samples.saturating_sub(state.here))
             },
             level: state.level,
+            heard: state.heard,
             computer: state.computer.clone(),
             words: state.words[from..].iter().map(|p| p.text.clone()).collect(),
             saying: state.saying.clone(),
@@ -594,6 +599,7 @@ impl Meeting {
             state.stage = Stage::Writing;
             state.deaf = false;
             state.level = 0.0;
+            state.heard = 0.0;
             state.computer = Computer::Off;
             state.ended = ended;
         }
@@ -661,6 +667,7 @@ impl Meeting {
             {
                 let mut state = self.state.lock().unwrap();
                 state.level = level;
+                state.heard = level.max(loudness(&sound));
                 state.computer = computer.map_or(Computer::Off, SystemSound::how);
                 if let Some(so_far) = nothing.as_mut() {
                     if !silent {

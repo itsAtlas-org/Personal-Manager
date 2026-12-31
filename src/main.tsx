@@ -19,6 +19,7 @@ import { pointerFeedback } from "./kit/lib/pointerFeedback";
 import { keepTerminalsTable } from "./lib/calendarPrefs";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
+import { PillRoot } from "./PillRoot";
 import "./theme/fonts";
 import "./index.css";
 
@@ -29,9 +30,14 @@ import "./index.css";
 // The pop-out Calendar (`?window=calendar`, popout.rs) mounts the Calendar tab on its own instead of
 // App, with the same providers and title bar. Each is its own chunk, so neither window downloads the
 // other's.
+//
+// The pill that floats while PM records a meeting (`?window=pill`, pill.rs) has a page of its own too, and
+// a clear background: its window is round.
 const windowKind = new URLSearchParams(window.location.search).get("window");
 const isBriefingWindow = windowKind === "briefing";
 const isCalendarWindow = windowKind === "calendar";
+const isPillWindow = windowKind === "pill";
+if (isPillWindow) document.documentElement.dataset.window = "pill";
 const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("./App")));
 
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
@@ -51,6 +57,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <DictationHost />
     {isBriefingWindow ? (
       <PopoverRoot />
+    ) : isPillWindow ? (
+      <PillRoot />
     ) : (
       <ThemeProvider>
         {/* The main window keeps the stored time zone following this computer (Auto); the pop-out

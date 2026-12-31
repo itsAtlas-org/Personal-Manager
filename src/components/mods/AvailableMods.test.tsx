@@ -81,6 +81,18 @@ const draw = (
 };
 
 describe("what an entry shows", () => {
+  it("one of Atlas's own mods has its picture, and any other mod its first letter", () => {
+    const { container } = draw(
+      list([entry(), entry({ id: "someone.tides", name: "Tides", author: "Someone" })]),
+    );
+    expect(
+      container.querySelector('[data-mod-id="atlas.map"] [data-mod-icon="atlas.map"]'),
+    ).not.toBe(null);
+    const other = container.querySelector('[data-mod-id="someone.tides"]')!;
+    expect(other.querySelector("[data-mod-icon]")).toBe(null);
+    expect(other.querySelector("[aria-hidden]")?.textContent).toBe("T");
+  });
+
   it("first party: name, version, maker, and every permission in PM's words in the catalogue's order", () => {
     draw(
       list([
