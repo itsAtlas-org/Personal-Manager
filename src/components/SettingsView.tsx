@@ -368,7 +368,7 @@ export function SettingsView({
             remove-my-data steps) render INSIDE this one, and that placement is load-bearing:
             `useDialogLayer`'s topmost rule is DOM containment, so a sibling would not shadow
             Settings and one Escape would close both. */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="pm-set-pane flex min-w-0 flex-1 flex-col">
           <div ref={onPage} className="pm-page pm-set min-h-0 flex-1 overflow-y-auto">
             <style>{pageStyles}</style>
             <div

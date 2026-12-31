@@ -9,7 +9,8 @@
 //! directions. The first sixteen are API 1.0's. Then two, `map.tiles` and `people.places`, are
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
-//! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, and 1.15's `pictures.save`.
+//! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
+//! and 1.15's `pictures.save`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -227,6 +228,9 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 /// the flights, trains and stays it finds, and the mod gets the ones the person ticks (`booking_calls`). **`documents.pick`** is the same for documents
 /// (`document_calls`), and beside it a mod needs none of the `documents.*` that read them all.
 ///
+/// **`people.relations` is first party's alone** (#1406). It is who knows whom in the address book, by name, so
+/// it is held as `people.places` is, to a list that is shorter still (`package::BESIDE_PEOPLE_RELATIONS`).
+///
 /// **`pictures.save` is first party's alone for now.** It reads nothing: PM opens the system's window for saving, and
 /// the person says where the picture goes (`picture_calls`).
 pub const POLICIES: &[Policy] = &[
@@ -261,6 +265,7 @@ pub const POLICIES: &[Policy] = &[
     row("map.layers", Read, Install, Never, Never),
     row("bookings.pick", Read, Install, Never, Never),
     row("documents.pick", Read, Install, Never, Never),
+    row("people.relations", Read, Install, Never, Never),
     row("pictures.save", Local, Install, Never, Never),
 ];
 
@@ -434,6 +439,7 @@ mod tests {
         assert_eq!(cell("calendar.sync"), (Write, Install, Never, Never));
         assert_eq!(cell("bookings.pick"), (Read, Install, Never, Never));
         assert_eq!(cell("documents.pick"), (Read, Install, Never, Never));
+        assert_eq!(cell("people.relations"), (Read, Install, Never, Never));
         assert_eq!(cell("pictures.save"), (Local, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.

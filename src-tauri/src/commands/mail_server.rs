@@ -60,7 +60,7 @@ pub async fn link_server_mail(
     let state = app.state::<AppState>();
     // The store the person linked from: a server can take a while to answer.
     let epoch = state.store_epoch();
-    server::opens(&wish, &password).await?;
+    let moves = server::opens(&wish, &password).await?;
     store_unchanged(&state, epoch, "the mail server")?;
     let key = server::password_key(&wish.address);
     // Under the key's refresh lock to the end, so no Remove lands between the password and the row.
@@ -71,10 +71,11 @@ pub async fn link_server_mail(
         secrets::get_mail_server_secret_for,
         secrets::clear_mail_server_secret_for,
     )?;
-    server::store_password(&wish, &password)?;
+    let sends_by = server::store_password(&wish, &password)?;
     let written = state.conn().and_then(|conn| {
         store_unchanged(&state, epoch, "the mail server")?;
-        store::link_server(&conn, &wish.address, &wish.login, &wish.place)
+        let (login, by) = (&wish.login, sends_by.as_ref());
+        store::link_server(&conn, &wish.address, login, &wish.place, moves, by)
     });
     sign_in.settle(state.conn().ok().as_deref(), written)?;
     let source = store::server_source_id(&wish.address);
@@ -109,6 +110,38 @@ pub async fn unlink_server_mail(
     Ok(())
 }
 
+/// The server for sending of a linked mailbox, as the person would type it. PM asks beside the server it reads
+/// from and at the address's own domain, without the password. Nothing when none answers.
+#[tauri::command]
+pub async fn find_sending_server(
+    window: tauri::Window,
+    app: AppHandle,
+    source_id: String,
+) -> Result<Option<String>> {
+    require_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let account = store::account(&*app.state::<AppState>().conn()?, &source_id)?;
+    let account =
+        account.ok_or_else(|| Error::Other("This mail account isn't in PM any more.".into()))?;
+    Ok(server::find_sending(&account).await)
+}
+
+/// Let PM send from a linked mailbox by `server`, which gets the mailbox's password. Asked first whether it
+/// takes it, and nothing goes out. `let_mail_send` turns it off again.
+#[tauri::command]
+pub async fn let_server_send(
+    window: tauri::Window,
+    app: AppHandle,
+    source_id: String,
+    server: String,
+) -> Result<()> {
+    require_main_window(&window)?;
+    require_vault_owner(&app)?;
+    mail::send::turn_on_for_server(&app, &source_id, &server).await?;
+    mail::announce(&app);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     /// Each command is the main window's and the vault owner's before anything else, and one takes the
@@ -121,7 +154,7 @@ mod tests {
             .next()
             .unwrap_or_default();
         let commands: Vec<&str> = shipped.split("#[tauri::command]").skip(1).collect();
-        assert_eq!(commands.len(), 3);
+        assert_eq!(commands.len(), 5);
         for chunk in &commands {
             let body = chunk.split_once("{\n").expect("a body").1;
             assert!(

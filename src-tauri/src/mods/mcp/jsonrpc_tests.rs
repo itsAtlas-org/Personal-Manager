@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The protocol's messages over a real store: the handshake, what gets no reply, what is refused, the
-//! tool list (five reads and the assistant's two, filtered by scope; `writes_tests.rs` has the rest) and the way a tool's failure is told.
+//! tool list (five reads, the assistant's two and the report, filtered by scope; `writes_tests.rs` has the rest) and the way a tool's failure is told.
 
 use std::collections::BTreeSet;
 
@@ -210,7 +210,7 @@ async fn a_line_past_the_cap_is_refused_without_being_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn without_a_tick_to_change_things_an_app_has_the_five_reads_and_the_assistants_two() {
+async fn without_a_tick_to_change_things_an_app_has_the_reads_the_assistants_two_and_the_report() {
     let scopes: Vec<&str> = SCOPES
         .into_iter()
         .filter(|s| !s.ends_with(".write"))
@@ -230,6 +230,7 @@ async fn without_a_tick_to_change_things_an_app_has_the_five_reads_and_the_assis
         "milestones",
         "ask_assistant",
         "suggest",
+        "pm_report",
     ];
     assert_eq!(names(&reply), set(&known));
     let write_words = [
@@ -276,12 +277,13 @@ async fn without_a_tick_to_change_things_an_app_has_the_five_reads_and_the_assis
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_tool_list_is_filtered_by_the_clients_scopes() {
-    let cases: [(&[&str], &[&str]); 7] = [
+    let cases: [(&[&str], &[&str]); 8] = [
         (
             &["tasks.read", "assistant.ask"],
             &["tasks", "ask_assistant"],
         ),
         (&["assistant.suggest"], &["suggest"]),
+        (&["record.read"], &["pm_report"]),
         (&["tasks.read"], &["tasks"]),
         (&["projects.read"], &["projects", "milestones"]),
         (&["calendar.read"], &["events"]),

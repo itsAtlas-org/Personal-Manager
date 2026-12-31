@@ -15,7 +15,7 @@
     "^(?:mcp_shim|retrieval|web_decide|chat_|flags|preferences|pm_public|local_bench|hardware|paths|commands_dev|sidecar_sandbox_linux|openrouter_)",
     "^backup/strip",
     "^mail/(?:imap/mod|provider_rules)",
-    "^own_record/report",
+    "^own_record/(?:report|asked)",
     "^commands/assistant_about_pm",
     "^dav/",
     "^milestones/mentions",
@@ -156,7 +156,10 @@
     ],
     "mods/api/place_calls.rs": [
       "Ask with the cursor of the page before it, or with nothing at first.",
-      "Name a person as `people.places` does."
+      "Name a person as PM named them."
+    ],
+    "mods/api/relation_calls.rs": [
+      "Ask with the cursor of the page before it, or with nothing at first."
     ],
     "mods/api/storage.rs": [
       "A storage key is a lowercase letter, then up to 63 lowercase letters, digits, '_', '.' or '-'."
@@ -494,17 +497,13 @@
       "macOS isn't letting PM read this folder. In System Settings, open Privacy & Security, then Files & Folders, and allow PM. If PM isn't listed there, add it under Full Disk Access. Then sync again."
     ],
     "lock_session.rs": ["another profile", "open the shared vault"],
-    "mail/filing.rs": [
-      "iCloud renumbered this folder, so PM is reading it again. Try again in a minute."
+    "mail/imap/mod.rs": [
+      "That folder isn't in the mailbox any more, so nothing was moved to it.",
+      "The mail server didn't make the folder.",
+      "The mail server didn't move the mail.",
+      "Your mailbox is full, so the mail server didn't move the mail."
     ],
     "mail/outbox.rs": ["iCloud Mail takes 14 MB of files with one mail."],
-    "mail/smtp.rs": [
-      "iCloud Mail answered in a way PM didn't understand.",
-      "iCloud Mail didn't take this mail.",
-      "iCloud Mail doesn't let this account send at the moment.",
-      "iCloud Mail doesn't take one of the addresses, so the mail went to nobody. Check how each is written.",
-      "iCloud Mail takes no more mail from this account for now. Apple has a limit for each day."
-    ],
     "mods/disk.rs": [
       "its file names are too long for Windows here: one would be {longest} characters, and Windows allows {limit}",
       "its version {v} can't name a folder (lowercase letters, digits, dots and hyphens only)"
@@ -538,7 +537,7 @@
       "it has the installed version's number but isn't the installed file",
       "it needs mod API {0}.{1}, newer than this PM's {2}.{3}: update PM to install it",
       "it was built for a mod API this PM no longer serves: it needs an update",
-      "the installed mod may have kept where the people in your address book live, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
+      "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
       "the installed mods changed while it was installing",
       "the mod it would update is no longer installed",
       "this update asks for more and waits for you",

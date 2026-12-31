@@ -14,7 +14,7 @@
 //!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
 //!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), PM's own record (`record_runs`,
-//!   `record_events`, `record_days`: about this computer), the key of the map squares kept on this computer
+//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
@@ -602,6 +602,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
          + (SELECT count(*) FROM mail_tidying) + (SELECT count(*) FROM mail_tidying_mails) + (SELECT count(*) FROM mail_tidy_left) \
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM record_runs) + (SELECT count(*) FROM record_events) + (SELECT count(*) FROM record_days) \
+         + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
          + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
@@ -771,6 +772,8 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     tx.execute("DELETE FROM record_events", [])?;
     tx.execute("DELETE FROM record_runs", [])?;
     tx.execute("DELETE FROM record_days", [])?;
+    tx.execute("DELETE FROM record_asked_steps", [])?;
+    tx.execute("DELETE FROM record_asked", [])?;
     // And whose pictures the person wants to see, which are addresses out of it.
     tx.execute(
         "DELETE FROM settings WHERE key = ?1",

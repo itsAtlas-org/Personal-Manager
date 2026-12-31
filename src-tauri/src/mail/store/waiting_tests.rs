@@ -35,6 +35,7 @@ fn mailbox() -> Mailbox {
         name: String::new(),
         assistant: None,
         server: None,
+        sends_by: None,
     };
     store::link(&conn, "mia@example.org", &sign_in).unwrap();
     let folder = |path: &str, role: Role| {

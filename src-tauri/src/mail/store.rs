@@ -121,8 +121,12 @@ pub struct SignIn {
     /// The server, where the person named it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<Place>,
-    /// The person turned filing on, and Google lets PM change this Gmail account's labels. Nothing asks
-    /// it of an iCloud account, whose password allows it from the start.
+    /// The server PM hands mail to, where the person named it: another door for the same password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends_by: Option<Place>,
+    /// The person turned filing on, and Google lets PM change this Gmail account's labels. On a server the
+    /// person named: it can move a mail in one step, as each pass asks it. Nothing asks it of an iCloud
+    /// account, whose password allows it from the start.
     #[serde(default)]
     pub files: bool,
     /// The person lets PM send from this account.
@@ -146,6 +150,7 @@ impl SignIn {
             address,
             login: String::new(),
             server: None,
+            sends_by: None,
             files: false,
             sends: false,
             rules: false,
@@ -278,6 +283,23 @@ pub fn stop_filing(conn: &Connection, source_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether the server the person named can move a mail.
+pub fn can_move(conn: &Connection, source_id: &str, moves: bool) -> Result<()> {
+    put_yes(conn, source_id, "$.files", moves)
+}
+
+/// The person lets PM send from an account on a server they named, by this server.
+pub fn let_send_by(conn: &Connection, source_id: &str, by: &Place) -> Result<()> {
+    let by = serde_json::to_string(by)
+        .map_err(|_| crate::error::Error::Other("PM couldn't save the mail account.".into()))?;
+    conn.execute(
+        "UPDATE connector_sources SET cursor = json_set(cursor, '$.sends_by', json(?2)) \
+          WHERE id = ?1 AND json_valid(cursor)",
+        [source_id, &by],
+    )?;
+    let_send(conn, source_id, true)
+}
+
 /// Whether the person lets PM send from an account.
 pub fn let_send(conn: &Connection, source_id: &str, sends: bool) -> Result<()> {
     put_yes(conn, source_id, "$.sends", sends)
@@ -341,8 +363,16 @@ fn put_row(
 }
 
 /// The same for a mailbox on a server the person named. Another server or user name is another mailbox, and
-/// nothing of the first one stays.
-pub fn link_server(conn: &Connection, address: &str, login: &str, place: &Place) -> Result<()> {
+/// nothing of the first one stays. `moves`: the server can move a mail. `sends_by`: the server for sending the
+/// password was given for as well, without which nothing is sent.
+pub fn link_server(
+    conn: &Connection,
+    address: &str,
+    login: &str,
+    place: &Place,
+    moves: bool,
+    sends_by: Option<&Place>,
+) -> Result<()> {
     let (id, address) = (server_source_id(address), key_of(address));
     let mut sign_in = SignIn {
         login: login.to_string(),
@@ -356,6 +386,8 @@ pub fn link_server(conn: &Connection, address: &str, login: &str, place: &Place)
             unlink_server(conn, &address)?;
         }
     }
+    sign_in.files = moves;
+    sign_in.sends &= sends_by.is_some() && sign_in.sends_by.as_ref() == sends_by;
     put_row(conn, &id, OWN_SERVER, &address, &sign_in)
 }
 
@@ -546,6 +578,51 @@ impl Role {
     }
 }
 
+/// What a folder that lies inside the inbox is called there.
+fn inside(l: &Listed) -> Option<String> {
+    let sep = l.separator.as_deref().filter(|s| !s.is_empty())?;
+    let (inbox, rest) = l.path.split_at_checked("INBOX".len())?;
+    let rest = rest.strip_prefix(sep)?;
+    inbox
+        .eq_ignore_ascii_case("INBOX")
+        .then(|| rest.to_string())
+}
+
+/// Some servers have every folder inside the inbox, which says nothing to the person.
+fn all_inside(listed: &[Listed]) -> bool {
+    listed
+        .iter()
+        .filter(|l| !Role::is_no_folder(l))
+        .all(|l| Role::marked(l) == Some(Role::Inbox) || inside(l).is_some())
+}
+
+/// Where a server the person named has a folder of this name, or would: with what it puts between two
+/// folders, and inside the inbox where all of them are. `None` for a name it would read as another one.
+pub fn path_for(listed: &[Listed], name: &str) -> Option<String> {
+    let sep = listed
+        .iter()
+        .find_map(|l| l.separator.as_deref().filter(|s| !s.is_empty()));
+    let sep = sep.unwrap_or("/");
+    let parts: Vec<String> = name
+        .split('/')
+        .map(super::imap::parse::folder_path)
+        .collect();
+    if sep != "/" && parts.iter().any(|p| p.contains(sep)) {
+        return None;
+    }
+    let path = parts.join(sep);
+    // The inbox as this server writes it.
+    let inbox = listed
+        .iter()
+        .find(|l| inside(l).is_some())
+        .filter(|_| all_inside(listed))
+        .and_then(|l| l.path.get(.."INBOX".len()));
+    Some(match inbox {
+        Some(inbox) => format!("{inbox}{sep}{path}"),
+        None => path,
+    })
+}
+
 /// The folders of an account PM keeps a copy of, each with what it is for and what it is called in PM.
 fn placed<'l>(source_id: &str, listed: &'l [Listed]) -> Vec<(&'l Listed, Role, String)> {
     let folders = || listed.iter().filter(|l| !Role::is_no_folder(l));
@@ -557,17 +634,7 @@ fn placed<'l>(source_id: &str, listed: &'l [Listed]) -> Vec<(&'l Listed, Role, S
             })
             .collect();
     }
-    // Some servers have every folder inside the inbox, which says nothing to the person.
-    let inside = |l: &Listed| {
-        let sep = l.separator.as_deref().filter(|s| !s.is_empty())?;
-        let (inbox, rest) = l.path.split_at_checked("INBOX".len())?;
-        let rest = rest.strip_prefix(sep)?;
-        inbox
-            .eq_ignore_ascii_case("INBOX")
-            .then(|| rest.to_string())
-    };
-    let is_inbox = |l: &Listed| Role::marked(l) == Some(Role::Inbox);
-    let all_inside = folders().all(|l| is_inbox(l) || inside(l).is_some());
+    let all_inside = all_inside(listed);
     // A name says what a folder is for where the server marks none for that, and one folder only.
     let mut taken: HashSet<Role> = folders().filter_map(Role::marked).collect();
     folders()
@@ -1383,13 +1450,12 @@ pub fn has_message(conn: &Connection, message_id: &str) -> Result<bool> {
     )?)
 }
 
-/// The path of the folder of an iCloud mailbox that is for `role`.
-pub fn folder_for(listed: &[Listed], role: Role) -> Option<String> {
-    listed
-        .iter()
-        .filter(|l| !Role::is_no_folder(l))
-        .find(|l| Role::marked(l).unwrap_or_else(|| Role::called_at_icloud(&l.path)) == role)
-        .map(|l| l.path.clone())
+/// The path of the folder of an account that is for `role`.
+pub fn folder_for(source_id: &str, listed: &[Listed], role: Role) -> Option<String> {
+    placed(source_id, listed)
+        .into_iter()
+        .find(|(_, r, _)| *r == role)
+        .map(|(l, ..)| l.path.clone())
 }
 
 /// Whether a mail lies in Spam.

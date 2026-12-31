@@ -5,9 +5,18 @@
 // hands it to the Calendar tab, which makes the change through its own editor and asks what it always asks
 // (which of a repeating event, whether to email guests). Nothing here can change a calendar (INVARIANTS.md I-22).
 
-import { useState } from "react";
-import type { FocusOrdered } from "../lib/types";
-import { movedTo, newAt, type CalendarAsk } from "../lib/calendarAsk";
+import { useState, type ReactNode } from "react";
+import type { EventAt, FocusOrdered } from "../lib/types";
+import {
+  movedTo,
+  movedToThere,
+  newAt,
+  onThisClock,
+  placeOf,
+  zoneLost,
+  zoneOf,
+  type CalendarAsk,
+} from "../lib/calendarAsk";
 import { DEFAULT_LENGTH_MIN, ghostEvent, type Timing } from "../lib/calendarDrag";
 import { whenText } from "./calendar/parts/whenText";
 import { dayKey } from "../lib/calendar-layout";
@@ -16,6 +25,17 @@ import { Button } from "./ui";
 import { say, sayWith } from "../kit/lib/words";
 
 export type AskedOfCalendar = Extract<FocusOrdered, { result: "new_event" | "move_event" }>;
+
+/** Said where the line names a time zone PM doesn't know: the time shown is another one than was meant. */
+function ZoneLost({ at }: { at: EventAt }) {
+  return at.start !== null && zoneLost(at) ? (
+    <span className="block text-xs">
+      {say(
+        "PM can't tell which time zone you mean, so this time is on this computer's clock. Say it with a city, like Paris time.",
+      )}
+    </span>
+  ) : null;
+}
 
 /** A new event as the calendar would write it, to say when it is. */
 function newWhen(to: Timing): string {
@@ -44,18 +64,23 @@ export function FocusEvent({
   if (asked.result === "new_event") {
     const to = newAt(asked.at, dayKey(new Date()), DEFAULT_LENGTH_MIN);
     const when = newWhen(to);
+    const own = newWhen(onThisClock(to, asked.at));
+    const zone = zoneOf(asked.at);
+    const span = (c: ReactNode) => <span className="font-medium text-ink2">{c}</span>;
     return (
       <ConfirmRow
         prompt={
           <>
-            {sayWith(
-              "New event <span>{title}</span>, {when}. You check it in the Calendar before it is saved.",
-              {
-                span: (c) => <span className="font-medium text-ink2">{c}</span>,
-                title: asked.title,
-                when,
-              },
-            )}
+            {zone !== null && own !== when
+              ? sayWith(
+                  "New event <span>{title}</span>, {when} in {place}. For you that is {own}. You check it in the Calendar before it is saved.",
+                  { span, title: asked.title, when, place: placeOf(zone), own },
+                )
+              : sayWith(
+                  "New event <span>{title}</span>, {when}. You check it in the Calendar before it is saved.",
+                  { span, title: asked.title, when },
+                )}
+            <ZoneLost at={asked.at} />
           </>
         }
         yes={{ label: say("Open in Calendar") }}
@@ -99,6 +124,8 @@ export function FocusEvent({
 
   const event = asked.events[picked];
   const to = movedTo(event, asked.at);
+  const there = movedToThere(event, asked.at);
+  const place = placeOf(asked.at.zone ?? "");
   const title = (
     <span className="font-medium text-ink2">{event.summary.trim() || say("(no title)")}</span>
   );
@@ -117,6 +144,15 @@ export function FocusEvent({
           <span className="block text-xs">
             {whenText(event)} → <span className="text-ink2">{whenText(ghostEvent(event, to))}</span>
           </span>
+          {there && whenText(ghostEvent(event, there)) !== whenText(ghostEvent(event, to)) && (
+            <span className="block text-xs">
+              {say("In {place} that is {when}.", {
+                place,
+                when: whenText(ghostEvent(event, there)),
+              })}
+            </span>
+          )}
+          <ZoneLost at={asked.at} />
         </>
       }
       yes={{ label: say("Move it") }}

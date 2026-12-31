@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Naming a mail server, signing in to it and reading it, against made-up servers of several makes
-//! (`imap::fake`), which panic on anything that would change a mailbox.
+//! (`imap::fake`), which panic on anything that would change a mailbox. Filing in
+//! one has its test in `filing_tests.rs`. Sending has its own in `smtp.rs`; here is where the password for it may go.
 
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::rustls;
 
 use super::*;
+use crate::mail::filed;
 use crate::mail::imap::fake::{Drawer, Letter, Mailbox, Manner};
 use crate::mail::imap::with_tls;
 use crate::mail::store::{Role, Scope};
@@ -115,8 +117,8 @@ async fn a_provider_pm_knows_needs_no_looking() {
 #[test]
 fn a_password_comes_out_only_for_the_server_it_was_given_for() {
     let place = Place::at("mail.pier4.example");
-    let raw = blob(&place, &Secret::from("four \u{fc} words")).unwrap();
-    let given = |place: &Place| given_for(&raw, place).map(|p| p.expose().to_string());
+    let raw = blob(&place, None, &Secret::from("four \u{fc} words")).unwrap();
+    let given = |place: &Place| given_for(&raw, place).map(|k| k.password.expose().to_string());
     assert_eq!(given(&place).as_deref(), Some("four \u{fc} words"));
     assert_eq!(given(&Place::at("mail.pier5.example")), None);
     let door = Place {
@@ -131,6 +133,102 @@ fn a_password_comes_out_only_for_the_server_it_was_given_for() {
         password_key("Mia@Pier4.example"),
         "mail_server_password::mia@pier4.example"
     );
+}
+
+/// The row alone doesn't say where a password goes: a vault from elsewhere can name any server.
+#[test]
+fn a_password_goes_for_sending_only_where_the_person_said() {
+    let (place, by) = (
+        Place::at("mail.pier4.example"),
+        door("smtp.pier4.example", 465),
+    );
+    let password = Secret::from("abcd");
+    let said = |sends: Option<&Place>, row: Option<&Place>| {
+        let kept = given_for(&blob(&place, sends, &password).unwrap(), &place).unwrap();
+        sends_as_said(kept, row).map(|(at, _)| at)
+    };
+    assert_eq!(said(Some(&by), Some(&by)), Some(by.clone()));
+    assert_eq!(
+        said(Some(&by), Some(&door("smtp.pier5.example", 465))),
+        None
+    );
+    assert_eq!(
+        said(Some(&by), Some(&door("smtp.pier4.example", 587))),
+        None
+    );
+    assert_eq!(said(None, Some(&by)), None);
+    assert_eq!(said(Some(&by), None), None);
+    // One saved before PM could send.
+    let old =
+        "{\"v\":1,\"server\":{\"host\":\"mail.pier4.example\",\"port\":993},\"password\":\"abcd\"}";
+    assert!(given_for(old, &place).unwrap().sends.is_none());
+}
+
+fn door(host: &str, port: u16) -> Place {
+    Place {
+        host: host.into(),
+        port,
+    }
+}
+
+#[test]
+fn a_server_for_sending_has_two_usual_doors() {
+    let at = |typed: &str| -> Vec<String> {
+        let places = Place::read_sending(typed).unwrap();
+        places.iter().map(Place::shown_for_sending).collect()
+    };
+    assert_eq!(
+        at("SMTP.pier4.example"),
+        ["smtp.pier4.example:465", "smtp.pier4.example:587"]
+    );
+    assert_eq!(at("smtp.pier4.example:587"), ["smtp.pier4.example:587"]);
+    assert_eq!(at("smtps://a.example:2465/"), ["a.example:2465"]);
+    assert!(said(Place::read_sending("smtp")).contains("smtp.example.org"));
+    assert!(said(Place::read_sending("127.0.0.1:1025")).contains("not its number"));
+}
+
+#[test]
+fn the_server_for_sending_is_looked_for_beside_the_one_that_is_read() {
+    assert_eq!(
+        sending_guesses("imappro.zoho.example", "pier4.example"),
+        [
+            "smtppro.zoho.example",
+            "mail.zoho.example",
+            "imappro.zoho.example",
+            "smtp.pier4.example",
+            "mail.pier4.example",
+        ]
+    );
+    // GMX has it at mail.gmx.net, and a name twice is asked once.
+    assert!(sending_guesses("imap.gmx.net", "gmx.de").contains(&"mail.gmx.net".to_string()));
+    assert_eq!(
+        sending_guesses("mail.pier4.example", "pier4.example"),
+        ["mail.pier4.example", "smtp.pier4.example"]
+    );
+    assert_eq!(sending_guesses("imap.example", "gmail.com").len(), 1);
+    assert!(keeps_its_own_copy(&door("smtp.zoho.eu", 465)));
+    assert!(keeps_its_own_copy(&door("smtp.zohocloud.example", 465)));
+    assert!(!keeps_its_own_copy(&door("smtp.pier4.example", 465)));
+}
+
+#[test]
+fn a_server_that_lets_nobody_send_is_told_with_its_name() {
+    let place = door("smtp.pier4.example", 465);
+    for (shut, says) in [
+        (Shut::Reach(Unreached::NoName), "no server called"),
+        (Shut::Reach(Unreached::NoAnswer), "on port 465"),
+        (Shut::Reach(Unreached::NotSafe), "465 or 587"),
+        (Shut::Reach(Unreached::NotItself), "certificate"),
+        (Shut::NotSending, "SMTP"),
+        (Shut::NoPasswords, "can't send mail"),
+        (Shut::Refused, "SMTP turned off"),
+        (Shut::Busy, "Try again"),
+    ] {
+        let words = words_for_sending(shut, &place);
+        assert!(words.contains(says) && words.contains("smtp.pier4.example"));
+        // When a mail goes out, its words go to the log too.
+        assert!(!MailError::from(shut).words().contains("pier4"));
+    }
 }
 
 #[test]
@@ -348,7 +446,8 @@ fn drawer(path: &'static str, marks: &'static str) -> Drawer {
 fn linked() -> TestStore {
     let store = a_store();
     store::unlink(&store.conn, "sam@icloud.com").unwrap();
-    store::link_server(&store.conn, MIA, "mia", &Place::at("mail.pier4.example")).unwrap();
+    let place = Place::at("mail.pier4.example");
+    store::link_server(&store.conn, MIA, "mia", &place, false, None).unwrap();
     store
 }
 
@@ -478,17 +577,84 @@ async fn a_wordy_server_is_read_the_same() {
 async fn signing_in_again_keeps_the_mail_and_another_server_does_not() {
     let store = linked();
     read(&store, &Mailbox::with(vec![drawer("INBOX", "")])).await;
-    let link = |login: &str, host: &str| {
-        store::link_server(&store.conn, MIA, login, &Place::at(host)).unwrap();
+    let by = door("smtp.pier4.example", 465);
+    let link_by = |login: &str, host: &str, by: Option<&Place>| {
+        store::link_server(&store.conn, MIA, login, &Place::at(host), true, by).unwrap();
         let account = store::account(&store.conn, SOURCE).unwrap().unwrap();
         let mails = store::how_many(&store.conn, SOURCE).unwrap();
+        (account, mails)
+    };
+    let link = |login: &str, host: &str| {
+        let (account, mails) = link_by(login, host, None);
         (account.sign_in.assistant, account.refused, mails)
+    };
+    let sends = || {
+        store::account(&store.conn, SOURCE)
+            .unwrap()
+            .unwrap()
+            .sign_in
+            .sends
     };
     store::let_assistant(&store.conn, SOURCE, true).unwrap();
     store::mark_refused(&store.conn, SOURCE).unwrap();
     assert_eq!(link("mia", "mail.pier4.example"), (Some(true), false, 1));
+    // Sending stays on with a new password only where that is for the same server for sending.
+    store::let_send_by(&store.conn, SOURCE, &by).unwrap();
+    assert!(sends());
+    link_by("mia", "mail.pier4.example", Some(&by));
+    assert!(sends());
+    link_by("mia", "mail.pier4.example", None);
+    assert!(!sends());
+    store::let_send_by(&store.conn, SOURCE, &by).unwrap();
     assert_eq!(link("mia", "imap.pier4.example"), (None, false, 0));
     let account = store::account(&store.conn, SOURCE).unwrap().unwrap();
     assert_eq!(account.provider, store::Provider::Server);
-    assert!(!crate::mail::filed::can_file(&account) && !account.sign_in.sends);
+    assert!(!account.sign_in.sends && account.sign_in.sends_by.is_none());
+    // What it can do is the server's to say, and it is asked again with each pass.
+    assert!(filed::can_file(&account));
+    store::can_move(&store.conn, SOURCE, false).unwrap();
+    let account = store::account(&store.conn, SOURCE).unwrap().unwrap();
+    assert!(!filed::can_file(&account));
+}
+
+#[tokio::test]
+async fn only_a_server_that_says_so_can_move_mail() {
+    for (can, moves) in [
+        ("IMAP4rev1 UIDPLUS", false),
+        ("IMAP4rev1 MOVE", true),
+        ("IMAP4rev1 IMAP4rev2", true),
+    ] {
+        let mailbox = Mailbox {
+            manner: Manner {
+                can: ["IMAP4rev1", can],
+                ..Manner::default()
+            },
+            ..Mailbox::default()
+        };
+        let client = greet(mailbox.line(), "mia", &Secret::from("abcd")).await;
+        assert_eq!(client.ok().unwrap().moves_mail(), moves, "{can}");
+    }
+}
+
+#[test]
+fn a_new_folder_goes_beside_the_others() {
+    let listed = |all: &[(&str, &str)]| -> Vec<imap::Listed> {
+        all.iter()
+            .map(|(path, sep)| imap::Listed {
+                path: path.to_string(),
+                separator: Some(sep.to_string()),
+                marks: Vec::new(),
+            })
+            .collect()
+    };
+    let at = |all: &[(&str, &str)], name| store::path_for(&listed(all), name);
+    assert_eq!(at(&[("INBOX", "."), ("Trips", ".")], "A/B").unwrap(), "A.B");
+    assert_eq!(
+        at(&[("Inbox", "/"), ("Inbox/Trips", "/")], "A").unwrap(),
+        "Inbox/A"
+    );
+    // Only an inbox says nothing of where folders go.
+    assert_eq!(at(&[("INBOX", ".")], "A").unwrap(), "A");
+    assert_eq!(at(&[("INBOX", ".")], "A.B"), None);
+    assert_eq!(at(&[("INBOX", "/")], "A.B").unwrap(), "A.B");
 }

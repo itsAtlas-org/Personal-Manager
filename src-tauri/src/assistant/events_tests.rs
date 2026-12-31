@@ -45,7 +45,105 @@ fn at(day: &str, start: &str, end: &str) -> At {
         day: some(day),
         start: some(start),
         end: some(end),
+        ..At::default()
     }
+}
+
+fn new(asked: &Asked, written: Value) -> At {
+    match asked.outcome(&written.to_string()) {
+        Some(Outcome::New { at, .. }) => at,
+        _ => panic!("nothing new"),
+    }
+}
+
+#[test]
+fn a_time_on_another_clock_keeps_its_zone_and_its_end() {
+    let (_d, conn) = store();
+    let there = |start: &str, end: &str| At {
+        zone: Some("America/Argentina/Buenos_Aires".into()),
+        ..at("2027-01-06", start, end)
+    };
+    let line = asked(
+        &conn,
+        "add an event call with the harbour office from 1430 to 1500 on 6 January, buenos aires timezone",
+    );
+    // As a small model writes it: no zone, no end, "1500", or counted over to the user's clock.
+    for (start, end, zone) in [
+        ("14:30", "15:00", "America/Argentina/Buenos_Aires"),
+        ("14:30", "", ""),
+        ("1430", "1500", "Buenos Aires"),
+        ("17:30", "18:00", "Europe/London"),
+    ] {
+        let written = json!({"kind": "new", "title": "call", "day": "2027-01-06", "start": start,
+            "end": end, "zone": zone});
+        assert_eq!(new(&line, written), there("14:30", "15:00"), "{start}");
+    }
+
+    let line = asked(
+        &conn,
+        "move the dentist to 6 January 10:00 to 10:20 Buenos Aires time",
+    );
+    let dentist = id(&line, "Dentist");
+    let written =
+        json!({"kind": "move", "about": [dentist], "day": "2027-01-06", "start": "13:00"});
+    assert_eq!(moved(&line, written).1, there("10:00", "10:20"));
+}
+
+#[test]
+fn a_zone_only_counts_where_the_line_names_one() {
+    let (_d, conn) = store();
+    let at_ten = |typed: &str, zone: &str| {
+        let written = json!({"kind": "new", "title": "dinner", "start": "10:00", "zone": zone});
+        let at = new(&asked(&conn, typed), written);
+        (at.zone, at.zone_unread)
+    };
+    let mumbai = Some("Asia/Kolkata".to_owned());
+    // A city no zone is named after: the model knows it.
+    let line = "add an event dinner at 10:00 Mumbai time";
+    assert_eq!(at_ten(line, "Asia/Kolkata"), (mumbai, false));
+    // A place is no zone, and the person's own needs no word.
+    let line = "add an event dinner in Paris at 10:00";
+    assert_eq!(at_ten(line, "Europe/Paris"), (None, false));
+    assert_eq!(at_ten("add an event dinner 10:00 UTC", ""), (None, false));
+    // One that nobody can tell is said, and not guessed.
+    let line = "add an event dinner at 10:00 in the Atlantis time zone";
+    assert_eq!(at_ten(line, "Sea/Atlantis"), (None, true));
+}
+
+#[test]
+fn an_end_the_line_does_not_have_is_left_out() {
+    let (_d, conn) = store();
+    let end = |typed: &str, start: &str, end: &str| {
+        let line = asked(&conn, typed);
+        let dentist = id(&line, "Dentist");
+        let written = json!({"kind": "move", "about": [dentist], "start": start, "end": end});
+        moved(&line, written).1.end
+    };
+    // Gemma 4 12B gives everything an hour.
+    assert_eq!(end("move the dentist to 4pm", "16:00", "17:00"), None);
+    let later = "move the dentist an hour later";
+    assert_eq!(end(later, "16:30", "17:30"), None);
+    // Said in words, it is the model's to work out.
+    for typed in [
+        "move the dentist to 4pm until 5",
+        "move the dentist to 4pm for an hour",
+        "move the dentist to 4pm, 60min",
+        "Verschiebe den Dentist auf 16 Uhr, eine Stunde lang",
+    ] {
+        assert_eq!(end(typed, "16:00", "17:00").unwrap(), "17:00", "{typed}");
+    }
+}
+
+#[test]
+fn the_place_of_a_zone_names_no_event() {
+    let (_d, conn) = store();
+    conn.execute_batch("UPDATE calendar_events SET summary = 'New York trip' WHERE id = 'e2'")
+        .unwrap();
+    let line = asked(&conn, "move the dentist to 10:00 New York time");
+    assert_eq!(line.refs.len(), 1);
+    let dentist = id(&line, "Dentist");
+    let written = json!({"kind": "move", "about": [dentist], "start": "10:00"});
+    assert_eq!(moved(&line, written).0, ["e1"]);
 }
 
 #[test]
@@ -130,6 +228,18 @@ fn a_line_that_fits_two_events_gives_both() {
         json!({"kind": "move", "about": [garden], "start": "11:00"}),
     );
     assert_eq!(events, ["e3"]);
+}
+
+#[test]
+fn an_event_is_found_by_its_number_alone() {
+    let (_d, conn) = store();
+    let line = asked(&conn, "move the dentist to 11:00");
+    assert_eq!(id(&line, "Dentist"), "E1");
+    // Gemma 4 12B leaves the letter out.
+    for about in [json!([1]), json!(["1"]), json!("E1"), json!(1)] {
+        let written = json!({"kind": "move", "about": about, "start": "11:00"});
+        assert_eq!(moved(&line, written).0, ["e1"]);
+    }
 }
 
 #[test]

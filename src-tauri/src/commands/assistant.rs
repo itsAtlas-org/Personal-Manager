@@ -17,6 +17,7 @@ use crate::milestones::ops::{self, touch_milestone_project};
 #[cfg(test)]
 use crate::milestones::ops::relink;
 use crate::milestones::{self, Milestone};
+use crate::own_record::asked::{self, Step};
 use crate::projects;
 use crate::tasks;
 use crate::tray;
@@ -589,8 +590,18 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     if text.is_empty() {
         return Ok(flags::FocusRoute::Unclear);
     }
+    asked::typed(&app, &text);
+    let route = place(&app, text.clone()).await;
+    if let Ok(route) = &route {
+        asked::step_in(&app, &text, Step::Understood, &asked::as_data(route));
+    }
+    asked::ended(&app, &text, &route);
+    route
+}
+
+async fn place(app: &AppHandle, text: String) -> Result<flags::FocusRoute> {
     // A file, so before the store is taken. A computer that can't be named has no assistant.
-    let device = crate::location::commands::this_device(&app).ok();
+    let device = crate::location::commands::this_device(app).ok();
     // The keychain too.
     let can_search = has_a_key();
     let (candidates, project_names, day, assistant, before, changed, web, auto) = {
@@ -609,7 +620,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             Some(device) => Switches::read(&conn, device)?.contacts,
             None => false,
         };
-        if assistant && is_for_mail(&app, &conn, contacts, &text)? {
+        if assistant && is_for_mail(app, &conn, contacts, &text)? {
             return Ok(flags::FocusRoute::Mail { text });
         }
         // What was asked for last may be a change, and then the line goes on from that.
@@ -644,9 +655,9 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         )
     };
     let goes_on = web == flags::Web::GoesOn;
-    let Some(plan) = llm_gateway::resolve_plan(&app, Role::Assistant)? else {
+    let Some(plan) = llm_gateway::resolve_plan(app, Role::Assistant)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
-            &app,
+            app,
             Role::Assistant,
         )));
     };
@@ -659,7 +670,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         flags::render_route_request(&text, &candidates, &project_names, day, line_before);
     let shape = flags::route_shape();
     let llm_gateway::LlmOutcome { completion, meta } =
-        llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await?;
+        llm_gateway::complete(app, &plan, &messages, false, Some(&shape)).await?;
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
@@ -673,6 +684,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             &completion.usage,
             &meta,
         );
+        asked::step(&conn, &text, Step::Reply, &completion.text);
     }
     // This router's output is an action — `resolve` crosses a flag off — so a reply that stopped
     // mid-word must not be read as a decision. `parse_route` is defensive and would fall through to

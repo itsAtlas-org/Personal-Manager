@@ -2762,6 +2762,28 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (install, day, kind, what, place)
     ) WITHOUT ROWID;
     "#,
+    // v97: the assistant's log (`own_record/asked.rs`, I-50): a line typed to it, and what came of it step by
+    // step. Two new tables and two indexes, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE record_asked (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        install  TEXT NOT NULL,                 -- own_record::install: a store can be shared
+        at       INTEGER NOT NULL,              -- unix seconds
+        version  TEXT NOT NULL,
+        line     TEXT NOT NULL                  -- the person's words
+    );
+    CREATE INDEX idx_record_asked_at ON record_asked(install, at);
+    CREATE TABLE record_asked_steps (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        asked    INTEGER NOT NULL REFERENCES record_asked(id) ON DELETE CASCADE,
+        at       INTEGER NOT NULL,
+        what     TEXT NOT NULL,                 -- asked::Step
+        said     TEXT NOT NULL
+    );
+    CREATE INDEX idx_record_asked_steps ON record_asked_steps(asked);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2868,6 +2890,8 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE record_asked_steps;
+             DROP TABLE record_asked;
              DROP TABLE record_events;
              DROP TABLE record_runs;
              DROP TABLE record_days;
@@ -3207,7 +3231,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 96,
+            version, 97,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3261,7 +3285,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

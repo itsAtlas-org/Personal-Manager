@@ -1,0 +1,69 @@
+{
+  "id": "atlas.people-map",
+  "name": "People Map",
+  "description": "Who knows whom among your contacts: people as dots, their relations as lines, and their labels as colours. It reads what you wrote in PM's People tab and changes nothing.",
+  "version": "1.0.0",
+  "apiVersion": {
+    "min": "1.14",
+    "target": "1.14"
+  },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    {
+      "id": "storage",
+      "why": "Remembers whether you look at the map or the list, and which switches are on."
+    },
+    {
+      "id": "ui.tab",
+      "why": "Shows the map in its own tab."
+    },
+    {
+      "id": "people.relations",
+      "why": "Draws the people in PM's People tab, their labels, and who is related to whom."
+    }
+  ],
+  "contributions": {
+    "nav.tab": {
+      "label": "People Map"
+    },
+    "help": [
+      {
+        "id": "people-map-look",
+        "title": "Who knows whom",
+        "body": "Every dot is somebody in PM's People tab, or a name you wrote on somebody's record. A line joins two people when one's record names the other, and the word on it stands nearer the person it describes: Mum stands by the mum. The more people somebody is joined to, the larger their dot.\nPress a dot to see whom that person knows, with everybody else dimmed. Open in People opens their record.\nDrag the map to move it, and scroll to go closer: names and words appear as there is room for them. With the keyboard, press Tab until the map has a line round it. The arrow keys move it, + and - go closer and further away, and 0 shows everybody.\nList says the same in words."
+      },
+      {
+        "id": "people-map-labels",
+        "title": "Labels are colours",
+        "body": "A dot has the colour of its person's label. With two or three labels it is split. The eight labels most people have get a colour each, because more can't be told apart; the others are grey.\nPress a label to see who has it. Press it again to see everybody."
+      },
+      {
+        "id": "people-map-switches",
+        "title": "What is on the map",
+        "body": "You, and what people are to you: you are in the middle of most address books, so turn yourself off to see who knows whom without you.\nNames that aren't contacts: a relation can be a name you typed. PM doesn't guess who it is, so each such name is a hollow dot of its own, even where two are the same. Link the name to a contact on the record it is written on, and it becomes one dot.\nWhoever has no relation to you or anybody isn't on the map. Add one in People, on their record.\nPeople Map stores nothing about anyone. It can't reach the internet, and no AI model reads what is on it."
+      }
+    ]
+  },
+  "data": {
+    "keys": [
+      {
+        "key": "settings",
+        "class": "content"
+      }
+    ]
+  },
+  "entry": {
+    "page": "app/index.html"
+  },
+  "answersSuspend": true,
+  "engines": {
+    "frame": true
+  }
+}

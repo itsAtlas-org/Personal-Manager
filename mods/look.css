@@ -123,5 +123,7 @@
  * the frame paints its own, as PM does: the page's own background. On a layer behind the page, the rest was
  * a second see-through sheet over it, and both were blended for every frame. */
 :root[data-system="sky"] body {
-  background: linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)) no-repeat;
+  background:
+    var(--sky-down) no-repeat,
+    var(--sky-grain);
 }

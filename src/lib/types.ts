@@ -2056,7 +2056,8 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
+  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
+   *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
@@ -6871,12 +6872,15 @@ export type FocusOrdered =
   | { result: "move_event"; events: CalendarEvent[]; at: EventAt }
   | { result: "nothing"; why: string };
 
-/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the person's own clock.
+/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the clock of `zone`, the time
+ *  zone the line names (an IANA name), or on the person's own. `zone_unread`: it names one PM can't tell.
  *  Mirrors `At` in src-tauri/src/assistant/events.rs. */
 export interface EventAt {
   day: string | null;
   start: string | null;
   end: string | null;
+  zone: string | null;
+  zone_unread: boolean;
 }
 
 /** A change that isn't written down yet. Only handed back. */
@@ -6928,4 +6932,27 @@ export interface OwnRecord {
   /** What the person did, and the minutes PM was in use, if they had that recorded. */
   did: number;
   minutes: number;
+  /** How many lines the assistant's log holds. */
+  asked: number;
 }
+
+/** The assistant's log; mirrors `commands::own_record::AskedLog`. */
+export interface AskedLog {
+  on: boolean;
+  /** All there are; `lines` is only the newest. */
+  count: number;
+  lines: AskedLine[];
+}
+
+export interface AskedLine {
+  id: number;
+  /** Unix seconds, as in each step. */
+  at: number;
+  line: string;
+  steps: { at: number; label: string; said: string }[];
+  /** The whole of it as text, to hand over just this one. */
+  text: string;
+}
+
+/** What the page tells of a line in the Focus box; mirrors `asked::Step::from_page`. */
+export type AskedStep = "picked" | "yes" | "no" | "handed" | "failed";

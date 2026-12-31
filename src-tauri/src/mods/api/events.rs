@@ -17,6 +17,7 @@
 //! | `calendar.synced` | `calendar.read` | `{}` | [`crate::commands::calendars`]' `announce_synced`, events written by a sync or a change check, or a calendar ticked or unticked, coalesced (experimental) |
 //! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, an area of theirs began, ended, went missing, came back or was deleted, how near PM streams while people are shown changed, or the map's credit did, coalesced (experimental, API 1.2) |
 //! | `people.changed` | `people.places` | `{}` | [`app_people_changed`]: the address book's one announcement of a change (`people/mod.rs`), and a list of postcodes or towns that came or went, coalesced (experimental, API 1.3) |
+//! | `people.relationsChanged` | `people.relations` | `{}` | [`app_people_changed`] too: the same announcement, to the frames that know who knows whom (experimental, API 1.14) |
 //! | `map.showPlace` | `people.places` | `{person, kind, id}` | [`super::place_calls::show_place`]: the person pressed "Show on map" beside an address, or beside where somebody is, on a record in People; to the one frame of the tab that opens (experimental, API 1.4) |
 //! | `calendar.picked` | `calendar.pick` | `{events: [{uid, title, next, repeat}]}` | [`super::pick_calls::hand_events`]: the person ticked repeating events in PM's own list and pressed the button, to the one frame that asked for the list, or pressed "Add to" on one in the Calendar, to the frame of that mod's tab (experimental, API 1.6) |
 //! | `calendar.syncChanged` | `calendar.sync` | `{}` | [`super::sync_calls::calendar_sync_changed`]: what `calendar.sync.get` answers is another thing now (the person turned it on or off, a change was made in Google or answered, PM met a problem); to every frame of the one mod (experimental, API 1.6) |
@@ -114,6 +115,7 @@ pub const CALENDAR_SYNCED: &str = "calendar.synced";
 pub const MAP_CHANGED: &str = "map.changed";
 /// Named so because `PEOPLE_CHANGED` is PM's own event, which one file may name (`just people-emit`).
 pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
+pub const MOD_RELATIONS_CHANGED: &str = "people.relationsChanged";
 pub const MAP_SHOW_PLACE: &str = "map.showPlace";
 pub const CALENDAR_PICKED: &str = "calendar.picked";
 pub const BOOKINGS_PICKED: &str = "bookings.picked";
@@ -141,6 +143,7 @@ pub const EVENTS: &[&str] = &[
     CALENDAR_SYNCED,
     MAP_CHANGED,
     MOD_PEOPLE_CHANGED,
+    MOD_RELATIONS_CHANGED,
     MAP_SHOW_PLACE,
     CALENDAR_PICKED,
     BOOKINGS_PICKED,
@@ -860,8 +863,8 @@ pub(super) fn flush_map_changed<H: Host>(host: &H) -> Emitted {
 // ---- people.changed -----------------------------------------------------------------------------
 
 /// Something in the address book changed, or a list that says where people are: tell the frames that hold
-/// `people.places`, after the interval. Cheap when no frame is live. The payload is `{}`, and it stays so:
-/// not whose record it was, nor that somebody was deleted. The frame asks `people.places` again.
+/// `people.places` or `people.relations`, after the interval. Cheap when no frame is live. The payload is `{}`, and it stays so:
+/// not whose record it was, nor that somebody was deleted. The frame asks again.
 pub fn people_changed<H: Host>(host: &H) {
     if !host.runtime().any_live() {
         return;
@@ -882,17 +885,21 @@ pub fn app_people_changed(app: &AppHandle) {
     }
 }
 
-/// The end of the interval: one `people.changed` if the signal is still up and the store is the one it was
-/// raised over.
+/// The end of the interval: one `people.changed` and one `people.relationsChanged`, each to those that may
+/// hear it, if the signal is still up and the store is the one it was raised over.
 pub(super) fn flush_people_changed<H: Host>(host: &H) -> Emitted {
     let (epoch, raised) = Hub::lower(&host.hub().people);
     if !raised {
         return Emitted::default();
     }
-    emit_with(host, MOD_PEOPLE_CHANGED, &Audience::Everyone, |_| {
-        stays_over(host, epoch)?;
-        Ok(vec![json!({})])
-    })
+    let mut told = Emitted::default();
+    for event in [MOD_PEOPLE_CHANGED, MOD_RELATIONS_CHANGED] {
+        told.add(emit_with(host, event, &Audience::Everyone, |_| {
+            stays_over(host, epoch)?;
+            Ok(vec![json!({})])
+        }));
+    }
+    told
 }
 
 // ---- projects.renamed, projects.merged, projects.deleted ---------------------------------------------

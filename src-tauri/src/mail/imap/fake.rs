@@ -186,6 +186,9 @@ impl Mailbox {
             }
             all.push(Drawer::new(Box::leak(path.into_boxed_str()), Vec::new()));
             ok()
+        } else if let Some(name) = said.strip_prefix("SUBSCRIBE ") {
+            assert!(all.iter().any(|d| d.path == name.trim_matches('"')));
+            ok()
         } else if let Some(rest) = said.strip_prefix("UID STORE ") {
             let (set, how) = rest.split_once(' ').unwrap();
             let seen = match how {
@@ -253,7 +256,14 @@ impl Mailbox {
             for word in ["COPY", "EXPUNGE", "DELETE", "RENAME", "BODY["] {
                 assert!(!said.contains(word), "PM never says this: {said}");
             }
-            for word in ["STORE", "MOVE", "CREATE", "SELECT", "APPEND"] {
+            for word in [
+                "STORE",
+                "MOVE",
+                "CREATE",
+                "SUBSCRIBE \"",
+                "SELECT",
+                "APPEND",
+            ] {
                 assert!(
                     self.files.is_some() || !said.contains(word),
                     "PM tried to change a mailbox: {said}"

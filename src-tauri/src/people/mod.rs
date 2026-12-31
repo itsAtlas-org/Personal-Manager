@@ -59,6 +59,7 @@ pub mod outbox;
 pub mod pairs;
 pub mod partial_date;
 pub mod place;
+pub mod relations_for_mods;
 pub(crate) mod social;
 pub mod sources;
 pub mod timeline;
