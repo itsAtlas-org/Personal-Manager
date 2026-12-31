@@ -2238,6 +2238,16 @@ export const findMailServer = (address: string) =>
 export const linkServerMail = (address: string, server: string, name: string, appSecret: string) =>
   invoke<string>("link_server_mail", { address, server, name, appSecret });
 
+/** The server for sending of such a mailbox, as it would be typed. PM looks beside the server it reads from
+ *  and at the address's own domain, without the password. Null when none answers. */
+export const findSendingServer = (sourceId: string) =>
+  invoke<string | null>("find_sending_server", { sourceId });
+
+/** Let PM send from such a mailbox by this server, which is given the mailbox's password and asked whether it
+ *  takes it. No mail goes out. `letMailSend` turns it off again. */
+export const letServerSend = (sourceId: string, server: string) =>
+  invoke<void>("let_server_send", { sourceId, server });
+
 /** Take PM's copy of such a mailbox away, and its password. Nothing in the mailbox changes. */
 export const unlinkServerMail = (address: string) =>
   invoke<void>("unlink_server_mail", { address });

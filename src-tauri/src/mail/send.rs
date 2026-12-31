@@ -6,7 +6,8 @@
 //! app does, and nothing is sent later by itself.
 //!
 //! [`outbox`] says what goes out and keeps it from going twice. Here is the way: Gmail's and Microsoft's own
-//! APIs, or Apple's mail server. Those two put a copy in Sent themselves; for iCloud PM does.
+//! APIs, Apple's mail server, or the one of a mailbox on a server the person named. Google and Microsoft put
+//! a copy in Sent themselves; for the others PM does.
 
 use chrono::Local;
 use tauri::{AppHandle, Manager};
@@ -16,10 +17,10 @@ use super::letter::Letter;
 use super::outbox::{self, Claimed};
 use super::store::{self, Account, AtServer, Provider, Role};
 use super::text::Answering;
-use super::{announce, gmail_client, outlook_client, signed_in, smtp};
+use super::{announce, gmail_client, outlook_client, server, signed_in, smtp};
 use crate::error::{Error, Result};
-use crate::icloud_accounts;
 use crate::AppState;
+use crate::{icloud_accounts, oauth_loopback};
 
 type Step<T> = std::result::Result<T, MailError>;
 
@@ -40,6 +41,13 @@ pub const NOT_TAKEN: MailError =
 pub const TOO_MANY: MailError = MailError::Failed(
     "The mail server takes no more mail from this account for now. Try again later.",
 );
+
+/// Reading goes by another server, which may still take the password: so this isn't a refused account.
+const NO_LONGER_LET_IN: MailError = MailError::Failed(
+    "The server for sending didn't take this mailbox's password. Turn on sending for it again.",
+);
+/// How long a provider that puts its own copy in Sent gets for it.
+const OWN_COPY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How sending came out, for the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -95,10 +103,48 @@ pub async fn turn_on_for_icloud(app: &AppHandle, source_id: &str) -> Result<()> 
         .filter(|a| a.provider == Provider::Icloud)
         .ok_or_else(|| Error::Other("This mail account isn't in PM any more.".into()))?;
     let password = password_of(&account)?;
-    smtp::lets_in(&account.sign_in.address, &password).await?;
+    smtp::lets_in(&apples(), &account.sign_in.address, &password)
+        .await
+        .map_err(MailError::from)?;
     let conn = state.conn()?;
     state.check_same_vault(epoch)?;
     store::let_send(&conn, source_id, true)
+}
+
+fn apples() -> server::Place {
+    server::Place {
+        host: smtp::HOST.into(),
+        port: smtp::PORT,
+    }
+}
+
+/// Turn sending on for a mailbox on a server the person named, by the server for sending they were shown and
+/// pressed on (`typed`). The mailbox's password goes there, so it is saved as given for that server too.
+pub async fn turn_on_for_server(app: &AppHandle, source_id: &str, typed: &str) -> Result<()> {
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    let find = || -> Result<Account> {
+        let found = store::account(&*state.conn()?, source_id)?;
+        found
+            .filter(|a| a.provider == Provider::Server)
+            .ok_or_else(|| Error::Other("This mail account isn't in PM any more.".into()))
+    };
+    let account = find()?;
+    let password = server::password_of(&account)?;
+    let by = server::opens_to_send(&account, typed, &password).await?;
+    // Under the key's refresh lock to the end, so that no Remove and no new password lands in between.
+    let _refresh = oauth_loopback::refresh_lock(&server::password_key(&account.owner)).await;
+    state.check_same_vault(epoch)?;
+    let now = find()?;
+    if !now.sign_in.same_mailbox(&account.sign_in) {
+        return Err(Error::Other(
+            "This mail account isn't in PM any more.".into(),
+        ));
+    }
+    server::let_send_by(&now, &by, &password)?;
+    let conn = state.conn()?;
+    state.check_same_vault(epoch)?;
+    store::let_send_by(&conn, source_id, &by)
 }
 
 fn password_of(account: &Account) -> Step<crate::secret::Secret> {
@@ -127,7 +173,7 @@ pub async fn send(app: &AppHandle, id: i64, seen: &str) -> Result<Outcome> {
         state.check_same_vault(epoch)?;
         outbox::settle(&conn, id, fate)?;
         match fate {
-            Fate::No(NOT_ALLOWED) => store::let_send(&conn, &source_id, false)?,
+            Fate::No(NOT_ALLOWED | NO_LONGER_LET_IN) => store::let_send(&conn, &source_id, false)?,
             Fate::No(MailError::SignedOut) => store::mark_refused(&conn, &source_id)?,
             _ => {}
         }
@@ -170,31 +216,50 @@ async fn hand_over(claimed: &Claimed) -> (Fate, bool) {
             let mail = letter.written(true);
             (outlook_client(account).send(&mail).await, true)
         }
-        Provider::Server => (Fate::No(outbox::NOT_FROM_HERE), false),
-        Provider::Icloud => {
-            let password = match password_of(account) {
-                Ok(password) => password,
+        Provider::Icloud | Provider::Server => {
+            let (at, name, password) = match by_smtp(account) {
+                Ok(way) => way,
                 Err(e) => return (Fate::No(e), false),
             };
             let to: Vec<String> = letter.everybody().map(|p| p.address.clone()).collect();
-            let from = &account.sign_in.address;
-            let fate = smtp::send(from, &password, &to, &letter.written(false)).await;
+            let (from, mail) = (&account.sign_in.address, letter.written(false));
+            let fate = match smtp::send(&at, name, &password, from, &to, &mail).await {
+                Fate::No(MailError::SignedOut) if account.provider == Provider::Server => {
+                    Fate::No(NO_LONGER_LET_IN)
+                }
+                fate => fate,
+            };
+            if fate == Fate::Sent && server::keeps_its_own_copy(&at) {
+                tokio::time::sleep(OWN_COPY_WAIT).await;
+            }
             let copy = fate == Fate::Sent && copy_in_sent(account, letter).await.is_ok();
             (fate, copy)
         }
     }
 }
 
-/// Apple's server only passes mail on: the copy in Sent is the sender's own to make.
+/// The server PM hands an account's mail to, and what lets PM in there.
+fn by_smtp(account: &Account) -> Step<(server::Place, &str, crate::secret::Secret)> {
+    match account.provider {
+        Provider::Server => {
+            let (at, password) = server::to_send(account)?.ok_or(NOT_ALLOWED)?;
+            Ok((at, &account.sign_in.login, password))
+        }
+        _ => Ok((apples(), &account.sign_in.address, password_of(account)?)),
+    }
+}
+
+/// These servers only pass mail on: the copy in Sent is the sender's own to make.
 async fn copy_in_sent(account: &Account, letter: &Letter) -> Step<()> {
     let mut client = signed_in(account).await?;
-    keep(&mut client, letter).await?;
+    keep(&mut client, &account.source_id, letter).await?;
     client.logout().await;
     Ok(())
 }
 
-async fn keep<W: Wire>(client: &mut Client<W>, letter: &Letter) -> Step<()> {
-    let sent = store::folder_for(&client.folders().await?, Role::Sent).ok_or(MailError::Gone)?;
+async fn keep<W: Wire>(client: &mut Client<W>, source_id: &str, letter: &Letter) -> Step<()> {
+    let listed = client.folders().await?;
+    let sent = store::folder_for(source_id, &listed, Role::Sent).ok_or(MailError::Gone)?;
     let mail = letter.written(true);
     client.keep_sent(&sent, &letter.message_id, &mail).await
 }

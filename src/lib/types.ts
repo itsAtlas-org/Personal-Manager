@@ -2056,7 +2056,8 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
+  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
+   *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
