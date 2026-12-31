@@ -82,6 +82,7 @@ import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
 import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
+import { LeftSaving } from "./components/docEditor/LeftSaving";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
 import { openAction, useOpenRequests } from "./lib/openAnywhere";
 import { readPreviewFontsWhenQuiet } from "./components/look/previewFonts";
@@ -1323,12 +1324,16 @@ export default function App() {
         {/* Here as well: a new vault after "Start fresh" begins with this page. */}
         <FreshStartStrip vault={vault?.fresh_start ?? null} />
         <div className="min-h-0 flex-1">
-          <SetupFlow
-            onDone={() => {
-              setAiReady(true);
-              void refreshConversations(true);
-            }}
-          />
+          {/* Help mode is one of the settings setup can go through. */}
+          <HelpContext.Provider value={{ enabled: helpMode, setEnabled: updateHelpMode }}>
+            {" "}
+            <SetupFlow
+              onDone={() => {
+                setAiReady(true);
+                void refreshConversations(true);
+              }}
+            />
+          </HelpContext.Provider>
         </div>
       </div>
     );
@@ -1904,6 +1909,7 @@ export default function App() {
             {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
                 lives outside React, so the curtain above doesn't lose it. */}
             <DocumentEditorHost />
+            <LeftSaving />
 
             <OpenTargets
               asked={askedTarget}

@@ -99,7 +99,7 @@ describe("Run setup again", () => {
     const onRunSetup = vi.fn();
     render(<GeneralSettings onRunSetup={onRunSetup} />);
     await act(async () => {});
-    expect(screen.getByText(/Your vault, files and anything saved stay as they are/)).toBeTruthy();
+    expect(screen.getByText(/What you don’t change stays as it is/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Run setup again" }));
     expect(onRunSetup).toHaveBeenCalledOnce();
   });

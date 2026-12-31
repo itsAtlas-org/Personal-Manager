@@ -218,6 +218,7 @@ async function openList(again = false) {
   );
   await settle();
   await press("Continue");
+  await press("Continue");
 }
 
 describe("the list", () => {
