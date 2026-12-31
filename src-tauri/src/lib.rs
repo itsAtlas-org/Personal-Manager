@@ -3078,6 +3078,8 @@ pub fn run() {
             commands::find_mail_server,
             commands::link_server_mail,
             commands::unlink_server_mail,
+            commands::find_sending_server,
+            commands::let_server_send,
             commands::list_mail,
             commands::open_mail,
             commands::mail_page,

@@ -2056,7 +2056,8 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
+  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
+   *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
@@ -6871,12 +6872,15 @@ export type FocusOrdered =
   | { result: "move_event"; events: CalendarEvent[]; at: EventAt }
   | { result: "nothing"; why: string };
 
-/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the person's own clock.
+/** When an event will be, as far as the line says: `YYYY-MM-DD`, and `HH:MM` on the clock of `zone`, the time
+ *  zone the line names (an IANA name), or on the person's own. `zone_unread`: it names one PM can't tell.
  *  Mirrors `At` in src-tauri/src/assistant/events.rs. */
 export interface EventAt {
   day: string | null;
   start: string | null;
   end: string | null;
+  zone: string | null;
+  zone_unread: boolean;
 }
 
 /** A change that isn't written down yet. Only handed back. */

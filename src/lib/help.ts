@@ -122,7 +122,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -248,7 +248,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-send-on": {
     title: say("Turn on sending"),
     body: say(
-      "PM can't send from an account until you turn this on for it. Google and Microsoft then ask, in your browser, to let PM send; for iCloud your app-specific password is enough. Each mail still asks before it goes, and the assistant can't send any. Turn it off again in Settings, Connectors.",
+      "PM can't send from an account until you turn this on for it. Google and Microsoft then ask, in your browser, to let PM send; for iCloud your app-specific password is enough. For any other mailbox PM looks for its server for sending and shows you its name: that server gets the mailbox's password when you press Turn on sending. Each mail still asks before it goes, and the assistant can't send any. Turn it off again in Settings, Connectors.",
     ),
   },
   "mail-not-sent": {
@@ -410,7 +410,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-server-mail": {
     title: say("Other email"),
     body: say(
-      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM only reads such a mailbox: it can't move or send mail there yet. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
+      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM moves a mail there when you press a folder, if the server can do that in one step, and sends what you press Send on, once you turn on sending: that goes by another server, which gets the password too. It never deletes mail there. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
     ),
   },
   "settings-apple-contacts": {

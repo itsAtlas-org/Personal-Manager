@@ -32,6 +32,7 @@ pub mod daily;
 pub mod drafts;
 mod entries;
 pub mod entry_filing;
+mod event_times;
 pub mod events;
 pub mod focus;
 pub mod for_app;

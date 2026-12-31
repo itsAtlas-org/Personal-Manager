@@ -3,12 +3,14 @@
 
 // Where the send button stands until the person lets PM send from an account. Google and Microsoft are
 // asked for that then, on their own page in the browser; Apple's app-specific password allows it already.
+// A mailbox on a server the person named sends by another server, which PM shows first (SendingServer.tsx).
 
 import { letMailSend, linkGoogleMail, linkOutlookMail } from "../../lib/ipc";
 import type { MailAccount } from "../../lib/types";
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout } from "../ui";
 import { OrEverything } from "./WholeMail";
+import { SendingServer } from "./SendingServer";
 import { allowWholeMail } from "./allowMail";
 import { say } from "../../kit/lib/words";
 
@@ -20,14 +22,7 @@ const ASKS: Record<Exclude<MailAccount["provider"], "server">, { who: string; ho
 
 export function TurnOnSending({ account }: { account: MailAccount }) {
   const { busy, error, run } = useBusyRun();
-  if (account.provider === "server")
-    return (
-      <p className="min-w-0 text-xs text-ink3">
-        {say("PM can’t send from {address} yet. It only reads the mail there.", {
-          address: account.address,
-        })}
-      </p>
-    );
+  if (account.provider === "server") return <SendingServer account={account} />;
   const { who, how } = ASKS[account.provider];
   const turnOn = async () => {
     if (account.provider === "gmail")

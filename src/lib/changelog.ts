@@ -24,6 +24,34 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.402.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Connected apps such as Claude Code can read PM's own report, if you tick it: Settings, Connected apps, PM's report.",
+    ],
+  },
+  {
+    version: "3.401.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail at other providers: move mail to folders and send from those mailboxes too. Turn on sending where you write the mail.",
+    ],
+  },
+  {
+    version: "3.400.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Developer tab: a log of what you ask the assistant, off until you turn it on, and the debugging log's switches beside it.",
+    ],
+  },
+  {
+    version: "3.399.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "An event asked for in Focus keeps the end you typed, and a time zone you name, like Buenos Aires time, counts.",
+    ],
+  },
+  {
     version: "3.398.0-alpha",
     date: "2026-12-31",
     highlights: [
