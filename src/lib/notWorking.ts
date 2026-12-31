@@ -89,7 +89,7 @@ export function announcement(info: Pick<NotWorkingInfo, "headline" | "offers" | 
  *  honest floor the limit's own card uses: PM counts only what it logged. The figures print the way
  *  every other limit line prints them (`limitUsd`), so a limit under a cent never reads "$0.00". */
 export function limitLine(limit: NotWorkingLimit): string {
-  return `PM has logged at least ${limitUsd(limit.spent_today_usd)} of your ${limitUsd(limit.limit_usd)} limit. It starts again at 00:00 (your day), or sooner if you raise the limit.`;
+  return `PM has logged at least ${limitUsd(limit.spent_today_usd)} of your ${limitUsd(limit.limit_usd)} limit. It starts again at midnight (your day), or sooner if you raise the limit.`;
 }
 
 /** Where "Raise your limit" lands in Settings → AI & Models: the block that holds that key's limit

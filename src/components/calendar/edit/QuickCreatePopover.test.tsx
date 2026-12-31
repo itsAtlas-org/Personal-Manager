@@ -84,6 +84,10 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 import { QuickCreatePopover, type LeftDraft } from "./QuickCreatePopover";
 import type { AskExpected } from "./useExpectedGuests";
 import { WriteNotices } from "./WriteNotices";
+import { BRITISH, setRegionLocale } from "../../../kit/lib/region";
+
+// The times in the lists are asserted as the British format writes them.
+beforeEach(() => setRegionLocale(BRITISH));
 
 const ME = "gcal:me@x.com";
 const WORK = "gcal:work@x.com";

@@ -161,9 +161,7 @@ enum Real {
 impl Real {
     fn of(account: &Account) -> Answer<Real> {
         match account.provider {
-            Provider::Gmail => Ok(Real::Gmail(AtGmail(gmail::Client::new(gmail::Google {
-                token_key: gmail::token_key(&account.owner),
-            })))),
+            Provider::Gmail => Ok(Real::Gmail(AtGmail(gmail::client(&account.owner)))),
             Provider::Outlook => Ok(Real::Outlook(AtOutlook(outlook::Client::new(
                 outlook::Graph {
                     token_key: outlook::token_key(&account.owner),

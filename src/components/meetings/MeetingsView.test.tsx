@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Meeting, VoiceStatus } from "../../lib/types";
+import type { Meeting, VoiceStatus, VoiceWeights } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   deleteMeeting: vi.fn(),
@@ -15,10 +15,16 @@ const ipc = vi.hoisted(() => ({
   stopMeeting: vi.fn(),
   writeMeeting: vi.fn(),
   voiceStatus: vi.fn(),
+  installSpeakers: vi.fn(),
+  removeSpeakers: vi.fn(),
+  stopVoice: vi.fn(),
   meetingStatus: vi.fn(),
   meetingsOn: vi.fn(),
   voiceInputOn: vi.fn(),
   onMeeting: vi.fn(),
+  meetingPill: vi.fn(),
+  setMeetingPill: vi.fn(),
+  onMeetingPill: vi.fn(),
   onModsChanged: vi.fn(),
   onVoiceInputChanged: vi.fn(),
 }));
@@ -38,9 +44,10 @@ const NONE: Meeting = {
   seconds: 0,
   behind: 0,
   level: 0,
+  heard: 0,
   computer: { is: "off" },
   words: [],
-  saying: "",
+  saying: [],
   why: null,
   document: null,
   sound: false,
@@ -52,10 +59,43 @@ const RECORDING: Meeting = {
   seconds: 754,
   level: 0.2,
   computer: { is: "heard" },
-  words: ["Good morning."],
-  saying: "Shall we",
+  words: [{ who: null, text: "Good morning." }],
+  saying: [{ who: null, text: "Shall we" }],
 };
-const READY = { by: "here", ready: true } as VoiceStatus;
+const MB = 1024 * 1024;
+const SPEAKERS: VoiceWeights = {
+  id: "s-1",
+  name: "Tells voices apart",
+  maker: "A maker",
+  page: "https://example.com/model",
+  licence: { name: "Open", url: "https://example.com/l", open: true, summary: "Free." },
+  bytes: 100 * MB,
+  here: 0,
+  whole: false,
+};
+const READY = { by: "here", ready: true, job: null, speakers: SPEAKERS } as unknown as VoiceStatus;
+const downloading = (here: number): VoiceStatus => ({
+  ...READY,
+  job: {
+    kind: "install",
+    model: "s-1",
+    phase: "model",
+    here,
+    of: 100 * MB,
+    heard: "",
+    stopping: false,
+  },
+});
+
+/** What Record asks for when nothing was changed. */
+const AS = {
+  name: "",
+  keepSound: false,
+  summary: false,
+  speakers: true,
+  computer: true,
+  headphones: false,
+};
 
 const view = (backgroundModel: string | null = "a-model", onOpenVoice = vi.fn()) =>
   render(<MeetingsView backgroundModel={backgroundModel} onOpenVoice={onOpenVoice} />);
@@ -66,7 +106,8 @@ beforeEach(() => {
   ipc.voiceStatus.mockResolvedValue(READY);
   ipc.meetingStatus.mockResolvedValue(NONE);
   ipc.meetingsOn.mockResolvedValue(true);
-  for (const on of [ipc.onMeeting, ipc.onModsChanged, ipc.onVoiceInputChanged])
+  ipc.meetingPill.mockResolvedValue({ on: false, words: false, stays: true });
+  for (const on of [ipc.onMeeting, ipc.onMeetingPill, ipc.onModsChanged, ipc.onVoiceInputChanged])
     on.mockResolvedValue(() => {});
   showMeeting(NONE);
 });
@@ -83,7 +124,7 @@ describe("the Meetings tab", () => {
     await screen.findByText("It is written down on this computer.");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "The garden" } });
     fireEvent.click(button("Record"));
-    expect(ipc.startMeeting).toHaveBeenCalledWith("The garden", false, false, true, false);
+    expect(ipc.startMeeting).toHaveBeenCalledWith({ ...AS, name: "The garden" });
     expect(await screen.findByText("12:34")).toBeTruthy();
     expect(screen.getByText("Good morning.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
@@ -96,7 +137,9 @@ describe("the Meetings tab", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Write a summary too" }));
     fireEvent.click(screen.getByRole("switch", { name: "Keep the sound" }));
     fireEvent.click(button("Record"));
-    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", true, true, true, false));
+    await waitFor(() =>
+      expect(ipc.startMeeting).toHaveBeenCalledWith({ ...AS, keepSound: true, summary: true }),
+    );
   });
 
   it("records the microphone alone when the user wants that", async () => {
@@ -104,9 +147,7 @@ describe("the Meetings tab", () => {
     view();
     fireEvent.click(screen.getByRole("switch", { name: "Record what this computer plays too" }));
     fireEvent.click(button("Record"));
-    await waitFor(() =>
-      expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false, false),
-    );
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith({ ...AS, computer: false }));
     expect(await screen.findByText("PM records your microphone.")).toBeTruthy();
   });
 
@@ -122,9 +163,7 @@ describe("the Meetings tab", () => {
     fireEvent.click(computer);
     expect(headphones()!.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(button("Record"));
-    await waitFor(() =>
-      expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, true, true),
-    );
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith({ ...AS, headphones: true }));
   });
 
   it("doesn't speak of headphones when the microphone is alone", async () => {
@@ -133,9 +172,115 @@ describe("the Meetings tab", () => {
     fireEvent.click(screen.getByRole("switch", { name: "I wear headphones" }));
     fireEvent.click(screen.getByRole("switch", { name: "Record what this computer plays too" }));
     fireEvent.click(button("Record"));
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith({ ...AS, computer: false }));
+  });
+
+  it("says who spoke unless the user doesn't want that, and what it takes", async () => {
+    ipc.startMeeting.mockResolvedValue(RECORDING);
+    view();
+    const say = screen.getByRole("switch", { name: "Say who spoke" });
+    expect(await screen.findByText("Tell each voice apart")).toBeTruthy();
+    expect(screen.getByText("You, and Others for everybody this computer plays.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Record what this computer plays too" }));
+    expect(screen.getByText(/so PM needs the model below for that\./)).toBeTruthy();
+    fireEvent.click(say);
+    expect(screen.queryByText("Tell each voice apart")).toBeNull();
+    fireEvent.click(button("Record"));
     await waitFor(() =>
-      expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false, false),
+      expect(ipc.startMeeting).toHaveBeenCalledWith({ ...AS, speakers: false, computer: false }),
     );
+  });
+
+  it("fetches the model that tells voices apart, and takes it away again after a question", async () => {
+    ipc.installSpeakers.mockResolvedValue(downloading(0));
+    ipc.stopVoice.mockResolvedValue({ ...READY, speakers: { ...SPEAKERS, here: 25 * MB } });
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "Download 100 MB" }));
+    ipc.voiceStatus.mockResolvedValue(downloading(25 * MB));
+    const progress = await screen.findByRole("progressbar", { name: "Downloading the model" });
+    await waitFor(() => expect(progress.getAttribute("aria-valuetext")).toBe("25 MB of 100 MB"));
+    fireEvent.click(button("Stop"));
+    // What has come can go too.
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(screen.getByText(/It frees 25 MB\./)).toBeTruthy();
+    fireEvent.click(button("Cancel"));
+    const whole = { ...SPEAKERS, here: 100 * MB, whole: true };
+    ipc.installSpeakers.mockResolvedValue({ ...READY, speakers: whole });
+    ipc.voiceStatus.mockResolvedValue({ ...READY, speakers: whole });
+    fireEvent.click(await screen.findByRole("button", { name: "Go on" }));
+    expect(await screen.findByText(/a label for each voice, such as Speaker 1/)).toBeTruthy();
+
+    ipc.removeSpeakers.mockResolvedValue(READY);
+    ipc.voiceStatus.mockResolvedValue(READY);
+    fireEvent.click(button("Remove the model"));
+    expect(ipc.removeSpeakers).not.toHaveBeenCalled();
+    fireEvent.click(button("Remove"));
+    expect(await screen.findByRole("button", { name: "Download 100 MB" })).toBeTruthy();
+    expect(ipc.startMeeting).not.toHaveBeenCalled();
+  });
+
+  it("says how the download went wrong, and nothing of what another page did", async () => {
+    const wrong = (trouble: string, troubleWith: string) => ({ ...READY, trouble, troubleWith });
+    ipc.voiceStatus.mockResolvedValue(wrong("From another page.", "m-1"));
+    ipc.installSpeakers.mockResolvedValue(downloading(0));
+    view();
+    const download = await screen.findByRole("button", { name: "Download 100 MB" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    ipc.voiceStatus.mockResolvedValue(wrong("The disk is full.", SPEAKERS.id));
+    fireEvent.click(download);
+    expect((await screen.findByRole("alert")).textContent).toBe("The disk is full.");
+  });
+
+  it("says what its download waits for", async () => {
+    const other = downloading(0);
+    ipc.voiceStatus.mockResolvedValue({ ...other, job: { ...other.job!, model: "m-1" } });
+    view();
+    expect(await screen.findByText(/PM is busy with a speech model/)).toBeTruthy();
+    expect(button("Download 100 MB").matches(":disabled")).toBe(true);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows how far it is with the voices", () => {
+    showMeeting({ ...RECORDING, stage: "voices", behind: 377 });
+    view();
+    const progress = screen.getByRole("progressbar", { name: "Telling the voices apart…" });
+    expect(progress.getAttribute("aria-valuetext")).toBe("6:17 of 12:34");
+    expect(screen.queryByText("Good morning.")).toBeNull();
+    expect(button("Delete")).toBeTruthy();
+  });
+
+  it("offers the pill before a recording and during one, and the words in it only with it", async () => {
+    view();
+    const pill = "Show a floating pill while recording";
+    const press = (name: string) => fireEvent.click(screen.getByRole("switch", { name }));
+    ipc.setMeetingPill.mockResolvedValue(undefined);
+    expect((await screen.findByRole("switch", { name: pill })).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(screen.queryByRole("switch", { name: "Show the words in it" })).toBeNull();
+    press(pill);
+    expect(ipc.setMeetingPill).toHaveBeenLastCalledWith(true, false);
+    press("Show the words in it");
+    expect(ipc.setMeetingPill).toHaveBeenLastCalledWith(true, true);
+    act(() => showMeeting(RECORDING));
+    expect(await screen.findByRole("switch", { name: pill })).toBeTruthy();
+    // It was hidden in its own window.
+    const told = ipc.onMeetingPill.mock.lastCall![0];
+    await act(() => told({ on: false, words: true, stays: true }));
+    expect(screen.getByRole("switch", { name: pill }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("says so when the desktop won't keep the pill above, and when the choice wasn't kept", async () => {
+    ipc.meetingPill.mockResolvedValue({ on: false, words: false, stays: false });
+    ipc.setMeetingPill.mockRejectedValue("PM couldn't save this: the disk is full");
+    view();
+    expect(
+      await screen.findByText(/Your desktop doesn’t let apps keep a window above/),
+    ).toBeTruthy();
+    const pill = screen.getByRole("switch", { name: "Show a floating pill while recording" });
+    fireEvent.click(pill);
+    expect((await screen.findByRole("alert")).textContent).toContain("the disk is full");
+    expect(pill.getAttribute("aria-checked")).toBe("false");
   });
 
   it("says whether the others in a call are heard", () => {
@@ -190,13 +335,13 @@ describe("the Meetings tab", () => {
   });
 
   it("says which company the sound goes to, or that a speech model is missing", async () => {
-    ipc.voiceStatus.mockResolvedValue({ by: "openai", ready: false } as VoiceStatus);
+    ipc.voiceStatus.mockResolvedValue({ ...READY, by: "openai", ready: false });
     const { unmount } = view();
     expect(await screen.findByText("The sound goes to OpenAI, which writes it down.")).toBeTruthy();
     expect((button("Record") as HTMLButtonElement).disabled).toBe(false);
     unmount();
 
-    ipc.voiceStatus.mockResolvedValue({ by: "here", ready: false } as VoiceStatus);
+    ipc.voiceStatus.mockResolvedValue({ ...READY, ready: false });
     const onOpenVoice = vi.fn();
     view("a-model", onOpenVoice);
     fireEvent.click(await screen.findByRole("button", { name: "Choose one" }));

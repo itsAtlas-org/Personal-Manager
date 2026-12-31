@@ -656,7 +656,7 @@ mod tests {
         fn finish(&mut self) -> Result<Heard, Trouble> {
             Ok(Heard {
                 done: vec![Passage::of(&format!("{}.", self.text()))],
-                text: String::new(),
+                ..Heard::default()
             })
         }
     }

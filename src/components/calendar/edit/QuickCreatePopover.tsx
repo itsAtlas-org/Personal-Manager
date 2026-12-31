@@ -117,7 +117,7 @@ import {
   taskDaysOf,
   taskGhostFields,
 } from "../../../lib/calendarEdit/quickTask";
-import { formatDateOnly } from "../../../lib/format";
+import { formatDateOnly, formatHM } from "../../../lib/format";
 import { addTask } from "../../../lib/ipc";
 import { runMutation } from "../../../lib/runMutation";
 import { useDialogLayer } from "../../../lib/useDialogLayer";
@@ -1080,7 +1080,7 @@ export function QuickCreatePopover({
                 ) : (
                   // Another day for the end is the full editor's to change.
                   <span>
-                    ends {formatDateOnly(timed.end_date)} · {timed.end_time}
+                    ends {formatDateOnly(timed.end_date)} · {formatHM(timed.end_time)}
                   </span>
                 )}
               </>

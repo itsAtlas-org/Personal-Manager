@@ -65,6 +65,7 @@ import {
   type RepeatValue,
 } from "./recurrenceDraft";
 import { durationLabel, timeChoices } from "./timeSlots";
+import { formatHM } from "../format";
 
 /** One guest as the editor holds it: Google's entry as the editor opened it, or one the user added
  *  (no name or reply yet). */
@@ -561,7 +562,7 @@ export function endTimeChoices(
   const start = halfInstant(base, t, "start", held);
   const startDay = start === null ? null : wallDateOf(start, t.end_zone);
   if (start === null || startDay === null) {
-    return all.map((hm) => ({ value: hm, label: hm, after: true }));
+    return all.map((hm) => ({ value: hm, label: formatHM(hm), after: true }));
   }
   const sameDay = t.end_date === startDay;
   const out: EndChoice[] = [];
@@ -570,11 +571,11 @@ export function endTimeChoices(
     if (at !== null && at > start) {
       out.push({
         value: hm,
-        label: sameDay ? `${hm} (${durationLabel(at - start)})` : hm,
+        label: sameDay ? `${formatHM(hm)} (${durationLabel(at - start)})` : formatHM(hm),
         after: true,
       });
     } else if (hm === t.end_time) {
-      out.push({ value: hm, label: hm, after: false });
+      out.push({ value: hm, label: formatHM(hm), after: false });
     }
   }
   return out;
@@ -822,19 +823,25 @@ export function lengthOnCalendar(
 const hhmm = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-/** The first time from `time` on `date`, a half hour at a time, that the clocks show in `zone`: a
+/** What a new event's start is rounded up to, in minutes: a half hour, or a quarter for quick create
+ *  (Atlas, 30-12-2026: "starting in the next quarter of a hour chunk"). */
+export const HALF_HOUR = 30;
+export const QUARTER_HOUR = 15;
+
+/** The first time from `time` on `date`, `step` minutes at a time, that the clocks show in `zone`: a
  *  start the clocks skip that night (they go forward) moves on to when the hour is over. `null` when
  *  the rest of the day is skipped. */
-function firstShown(date: string, time: string, zone: string): string | null {
+function firstShown(date: string, time: string, zone: string, step = HALF_HOUR): string | null {
   const [h, m] = time.split(":").map(Number);
-  for (let at = h * 60 + m; at < 24 * 60; at += 30) {
+  for (let at = h * 60 + m; at < 24 * 60; at += step) {
     if (resolveWallTime(date, hhmm(at), zone).kind !== "gap") return hhmm(at);
   }
   return null;
 }
 
 /** A new event's starting fields, on `day` (`YYYY-MM-DD`, in `zone`): on today the next half hour
- *  strictly after `now` (14:10 → 14:30, 14:30 → 15:00, 23:40 → 00:00 the next day), on any other day
+ *  strictly after `now` (14:10 → 14:30, 14:30 → 15:00, 23:40 → 00:00 the next day), or the next
+ *  `step` minutes when they are fewer (a quarter: 14:10 → 14:15), on any other day
  *  09:00, stepping past a time the clocks skip; `lengthMs` long (`endAfterStart`, so a repeated hour
  *  never gives an end before the start). Busy, the calendar's default visibility, not repeating, no
  *  guests, Google's guest permissions, and the calendar's notifications and colour. With no zone at
@@ -844,6 +851,7 @@ export function newEventSeed(
   now: Date,
   zone: string | null,
   lengthMs: number,
+  step = HALF_HOUR,
 ): EditorFields {
   const fields = {
     summary: "",
@@ -872,7 +880,7 @@ export function newEventSeed(
   }
   if (today && today.date === day) {
     const [h, m] = today.time.split(":").map(Number);
-    const next = (Math.floor((h * 60 + m) / 30) + 1) * 30;
+    const next = (Math.floor((h * 60 + m) / step) + 1) * step;
     if (next >= 24 * 60) {
       date = shiftDay(day, 1);
       time = "00:00";
@@ -880,10 +888,10 @@ export function newEventSeed(
       time = hhmm(next);
     }
   }
-  let start = firstShown(date, time, zone);
+  let start = firstShown(date, time, zone, step);
   if (start === null) {
     date = shiftDay(date, 1);
-    start = firstShown(date, "00:00", zone) ?? "00:00";
+    start = firstShown(date, "00:00", zone, step) ?? "00:00";
   }
   const timed: Timed = {
     kind: "timed",

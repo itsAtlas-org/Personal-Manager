@@ -36,7 +36,7 @@ export function pausedLine(l: LimitView, name = "this provider"): string {
   }
   const spent = limitUsd(l.spent_today_usd);
   const limit = l.limit_usd == null ? "" : limitUsd(l.limit_usd);
-  return `Paused for today. PM has logged at least ${spent} of your ${limit} limit. It starts again at 00:00 (your day), or sooner if you raise the limit.`;
+  return `Paused for today. PM has logged at least ${spent} of your ${limit} limit. It starts again at midnight (your day), or sooner if you raise the limit.`;
 }
 
 /** What a screen reader hears when a pause begins on an open Settings page. A limit PM could not read
@@ -98,7 +98,7 @@ export function limitHelp(provider: string, ownLimitWhere: string): string[] {
     "PM stops new requests once it has logged this much. The reply that crosses the line can go over a little, and so can several replies already on their way.",
     `PM counts only what it logged: a reply that fails halfway can still cost something, and anything done with this key outside PM isn't counted. The limit is for this computer: another computer on the same key isn't counted. For a hard stop, also set a spending limit ${ownLimitWhere}.`,
     "Calls PM logged before it began recording which provider served them aren't counted, which matters only on the day you update.",
-    "Your day is the time zone PM uses everywhere else. The limit lifts at 00:00 in it, or the moment you raise or clear it. Checking a key (Check again) can cost a fraction of a cent and isn't counted or stopped.",
+    "Your day is the time zone PM uses everywhere else. The limit lifts at midnight in it, or the moment you raise or clear it. Checking a key (Check again) can cost a fraction of a cent and isn't counted or stopped.",
     "A paused provider never sends the reply to another company on its own. PM tells you, and you choose.",
   ];
 }

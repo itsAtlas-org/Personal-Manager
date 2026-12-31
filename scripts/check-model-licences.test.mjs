@@ -143,6 +143,14 @@ describe("speechProblems", () => {
     expect(speechProblems({ models: [speechModel(), speechModel()] }).join()).toMatch(/twice/);
     expect(speechProblems({}).join()).toMatch(/lists no model/);
   });
+
+  it("holds the model that tells voices apart to the same", () => {
+    const models = [speechModel()];
+    const speakers = (over) => speechModel({ id: "voices", ...over });
+    expect(speechProblems({ models, speakers: speakers() })).toEqual([]);
+    expect(speechProblems({ models, speakers: speakers({ licence: null }) })).not.toEqual([]);
+    expect(speechProblems({ models, speakers: speechModel() }).join()).toMatch(/twice/);
+  });
 });
 
 describe("rustSchemaVersion", () => {

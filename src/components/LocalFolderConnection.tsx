@@ -19,7 +19,7 @@ import {
 import type { LocalFolder } from "../lib/types";
 import { enqueueSync, syncItem } from "../lib/syncQueue";
 import { useQueuedSync } from "../lib/useQueuedSync";
-import { formatBytes, formatWhen } from "../lib/format";
+import { formatBytes, formatWhen, formatNumber } from "../lib/format";
 import { Button, Callout, ConfirmDialog, Explain } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { FolderPicker } from "./FolderPicker";
@@ -70,7 +70,7 @@ function InTwiceNote({ outer, all }: { outer: LocalFolder; all: LocalFolder[] })
 }
 
 const filesIn = ({ files }: LocalFolder["cloud_only"]) =>
-  `${files.toLocaleString()} file${files === 1 ? "" : "s"}`;
+  `${formatNumber(files)} file${files === 1 ? "" : "s"}`;
 
 /** The files of a folder that are only in the cloud, and whether PM downloads them to read them. Nothing
  *  to say of a folder that has none and was never asked about. */

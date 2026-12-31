@@ -13,9 +13,16 @@
 //! lacks: the recent ones in full, the inbox's first, then spam, deleted mail and drafts, and of the older
 //! ones who, what and when. Where
 //! Gmail's history doesn't reach back to the last pass, PM compares the lists instead.
+//!
+//! **Old mail comes by the conversation** where PM lacks [`WORTH_A_TALK`] of its mails or more: Gmail
+//! counts a conversation as two mails, however many are in it. What that answer lacks, or PM can't read, is
+//! asked for by itself.
+//!
+//! **New mail doesn't wait for old mail.** While the copying goes on PM looks at the history again every
+//! [`LOOK_AGAIN`], and at once when the person asks.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -30,6 +37,13 @@ use crate::mail::KEEP_TEXT_DAYS;
 
 /// How many mails are saved together: often enough that the tab fills while one watches.
 const SAVE_AT_ONCE: usize = 10;
+/// So many missing mails of a conversation cost less together than one by one.
+const WORTH_A_TALK: usize = 3;
+/// How long the copying goes on before PM looks whether new mail came.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+/// How often the page is told of old mail that came. It reads its lists and counts again each time, and
+/// nobody waits for this mail.
+const SHOW_OLD_MAIL: Duration = Duration::from_secs(5);
 /// So many answers in a row that PM can't use aren't about the mails any more: the pass stops.
 const ODD_IN_A_ROW: usize = 25;
 /// How many mails of an account PM goes past at most.
@@ -90,9 +104,19 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
         standing,
         report: Report::default(),
         copying: None,
+        odd_in_a_row: 0,
+        looked: tokio::time::Instant::now(),
+        shown: tokio::time::Instant::now(),
+        old: false,
+        talks: true,
     };
     run.try_again()?;
+    // The first copy begins with no mail at all, so it says nothing of new mail yet.
+    let new_mail = run.standing.history.is_some();
     run.catch_up().await?;
+    if new_mail {
+        run.is_up_to_date();
+    }
     run.conversations().await?;
     if !run.standing.whole && !run.report.more {
         run.the_rest().await?;
@@ -118,14 +142,70 @@ struct Run<'a, S, A> {
     /// While PM hasn't the whole mailbox. The work is in what Gmail counts: a whole mail is three times
     /// the headers of one.
     copying: Option<Progress>,
+    /// Mails PM couldn't make sense of since the last one it could.
+    odd_in_a_row: usize,
+    /// When PM last looked what happened in the mailbox.
+    looked: tokio::time::Instant,
+    /// When the page was last told that something changed.
+    shown: tokio::time::Instant,
+    /// The mail that comes now is old.
+    old: bool,
+    /// Gmail lets PM ask for whole conversations.
+    talks: bool,
 }
 
-/// The [`Progress::work`] in asking for a mail.
-fn work(much: Much) -> usize {
-    match much {
-        Much::Headers => 1,
-        Much::Whole => 3,
+/// One thing to ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Want {
+    Mail(String, Much),
+    /// Who, what and when of these mails of one conversation.
+    Talk {
+        id: String,
+        mails: Vec<String>,
+    },
+}
+
+impl Want {
+    fn mails(&self) -> usize {
+        match self {
+            Want::Mail(..) => 1,
+            Want::Talk { mails, .. } => mails.len(),
+        }
     }
+
+    /// The [`Progress::work`] in it.
+    fn work(&self) -> usize {
+        match self {
+            Want::Mail(_, Much::Headers) => 1,
+            Want::Mail(_, Much::Whole) => 3,
+            Want::Talk { .. } => 2,
+        }
+    }
+}
+
+/// The cheapest way to ask for who, what and when of `mails`, in their order. A conversation comes where the
+/// first of its mails would.
+fn cheapest(mails: Vec<String>, talks: &HashMap<String, String>) -> Vec<Want> {
+    let mut of: HashMap<&str, Vec<String>> = HashMap::new();
+    for id in &mails {
+        if let Some(talk) = talks.get(id) {
+            of.entry(talk).or_default().push(id.clone());
+        }
+    }
+    of.retain(|_, mails| mails.len() >= WORTH_A_TALK);
+    let long: HashSet<&str> = of.keys().copied().collect();
+    let mut out = Vec::new();
+    for id in mails {
+        match talks.get(&id).filter(|t| long.contains(t.as_str())) {
+            None => out.push(Want::Mail(id, Much::Headers)),
+            // Only the first of them finds the others still there.
+            Some(talk) => out.extend(of.remove(talk.as_str()).map(|mails| Want::Talk {
+                id: talk.clone(),
+                mails,
+            })),
+        }
+    }
+    out
 }
 
 impl<S: Store, A: Ask> Run<'_, S, A> {
@@ -134,8 +214,17 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         self.report.more
     }
 
+    /// PM has what happened until now.
+    fn is_up_to_date(&mut self) {
+        self.looked = tokio::time::Instant::now();
+        if !self.report.more {
+            self.store.looked();
+        }
+    }
+
     fn changed(&mut self) {
         self.report.changed = true;
+        self.shown = tokio::time::Instant::now();
         self.store.announce();
     }
 
@@ -203,8 +292,8 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 standing.left_out.retain(|id| !gone(id));
                 self.stand(standing)?;
             }
-            self.fetch(missing.into_iter().map(|id| (id, Much::Whole)).collect())
-                .await?;
+            let whole = |id| Want::Mail(id, Much::Whole);
+            self.fetch(missing.into_iter().map(whole).collect()).await?;
             if self.report.more {
                 return Ok(());
             }
@@ -283,7 +372,8 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
 
     /// The mails PM hasn't got yet.
     async fn the_rest(&mut self) -> Step<()> {
-        let mut there = self.client.ids(Which::All).await?;
+        let all = self.client.all().await?;
+        let mut there: Vec<String> = all.iter().map(|(id, _)| id.clone()).collect();
         let away = self.out_of_the_way().await?;
         there.extend(away.iter().cloned());
         let mut away: HashSet<String> = away.into_iter().collect();
@@ -314,12 +404,6 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 (id, much)
             })
             .collect();
-        self.copying = Some(Progress {
-            have: of - missing.len(),
-            of,
-            work: missing.iter().map(|(_, much)| work(*much)).sum(),
-        });
-        self.copied(&[]);
         // Newest first within each: the sort keeps the order of equals. The old mail comes last: there can
         // be hours of it, and nobody waits for it.
         let place = |id: &String, much: Much| match much {
@@ -328,8 +412,31 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             Much::Headers => 2,
         };
         missing.sort_by_key(|(id, much)| (place(id, *much), !inbox.contains(id)));
+        let have = of - missing.len();
         let old = missing.split_off(missing.partition_point(|(id, much)| place(id, *much) < 2));
-        self.fetch(missing).await?;
+        let old = old.into_iter().map(|(id, _)| id).collect();
+        let talks = all.into_iter().filter_map(|(id, talk)| Some((id, talk?)));
+        let old = cheapest(old, &talks.collect());
+        // Counts only.
+        let long = old.iter().filter(|w| matches!(w, Want::Talk { .. }));
+        let (talks, together) = long.fold((0, 0), |(n, mails), w| (n + 1, mails + w.mails()));
+        if !old.is_empty() {
+            eprintln!(
+                "mail: Gmail copy: {} old mails to go, {together} of them in {talks} long conversations",
+                old.iter().map(Want::mails).sum::<usize>()
+            );
+        }
+        let new: Vec<Want> = missing
+            .into_iter()
+            .map(|(id, much)| Want::Mail(id, much))
+            .collect();
+        self.copying = Some(Progress {
+            have,
+            of,
+            work: new.iter().chain(&old).map(Want::work).sum(),
+        });
+        self.copied(&[]);
+        self.copy(new).await?;
         if self.report.more {
             return Ok(());
         }
@@ -337,7 +444,8 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             away: true,
             ..self.standing.clone()
         })?;
-        self.fetch(old).await?;
+        self.old = true;
+        self.copy(old).await?;
         if !self.report.more {
             self.stand(Standing {
                 whole: true,
@@ -347,66 +455,138 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         Ok(())
     }
 
+    /// Get the mails that were there already, and look now and then for new ones.
+    async fn copy(&mut self, wanted: Vec<Want>) -> Step<()> {
+        let mut wanted = wanted.into_iter().peekable();
+        while wanted.peek().is_some() && !self.time_is_up() {
+            if self.looked.elapsed() >= LOOK_AGAIN || self.store.is_asked() {
+                self.look_again().await?;
+            }
+            let mut some = Vec::new();
+            let mut mails = 0;
+            while mails < SAVE_AT_ONCE {
+                let Some(want) = wanted.next() else { break };
+                mails += want.mails();
+                some.push(want);
+            }
+            self.fetch(some.clone()).await?;
+            if !self.report.more {
+                self.copied(&some);
+            }
+        }
+        Ok(())
+    }
+
+    /// What came or changed while PM was copying.
+    async fn look_again(&mut self) -> Step<()> {
+        let old = std::mem::replace(&mut self.old, false);
+        if let Some(from) = self.standing.history.clone() {
+            self.store.looking();
+            match self.client.events(&from).await {
+                Ok((events, at)) => self.follow(events, at).await?,
+                // The next pass compares the lists.
+                Err(MailError::Gone | MailError::Odd(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.old = old;
+        self.is_up_to_date();
+        Ok(())
+    }
+
     /// These were asked for, whatever came of it.
-    fn copied(&mut self, these: &[(String, Much)]) {
+    fn copied(&mut self, these: &[Want]) {
         if let Some(at) = &mut self.copying {
-            at.have += these.len();
-            let done: usize = these.iter().map(|(_, much)| work(*much)).sum();
+            at.have += these.iter().map(Want::mails).sum::<usize>();
+            let done: usize = these.iter().map(Want::work).sum();
             at.work = at.work.saturating_sub(done);
             self.store.copied(*at);
         }
     }
 
-    async fn fetch(&mut self, wanted: Vec<(String, Much)>) -> Step<()> {
-        let mut in_a_row = 0;
-        for batch in wanted.chunks(SAVE_AT_ONCE) {
-            let mut got = Vec::with_capacity(batch.len());
-            let before = self.standing.clone();
-            for (id, much) in batch {
-                if self.time_is_up() {
-                    break;
-                }
-                let stop = match self.mail(id, *much).await {
-                    Ok(mail) => {
-                        in_a_row = 0;
-                        self.standing.left_out.retain(|left| left != id);
-                        if !LEFT.iter().any(|l| mail.0.has(l)) {
-                            got.push(mail);
-                        }
-                        continue;
-                    }
-                    // Deleted since it was listed.
-                    Err(MailError::Gone) => {
-                        self.standing.left_out.retain(|left| left != id);
-                        continue;
-                    }
-                    Err(MailError::Odd(odd)) => {
-                        in_a_row += 1;
-                        self.leave_out(id, odd);
-                        let left = self.standing.left_out.len();
-                        if in_a_row < ODD_IN_A_ROW && left <= MOST_LEFT_OUT {
-                            continue;
-                        }
-                        // It isn't these mails: they are asked for again.
-                        self.standing.left_out.truncate(left - in_a_row);
-                        odd.into()
-                    }
-                    Err(e) => e,
-                };
-                self.save(got).await?;
-                self.stand(self.standing.clone())?;
-                return Err(stop);
-            }
-            self.save(got).await?;
-            if self.standing != before {
-                self.stand(self.standing.clone())?;
-            }
-            if self.report.more {
+    /// Ask for mails and save them, some at a time.
+    async fn fetch(&mut self, wanted: Vec<Want>) -> Step<()> {
+        let mut got = Vec::new();
+        let before = self.standing.clone();
+        for want in wanted {
+            if self.time_is_up() {
                 break;
             }
-            self.copied(batch);
+            let end = self.get(want, &mut got).await;
+            if end.is_err() || got.len() >= SAVE_AT_ONCE {
+                self.save(std::mem::take(&mut got)).await?;
+            }
+            if end.is_err() {
+                self.stand(self.standing.clone())?;
+                return end;
+            }
+        }
+        self.save(got).await?;
+        if self.standing != before {
+            self.stand(self.standing.clone())?;
         }
         Ok(())
+    }
+
+    async fn get(&mut self, want: Want, got: &mut Vec<(RawMail, Much)>) -> Step<()> {
+        let (id, mails) = match want {
+            Want::Mail(id, much) => return self.get_one(id, much, got).await,
+            Want::Talk { id, mails } => (id, mails),
+        };
+        let mut wanted: HashSet<String> = mails.iter().cloned().collect();
+        // Whatever is wrong with the conversation (too large, too slow, in a shape PM doesn't know) needn't be
+        // wrong with its mails. Where it is, the first of them says so.
+        let found = match self.talks {
+            true => self.client.talk(&id).await,
+            false => Ok(Vec::new()),
+        };
+        self.talks &= !matches!(found, Err(MailError::SignedOut));
+        // The others in it PM has already, or gets some other way.
+        for mail in found.unwrap_or_default() {
+            if wanted.remove(&mail.id) {
+                self.take(mail, Much::Headers, got);
+            }
+        }
+        for id in mails {
+            if wanted.contains(&id) && !self.time_is_up() {
+                self.get_one(id, Much::Headers, got).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn get_one(
+        &mut self,
+        id: String,
+        much: Much,
+        got: &mut Vec<(RawMail, Much)>,
+    ) -> Step<()> {
+        match self.mail(&id, much).await {
+            Ok((mail, much)) => self.take(mail, much, got),
+            // Deleted since it was listed.
+            Err(MailError::Gone) => self.standing.left_out.retain(|left| *left != id),
+            Err(MailError::Odd(odd)) => {
+                self.odd_in_a_row += 1;
+                self.leave_out(&id, odd);
+                let left = self.standing.left_out.len();
+                if self.odd_in_a_row >= ODD_IN_A_ROW || left > MOST_LEFT_OUT {
+                    // It isn't these mails: they are asked for again.
+                    let others = left.saturating_sub(self.odd_in_a_row);
+                    self.standing.left_out.truncate(others);
+                    return Err(odd.into());
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, mail: RawMail, much: Much, got: &mut Vec<(RawMail, Much)>) {
+        self.odd_in_a_row = 0;
+        self.standing.left_out.retain(|left| *left != mail.id);
+        if !LEFT.iter().any(|l| mail.has(l)) {
+            got.push((mail, much));
+        }
     }
 
     /// A mail, or who, what and when of one whose text PM can't read: opening it asks for the text again.
@@ -444,7 +624,12 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             .collect();
         self.store
             .with(|c| store::put_gmail(c, &self.labels, mails))?;
-        self.changed();
+        // The end of the pass tells the page too.
+        if self.old && self.shown.elapsed() < SHOW_OLD_MAIL {
+            self.report.changed = true;
+        } else {
+            self.changed();
+        }
         Ok(())
     }
 

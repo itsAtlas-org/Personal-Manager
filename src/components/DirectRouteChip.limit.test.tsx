@@ -42,7 +42,7 @@ describe("the composer chip under a daily limit", () => {
     const chip = await screen.findByText("OpenAI: Paused for today");
     expect(chip.getAttribute("style")).toContain("--st-due");
     expect(chip.getAttribute("title")).toBe(
-      "Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at 00:00 (your day), or sooner if you raise the limit. Change it in Settings > AI & Models.",
+      "Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at midnight (your day), or sooner if you raise the limit. Change it in Settings > AI & Models.",
     );
   });
 

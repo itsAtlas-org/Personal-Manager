@@ -16,6 +16,8 @@
 //   carries as data attributes, goes as three more variables: `--pm-motion`, `--pm-corners` and
 //   `--pm-font`. The snapshot's fields are fixed by the backend (events.rs rebuilds them), and its
 //   variables aren't, so an older mod takes them and does nothing with them.
+// - The region format PM writes with goes the same way, as `--pm-region` ("en-GB"): `lib/regionFormat.ts`
+//   puts it on the root, and a change of it is a `theme.changed`.
 //
 // Nothing else on the root (its other styles, its classes, its other data attributes) and nothing from
 // the rest of the page reaches a mod.
@@ -39,7 +41,7 @@ export function themeSnapshot(root: HTMLElement, theme: ModThemeAxes): ModTheme 
     const name = style.item(i);
     if (name.startsWith("--")) vars[name] = style.getPropertyValue(name).trim();
   }
-  for (const axis of ["motion", "corners", "font", "contrast"] as const) {
+  for (const axis of ["motion", "corners", "font", "contrast", "region"] as const) {
     const chosen = root.dataset[axis];
     if (chosen) vars[`--pm-${axis}`] = chosen;
   }

@@ -106,7 +106,9 @@ import {
 } from "../../lib/calendarEdit/createTargets";
 import {
   copyMilestoneNote,
+  DEFAULT_LENGTH_MS,
   newEventSeed,
+  QUARTER_HOUR,
   type EditorFields,
   type EventCopy,
 } from "../../lib/calendarEdit/eventDraft";
@@ -168,7 +170,7 @@ import { calendarNavKey, calendarUndoKey } from "../../lib/calendarNavKey";
 import { readCharacterShortcuts } from "../../lib/keyboardPrefs";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { resolveRangeBounds } from "../../lib/calendarGeom";
-import { formatDateLocal } from "../../lib/format";
+import { formatDateLocal, weekdayName, monthAndYear } from "../../lib/format";
 import {
   addDays,
   dayKey,
@@ -255,6 +257,7 @@ import { MonthView } from "./views/MonthView";
 import { YearView } from "./views/YearView";
 import { TerminalChrome } from "./terminal/TerminalChrome";
 import { TerminalAgenda, TerminalDays } from "./terminal/TerminalAgenda";
+import { useRegionLocale } from "../../kit/lib/region";
 
 // The view switcher's order + the default for a fresh install. readView() clamps a persisted value to
 // this set, so a value from a newer/older build never lands on a missing view.
@@ -318,8 +321,8 @@ function windowDays(view: CalendarViewMode, dayCount: number): number {
 }
 
 /** Step the cursor by one period in the current view's units. The day grids move by a WHOLE
- *  window — 7 for Week, N for an N-day Day view — so the arrows page rather than nudge; the
- *  sideways swipe moves as many days as Settings chooses, one unless changed (`swipeDays`). */
+ *  window — 7 for Week, N for an N-day Day view — so ‹ and › page rather than nudge; the sideways
+ *  swipe and ← → move as many days as Options chooses, one unless changed (`swipeDays`). */
 function stepCursor(view: CalendarViewMode, cur: Date, dir: number, dayCount: number): Date {
   switch (view) {
     case "day":
@@ -338,7 +341,7 @@ function viewLabel(view: CalendarViewMode, cur: Date, dayCount: number): string 
   switch (view) {
     case "day": {
       if (dayCount <= 1) {
-        return `${cur.toLocaleDateString(undefined, { weekday: "long" })} ${formatDateLocal(cur)}`;
+        return `${weekdayName(cur)} ${formatDateLocal(cur)}`;
       }
       return `${formatDateLocal(cur)} – ${formatDateLocal(addDays(cur, dayCount - 1))}`;
     }
@@ -349,7 +352,7 @@ function viewLabel(view: CalendarViewMode, cur: Date, dayCount: number): string 
     case "year":
       return String(cur.getFullYear());
     default: // month, agenda
-      return cur.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      return monthAndYear(cur);
   }
 }
 
@@ -497,6 +500,7 @@ export function CalendarView({
     setDoneKeyWas(doneKey);
     setDoneCutoff(new Date());
   }
+  const region = useRegionLocale();
   const [range, setRange] = useState<CalendarRange>(() => readRange());
   // Extra gutter timezones + any custom Work/Day hour windows (both per-device view prefs).
   const [zones, setZones] = useState<string[]>(() => readZones());
@@ -979,6 +983,18 @@ export function CalendarView({
     () => setCursor(view === "week" ? startOfWeek(new Date()) : new Date()),
     [view],
   );
+  // One step of a sideways swipe, or of ← and →, in the direction of travel: in the day grids by the
+  // days Options chooses (`swipeDays`, read at the step), so the two always go the same distance
+  // (Atlas, 30-12-2026); anywhere else a period. ‹ and › page the whole view.
+  const onStep = useCallback(
+    (dir: number) => {
+      const shown = windowDays(view, dayCount);
+      setCursor((c) =>
+        shown > 0 ? addDays(c, dir * swipeDays(shown)) : stepCursor(view, c, dir, dayCount),
+      );
+    },
+    [view, dayCount],
+  );
   const onPickDate = useCallback((d: Date) => setCursor(d), []);
   // Drilling from the Year view: jump to that day and open the Day view.
   const onSelectYearDay = useCallback(
@@ -1097,7 +1113,8 @@ export function CalendarView({
   // New event and `c` open the full editor; Quick event or task and Shift+C quick create under the
   // add button (as Google's keys do). Either starts on the calendar last created in (else the
   // primary), at the next half hour on today, else at 09:00 (`dayToAddOn`), for the account's own
-  // default length. Times are this computer's; without its zone, the calendar's (and then nothing can
+  // default length; quick create's is an hour from the next quarter (Atlas, 30-12-2026). Shift+C
+  // comes here only with the mouse off the grid (`createHere`). Times are this computer's; without its zone, the calendar's (and then nothing can
   // be saved, which they say).
   const startCreate = useCallback(
     (mode: "quick" | "full", title = "", at?: EventAt, said?: string) => {
@@ -1125,7 +1142,9 @@ export function CalendarView({
                 now,
                 zone,
               )
-            : newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target))),
+            : mode === "quick"
+              ? newEventSeed(dayKey(startOfDay(day)), now, zone, DEFAULT_LENGTH_MS, QUARTER_HOUR)
+              : newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target))),
           summary: title,
         },
         calendarId: target.calendar.id,
@@ -1259,12 +1278,12 @@ export function CalendarView({
   }, [overview, targets, announce]);
 
   // One step per swipe, in the direction of travel: a swipe left (positive deltaX) moves forward, by
-  // the days Settings chooses (`swipeDays`, read at the swipe). Both gestures move the cursor and
+  // the days Options chooses (`onStep`). Both gestures move the cursor and
   // nothing else — `writeCursorDay` above is what remembers it, and `openOn` decides whether that
   // memory is ever read back. Not under an open popover, for the reason ← and → aren't (above), nor
   // under a new event's editor.
   const gridRef = useHorizontalWheelShift(
-    (dir) => setCursor((c) => addDays(c, dir * swipeDays(windowDays(view, dayCount)))),
+    onStep,
     (view === "day" || view === "week") && eventPopup === null && creating === null,
   );
   // The same box holds the pointer while an event is dragged (C16b): it isn't keyed, so it outlives
@@ -1278,9 +1297,13 @@ export function CalendarView({
     [gridRef],
   );
 
-  // Keyboard nav while the tab is mounted: ← / → step the period, ↑ / ↓ too in Month and Year, whose
+  // Where Shift+C creates with the mouse on the grid: the drag's (`createHere`), made further down.
+  const createHereRef = useRef<() => boolean>(() => false);
+
+  // Keyboard nav while the tab is mounted: ← / → step as a swipe does (`onStep`), ↑ / ↓ too in Month and Year, whose
   // periods run down the screen, and scroll the hours or the list elsewhere. `t` jumps to today, `c`
-  // starts a new event in the full editor and Shift+C in quick create. Ignored while a field is
+  // starts a new event in the full editor and Shift+C in quick create, where the mouse rests on the
+  // grid or an hour from the next quarter. Ignored while a field is
   // focused, a modifier is held (so app shortcuts and text entry are untouched), or anything is open
   // over the tab that a click on the grid would only close: a dialog (quick create included), the
   // event popover, or any other popover or the right-click menu, as `overlayShown` says (see
@@ -1323,10 +1346,10 @@ export function CalendarView({
       if (runwayShown && (nav === "prev" || nav === "next" || nav === "today")) return;
       if (nav === "prev") {
         e.preventDefault();
-        onPrev();
+        onStep(-1);
       } else if (nav === "next") {
         e.preventDefault();
-        onNext();
+        onStep(1);
       } else if (nav === "today") {
         onToday();
       } else if (nav === "create") {
@@ -1334,12 +1357,12 @@ export function CalendarView({
         startCreate("full");
       } else if (nav === "quick-create") {
         e.preventDefault();
-        startCreate("quick");
+        if (!createHereRef.current()) startCreate("quick");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onPrev, onNext, onToday, startCreate, runwayShown, pagesVertically]);
+  }, [onStep, onToday, startCreate, runwayShown, pagesVertically]);
 
   const colorOf = useMemo(() => {
     const calendars = overview?.calendars ?? [];
@@ -2050,6 +2073,7 @@ export function CalendarView({
     },
     announce,
   });
+  createHereRef.current = gesture.createHere;
 
   // What the view says when what it shows isn't all here yet (#1047): months after the live band
   // loading, or not reached; or, before it, a calendar's history still downloading. PM keeps every
@@ -2484,9 +2508,10 @@ export function CalendarView({
               JS). The day component of the key (from the minute tick) remounts the body when the
               date rolls over at midnight, so every view's "today" highlight advances without an
               interaction. The zone component does the same when this computer's zone changes, so
-              no card sits an hour off the now-line until the next reload (#1172). */}
+              no card sits an hour off the now-line until the next reload (#1172), and the region
+              component when its times are to be written the other way. */}
           <div
-            key={`${view}:${view === "agenda" ? agendaMode : ""}:${dayKey(startOfDay(now))}:${deviceZone ?? ""}`}
+            key={`${view}:${view === "agenda" ? agendaMode : ""}:${dayKey(startOfDay(now))}:${deviceZone ?? ""}:${region ?? ""}`}
             className="flex min-h-0 flex-1 flex-col"
             style={{ animation: "pm-fade-up 0.25s ease-out" }}
           >

@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import type { AgendaEvent, Calendar, ProjectOverview } from "../lib/types";
-import { formatDateOnly } from "../lib/format";
+import { formatDateOnly, weekdayName, monthName, formatClockIso, formatClock } from "../lib/format";
 import { DEFAULT_DIR, sortProjects } from "../lib/focusSort";
 import { useNowTick } from "../lib/useNowTick";
 import { isDaytime, sunTimes } from "../theme/solar";
@@ -23,8 +23,6 @@ import { Button } from "./ui";
 
 const DAY = 86_400_000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** A date as the lead says it: "today", "on Thursday", "on 14-02", "was due yesterday".
  *  Both sides are civil dates in the person's `zone`, as the backend reads them (`zone_date_of`): a
@@ -45,7 +43,7 @@ function dueWords(value: string, now: Date, zone: string): { late: boolean; when
         : days === -1
           ? "yesterday"
           : days > 1 && days < 7
-            ? `on ${new Date(utc(due)).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })}`
+            ? `on ${weekdayName(new Date(`${due}T12:00:00`))}`
             : `on ${formatDateOnly(due)}`;
   return { late: days < 0, when };
 }
@@ -135,7 +133,7 @@ function SkyArc({
     .slice(0, 4)
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
   const words = (list: AgendaEvent[]) =>
-    list.map((e) => `${clock(e.start)} ${e.summary}`).join(" · ");
+    list.map((e) => `${formatClockIso(e.start)} ${e.summary}`).join(" · ");
   return (
     <div className="pm-lead-sky" aria-hidden="true" data-body={body}>
       <svg viewBox="-20 -8 640 108" className="block w-full">
@@ -144,7 +142,7 @@ function SkyArc({
           const p = point(t);
           return (
             <path key={d.getTime()} d={`M${p.x} ${p.y - 7} v14`} className="pm-lead-turn">
-              <title>{clock(d.toISOString())}</title>
+              <title>{formatClock(d)}</title>
             </path>
           );
         })}
@@ -220,7 +218,7 @@ export function FocusLead({
         `No progress in ${hot.standing_still} day${hot.standing_still === 1 ? "" : "s"}.`,
       );
     }
-    if (next) detail.push(`Next up is ${next.summary} at ${clock(next.start)}.`);
+    if (next) detail.push(`Next up is ${next.summary} at ${formatClockIso(next.start)}.`);
     action = (
       <Button variant="primary" onClick={() => onOpenProject(hot.name)}>
         Open project
@@ -229,7 +227,7 @@ export function FocusLead({
   } else if (next) {
     headline = (
       <>
-        <span className="pm-lead-mark">{next.summary}</span> is at {clock(next.start)}.
+        <span className="pm-lead-mark">{next.summary}</span> is at {formatClockIso(next.start)}.
       </>
     );
     if (next.location) detail.push(next.location);
@@ -246,7 +244,7 @@ export function FocusLead({
     detail.push("Pick a project, or tell PM what changed.");
   } else {
     headline = "Nothing to focus on yet.";
-    detail.push("Add some documents, then sort them into projects in Review.");
+    detail.push("Add some documents, then sort them into projects there, under To review.");
     if (onOpenDocuments) {
       action = (
         <Button variant="primary" onClick={onOpenDocuments}>
@@ -259,12 +257,10 @@ export function FocusLead({
   return (
     <section className="pm-lead" aria-label="What needs you first">
       <p className="pm-lead-date">
-        <span className="pm-lead-weekday">
-          {now.toLocaleDateString("en-GB", { weekday: "long" })}
-        </span>{" "}
+        <span className="pm-lead-weekday">{weekdayName(now)}</span>{" "}
         <span className="pm-lead-day font-num">{now.getDate()}</span>{" "}
-        <span className="pm-lead-month">{now.toLocaleDateString("en-GB", { month: "long" })}</span>
-        {next && <span className="pm-lead-next font-num">{clock(next.start)}</span>}
+        <span className="pm-lead-month">{monthName(now)}</span>
+        {next && <span className="pm-lead-next font-num">{formatClockIso(next.start)}</span>}
       </p>
       <div className="pm-lead-words">
         {/* A newspaper's kicker: the story's project over its headline. */}

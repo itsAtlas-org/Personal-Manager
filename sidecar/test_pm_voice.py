@@ -34,6 +34,8 @@ class _Stream:
         self.ended = False
         self.words = 0
         self.quiet = 0.0
+        self.now = self.began = 0.0
+        self.times = []
 
     def set_option(self, key, value):
         self.options[key] = value
@@ -74,14 +76,23 @@ class _Recognizer:
 
     def decode_stream(self, stream):
         piece, stream.samples = stream.samples[:1600], stream.samples[1600:]
+        stream.now += 0.1
         if any(piece):
             stream.words += 1
+            stream.times.append(stream.now - stream.began)
             stream.quiet = 0.0
         else:
             stream.quiet += 0.1
 
-    def get_result(self, stream):
-        return "".join(f" w{n}. " for n in range(1, stream.words + 1))
+    def get_result_all(self, stream):
+        """Two tokens a word, as a real model has them, their times counted from the last reset."""
+        words = range(1, stream.words + 1)
+        return types.SimpleNamespace(
+            text="".join(f" w{n}. " for n in words),
+            tokens=[t for n in words for t in (f" w{n}", ".")],
+            timestamps=[t for t in stream.times for _ in range(2)],
+            start_time=stream.began,
+        )
 
     def is_endpoint(self, stream):
         rule = "rule2" if stream.words else "rule1"
@@ -90,6 +101,7 @@ class _Recognizer:
     def reset(self, stream):
         self.resets += 1
         stream.words, stream.quiet = 0, 0.0
+        stream.began, stream.times = stream.now, []
 
 
 def sound(*parts):
@@ -138,7 +150,8 @@ class Sessions(_Case):
     def test_words_come_while_speaking_and_a_pause_closes_the_passage(self):
         self.start()
         first = self.ok("feed", session=1, audio=sound((0.2, LOUD)))
-        self.assertEqual(first, {"done": [], "text": "w1. w2."})
+        self.assertEqual(first["done"], [])
+        self.assertEqual(first["text"], "w1. w2.")
         # The pause is inside this piece: what was said before it is closed, what comes after isn't.
         more = self.ok("feed", session=1, audio=sound((0.1, LOUD), (1.3, 0), (0.1, LOUD)))
         self.assertEqual([d["text"] for d in more["done"]], ["w1. w2. w3."])
@@ -164,8 +177,42 @@ class Sessions(_Case):
 
     def test_silence_alone_gives_no_passage(self):
         self.start()
-        self.assertEqual(self.ok("feed", session=1, audio=sound((25, 0))), {"done": [], "text": ""})
-        self.assertEqual(self.ok("finish", session=1), {"done": [], "text": ""})
+        nothing = {"done": [], "text": "", "words": []}
+        self.assertEqual(self.ok("feed", session=1, audio=sound((25, 0))), nothing)
+        self.assertEqual(self.ok("finish", session=1), nothing)
+
+    def test_each_word_has_the_time_it_was_said(self):
+        self.start()
+        heard = self.ok(
+            "feed", session=1, audio=sound((2.0, 0), (0.2, LOUD), (1.3, 0), (0.1, LOUD))
+        )
+        # Half a second of silence before the sound is taken off, and what the model is late.
+        self.assertEqual(heard["done"][0]["words"], [["w1.", 1.95], [" w2.", 2.05]])
+        self.assertEqual(heard["words"], [["w1.", 3.45]])
+        for passage in (heard["done"][0], heard):
+            self.assertEqual("".join(w for w, _ in passage["words"]), passage["text"])
+
+    def test_words_are_put_together_from_tokens(self):
+        def words(text, tokens, times, start=0.65):
+            return V.words_of(
+                types.SimpleNamespace(text=text, tokens=tokens, timestamps=times, start_time=start)
+            )
+
+        self.assertEqual(
+            words(" Good  morn ing.", [" Go", "od", " morn", " ing", "."], [1, 2, 3, 4, 5]),
+            [["Good", 1.0], [" morn", 3.0], [" ing.", 4.0]],
+        )
+        # No spaces: a piece for each token, and a mark stays with the one before.
+        self.assertEqual(
+            words(" 今天很好。 OK", [" 今天", "很", "好", "。", " OK"], [1, 2, 3, 4, 5]),
+            [["今天", 1.0], ["很", 2.0], ["好。", 3.0], [" OK", 5.0]],
+        )
+        # A time more than there are tokens, and tokens that don't add up to the text.
+        self.assertEqual(words("a b", ["a", " b"], [1, 2, 3]), [["a", 1.0], [" b", 2.0]])
+        self.assertEqual(words("a bc d", ["a"], [1]), [["a", 1.0], [" bc", 1.0], [" d", 1.0]])
+        self.assertEqual(words("a", [], []), [["a", 0.0]])
+        self.assertEqual(words("a", ["a"], [0], start=0.0), [["a", 0.0]], "never before the start")
+        self.assertEqual(words("  ", [], []), [])
 
     def test_two_sessions_do_not_mix(self):
         self.start(1)
@@ -243,7 +290,7 @@ class RealEngine(unittest.TestCase):
 
         import sherpa_onnx
 
-        for name in ("create_stream", "is_ready", "decode_stream", "get_result", "is_endpoint"):
+        for name in ("create_stream", "is_ready", "decode_stream", "get_result_all", "is_endpoint"):
             self.assertTrue(callable(getattr(sherpa_onnx.OnlineRecognizer, name)), name)
         self.assertTrue(callable(sherpa_onnx.OnlineRecognizer.reset))
 

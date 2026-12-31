@@ -24,7 +24,7 @@ import {
   sayWords,
 } from "../../lib/docEditor/count";
 import type { Spot } from "../../lib/docEditor/find";
-import { formatDateOnly, formatDateTime } from "../../lib/format";
+import { formatDateOnly, formatDateTime, formatNumber } from "../../lib/format";
 import { knownFacts, UNKNOWN, YOU } from "../../lib/sourceFacts";
 import { IconButton, Input, useFieldA11y, VisuallyHidden } from "../ui";
 import { useProjectPlace } from "./useProjectPlace";
@@ -114,7 +114,7 @@ function Length({ session, cursor }: { session: DocumentSession; cursor: Spot })
     <span
       title={some ? `${sayCharacters(some.characters)} selected` : sayCharacters(all.characters)}
     >
-      {some ? `${some.words.toLocaleString()} of ${sayWords(all.words)}` : sayWords(all.words)}
+      {some ? `${formatNumber(some.words)} of ${sayWords(all.words)}` : sayWords(all.words)}
     </span>
   );
 }

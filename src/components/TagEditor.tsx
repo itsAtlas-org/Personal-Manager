@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Inline tag chips + an add field (Review tab + the project focus panel). Commas are stripped —
+// Inline tag chips + an add field (Documents + the project focus panel). Commas are stripped —
 // the vault serializes tags comma-separated.
 
 import { useState } from "react";

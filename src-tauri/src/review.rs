@@ -3,7 +3,7 @@
 
 //! Sorting review (spec §8.4, §3): on demand, the model proposes a project, tags,
 //! and importance for each unreviewed document, with its reasoning, which the user
-//! bulk-approves or corrects in the Review view. Every field the user changes from
+//! bulk-approves or corrects in Documents' To review view. Every field the user changes from
 //! the proposal is logged to `corrections` — the raw material the Learning-You
 //! profile (Step 4b) is distilled from.
 //!
@@ -12,7 +12,7 @@
 //! instructions (rule #6) — the prompt wraps it in the same framing as retrieval
 //! grounding.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -75,7 +75,7 @@ const EXCERPT_CHARS: usize = 2000;
 /// model, is sent exactly what it was sent under v4.
 pub const FILING_PIPELINE_VERSION: i64 = 5;
 
-/// The AI's proposed organisation for a document, shown in the Review view.
+/// The AI's proposed organisation for a document, shown in Documents' To review view.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Proposal {
     pub project: String,
@@ -98,14 +98,14 @@ impl Proposal {
 }
 
 /// Persist a proposal to the regenerable `document_proposals` cache (v39), keyed by document.
-/// The Review tab hydrates from this on load so re-opening the app repaints proposals the model
+/// Documents reads this on load so re-opening the app repaints proposals the model
 /// already produced instead of re-billing for them. Upsert — an explicit Re-propose overwrites.
 /// `model` is the served model (UI/debug only), `None` on the best-effort fallback path.
 ///
 /// `content_hash` is the document's as it was when its text was read for the model. False, and nothing
 /// written, when it isn't that any more: the text was edited while the model was answering (or the
 /// document deleted), so the answer is about something else. The document stays unproposed, and the
-/// next visit to Review asks about it as it is now. A caller mustn't show the late one either.
+/// next visit to To review asks about it as it is now. A caller mustn't show the late one either.
 pub fn cache_proposal(
     conn: &Connection,
     document_id: i64,
@@ -136,7 +136,7 @@ pub fn cache_proposal(
     Ok(written > 0)
 }
 
-/// The cached proposals for documents still awaiting review (`reviewed = 0`), so the Review tab can
+/// The cached proposals for documents still awaiting review (`reviewed = 0`), so the page can
 /// repaint on load without a model call. Rows whose document has since been reviewed/removed are
 /// filtered out (and pruned by `commit_review` / `ON DELETE CASCADE` anyway).
 pub fn cached_proposals(conn: &Connection) -> Result<Vec<(i64, Proposal)>> {
@@ -161,6 +161,30 @@ pub fn cached_proposals(conn: &Connection) -> Result<Vec<(i64, Proposal)>> {
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+/// One document's cached proposal, if it has one, with the hash of the text it is about.
+pub fn cached_proposal(conn: &Connection, document_id: i64) -> Result<Option<(String, Proposal)>> {
+    Ok(conn
+        .query_row(
+            "SELECT p.project, p.tags, p.importance, p.reasoning, d.content_hash \
+               FROM document_proposals p JOIN documents d ON d.id = p.document_id \
+              WHERE p.document_id = ?1",
+            params![document_id],
+            |r| {
+                let tags: String = r.get(1)?;
+                Ok((
+                    r.get(4)?,
+                    Proposal {
+                        project: r.get(0)?,
+                        tags: serde_json::from_str(&tags).unwrap_or_default(),
+                        importance: r.get(2)?,
+                        reasoning: r.get(3)?,
+                    },
+                ))
+            },
+        )
+        .optional()?)
 }
 
 /// Drop a document's cached proposal — called as it leaves the review queue on commit (belt-and-braces
@@ -682,7 +706,7 @@ fn extract_json_array(raw: &str) -> Option<&str> {
 /// Returns how many were logged. Pure synchronous DB work.
 pub fn log_corrections(conn: &Connection, d: &ReviewDecision, title: &str) -> Result<usize> {
     // A correction is the DIFFERENCE between what the pipeline proposed and what the user chose.
-    // With no proposal there is no difference to record: the Review view reports the document's own
+    // With no proposal there is no difference to record: the page reports the document's own
     // stored values as `proposed_*`, so a hand-filed row — the DEFAULT path, since AI suggestions
     // ship off — logged its own values as a correction of nothing, stamped with the pipeline version
     // and byte-identical to a real one. The rows already written stay: no value identifies a fake

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectPm } from "../lib/pm";
 import { memoryPm } from "../testing";
 import { frameThemeStore, readSnapshot } from "./theme";
+import { regionLocale, setRegionLocale } from "../../../../src/kit/lib/region";
 
 afterEach(() => connectPm(null));
 
@@ -118,6 +119,19 @@ describe("frameThemeStore", () => {
     pm.emit("theme.changed", SNAPSHOT);
     await pm.settle();
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the way PM's region format says, from the first theme on", async () => {
+    const vars = (region: string) => ({ ...SNAPSHOT.vars, "--pm-region": region });
+    const pm = await memoryPm({
+      answers: { "theme.get": { ...SNAPSHOT, vars: vars("en-GB") } },
+    });
+    await frameThemeStore(pm.host).ready;
+    expect(regionLocale()).toBe("en-GB");
+    pm.emit("theme.changed", { ...SNAPSHOT, vars: vars("en-US") });
+    await pm.settle();
+    expect(regionLocale()).toBe("en-US");
+    setRegionLocale(null);
   });
 
   it("keeps the theme it has when PM sends something that is not one", async () => {

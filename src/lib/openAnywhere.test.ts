@@ -25,6 +25,8 @@ describe("what a request does", () => {
     ["calendar", { kind: "view", view: "calendar" }],
     ["mod:atlas.pinboard", { kind: "view", view: "mod:atlas.pinboard" }],
     ["new-document", { kind: "new-document" }],
+    // A tab until it became a view of Documents: a key set up then still finds the files.
+    ["review", { kind: "to-review" }],
     ["project", null],
     ["dev", null],
     ["calendar-window", null],
@@ -45,11 +47,11 @@ describe("what Settings offers", () => {
       "mail",
       "people",
       "documents",
-      "review",
       "teach",
       "mods",
     ]);
     expect(openChoices(CORE_NAV, "mod:atlas.gone").gone?.word).toBe("mod:atlas.gone");
+    expect(openChoices(CORE_NAV, "review").gone?.label).toBe("To review, in Documents");
     for (const word of ["last", "new-document", "calendar-window", "panel:upcoming"]) {
       expect(openChoices(CORE_NAV, word).gone).toBeNull();
     }

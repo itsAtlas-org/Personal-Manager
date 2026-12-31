@@ -2,7 +2,7 @@
   "id": "atlas.pinboard",
   "name": "Pinboard",
   "description": "Notes, task lists, timelines and folders on one free board, with your dated entries on the Calendar.",
-  "version": "1.5.2",
+  "version": "1.6.1",
   "apiVersion": {
     "min": "1.9",
     "target": "1.9"
@@ -77,7 +77,7 @@
       {
         "id": "pinboard-add-note",
         "title": "Add a note",
-        "body": "Drops a sticky note on the board to jot anything down. Notes are free text; tint one with a colour to group or flag it. Available at every density."
+        "body": "Drops a sticky note on the board to jot anything down. Notes are free text; tint one with a colour to group or flag it. The arrow beside it adds the other cards: a timeline, a folder or a task list. Right-click the board to add one where you point."
       },
       {
         "id": "pinboard-add-timeline",

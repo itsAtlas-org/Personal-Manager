@@ -18,7 +18,7 @@ export function aiReady(s: AiProviderStatus): boolean {
 }
 
 /**
- * Whether background work (Review's suggestions) has a model to run on. It asks the Background role
+ * Whether background work (filing suggestions) has a model to run on. It asks the Background role
  * alone, since either role can have one without the other: a local model for one role only, or a
  * restore that leaves Chat on OpenRouter and Background on your own provider with no key here.
  */

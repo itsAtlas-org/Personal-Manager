@@ -81,7 +81,7 @@ release remain the open post-v1 work.
     convention: `no-restricted-imports` in `eslint.config.js` bans `@tauri-apps/api/core`
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
-  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
+  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Documents /
     Calendar / Mail / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
@@ -91,7 +91,8 @@ release remain the open post-v1 work.
     assistant, whichever were asked for; the words for them are in `src/lib/panelParts.ts` and
     `open_anywhere/panel.rs`, held together by a Rust test), `ProjectView`
     (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
-    `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
+    `RetrievalExplainPanel`), `DocumentsView` (All files, Folders, Projects and `ReviewQueue`, the files that
+    wait for a yes) + `DocumentReader`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
     `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
@@ -173,7 +174,7 @@ release remain the open post-v1 work.
     or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
     gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
     `assistant/entry_filing.rs` files new entries in projects, as the Archivist does documents: `commands/entry_filing.rs`
-    asks the background model a few at a time, only when one is new, and they wait in Review
+    asks the background model a few at a time, only when one is new, and they wait under To review in Documents
     (`src/components/EntriesToFile.tsx`) unless the person lets that watch file by itself. It also knows which
     project a name in the work log is, with no model.
     Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
@@ -257,7 +258,8 @@ release remain the open post-v1 work.
     needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
     `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
-    changes filing can make), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
+    changes filing can make; everything PM asks an account goes through its one `pace.rs`, which keeps it under
+    Google's budget and lets the person go before the copying), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
     asks), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with
     `store/gmail.rs` and `store/outlook.rs` (the mail, its folders and labels), `sync.rs` (one iCloud
     account's pass, and one of a server the person named: `server.rs` finds it and keeps its password to it, I-49)
@@ -277,7 +279,8 @@ release remain the open post-v1 work.
     join the answer's sources after their own files, behind the same fences (`send_message` is its only
     caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
-    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
+    in the keychain; what only reads shares a connection through `shared_http.rs`, what changes something or
+    signs in never does), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
     too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
     computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
@@ -323,8 +326,9 @@ release remain the open post-v1 work.
     Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
     person wrote), `cost.rs`, `applock.rs` / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
-    (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` (the briefing panel and
-    the pop-out Calendar windows), `net_screen.rs` (the public-internet screen: an untrusted
+    (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
+    `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
+    each), `net_screen.rs` (the public-internet screen: an untrusted
     URL's host is resolved, every address screened, and the survivors pinned onto the client;
     calendar feeds use it, and so does a mod's `net.fetch`, through `mods/netfetch.rs`: only hosts the
     mod declares, no proxy).
@@ -504,7 +508,11 @@ release remain the open post-v1 work.
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
   so the others in an online call, goes in with the microphone's sound (`system_sound.rs`, with the way each
   system gives it in `system_sound/`: the sound server's monitor on Linux, loopback on Windows, a Core Audio tap
-  on a Mac from 14.2 on). The tab
+  on a Mac from 14.2 on). **Who spoke:** `speech/speakers.rs` gives each word to a side of the call or to a
+  voice. The voices come from a model on this computer that the document engine runs
+  (`sidecar/pm_speakers.py`), once the recording has ended; `speech/spread.rs` guesses the times of the words where a
+  company gives none. Their names are given in the reader (`components/meetings/SpeakerNames.tsx`,
+  `lib/speakers.ts`), which offers the people of the calendar event (`people/at_meeting.rs`). The tab
   (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
   (`voice.meetings`).
 
@@ -566,6 +574,12 @@ reader (`src/styles/doc-view.css`; its own colours were chosen for that), and th
 **One hard, real design rule (not placeholder):** all user-facing dates render `DD-MM-YYYY`,
 dropping the `-YYYY` when the date is in the current year (`21-06` this year, `21-06-2027`
 otherwise). Implemented in `src/kit/lib/format.ts` (`src/lib/format.ts` re-exports it).
+
+The clock, numbers, money and the names of months and weekdays follow Settings › General › Region
+format instead (the computer's own, British or American), in PM and its mods. The same `format.ts`
+writes them, with the locale `src/kit/lib/region.ts` holds; ESLint refuses `toLocaleString` and
+`Intl.…Format(undefined)`. A test that needs one format sets it (`setRegionLocale`): CI runs the page
+tests in both.
 
 ## Non-negotiable rules (spec §7, §8.7)
 

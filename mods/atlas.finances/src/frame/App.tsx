@@ -8,6 +8,7 @@ import { Button, ContextMenuHost, ThemeProvider, type ThemeStore } from "../../.
 import { FinancesView } from "../components/FinancesView";
 import { useMoney } from "../components/useMoney";
 import type { MoneyStore } from "../money/types";
+import { useRegionLocale } from "../../../../src/kit/lib/region";
 
 function Notice({ store }: { store: MoneyStore }) {
   const { notice } = useMoney(store);
@@ -31,6 +32,8 @@ function Notice({ store }: { store: MoneyStore }) {
 }
 
 export function App({ theme, store }: { theme: ThemeStore; store: MoneyStore }) {
+  // Drawn again when PM's region format changes.
+  useRegionLocale();
   return (
     <ThemeProvider store={theme}>
       <div className="flex h-full min-w-0 flex-col">

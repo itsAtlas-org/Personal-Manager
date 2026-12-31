@@ -34,7 +34,7 @@ import type {
 } from "../lib/types";
 import { syncItem } from "../lib/syncQueue";
 import { useQueuedSync } from "../lib/useQueuedSync";
-import { formatWhen } from "../lib/format";
+import { formatWhen, formatNumber } from "../lib/format";
 import type { TileTone } from "./connectors/AccountCard";
 import {
   AddByBrowser,
@@ -354,7 +354,7 @@ export function CloudDriveConnection({
           : meta.sheets && "has_sheets_scope" in a && !a.has_sheets_scope
             ? { status: "Reconnect for Sheets", tone: "attention" }
             : {
-                status: `${a.indexed.toLocaleString()} ${a.indexed === 1 ? "file" : "files"}`,
+                status: `${formatNumber(a.indexed)} ${a.indexed === 1 ? "file" : "files"}`,
                 tone: "ok",
               };
 

@@ -147,8 +147,8 @@ pub struct Document {
     pub source_id: Option<String>,
     /// The immediate parent folder of a connector-synced item: `_id` is the stable, connector-unique
     /// key (a Drive/OneDrive folder id, or a local full path) and `_name` the leaf name for display.
-    /// Both `None` for a vault / chat / photo document. Powers the Review "apply this filing to the
-    /// rest of the folder" action, which groups by (source_type, source_parent_folder_id).
+    /// Both `None` for a vault / chat / photo document. Powers "Approve this and the
+    /// rest of its folder" under To review, which groups by (source_type, source_parent_folder_id).
     pub source_parent_folder_id: Option<String>,
     pub source_parent_folder_name: Option<String>,
     /// The folders ABOVE the item, root-most first — the breadcrumb (#736), and a mirror of the
@@ -194,7 +194,7 @@ pub const REBUILD_EVENT: &str = "ingest://progress";
 ///
 /// Distinct from [`REBUILD_EVENT`], which reports *progress* through a job. This reports an
 /// *arrival*, and only for rows that are genuinely new and unreviewed — the Documents list and the
-/// Review queue can therefore fill in live during a sync instead of waiting for it to finish.
+/// review queue can therefore fill in live during a sync instead of waiting for it to finish.
 ///
 /// A rebuild deliberately does NOT emit this: its rows are not new, and a large one would fire tens
 /// of thousands of events for documents already on screen.
@@ -455,7 +455,7 @@ pub fn run(
                 ingested += 1;
                 // The same arrival the connectors announce, for the drag-and-drop path. The channel
                 // event below feeds the importing view's own Activity list and reaches only the
-                // caller; this is global, so the Documents list and the Review queue fill in live
+                // caller; this is global, so the Documents list and the review queue fill in live
                 // whichever screen the user is actually on.
                 if !document.reviewed {
                     let _ = app.emit(DOCUMENT_LANDED, &document);
@@ -3829,7 +3829,7 @@ fn rewrite_vault_metadata(
     // none of the three → `None`, unchanged behaviour).
     //
     // The chat arm is not symmetry for its own sake. Every organisation write funnels through here —
-    // approving a chat in Review, editing its project, or renaming/merging the project that owns it —
+    // approving a chat, editing its project, or renaming/merging the project that owns it —
     // and dropping the block demoted the conversation to an ordinary document at the next Rebuild,
     // silently. Anything added to a source-type block from here on must be round-tripped here too.
     let content_hash = fields.get("content_hash").map(String::as_str).unwrap_or("");

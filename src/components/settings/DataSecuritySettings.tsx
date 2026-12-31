@@ -278,7 +278,7 @@ export function DataSecuritySettings() {
         className="mt-5 border-t border-border pt-4"
         data-help="settings-license"
       >
-        <SectionInfo title="License">
+        <SectionInfo title="Licence">
           <p>
             PM is free software, licensed under the{" "}
             <a

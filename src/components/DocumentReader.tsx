@@ -37,7 +37,7 @@ import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOve
 import { useDocZoom } from "../lib/docZoom";
 import { formatDate } from "../lib/format";
 import { isPlainText } from "../lib/docView";
-import { isPinboardNote } from "../lib/documentFolders";
+import { isMeeting, isPinboardNote } from "../lib/documentFolders";
 import { placeToOpen } from "../lib/placeToOpen";
 import { sourceFacts } from "../lib/sourceFacts";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
@@ -46,6 +46,7 @@ import { DocumentVersion } from "./DocumentVersion";
 import { DocView } from "./docView/DocView";
 import { useDocumentView } from "./docView/useDocumentView";
 import { ViewBar, type Shown } from "./docView/ViewBar";
+import { SpeakerNames } from "./meetings/SpeakerNames";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
 import { editDocument } from "../lib/docEditor/shown";
@@ -56,8 +57,9 @@ import { isAnyDialogOpen } from "../lib/useDialogLayer";
 // its file has it (components/docView, for the kinds of file that have any), or as the text PM took from
 // it, through the app's single sanitizing Markdown boundary. Over the text — for power users — it paints
 // the splitter's chunk boundaries.
-// It never mutates the store: no re-chunking, no boundary editing, and its Edit opens the document
-// editor (components/docEditor), which does the writing. Mounted once at app scope (see
+// It never mutates the store itself: no re-chunking, no boundary editing, and its Edit opens the document
+// editor (components/docEditor), which does the writing. The speakers of a meeting get their names above its
+// text (meetings/SpeakerNames), which saves as the editor does. Mounted once at app scope (see
 // lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat citation.
 
 // The live source types the reader can render. Anything else falls to a graceful placeholder rather than
@@ -500,6 +502,10 @@ export function DocumentReader({
         >
           {isIndexOnly && <SourceButton doc={doc} />}
         </ViewBar>
+      )}
+
+      {isMeeting(doc) && policy?.mode === "in_place" && (
+        <SpeakerNames key={doc.id} docId={doc.id} body={body} />
       )}
 
       <div

@@ -18,6 +18,7 @@ import {
 import type { ModHost } from "../../../../src/kit/host";
 import { PinboardView } from "../components/PinboardView";
 import { dismissLinkFailure, openLink, useLinkFailure } from "../lib/linkFailure";
+import { useRegionLocale } from "../../../../src/kit/lib/region";
 
 /** The notice a link that did not open leaves, in PM's own words, until it is dismissed or the next
  *  link is clicked. */
@@ -38,6 +39,8 @@ function LinkNotice() {
 }
 
 export function App({ host, theme, tasks }: { host: ModHost; theme: ThemeStore; tasks: TaskData }) {
+  // Drawn again when PM's region format changes.
+  useRegionLocale();
   return (
     <ThemeProvider store={theme}>
       <TaskDataProvider data={tasks}>

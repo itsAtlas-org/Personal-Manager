@@ -191,6 +191,7 @@ mod people_google;
 mod people_icloud;
 mod people_microsoft;
 mod photos;
+mod pill;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
 mod pm_public;
@@ -204,6 +205,7 @@ mod project_activity;
 mod projects;
 mod python_fetch;
 mod region;
+mod region_format;
 mod registry;
 // The JSON a background reply must be, for a local server that can hold a model to it (#787).
 mod reply_shape;
@@ -220,6 +222,7 @@ mod route;
 mod secret;
 mod secrets;
 mod settings;
+mod shared_http;
 mod sidecar;
 // The confinement's allow-set (which directories the worker may read / execute / write) is pure and
 // platform-agnostic, so it is unit-tested everywhere — including the Windows dev box, where nothing
@@ -2651,6 +2654,8 @@ pub fn run() {
             commands::voice_status,
             commands::install_voice,
             commands::remove_voice,
+            commands::install_speakers,
+            commands::remove_speakers,
             commands::try_voice,
             commands::stop_voice,
             commands::set_voice_model,
@@ -2666,6 +2671,9 @@ pub fn run() {
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
+            commands::meeting_pill,
+            commands::set_meeting_pill,
+            commands::destroy_meeting_pill,
             commands::start_meeting,
             commands::stop_meeting,
             commands::write_meeting,
@@ -2762,6 +2770,7 @@ pub fn run() {
             settings::set_time_zone_mode,
             settings::follow_time_zone,
             settings::os_time_zone,
+            region_format::os_region_format,
             // The travel check's opt-in location (#1180, PR 3b): main window reads only.
             location::commands::get_travel_location,
             location::commands::set_travel_location,
@@ -2849,6 +2858,7 @@ pub fn run() {
             commands::cached_proposals,
             commands::propose_metadata,
             commands::commit_review,
+            commands::undo_review,
             commands::set_document_metadata,
             commands::list_entities,
             commands::add_entity_alias,
@@ -2950,6 +2960,7 @@ pub fn run() {
             commands::keep_for_new_event,
             commands::due_event_reminders,
             commands::expected_guests,
+            commands::people_at_meeting,
             commands::dismiss_event_reminder,
             commands::contacts_google_status,
             commands::link_google_contacts,

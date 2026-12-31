@@ -147,5 +147,5 @@ export const MONEY_PROMPT_WORDS = {
   capLabel: () => "Monthly limit",
   capHelp: () => "You can change it any time in the Mods tab.",
   capInvalid: () =>
-    `Type an amount from 0 to ${MAX_AI_CAP_USD.toLocaleString("en-US")}, like 1.00.`,
+    `Type an amount from 0 to ${new Intl.NumberFormat("en-US").format(MAX_AI_CAP_USD)}, like 1.00.`,
 } as const;

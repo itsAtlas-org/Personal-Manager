@@ -3,7 +3,7 @@
 
 // The few words more than one part of the page writes.
 
-import { formatDateOnly } from "../../../../src/kit/lib/format";
+import { formatDateOnly, formatNumber, monthAndYear } from "../../../../src/kit/lib/format";
 import { daysBetween } from "../money/recur";
 import type { Day, Unit } from "../money/types";
 
@@ -43,13 +43,7 @@ export const dayText = (day: Day, today: Day): string =>
 
 /** "1 payment", "1,204 payments". */
 export const countText = (n: number, one: string): string =>
-  `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
-
-const MONTH = new Intl.DateTimeFormat(undefined, {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
+  `${formatNumber(n)} ${one}${n === 1 ? "" : "s"}`;
 
 /** "November 2026", from "2026-11". */
-export const monthText = (month: string): string => MONTH.format(new Date(`${month}-01T00:00:00Z`));
+export const monthText = (month: string): string => monthAndYear(new Date(`${month}-01T00:00`));

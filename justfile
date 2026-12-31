@@ -69,8 +69,10 @@ tsc:
 # Frontend unit tests (vitest). Started as T-07 over the pure src/lib/** modules the audit flagged as
 # guarded by nothing (date formatting, the markdown sanitize allowlist), and now also covers component
 # tests and scripts/**/*.test.mjs — so "frontend" undersells it; see vitest.config.ts for the globs.
-frontend-test:
-    npx vitest run
+# In the British format unless told otherwise (`just frontend-test en_US`), whatever this computer is set to:
+# a test that needs one format sets it (`setRegionLocale`). CI runs both.
+frontend-test region="en_GB":
+    LC_ALL={{region}}.UTF-8 npx vitest run
 
 # Build the PRODUCTION webview bundle — the artifact `tauri build` actually ships.
 # `tsc --noEmit`, ESLint and vitest between them never run the bundler, so a broken
@@ -182,6 +184,7 @@ sidecar-test:
     python sidecar/test_pm_sidecar.py
     python sidecar/test_pm_view.py
     python sidecar/test_pm_edit.py
+    python sidecar/test_pm_speakers.py
     python sidecar/test_pm_voice.py
 
 # --- supply chain & secrets ----------------------------------------------

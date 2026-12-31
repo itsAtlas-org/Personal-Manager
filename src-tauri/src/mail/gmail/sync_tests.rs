@@ -23,6 +23,9 @@ pub(in crate::mail) struct TestStore {
     pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
     copied: RefCell<Vec<Progress>>,
+    /// The person pressed Refresh, and how often PM then had what is new.
+    asked: Cell<bool>,
+    looked: Cell<u32>,
     _dir: tempfile::TempDir,
 }
 
@@ -36,6 +39,15 @@ impl Store for TestStore {
     fn copied(&self, now: Progress) {
         self.copied.borrow_mut().push(now);
     }
+    fn is_asked(&self) -> bool {
+        self.asked.get()
+    }
+    fn looking(&self) {
+        self.asked.set(false);
+    }
+    fn looked(&self) {
+        self.looked.set(self.looked.get() + 1);
+    }
 }
 
 pub(in crate::mail) fn a_store() -> TestStore {
@@ -46,6 +58,8 @@ pub(in crate::mail) fn a_store() -> TestStore {
         conn,
         told: Cell::new(0),
         copied: RefCell::default(),
+        asked: Cell::new(false),
+        looked: Cell::new(0),
         _dir: dir,
     }
 }
@@ -66,7 +80,7 @@ pub(in crate::mail) struct Letter {
 
 /// The conversation a mail is in: that of its subject.
 fn talk(subject: &str) -> String {
-    format!("t-{}", subject.trim_start_matches("Re: "))
+    format!("t-{}", subject.trim_start_matches("Re: ").replace(' ', "-"))
 }
 
 /// A mailbox at Gmail. Every change goes through [`Gmail::happen`], which writes its history.
@@ -84,6 +98,29 @@ pub(in crate::mail) struct Gmail {
     odd: RefCell<Vec<(String, u16, String)>>,
     /// Refuse everything after so many questions, with this status.
     refuse_after: Cell<Option<(usize, u16)>>,
+    /// Say that it is too much to so many questions, after so many.
+    too_much: Cell<Option<(usize, usize)>>,
+    /// A mail that comes when so many questions were asked.
+    comes: Cell<Option<(usize, &'static str)>>,
+    /// Mails that Gmail leaves out of a conversation.
+    unsaid: RefCell<Vec<String>>,
+}
+
+/// A mail as Gmail writes it.
+fn said(l: &Letter, whole: bool, history: usize) -> Value {
+    let mut out = json!({
+        "id": l.id, "threadId": talk(&l.subject), "labelIds": l.labels, "internalDate": (l.at * 1000).to_string(),
+        "historyId": history.to_string(),
+        "payload": {"mimeType": "text/plain", "headers": [
+            {"name": "From", "value": l.from},
+            {"name": "Subject", "value": l.subject},
+        ]}
+    });
+    if whole {
+        let words = base64::engine::general_purpose::URL_SAFE.encode(&l.words);
+        out["payload"]["body"] = json!({"size": l.words.len(), "data": words});
+    }
+    out
 }
 
 impl Gmail {
@@ -210,24 +247,32 @@ impl Gmail {
                 out["historyId"] = json!(history.len().to_string());
                 (200, out)
             }
+            _ if path.starts_with("threads/") => {
+                let id = path.trim_start_matches("threads/");
+                assert_eq!(get("format"), Some("metadata"));
+                let unsaid = self.unsaid.borrow();
+                let of_it: Vec<Value> = letters
+                    .iter()
+                    .filter(|l| talk(&l.subject) == id && !unsaid.contains(&l.id))
+                    .map(|l| {
+                        let question = format!("messages/{}?", l.id);
+                        let odd = self.odd.borrow();
+                        // One PM can't read by itself, it can't read here either.
+                        match odd.iter().any(|(part, ..)| question.starts_with(part)) {
+                            true => json!({"id": [l.id]}),
+                            false => said(l, false, 0),
+                        }
+                    })
+                    .collect();
+                (200, json!({"id": id, "messages": of_it}))
+            }
             _ => {
                 let id = path.strip_prefix("messages/").expect("a path PM may ask");
                 let Some(l) = letters.iter().find(|l| l.id == id) else {
                     return (404, json!({}));
                 };
-                let mut out = json!({
-                    "id": l.id, "threadId": talk(&l.subject), "labelIds": l.labels, "internalDate": (l.at * 1000).to_string(),
-                    "historyId": self.history.borrow().len().to_string(),
-                    "payload": {"mimeType": "text/plain", "headers": [
-                        {"name": "From", "value": l.from},
-                        {"name": "Subject", "value": l.subject},
-                    ]}
-                });
-                if get("format") == Some("full") {
-                    let words = base64::engine::general_purpose::URL_SAFE.encode(&l.words);
-                    out["payload"]["body"] = json!({"size": l.words.len(), "data": words});
-                }
-                (200, out)
+                let whole = get("format") == Some("full");
+                (200, said(l, whole, self.history.borrow().len()))
             }
         }
     }
@@ -331,6 +376,17 @@ impl Ask for &Gmail {
             asked.push(format!("{path}?{}", words.join("&")));
             asked.len()
         };
+        if let Some((_, id)) = self.comes.get().filter(|(at, _)| n >= *at) {
+            self.comes.set(None);
+            self.letter(id, "2026-12-29", "Just in", &["INBOX"]);
+        }
+        if self
+            .too_much
+            .get()
+            .is_some_and(|(after, times)| n > after && n <= after + times)
+        {
+            return Ok((429, String::new()));
+        }
         if let Some((_, status)) = self.refuse_after.get().filter(|(after, _)| n > *after) {
             return Ok((status, String::new()));
         }
@@ -352,7 +408,7 @@ impl Ask for &Gmail {
 
 pub(in crate::mail) async fn read(store: &TestStore, gmail: &Gmail) -> Step<Report> {
     gmail.asked.borrow_mut().clear();
-    pass(store, &mut Client::new(gmail), SOURCE, now()).await
+    pass(store, &mut Client::new(gmail).copying(), SOURCE, now()).await
 }
 
 pub(in crate::mail) fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
@@ -360,6 +416,7 @@ pub(in crate::mail) fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
         scope,
         words: String::new(),
         unread_only: false,
+        stacked: false,
         after: None,
     };
     store::list(&store.conn, &wanted).unwrap().rows
@@ -591,7 +648,12 @@ fn coming(store: &TestStore) -> Vec<String> {
 async fn the_old_mail_comes_last_and_the_page_hears_how_far_it_is() {
     let (store, gmail) = (a_store(), a_mailbox());
     for n in 0..30 {
-        gmail.letter(&format!("o{n}"), "2025-03-01", "Long ago", &[]);
+        gmail.letter(
+            &format!("o{n}"),
+            "2025-03-01",
+            &format!("Long ago {n}"),
+            &[],
+        );
     }
     gmail.letter("s1", "2025-03-01", "Old spam", &["SPAM"]);
     gmail.letter("d1", "2025-03-01", "Old draft", &["DRAFT"]);
@@ -599,7 +661,10 @@ async fn the_old_mail_comes_last_and_the_page_hears_how_far_it_is() {
     gmail.refuse_after.set(Some((50, 429)));
     assert_eq!(read(&store, &gmail).await, Err(MailError::Busy));
     let old = rows(&store, Scope::Everything);
-    let old = old.iter().filter(|r| r.subject == "Long ago").count();
+    let old = old
+        .iter()
+        .filter(|r| r.subject.starts_with("Long ago"))
+        .count();
     assert!(old > 0 && old < 30, "{old}");
     assert_eq!(
         subjects(&store, folder(&store, "Spam")),
@@ -943,4 +1008,206 @@ async fn a_conversation_is_the_one_gmail_names() {
     assert_eq!(threads().len(), 5);
     assert!(!read(&store, &gmail).await.unwrap().changed);
     assert_eq!(gmail.asked_for("threadId"), 0);
+}
+
+// --- old mail by the conversation -----------------------------------------------------------------------
+
+/// What Gmail counts for the mails and conversations that were asked for.
+fn units(gmail: &Gmail) -> usize {
+    let asked = gmail.asked.borrow();
+    let of = |a: &String| match a {
+        a if a.starts_with("threads/") => 40,
+        a if a.contains("format=full") => 60,
+        a if a.contains("format=metadata") => 20,
+        _ => 0,
+    };
+    asked.iter().map(of).sum()
+}
+
+#[test]
+fn mails_come_together_where_that_costs_less() {
+    let ids = |list: &str| -> Vec<String> { list.split(' ').map(str::to_string).collect() };
+    let talks = "a1:A b1:B a2:A c1:C b2:B a3:A d1:D";
+    let talks = talks
+        .split(' ')
+        .map(|t| t.split_once(':').unwrap())
+        .map(|(id, talk)| (id.to_string(), talk.to_string()))
+        .collect();
+    let one = |id: &str| Want::Mail(id.into(), Much::Headers);
+    assert_eq!(
+        cheapest(ids("b1 a1 a2 x1 c1 b2 a3 d1"), &talks),
+        [
+            one("b1"),
+            Want::Talk {
+                id: "A".into(),
+                mails: ids("a1 a2 a3"),
+            },
+            one("x1"),
+            one("c1"),
+            one("b2"),
+            one("d1"),
+        ]
+    );
+    // PM has one of the three already: two cost the same by themselves.
+    assert_eq!(cheapest(ids("a1 a2"), &talks), [one("a1"), one("a2")]);
+}
+
+/// A made-up mailbox: 1,000 old mails, of which 450 are in 84 conversations of three to 25.
+#[tokio::test(start_paused = true)]
+async fn an_old_mailbox_costs_less_by_the_conversation() {
+    let (store, gmail) = (a_store(), Gmail::default());
+    let mut n = 0;
+    for (talks, mails) in [(400, 1), (75, 2), (50, 3), (20, 5), (10, 10), (4, 25)] {
+        for talk in 0..talks {
+            for _ in 0..mails {
+                let subject = format!("Talk {talk} of {mails}");
+                gmail.letter(&format!("m{n}"), "2025-03-01", &subject, &[]);
+                n += 1;
+            }
+        }
+    }
+    let start = tokio::time::Instant::now();
+    while read(&store, &gmail).await.unwrap().more {}
+    let took = start.elapsed();
+    assert_eq!(rows_of(&store), 1_000);
+    // One by one it is 20 for each, so 20,000.
+    assert_eq!(units(&gmail), 550 * 20 + 84 * 40);
+    assert!(took < Duration::from_secs(240), "{took:?}");
+    let last = *store.copied.borrow().last().unwrap();
+    assert_eq!((last.have, last.of, last.work), (1_000, 1_000, 0));
+}
+
+fn rows_of(store: &TestStore) -> usize {
+    let sql = "SELECT COUNT(*) FROM mail_messages";
+    let count = store.conn.query_row(sql, [], |r| r.get::<_, i64>(0));
+    count.unwrap() as usize
+}
+
+/// Seven old mails of one conversation, one of them starred.
+fn a_long_talk() -> Gmail {
+    let gmail = Gmail::default();
+    for n in 1..=7 {
+        let labels: &[&str] = if n == 4 { &["STARRED"] } else { &[] };
+        gmail.letter(&format!("o{n}"), "2025-03-01", "Re: The pier", labels);
+    }
+    gmail
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_unreadable_mail_doesnt_cost_the_others_in_its_conversation() {
+    let (store, gmail) = (a_store(), a_long_talk());
+    gmail.answers_oddly("messages/o3?", 400, "");
+    // And one that Gmail doesn't name among them is asked for by itself.
+    gmail.unsaid.borrow_mut().push("o5".into());
+    let report = read(&store, &gmail).await.unwrap();
+    assert_eq!(rows_of(&store), 6);
+    assert_eq!(report.left_out, left_out(1, "headers-400"));
+    assert_eq!(gmail.asked_for("threads/"), 1);
+    let one_by_one = gmail.asked_for("format=metadata") - 1;
+    assert_eq!(one_by_one, 2);
+    let all = rows(&store, Scope::Everything);
+    assert_eq!(all.iter().filter(|r| r.flagged).count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_pm_cant_get_comes_mail_by_mail() {
+    // Too large or in another shape, or gone; and an account in which PM may not ask for any.
+    for (status, body) in [(400, ""), (200, "[]"), (404, ""), (403, "{}")] {
+        let (store, gmail) = (a_store(), a_long_talk());
+        for n in 1..=3 {
+            gmail.letter(&format!("p{n}"), "2025-02-01", "Paint", &[]);
+        }
+        gmail.answers_oddly("threads/", status, body);
+        let report = read(&store, &gmail).await.unwrap();
+        assert_eq!(report.left_out, LeftOut::default());
+        assert_eq!(rows_of(&store), 10, "{status}");
+        let tried = if status == 403 { 1 } else { 2 };
+        assert_eq!(gmail.asked_for("threads/"), tried, "{status}");
+    }
+}
+
+// --- while old mail is copied ---------------------------------------------------------------------------
+
+/// Old mails in a conversation each.
+fn many_old_ones(count: usize) -> Gmail {
+    let gmail = Gmail::default();
+    for n in 0..count {
+        let subject = format!("Long ago {n}");
+        gmail.letter(&format!("o{n}"), "2025-03-01", &subject, &[]);
+    }
+    gmail
+}
+
+/// How many mails were asked for after this one.
+fn asked_after(gmail: &Gmail, id: &str) -> usize {
+    let asked = gmail.asked.borrow();
+    let question = format!("messages/{id}?");
+    let at = asked.iter().position(|a| a.starts_with(&question));
+    let later = &asked[at.expect("it was asked for")..];
+    later
+        .iter()
+        .filter(|a| a.contains("format=metadata"))
+        .count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn new_mail_comes_while_old_mail_is_copied() {
+    let (store, gmail) = (a_store(), many_old_ones(900));
+    // Lists come three at a time here, so there are some 600 questions before the first mail.
+    gmail.comes.set(Some((700, "n1")));
+    while read(&store, &gmail).await.unwrap().more {}
+    assert_eq!(rows_of(&store), 901);
+    // Within a minute, which is 270 of the old ones, and some 800 were still to go.
+    let later = asked_after(&gmail, "n1");
+    assert!((500..=800).contains(&later), "{later}");
+    assert_eq!(gmail.asked_for("messages/n1?"), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_brings_new_mail_at_once_while_old_mail_is_copied() {
+    let (store, gmail) = (a_store(), many_old_ones(200));
+    // Read once up to here, so that the pass below begins with the copying.
+    gmail.refuse_after.set(Some((250, 500)));
+    assert_eq!(read(&store, &gmail).await, Err(MailError::Busy));
+    gmail.refuse_after.set(None);
+    let before = store.looked.get();
+    gmail.letter("n1", "2026-12-29", "Just in", &["INBOX"]);
+    store.asked.set(true);
+    read(&store, &gmail).await.unwrap();
+    assert!(store.looked.get() > before && !store.asked.get());
+    assert_eq!(rows_of(&store), 201);
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_google_says_it_is_too_much_the_copying_slows_down_and_goes_on() {
+    let (store, gmail) = (a_store(), many_old_ones(60));
+    gmail.too_much.set(Some((70, 3)));
+    let start = tokio::time::Instant::now();
+    let report = read(&store, &gmail).await.unwrap();
+    assert!(!report.more);
+    assert_eq!(rows_of(&store), 60);
+    // Three waits, and the rest at a slower pace than before.
+    assert!(start.elapsed() > Duration::from_secs(7 + 10));
+
+    // For good, it is the account's turn to wait. That is after the waits, a minute together, and
+    // what the slower pace adds to them.
+    let (store, gmail) = (a_store(), many_old_ones(60));
+    gmail.too_much.set(Some((70, usize::MAX - 70)));
+    let start = tokio::time::Instant::now();
+    assert_eq!(read(&store, &gmail).await, Err(MailError::Busy));
+    let took = start.elapsed();
+    assert!((63..120).contains(&took.as_secs()), "{took:?}");
+    assert!(rows_of(&store) > 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_page_hears_of_old_mail_every_few_seconds() {
+    let (store, gmail) = (a_store(), many_old_ones(300));
+    let start = tokio::time::Instant::now();
+    while read(&store, &gmail).await.unwrap().more {}
+    assert_eq!(rows_of(&store), 300);
+    // Not with every ten of them.
+    let (told, took) = (u64::from(store.told.get()), start.elapsed().as_secs());
+    assert!((5..=took / 5).contains(&told), "{told} in {took} s");
+    assert!(told < 30);
 }

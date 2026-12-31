@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { msUntilResume, todayLine } from "../../lib/dailyLimit";
 import { dayMonthYear, directInfo, isDirect, localRowName } from "../../lib/directProviders";
-import { formatWhen } from "../../lib/format";
+import { formatWhen, formatNumber } from "../../lib/format";
 import { inOllamaCloud, localModelWords, namesACloudModel } from "../../lib/ollamaCloud";
 import {
   costSummary,
@@ -134,8 +134,8 @@ export function AiModelsSettings({
   // OpenRouter's daily limit, read from Rust (it has no card of its own; the three direct providers'
   // ride in the own-keys state). null until it answers, or if it can't: then no control is drawn.
   const [orLimit, setOrLimit] = useState<LimitView | null>(null);
-  // Whether Review asks the model to suggest a project/tags/importance per item. A per-device frontend
-  // gate (localStorage), shared with the Review tab's "Turn on AI" banner — off by default.
+  // Whether the model is asked to suggest a project/tags/importance for each new file. A per-device frontend
+  // gate (localStorage), shared with "Turn on AI" under To review in Documents — off by default.
   const [reviewAi, setReviewAi] = useState(readReviewAiEnabled);
   // Whether background work chat pushes off the local model may use the cloud (#787). Stored by
   // PM; off until it says otherwise, so a read that fails shows the safe answer.
@@ -274,7 +274,7 @@ export function AiModelsSettings({
 
   function changeReviewAi(on: boolean) {
     setReviewAi(on);
-    writeReviewAiEnabled(on); // shared with the Review tab's "Turn on AI" banner
+    writeReviewAiEnabled(on); // shared with "Turn on AI" under To review
   }
 
   async function changePushedToCloud(on: boolean) {
@@ -613,21 +613,21 @@ export function AiModelsSettings({
               explain={
                 <Explain title="What are filing suggestions?">
                   <p>A real help when you&apos;re importing a lot.</p>
-                  <p>You can also turn this on from the banner in Review.</p>
+                  <p>You can also turn this on in Documents, under To review.</p>
                 </Explain>
               }
             >
               Filing suggestions
             </SectionLabel>
             <p className="mt-1 text-xs text-ink3">
-              Suggests a project, tags and importance for each new item in Review, using your
-              background model. Off by default.
+              Suggests a project, tags and importance for each new file, using your background
+              model. Off by default.
             </p>
           </div>
           <Toggle
             checked={reviewAi}
             onChange={changeReviewAi}
-            ariaLabel="AI filing suggestions in Review"
+            ariaLabel="AI filing suggestions for new files"
           />
         </div>
       </div>
@@ -793,7 +793,7 @@ export function AiModelsSettings({
               </p>
             )}
             {/* Status, never folded: the record of replies a later row of the list answered. Background
-              and Review have no strip, so this is where a bad first row would otherwise hide. */}
+              and filing suggestions have no strip, so this is where a bad first row would otherwise hide. */}
             {cost.list_walks && (
               <p className="mt-1 text-xs text-ink3" data-testid="list-walks">
                 {listWalksLine(cost.list_walks)}
@@ -844,8 +844,7 @@ export function AiModelsSettings({
                           <td className="py-1 pr-2 text-ink3">{viaLabel(s.served, s.model)}</td>
                           <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
                           <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
-                            {s.prompt_tokens.toLocaleString()} /{" "}
-                            {s.completion_tokens.toLocaleString()}
+                            {formatNumber(s.prompt_tokens)} / {formatNumber(s.completion_tokens)}
                           </td>
                           <td
                             className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
@@ -888,8 +887,7 @@ export function AiModelsSettings({
                         </td>
                         <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
                         <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
-                          {m.prompt_tokens.toLocaleString()} /{" "}
-                          {m.completion_tokens.toLocaleString()}
+                          {formatNumber(m.prompt_tokens)} / {formatNumber(m.completion_tokens)}
                         </td>
                         <td
                           className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
@@ -1014,10 +1012,9 @@ export function AiModelsSettings({
           <>
             Puts the chat and background lists back to PM&apos;s default model on OpenRouter, has
             the assistant use Background&apos;s list again (unless its own has a local model), and
-            turns Review filing suggestions and using the cloud when a chat interrupts back off.
-            Your saved API keys, and which providers you&apos;ve turned on, aren&apos;t affected.
-            Nor are your daily limits: they only ever hold spending back, so a reset leaves them as
-            they are.
+            turns filing suggestions and using the cloud when a chat interrupts back off. Your saved
+            API keys, and which providers you&apos;ve turned on, aren&apos;t affected. Nor are your
+            daily limits: they only ever hold spending back, so a reset leaves them as they are.
           </>
         }
       />

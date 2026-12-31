@@ -174,8 +174,6 @@ pub fn refused() -> Error {
 /// What PM remembers of one account. In memory only: the next pass finds it all again.
 #[derive(Clone, Default)]
 struct AccountRun {
-    /// When the last pass that ended had begun.
-    began: Option<DateTime<Utc>>,
     failures: u32,
     not_before: Option<DateTime<Utc>>,
     next_due: Option<DateTime<Utc>>,
@@ -184,6 +182,24 @@ struct AccountRun {
     /// PM is still reading an account for the first time, or a large one.
     more: bool,
     left_out: sync::LeftOut,
+}
+
+/// Looking for new mail in one account. A pass begins with that, and one that copies old mail does it again
+/// in between.
+#[derive(Clone, Copy, Default)]
+struct Look {
+    /// When the person last asked for it.
+    asked: Option<DateTime<Utc>>,
+    /// When PM last began, and when it had begun the last time it came to an end.
+    began: Option<DateTime<Utc>>,
+    done: Option<DateTime<Utc>>,
+}
+
+impl Look {
+    /// The person asked, and PM hasn't begun since.
+    fn is_owed(&self) -> bool {
+        self.asked > self.began
+    }
 }
 
 /// Why a pass is being run.
@@ -217,11 +233,9 @@ impl AccountRun {
     fn record(&mut self, end: std::result::Result<sync::Report, MailError>, now: DateTime<Utc>) {
         let after = |d: Duration| Some(now + chrono::Duration::from_std(d).unwrap_or_default());
         self.stopped = end.as_ref().err().copied();
-        self.began = Some(now);
         match end {
             Ok(report) => {
                 *self = AccountRun {
-                    began: self.began,
                     // More to read: on again at the next tick.
                     next_due: if report.more { None } else { after(CADENCE) },
                     more: report.more,
@@ -250,6 +264,7 @@ pub struct Runtime {
     /// How far the first copy of an account is, by its row's id.
     copying: Mutex<HashMap<String, Copying>>,
     poked: Mutex<Option<Instant>>,
+    looks: Mutex<HashMap<String, Look>>,
     /// Each account's state by its row's id, with the store epoch it was learned in.
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
     /// Filing goes one press at a time, over a connection that is kept between two.
@@ -305,6 +320,30 @@ impl Runtime {
             all.retain(|_, (e, _)| *e == epoch);
             all.insert(source_id.to_string(), (epoch, run));
         }
+    }
+
+    fn look<T: Default>(&self, source_id: &str, with: impl FnOnce(&mut Look) -> T) -> T {
+        self.looks
+            .lock()
+            .map(|mut all| with(all.entry(source_id.to_string()).or_default()))
+            .unwrap_or_default()
+    }
+
+    fn ask(&self, source_id: &str, now: DateTime<Utc>) {
+        self.look(source_id, |l| l.asked = Some(now));
+    }
+
+    fn looking(&self, source_id: &str, now: DateTime<Utc>) {
+        self.look(source_id, |l| l.began = Some(now));
+    }
+
+    fn looked(&self, source_id: &str) {
+        self.look(source_id, |l| l.done = l.began);
+    }
+
+    /// Whether PM has what had come by then.
+    fn has_looked_since(&self, source_id: &str, then: DateTime<Utc>) -> bool {
+        self.look(source_id, |l| l.done >= Some(then))
     }
 
     /// Whether any account is being read.
@@ -451,6 +490,27 @@ impl sync::Store for AppStore<'_> {
         let state = self.app.state::<AppState>();
         state.mail.copied(&self.account.source_id, now);
     }
+
+    fn is_asked(&self) -> bool {
+        let state = self.app.state::<AppState>();
+        state.mail.look(&self.account.source_id, |l| l.is_owed())
+    }
+
+    fn looking(&self) {
+        let state = self.app.state::<AppState>();
+        state.mail.looking(&self.account.source_id, Utc::now());
+    }
+
+    fn looked(&self) {
+        // The page says when PM last looked.
+        if self
+            .with(|c| store::mark_synced(c, &self.account.source_id))
+            .is_ok()
+        {
+            let state = self.app.state::<AppState>();
+            state.mail.looked(&self.account.source_id);
+        }
+    }
 }
 
 /// Tell PM's main window that there is something new to read from the store. It says nothing of what.
@@ -476,9 +536,7 @@ fn outlook_client(account: &Account) -> outlook::Client<outlook::Graph> {
 }
 
 fn gmail_client(account: &Account) -> gmail::Client<gmail::Google> {
-    gmail::Client::new(gmail::Google {
-        token_key: gmail::token_key(&account.owner),
-    })
+    gmail::client(&account.owner)
 }
 
 /// Sign in to a mailbox PM reads by IMAP, iCloud's or one on a server the person named, with the password
@@ -499,7 +557,8 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
     let (source, now) = (&store.account.source_id, Utc::now());
     match store.account.provider {
         Provider::Gmail => {
-            gmail::sync::pass(store, &mut gmail_client(store.account), source, now).await
+            let mut client = gmail_client(store.account).copying();
+            gmail::sync::pass(store, &mut client, source, now).await
         }
         Provider::Outlook => {
             outlook::sync::pass(store, &outlook_client(store.account), source, now).await
@@ -557,6 +616,7 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
     };
     loop {
         let now = Utc::now();
+        runtime.looking(source, now);
         let end = read_account(&store).await;
         run.record(end.clone(), now);
         if let Err(e) = end {
@@ -584,6 +644,7 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
         }
         runtime.put_run(source, epoch, run.clone());
         if !more {
+            runtime.looked(source);
             break;
         }
         // What came meanwhile is looked at first, and then the copying goes on.
@@ -618,7 +679,7 @@ fn look(app: &AppHandle, trigger: Trigger) -> Option<()> {
 }
 
 /// Read one account now, in the background, or every one: after it was linked, or because the person asked.
-/// Where a pass reads it already, waits its turn.
+/// Where a pass reads it already, that one looks for new mail before it goes on.
 pub fn start(app: &AppHandle, only: Option<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move { read_now(&app, only.as_deref()).await });
@@ -627,6 +688,7 @@ pub fn start(app: &AppHandle, only: Option<String>) {
 /// [`start`], and wait for the end of it. Gives up on an account after five minutes of waiting for its turn,
 /// and as soon as the vault it was asked in is no longer the one that is open.
 async fn read_now(app: &AppHandle, only: Option<&str>) {
+    let (runtime, asked) = (&app.state::<AppState>().mail, Utc::now());
     let Some((epoch, accounts)) = accounts_now(app) else {
         return;
     };
@@ -635,9 +697,11 @@ async fn read_now(app: &AppHandle, only: Option<&str>) {
         .into_iter()
         .filter(wanted)
         .map(|account| async move {
+            runtime.ask(&account.source_id, asked);
             for _ in 0..150 {
-                let read = read_one(app, epoch, account.clone(), Trigger::Manual).await;
-                if read == Read::Done {
+                if runtime.has_looked_since(&account.source_id, asked)
+                    || read_one(app, epoch, account.clone(), Trigger::Manual).await == Read::Done
+                {
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
@@ -646,17 +710,16 @@ async fn read_now(app: &AppHandle, only: Option<&str>) {
     futures_util::future::join_all(reads).await;
 }
 
-/// Look for new mail in one mailbox, and wait until that was done. The copying of old mail, which begins
-/// each pass with what is new, goes on after it.
+/// Look for new mail in one mailbox, and wait until that was done. The copying of old mail goes on after it.
 pub async fn look_now(app: &AppHandle, source_id: String) {
     let state = app.state::<AppState>();
-    let (asked, epoch) = (Utc::now(), state.store_epoch());
+    let asked = Utc::now();
     let reads = {
         let (app, only) = (app.clone(), source_id.clone());
         tauri::async_runtime::spawn(async move { read_now(&app, Some(&only)).await })
     };
     let looked = async {
-        while state.mail.run_of(&source_id, epoch).began < Some(asked) {
+        while !state.mail.has_looked_since(&source_id, asked) {
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     };
@@ -767,6 +830,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("send.rs", include_str!("send.rs")),
         ("server.rs", include_str!("server.rs")),
         ("smtp.rs", shipped(include_str!("smtp.rs"))),
+        ("gmail/pace.rs", shipped(include_str!("gmail/pace.rs"))),
         ("gmail/send.rs", shipped(include_str!("gmail/send.rs"))),
         ("outlook/send.rs", shipped(include_str!("outlook/send.rs"))),
         ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
@@ -844,6 +908,24 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn a_press_on_refresh_is_answered_by_the_look_after_it() {
+        let runtime = Runtime::default();
+        let at = |second| DateTime::from_timestamp(second, 0).unwrap();
+        let is_asked = || runtime.look("a", |l| l.is_owed());
+        assert!(!is_asked() && !runtime.has_looked_since("a", at(0)));
+        // A look that had begun before the press may have missed what the person waits for.
+        runtime.looking("a", at(1));
+        runtime.ask("a", at(2));
+        runtime.looked("a");
+        assert!(is_asked() && !runtime.has_looked_since("a", at(2)));
+        runtime.looking("a", at(3));
+        assert!(!is_asked() && !runtime.has_looked_since("a", at(2)));
+        runtime.looked("a");
+        assert!(runtime.has_looked_since("a", at(2)) && !runtime.has_looked_since("a", at(4)));
+        assert!(!runtime.has_looked_since("b", at(2)));
     }
 
     #[test]

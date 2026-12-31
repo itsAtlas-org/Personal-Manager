@@ -255,6 +255,8 @@ _TRIM_AFTER = frozenset(
         "edit_open",
         "edit_save",
         "edit_check",
+        "speakers_finish",
+        "speakers_cancel",
     }
 )
 
@@ -1946,6 +1948,32 @@ def do_edit_check(params):
     return pm_edit_google.check_google(params["google"], params["now"])
 
 
+def do_speakers_start(params):
+    """Begin to work through a meeting's recording: who speaks when (`pm_speakers`)."""
+    import pm_speakers
+
+    folder = pm_speakers.folder_of(_MODELS_DIR, params.get("model"))
+    return pm_speakers.start(params["session"], folder, _THREADS)
+
+
+def do_speakers_feed(params):
+    import pm_speakers
+
+    return pm_speakers.feed(params.get("session"), params["audio"])
+
+
+def do_speakers_finish(params):
+    import pm_speakers
+
+    return pm_speakers.finish(params.get("session"))
+
+
+def do_speakers_cancel(params):
+    import pm_speakers
+
+    return pm_speakers.cancel(params.get("session"))
+
+
 def do_net_selftest(_params):
     """Dev-only network-block probe (issue #286): report whether the OS refused (1) a direct
     outbound TCP socket and (2) out-of-process DNS resolution.
@@ -2078,6 +2106,10 @@ HANDLERS = {
     "edit_open": do_edit_open,
     "edit_save": do_edit_save,
     "edit_check": do_edit_check,
+    "speakers_start": do_speakers_start,
+    "speakers_feed": do_speakers_feed,
+    "speakers_finish": do_speakers_finish,
+    "speakers_cancel": do_speakers_cancel,
 }
 
 # The probes are unlocked only for debug builds (Rust sets PM_SIDECAR_DEV=1 there, never in

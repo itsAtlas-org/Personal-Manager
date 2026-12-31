@@ -5,7 +5,7 @@
 // person presses Move on it, and not before; after that PM goes on by itself, and this can be closed.
 
 import { useEffect, useId, useState } from "react";
-import { formatDate } from "../../lib/format";
+import { formatDate, formatNumber } from "../../lib/format";
 import {
   leaveMailPile,
   mailTidyMails,
@@ -331,7 +331,7 @@ function Pile(p: {
             disabled={busy || mails.length === 0 || (to === null && fresh === null)}
             onClick={() => void move()}
           >
-            Move {mails.length.toLocaleString("en-GB")}
+            Move {formatNumber(mails.length)}
           </Button>
           <Button
             size="sm"

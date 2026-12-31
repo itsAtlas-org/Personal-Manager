@@ -186,7 +186,7 @@ const CHAPTERS: readonly Chapter[] = [
         id: "day",
         from: "detailed",
         title: "Where should your day show?",
-        parts: [{ tab: "general", sections: ["sec-general-focus", "sec-general-timezone"] }],
+        parts: [{ tab: "general", sections: ["sec-general-focus", "sec-general-timezone", "sec-general-region"] }],
       },
       {
         id: "open",

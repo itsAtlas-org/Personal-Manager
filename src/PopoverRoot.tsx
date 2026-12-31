@@ -55,6 +55,7 @@ import { useEdgeResizeCursor } from "./components/ui/useEdgeResizeCursor";
 import { showLinkFailure } from "./lib/linkFailure";
 import { useTargetOpener } from "./lib/targets";
 import { useExternalLinks } from "./lib/useExternalLinks";
+import { useRegionLocale } from "./kit/lib/region";
 
 // Not in the window as it usually is, so loaded when they are asked for.
 const TasksPart = lazy(() =>
@@ -151,6 +152,8 @@ function Pieces({ parts }: Pick<Panel, "parts">) {
 }
 
 export function PopoverRoot() {
+  // Every time and number under here is written anew when the region format changes.
+  useRegionLocale();
   const panel = usePanel();
   const { parts } = panel;
   const alone = parts.has("assistant") && parts.size === 1;

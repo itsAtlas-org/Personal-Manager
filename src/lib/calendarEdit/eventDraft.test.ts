@@ -3,7 +3,7 @@
 
 // Every zone is named, so no case depends on the zone the tests run in.
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { DayCode, EventForEdit, FieldPermissions, RepeatRule, TimeDraft } from "../types";
 import {
@@ -23,6 +23,7 @@ import {
   guestNotice,
   halfInstant,
   newEventSeed,
+  QUARTER_HOUR,
   rebaseDraft,
   remindersAfterKindSwitch,
   repeatSeed,
@@ -43,6 +44,10 @@ import {
   type GuestDraft,
 } from "./eventDraft";
 import { QUARTER_HOURS } from "./timeSlots";
+import { AMERICAN, BRITISH, setRegionLocale } from "../../kit/lib/region";
+
+// The times in the lists are asserted as the British format writes them.
+beforeEach(() => setRegionLocale(BRITISH));
 
 const timed = (
   start_date: string,
@@ -360,6 +365,14 @@ describe("the End time list", () => {
     expect(choices.find((c) => c.value === "10:00")?.label).toBe("10:00 (1 hr)");
     expect(choices.find((c) => c.value === "10:30")?.label).toBe("10:30 (1.5 hrs)");
     expect(choices.some((c) => c.value <= "09:00")).toBe(false);
+  });
+
+  it("shows the times on the American clock where that is chosen, and keeps them as they are held", () => {
+    setRegionLocale(AMERICAN);
+    const t = asTimed(timed("2026-10-12", "15:15", "2026-10-12", "16:00"));
+    const [first] = endTimeChoices(base(), t, event);
+    expect(first.value).toBe("15:30");
+    expect(first.label.replace(/\s/g, " ")).toBe("3:30 PM (15 mins)");
   });
 
   it("offers the whole day, unlabelled, when the end is on a later day", () => {
@@ -926,6 +939,15 @@ describe("a new event's starting fields", () => {
     expect(
       newEventSeed("2026-10-13", new Date("2026-10-12T15:30:00Z"), "Asia/Tokyo", HOUR).time,
     ).toEqual(timed("2026-10-13", "01:00", "2026-10-13", "02:00", "Asia/Tokyo"));
+  });
+
+  it("newEventSeed starts quick create at the next quarter, past one on the dot", () => {
+    const at = (iso: string) =>
+      newEventSeed("2026-10-12", new Date(iso), "Europe/London", HOUR, QUARTER_HOUR).time;
+    expect(at("2026-10-12T13:01:00Z")).toEqual(timed("2026-10-12", "14:15", "2026-10-12", "15:15"));
+    expect(at("2026-10-12T13:15:00Z")).toEqual(timed("2026-10-12", "14:30", "2026-10-12", "15:30"));
+    expect(at("2026-10-12T13:50:00Z")).toEqual(timed("2026-10-12", "15:00", "2026-10-12", "16:00"));
+    expect(at("2026-10-12T22:50:00Z")).toEqual(timed("2026-10-13", "00:00", "2026-10-13", "01:00"));
   });
 
   it("newEventSeed past 23:30 starts tomorrow at 00:00", () => {

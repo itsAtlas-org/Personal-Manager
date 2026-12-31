@@ -33,6 +33,7 @@ export {
   type SegOption,
   type SegmentedControlProps,
 } from "./ui/SegmentedControl";
+export { SplitButton, type SplitButtonProps, type SplitButtonRow } from "./ui/SplitButton";
 export { Collapsible, type CollapsibleProps } from "./ui/Collapsible";
 export {
   Modal,
