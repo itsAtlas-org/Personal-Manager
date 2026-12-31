@@ -19,6 +19,9 @@ pub(in crate::mail) struct TestStore {
     pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
     copied: RefCell<Vec<Progress>>,
+    /// The person pressed Refresh. How many mails there were each time PM had what is new.
+    asked: Cell<bool>,
+    looked: RefCell<Vec<i64>>,
     _dir: tempfile::TempDir,
 }
 
@@ -31,6 +34,13 @@ impl Store for TestStore {
     }
     fn copied(&self, now: Progress) {
         self.copied.borrow_mut().push(now);
+    }
+    fn is_asked(&self) -> bool {
+        self.asked.get()
+    }
+    fn looked(&self) {
+        let mails = count(self, "SELECT COUNT(*) FROM mail_messages");
+        self.looked.borrow_mut().push(mails);
     }
 }
 
@@ -55,6 +65,8 @@ pub(in crate::mail) fn a_store() -> TestStore {
         conn,
         told: Cell::new(0),
         copied: RefCell::default(),
+        asked: Cell::new(false),
+        looked: RefCell::default(),
         _dir: dir,
     }
 }
@@ -338,6 +350,21 @@ async fn a_pass_that_is_cut_off_keeps_what_it_got_and_the_next_goes_on() {
     mailbox.hangs_up_at = None;
     read(&store, &mailbox).await.unwrap();
     assert_eq!(inbox(&store)[1].snippet, "The boiler man comes on Tuesday.");
+}
+
+#[tokio::test]
+async fn new_mail_is_here_before_the_rest_and_refresh_ends_a_pass_early() {
+    let (store, mailbox) = (a_store(), mailbox());
+    read(&store, &mailbox).await.unwrap();
+    read(&store, &mailbox).await.unwrap();
+    let all = count(&store, "SELECT COUNT(*) FROM mail_messages");
+    // The inbox has three, and there is more in the other folders.
+    assert_eq!(store.looked.take(), [3, all]);
+    assert!(all > 3);
+    // The next pass, which follows at once, begins with the inbox.
+    let store = a_store();
+    store.asked.set(true);
+    assert!(read(&store, &mailbox).await.unwrap().more);
 }
 
 #[tokio::test]

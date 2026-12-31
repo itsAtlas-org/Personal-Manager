@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.378.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail: the first copy of a Gmail mailbox is faster. New mail arrives and Refresh works while it runs, and PM uses less of your processor.",
+    ],
+  },
+  {
     version: "3.377.0-alpha",
     date: "2026-12-31",
     highlights: [

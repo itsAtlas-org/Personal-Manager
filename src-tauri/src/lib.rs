@@ -220,6 +220,7 @@ mod route;
 mod secret;
 mod secrets;
 mod settings;
+mod shared_http;
 mod sidecar;
 // The confinement's allow-set (which directories the worker may read / execute / write) is pure and
 // platform-agnostic, so it is unit-tested everywhere — including the Windows dev box, where nothing
