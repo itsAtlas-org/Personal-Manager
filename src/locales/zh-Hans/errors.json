@@ -1463,6 +1463,7 @@
   "Too many of this mod's web requests are running at once.": "此模组同时运行的网络请求过多。",
   "Train from {from} to {to}": "{from} 到 {to} 的火车",
   "Train {number} from {from} to {to}": "{from} 到 {to} 的火车 {number}",
+  "Turn on \"Test more languages\" in Settings, Developer first.": "请先在“设置”的“开发者”中打开“测试更多语言”。",
   "Turn on Calendar for this Apple account first.": "请先为此 Apple 账户开启日历。",
   "Turn on sending for this account first.": "请先为此账户开启发送。",
   "Turn on sending to {place} for that account first.": "请先为该账户开启向 {place} 发送。",

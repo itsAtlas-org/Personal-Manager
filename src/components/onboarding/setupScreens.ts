@@ -298,6 +298,7 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-storage-builtin": "information",
   "sec-storage-mods": "information",
   "sec-storage-old": "a tool",
+  "sec-dev-languages": "a test",
   "sec-dev-api": "information",
   "sec-dev-endpoints": "information",
   "sec-dev-limits": "information",

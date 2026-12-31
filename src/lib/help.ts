@@ -1913,6 +1913,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Adds a read-only Dev tab and shows technical details across PM, for finding problems. It also allows unsigned mods, so it applies to this computer only, never through a backup or shared vault. Turning it off pauses unsigned mods. Off by default.",
     ),
   },
+  "settings-developer-languages": {
+    title: say("More languages"),
+    body: say(
+      "PM is being translated into German, Hindi and Simplified Chinese. With the switch on, you can choose one of them here, under General and at the start of the setup. Some texts may still read oddly. Turning it off puts PM back into English. It is kept for this computer and needs no developer mode.",
+    ),
+  },
   "settings-developer-api": {
     title: say("API version"),
     body: say(
