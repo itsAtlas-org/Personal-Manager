@@ -24,6 +24,28 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.408.1-alpha",
+    date: "2026-12-31",
+    release: true,
+    highlights: [
+      "Update PM everywhere you use it. Once this version has opened a vault you share with another account, an older PM can't open it, and says to update. The same goes for restoring a new backup on another computer.",
+      "PM now keeps a record of its own failures and slow moments, only on your computer, so that a problem can be looked up later. It sends nothing. What you do in PM is recorded only if you say yes: PM asks once. See it, turn it off or delete it in Settings › Data & Security › What PM records.",
+      "The Review tab is now part of Documents: new files wait under To review, one line each, and for half a minute Undo puts back what you approved by mistake.",
+      "Mail from Yahoo, Fastmail, GMX, your work or your own domain: link it in Settings › Connectors › Other email. File mail there and send from it too, once you turn sending on.",
+      "With the assistant on, it helps you write a mail, and you read it and send it yourself. Chats and the Focus box can answer from your mail. Both read only the accounts you allow.",
+      "In Mail, select several mails and archive, move or tag them together, and stack a conversation in one row. The first copy of a Gmail mailbox is faster, and new mail arrives while it runs.",
+      "Link Google or Microsoft once and allow everything: calendar, contacts, files and mail. Setup asks how much you want to set up: quick, detailed, or every setting.",
+      "The keyboard shortcut that opens PM from anywhere can open a small window with only what you tick: the briefing, your tasks, what is coming up and the assistant.",
+      "PM suggests the guests of a new meeting. An event you move or add from Focus can be undone from the assistant's list, and it keeps the end and the time zone you typed. In Day and Week, the ← and → keys now move one day: Options in the Calendar changes that.",
+      "Close a document while it is still being saved: PM goes on saving, and keeps your text if it couldn't.",
+      "Settings › General has a Region format: the same as your computer, British (15:30) or American (3:30 PM).",
+      "PM moves more smoothly, most of all on Linux. The light that follows the pointer can be switched off in Settings › Look.",
+      "PM finds German, Hindi and Simplified Chinese words in search, and understands them in questions. At the first start it goes once through what is already indexed for that. If your search was already set to Multilingual and you have files in Hindi, press Rebuild now in Documents instead. PM's own screens can be tried in the three languages: Settings › Developer, Test more languages.",
+      "Meetings can say who spoke, and tells each voice apart once you download a model for it.",
+      "New versions of the mods follow shortly after this release, with two new ones: Travel for your flights, trips and where you've been, and People Map for who knows whom in your contacts. The mods you have go on working until then.",
+    ],
+  },
+  {
     version: "3.408.0-alpha",
     date: "2026-12-31",
     highlights: [
