@@ -485,10 +485,25 @@ describe("what follows the pointer isn't drawn again at each step", () => {
   });
 
   it("paint Skylight's sky as the window's own background, and never a fixed one", () => {
-    expect(block(sheets[0], ':root[data-system="sky"] .pm-shell')).toContain("var(--sky0)");
+    expect(block(sheets[0], ':root[data-system="sky"] .pm-shell')).toContain("var(--sky-down)");
     for (const css of [...sheets, read("mods/look.css")]) {
       expect(css).not.toMatch(/background-attachment: fixed;/);
       expect(css).not.toMatch(/\[data-system="sky"\][^{]*::before \{[^}]*position: fixed/);
+    }
+  });
+
+  it("lay Skylight's sky over a grain, so that its steps show no bands", () => {
+    const sky = block(sheets[0], ':root[data-system="sky"]');
+    // Without `in oklab` WebKit rounds the gradient to 8 bits before the grain can strew its steps.
+    expect(sky).toMatch(/--sky-down: linear-gradient\(\s*180deg in oklab,/);
+    for (const i of [0, 1, 2]) expect(sky).toContain(`var(--sky${i}) 99.2%, transparent`);
+    const paints = [
+      block(sheets[0], ':root[data-system="sky"] .pm-shell'),
+      block(read("mods/look.css"), ':root[data-system="sky"] body'),
+    ];
+    for (const paint of paints) {
+      expect(paint.indexOf("var(--sky-down)")).toBeGreaterThan(-1);
+      expect(paint.indexOf("var(--sky-grain)")).toBeGreaterThan(paint.indexOf("var(--sky-down)"));
     }
   });
 });
