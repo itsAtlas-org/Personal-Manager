@@ -155,7 +155,10 @@ pub async fn set_own_record(window: tauri::Window, on: bool) -> Result<()> {
 #[tauri::command]
 pub async fn set_own_record_actions(window: tauri::Window, on: bool) -> Result<()> {
     require_main_window(&window)?;
-    spawn_blocking_result("switching PM's own record", move || own_record::turn_actions(on)).await
+    spawn_blocking_result("switching PM's own record", move || {
+        own_record::turn_actions(on)
+    })
+    .await
 }
 
 #[tauri::command]
