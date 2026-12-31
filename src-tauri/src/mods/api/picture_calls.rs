@@ -56,7 +56,7 @@ pub fn file_name(name: &str) -> Option<String> {
     {
         return None;
     }
-    Some(crate::mail::files::plain_name(&format!("{name}.png")))
+    Some(crate::pathguard::plain_file_name(&format!("{name}.png")))
 }
 
 /// The bytes of a PNG file that is one from its first part to its last.

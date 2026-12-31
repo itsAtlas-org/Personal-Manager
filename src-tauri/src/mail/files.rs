@@ -156,47 +156,6 @@ fn undone(encoding: &str, mut bytes: Vec<u8>) -> Option<Vec<u8>> {
     }
 }
 
-/// A file's name as one the computer can have: no folder in it, nothing hidden, and not one of the few names
-/// Windows keeps for itself. What it ends in stays, as that says what it is.
-pub fn plain_name(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let name = name
-        .trim_start_matches(['.', ' '])
-        .trim_end_matches(['.', ' ']);
-    let (stem, end) = match name.rsplit_once('.') {
-        Some((stem, end)) if end.chars().count() <= 12 => (stem, format!(".{end}")),
-        _ => (name, String::new()),
-    };
-    // As long as every disk takes, in letters of any alphabet.
-    let mut stem = stem.to_string();
-    while stem.len() > 180 {
-        stem.pop();
-    }
-    let first = stem
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    let kept = ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str())
-        || ["COM", "LPT"].iter().any(|k| {
-            first
-                .strip_prefix(k)
-                .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
-        });
-    match (stem.is_empty(), kept) {
-        (true, _) => format!("File{end}"),
-        (_, true) => format!("_{stem}{end}"),
-        _ => format!("{stem}{end}"),
-    }
-}
-
 /// Write a file of a mail where the person said, marked as one that came from somebody else: Windows and
 /// macOS then ask before they run it.
 pub fn write(to: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
