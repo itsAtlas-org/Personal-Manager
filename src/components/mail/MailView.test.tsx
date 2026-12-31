@@ -422,7 +422,7 @@ describe("reading", () => {
     await show();
     await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
     await press("Mark unread");
-    expect(ipc.markMailOpened).toHaveBeenCalledWith(1, false);
+    expect(ipc.markMailOpened).toHaveBeenCalledWith([1], false);
     expect(screen.getByText("Pick a mail to read it.")).toBeTruthy();
 
     ipc.openMail.mockResolvedValue(opened(row(2, { read_there: true })));
@@ -927,16 +927,16 @@ describe("tags", () => {
     fireEvent.change(field, { target: { value: "bi" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await act(async () => {});
-    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 6, true);
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([1], 6, true);
     // The panel stays for the next one.
     expect(option("Bills").getAttribute("aria-checked")).toBe("true");
     fireEvent.change(field, { target: { value: "Winter" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await act(async () => {});
     expect(ipc.makeMailTag).toHaveBeenCalledWith("Winter");
-    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 9, true);
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([1], 9, true);
     await press("Take the tag Boat off");
-    expect(ipc.putMailTag).toHaveBeenLastCalledWith(1, 5, false);
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([1], 5, false);
     expect(list().getByRole("button", { name: /Subject 1/ }).textContent).toContain(
       "Tags: Bills, Winter",
     );

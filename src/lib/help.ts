@@ -70,7 +70,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "meetings-record": {
     title: "Record a meeting",
-    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. A small pill can also float above your other windows while PM records: it moves when PM hears something, and shows the words as they are said if you like. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
   },
   "meetings-after": {
     title: "After a meeting",
@@ -106,7 +106,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-list": {
     title: "The mail list",
-    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+    body: "Newest first. A mail you haven't read is in bold with a dot. The other coloured dot, beside the address, says which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-select": {
+    title: "Several mails at once",
+    body: "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
+  },
+  "mail-stack": {
+    title: "Conversations in one row",
+    body: "The button with the sheets puts all mails of a conversation in one row, as Gmail does, with who wrote in it and how many mails it has. PM remembers it. Opening the row shows the newest and counts the others as read; Older and Newer over the mail go through the whole conversation, with what you sent. Archiving, moving, tagging or selecting the row does it to all its mails in this list. The arrow with the number shows them one by one, each to be dealt with alone.",
   },
   "mail-file": {
     title: "Filing a mail",
@@ -523,8 +531,8 @@ export const HELP: Record<string, HelpEntry> = {
     body: "Normally the Calendar opens on today. Turn this on to reopen where you left it. Today always takes you back, and in Week view returns to a Monday-to-Sunday week.",
   },
   "settings-calendar-swipe-days": {
-    title: "A sideways swipe moves the calendar",
-    body: "How far one trackpad swipe or wheel tilt moves Week and Day views and Focus's Upcoming: 1 to 7 days, or all the days on screen. A quick swipe back undoes it. The ‹ › buttons aren't affected.",
+    title: "← → and side scroll move the calendar",
+    body: "How far ←, → or one trackpad swipe or wheel tilt moves Week and Day views (and a swipe on Focus's Upcoming): 1 to 7 days, or all the days on screen. Also in the Calendar's Options. The ‹ › buttons always move all the days on screen.",
   },
   "settings-models-footer": {
     title: "Models in use",
@@ -623,7 +631,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor-save": {
     title: "Save and Save as",
-    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. You can close the document while it saves. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
   },
   "documents-add": {
     title: "Add files or a folder",
@@ -792,7 +800,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-sources": {
     title: "Sources",
-    body: "What this answer cites, numbered as in the text; open one to check it. A web page opens in your browser under the site's own title. PM doesn't store its title or link, because Brave doesn't allow it, so once PM closes or locks the answer only says it used a web page, and when. With nothing cited, PM says how many files it looked through; unless you turn the confidence gate off in Developer mode, some short messages like “hi” are sent without your files. Copy, Save as note and the thumbs are under the answer, or right-click it (Shift+F10 on one of them).",
+    body: "What this answer cites, numbered as in the text, and which parts of PM were looked in. Click the line to unfold it, or a number in the text to go to its source; open one to check it. A web page opens in your browser under the site's own title. PM doesn't store its title or link, because Brave doesn't allow it, so once PM closes or locks the answer only says it used a web page, and when. With nothing cited, PM says how many files it looked through; unless you turn the confidence gate off in Developer mode, some short messages like “hi” are sent without your files. Copy, Save as note and the thumbs are under the answer, or right-click it (Shift+F10 on one of them).",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {
@@ -863,7 +871,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). In Day and Week, Options sets how many days ← → move. Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -890,7 +898,7 @@ export const HELP: Record<string, HelpEntry> = {
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. With Google Meet on, or the guest box open, PM suggests who: the people expected, from earlier meetings and the title, then those you meet most. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: only PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Shift+C uses the time under your mouse, or the hour from the next quarter. Clicking away closes it only while it has no title. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.

@@ -2,6 +2,10 @@
 
 Meetings' own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.1.2
+
+- The help names the place where a new document waits now: To review, in Documents.
+
 ## 1.1.1
 
 - The help says that a video, or anything else with speech in it, keeps a recording going, so press Stop when

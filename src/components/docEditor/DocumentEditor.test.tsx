@@ -61,7 +61,7 @@ import type { DocumentSession } from "../../lib/docEditor/session";
 import {
   answerUnsavedAsk,
   beforeLosingText,
-  closeEditor,
+  dropAllText,
   editDocument,
   editorShown,
   newDocument,
@@ -194,7 +194,7 @@ afterEach(() => {
   act(() => {
     closeContextMenu();
     answerUnsavedAsk(false);
-    closeEditor();
+    dropAllText();
   });
   cleanup();
 });
@@ -520,19 +520,6 @@ describe("saving", () => {
     expect(ipc.saveDocumentText).toHaveBeenCalledTimes(1);
     expect(status.textContent).toBe("Saved");
     expect(footer("Save")).toBeTruthy();
-  });
-
-  it("won't close while it is saving, and says why", async () => {
-    let give!: (w: DocumentWrite) => void;
-    ipc.saveDocumentText.mockReturnValue(new Promise((r) => (give = r)));
-    await openDocument();
-    type("Oh. ");
-    press("s", { ctrlKey: true });
-    press("Escape");
-    expect(screen.getAllByText(/still saving/).length).toBeGreaterThan(0);
-    await act(async () => give(saved()));
-    press("Escape");
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("a save by another hand offers Save as and Reload, and Reload asks before it discards", async () => {

@@ -2,7 +2,7 @@
   "id": "atlas.meetings",
   "name": "Meetings",
   "description": "Record a meeting and get a document with what was said. The words are worked out on your computer unless you choose otherwise.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "apiVersion": {
     "min": "1.9",
     "target": "1.9"
@@ -27,7 +27,7 @@
       {
         "id": "meetings-after",
         "title": "What you get",
-        "body": "One document with what was said and the time beside it, waiting in Review like any other new document. Speech models make mistakes, so check names and figures, and it doesn't say who spoke.\nTick \"Write a summary too\" and your Background AI model puts one at the top, with what was decided and what is to be done.\nThe sound is deleted as soon as the document is there, unless you tick \"Keep the sound\"."
+        "body": "One document with what was said and the time beside it, waiting under To review in Documents like any other new document. Speech models make mistakes, so check names and figures, and it doesn't say who spoke.\nTick \"Write a summary too\" and your Background AI model puts one at the top, with what was decided and what is to be done.\nThe sound is deleted as soon as the document is there, unless you tick \"Keep the sound\"."
       },
       {
         "id": "meetings-others",

@@ -754,6 +754,7 @@ export type NavigateTarget =
  *  (`main://navigate`), or null to ignore it. Each is a second webview, and the Rust relay passes its `view` through as a
  *  plain string, so the main window decides what it accepts: the Calendar, a project that was
  *  named, or a mod's tab by a well-formed id (a mod that isn't there lands on Focus, `isReachable`).
+ *  `meetings` is the Meetings tab, for the pill that floats while PM records.
  *  The old `pinboard` view means the Pinboard's tab now. `people` is the People tab, at a person
  *  when it comes with a `person` of the people-uid shape; a malformed one is refused rather than
  *  trimmed to the bare tab. `chat` is only ever a question to ask in a new one, and
@@ -780,7 +781,7 @@ export function navigateTarget(
     const read = readTarget(target);
     return read ? { kind: "open", target: read } : null;
   }
-  if (view === "calendar") return { kind: "view", view };
+  if (view === "calendar" || view === "meetings") return { kind: "view", view };
   if (view === "pinboard") return { kind: "view", view: PINBOARD_VIEW };
   if (view.startsWith("mod:") && isNavIdShape(view)) return { kind: "view", view: view as ModView };
   return null;

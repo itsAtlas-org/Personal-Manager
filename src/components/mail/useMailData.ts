@@ -17,6 +17,8 @@ export interface MailWanted {
   scope: MailScope;
   words: string;
   unreadOnly: boolean;
+  /** One row for a conversation. */
+  stacked: boolean;
 }
 
 export function useMailData(wanted: MailWanted) {
@@ -30,7 +32,7 @@ export function useMailData(wanted: MailWanted) {
   const [listError, setListError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const key = JSON.stringify([wanted.scope, wanted.words, wanted.unreadOnly]);
+  const key = JSON.stringify([wanted.scope, wanted.words, wanted.unreadOnly, wanted.stacked]);
   const asked = useRef({ n: 0, pages: 1 });
 
   const reloadAccounts = useCallback(async () => {
@@ -48,13 +50,18 @@ export function useMailData(wanted: MailWanted) {
   const read = useCallback(
     async (pages: number) => {
       const n = ++asked.current.n;
-      const [scope, words, unread_only] = JSON.parse(key) as [MailScope, string, boolean];
+      const [scope, words, unread_only, stacked] = JSON.parse(key) as [
+        MailScope,
+        string,
+        boolean,
+        boolean,
+      ];
       try {
         const rows: MailRow[] = [];
         let after: MailAfter | null = null;
         let got = 0;
         do {
-          const page = await listMail({ scope, words, unread_only, after });
+          const page = await listMail({ scope, words, unread_only, stacked, after });
           if (n !== asked.current.n) return;
           rows.push(...page.rows);
           after = page.next;
@@ -128,14 +135,19 @@ export function useMailData(wanted: MailWanted) {
     reloadAccounts,
     /** Read again what is on screen, as far down as it goes. */
     reload: () => Promise.all([reloadAccounts(), read(asked.current.pages)]),
-    /** Show a change to a row at once; the next read has it too. */
-    patchRow: (id: number, change: Partial<MailRow> | ((row: MailRow) => Partial<MailRow>)) =>
+    /** Show a change to mails at once; the next read has it too. */
+    patch: (
+      ids: readonly number[],
+      change: Partial<MailRow> | ((row: MailRow) => Partial<MailRow>),
+    ) =>
       setList((l) => {
-        const changed = (r: MailRow) => ({
+        const these = new Set(ids);
+        const changed = (r: MailRow): MailRow => ({
           ...r,
-          ...(typeof change === "function" ? change(r) : change),
+          ...(these.has(r.id) && (typeof change === "function" ? change(r) : change)),
+          ...(r.rest && { rest: r.rest.map(changed) }),
         });
-        return l && { ...l, rows: l.rows.map((r) => (r.id === id ? changed(r) : r)) };
+        return l && { ...l, rows: l.rows.map(changed) };
       }),
   };
 }

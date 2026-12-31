@@ -144,6 +144,7 @@ import {
   NumberIcon,
   SegmentedControl,
   Select,
+  SplitButton,
   TaskList,
   Tooltip,
 } from "../../../../src/kit";
@@ -197,7 +198,7 @@ function noteWidgetIds(widgets: Widget[]): string[] {
  *  take back with it. */
 function deleteCost(w: Widget, status?: DocStatus): string | null {
   if (w.kind === "note" && w.ingestedAt) {
-    const where = status?.reviewed ? `filed under ${status.project}` : "waiting in Review";
+    const where = status?.reviewed ? `filed under ${status.project}` : "waiting to be reviewed";
     return `You ingested this note, and that document (${where}) is its own copy in your vault. It stays there, and deleting this note won't remove it.`;
   }
   if (w.kind === "timeline" && !w.project && (w.items?.length ?? 0) > 0) {
@@ -509,7 +510,7 @@ export function PinboardView() {
   widgetsRef.current = board.widgets;
 
   // Live filing state of any ingested notes, so a note can show "in review" / "filed to X" and
-  // reflect a later review made in the Review tab. One list_documents read on mount + on focus.
+  // reflect a later review made under To review in Documents. One list_documents read on mount + on focus.
   const [docStatus, setDocStatus] = useState<Map<string, DocStatus>>(new Map());
   const refreshDocs = useCallback(() => {
     // Every note on the board is asked about, by widget id: PM answers for this mod's own notes
@@ -618,8 +619,10 @@ export function PinboardView() {
   const cardIds = useMemo(() => readingOrder(board.widgets), [board.widgets]);
   /** What the arrows with Alt or Shift do to a card: set below, beside the menu's own steps. */
   const stepByKey = useRef<(id: string, step: Step) => void>(() => {});
+  /** + Note, which takes focus when the last card goes. */
+  const addRef = useRef<HTMLButtonElement>(null);
   const stops = useCardStops(boardRef, cardIds, {
-    whenEmpty: () => document.querySelector<HTMLElement>('[data-help="pinboard-add-note"]'),
+    whenEmpty: () => addRef.current,
     onStep: (id, step) => stepByKey.current(id, step),
   });
   const pickCard = stops.pick;
@@ -637,6 +640,30 @@ export function PinboardView() {
   const handleAddTimeline = useCallback(() => showNew(addTimeline()), [addTimeline, showNew]);
   const handleAddFolder = useCallback(() => showNew(addFolder()), [addFolder, showNew]);
   const handleAddTaskList = useCallback(() => showNew(addTaskList()), [addTaskList, showNew]);
+  // What the add button's ▾ lists. An empty folder is made deliberately, the counterpart to stacking
+  // two cards to fold them; a task list is a live view of your tasks, as on the project page.
+  const addRows = [
+    {
+      id: "timeline",
+      label: "New timeline",
+      onSelect: handleAddTimeline,
+      help: "pinboard-add-timeline",
+    },
+    { id: "folder", label: "New folder", onSelect: handleAddFolder, help: "pinboard-add-folder" },
+    {
+      id: "tasklist",
+      label: "New task list",
+      onSelect: handleAddTaskList,
+      help: "pinboard-add-tasklist",
+    },
+  ];
+  // Nothing can be added to a board that isn't on screen; what the page says of it says why.
+  const cantAdd =
+    load === "ready"
+      ? null
+      : load === "loading"
+        ? "Your board is still opening."
+        : "Your board couldn't be opened.";
 
   // What the board just did that has no card of its own to show it — today, the result of turning a
   // note into a task list. Shown in the header (a live region, so it is read out too) and cleared after
@@ -1114,45 +1141,23 @@ export function PinboardView() {
               setAskBeforeDelete(v);
             }}
           />
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleAddNote}
-            disabled={load !== "ready"}
-            data-help="pinboard-add-note"
-          >
-            + Note
-          </Button>
-          {/* Notes and timelines are both available at every density. */}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleAddTimeline}
-            disabled={load !== "ready"}
-            data-help="pinboard-add-timeline"
-          >
-            + Timeline
-          </Button>
-          {/* An empty folder, made deliberately — the counterpart to stacking two cards to fold them. */}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleAddFolder}
-            disabled={load !== "ready"}
-            data-help="pinboard-add-folder"
-          >
-            + Folder
-          </Button>
-          {/* A live view of your tasks — the same list as the project page and the Runway. */}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleAddTaskList}
-            disabled={load !== "ready"}
-            data-help="pinboard-add-tasklist"
-          >
-            + Task list
-          </Button>
+          {/* The same button as the Calendar's: a note at once, the board's other cards behind the ▾
+              (Atlas, 30-12-2026). All of them at every density. */}
+          <SplitButton
+            label="Add"
+            menuLabel="More to add"
+            help="pinboard-add-note"
+            mainRef={addRef}
+            main={{
+              label: "+ Note",
+              tip: cantAdd ?? "New note",
+              unavailable: cantAdd !== null,
+              onClick: () => {
+                if (cantAdd === null) handleAddNote();
+              },
+            }}
+            rows={addRows.map((row) => ({ ...row, reason: cantAdd }))}
+          />
         </div>
       </header>
 

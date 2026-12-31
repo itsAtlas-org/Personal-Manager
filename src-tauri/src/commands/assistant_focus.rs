@@ -355,7 +355,13 @@ pub(super) async fn answer(
             completion.unusable_reason().unwrap_or("it came back empty")
         )));
     }
-    let mut said = cite::link(&focus::ids_behind(written, &part.refs), &part.refs);
+    let written = focus::ids_behind(written, &part.refs);
+    let written = if completion.truncated {
+        written
+    } else {
+        focus::names_what_it_counts(&written, &read.found.then, &part.refs)
+    };
+    let mut said = cite::link(&written, &part.refs);
     if completion.truncated {
         said.push_str("… (cut off: the model reached its maximum length)");
     }

@@ -596,6 +596,7 @@ describe("the Pinboard's tab since it became a mod", () => {
 describe("navigateTarget: what the main window does with the pop-out's link", () => {
   it("opens the Calendar, a named project and a mod's tab", () => {
     expect(navigateTarget("calendar")).toEqual({ kind: "view", view: "calendar" });
+    expect(navigateTarget("meetings")).toEqual({ kind: "view", view: "meetings" });
     expect(navigateTarget("project", "Atlas")).toEqual({ kind: "project", project: "Atlas" });
     expect(navigateTarget("mod:atlas.pinboard")).toEqual({
       kind: "view",
