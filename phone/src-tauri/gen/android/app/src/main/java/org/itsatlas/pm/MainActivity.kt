@@ -5,6 +5,8 @@ package org.itsatlas.pm
 
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,7 +32,24 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /** Back on a tab puts PM aside, as with any app. Ending it would mean a slow start the next time. */
+  /** Back is the page's: it closes one thing at a time. On a tab nothing is left, and PM is put aside. */
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    // Else the first key pressed after a start only gives the page the keyboard, and takes the cursor away.
+    webView.post { webView.requestFocus() }
+    onBackPressedDispatcher.addCallback(
+      this,
+      object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          webView.evaluateJavascript("window.pm ? window.pm.back() : false") {
+            if (it != "true") finishAfterTransition()
+          }
+        }
+      }
+    )
+  }
+
+  /** Ending PM would mean a slow start the next time, so it is only put aside, as with any app. */
   override fun finishAfterTransition() {
     if (!moveTaskToBack(true)) super.finishAfterTransition()
   }

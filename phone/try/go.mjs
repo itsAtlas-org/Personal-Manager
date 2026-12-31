@@ -217,11 +217,20 @@ const PARTS = {
       up[0] === side[0] && up[1] < side[1],
       up.slice(0, 2).join(" "),
     );
-    await press("!hours:1");
-    const [room, all] = await page(
-      `(() => { const c = document.querySelector(".cal"); return [c.clientHeight, c.scrollHeight]; })()`,
+    await press("!hours:1", 0);
+    const from = Date.now();
+    let room, all;
+    do {
+      await wait(200);
+      [room, all] = await page(
+        `(() => { const c = document.querySelector(".cal"); return [c.clientHeight, c.scrollHeight]; })()`,
+      );
+    } while (all - room > 1 && Date.now() - from < 6000);
+    check(
+      "a whole day fits and leaves nothing under it",
+      all - room <= 1,
+      `${all} in ${room}, after ${Date.now() - from} ms`,
     );
-    check("a whole day fits and leaves nothing under it", all - room <= 1, `${all} in ${room}`);
     picture("calendar-whole-day");
     // Back: a sheet, a screen, and then PM itself is put aside and comes back as it was.
     await press("Settings");
@@ -253,7 +262,11 @@ const PARTS = {
 
   /** Notes and tasks, kept in PM's own store. */
   async notes() {
-    await press("!newnote", 2500);
+    // The keyboard comes up although this phone has one of keys as well.
+    sh("settings put secure show_ime_with_hard_keyboard 1");
+    await press("Notes");
+    await tap(`document.querySelector('#base [aria-label="New note"]')`);
+    await wait(2500);
     sh("input text buy%smilk");
     await wait(2000);
     const where = await page(
@@ -274,7 +287,9 @@ const PARTS = {
       (await page(`document.querySelector("#base").innerText`)).includes("buy milk"),
       await S("scr"),
     );
-    await press("Task", 1500);
+    await press("Focus");
+    await tap(button("Task"));
+    await wait(1500);
     sh("input text order%scleats");
     await wait(1200);
     await press("!savetask", 1500);
@@ -323,7 +338,16 @@ const PARTS = {
 
   /** A reminder rings with PM closed, and opens it. */
   async reminders() {
-    const id = await page(`JSON.stringify(window.pm.S.notes[0]?.id ?? "")`);
+    if (!(await S("notes.length"))) {
+      await press("!newnote");
+      await page(`window.pm.S.notes[0].txt = "Pier 4"`);
+      const [key, value] = JSON.parse(
+        await page(`JSON.stringify(["note." + window.pm.S.notes[0].id, window.pm.S.notes[0]])`),
+      );
+      await call("phone_keep", { key, value: JSON.stringify(value) });
+      await press("Notes");
+    }
+    const id = await page(`JSON.stringify(window.pm.S.notes[0].id)`);
     const list = [
       {
         id: `note.${JSON.parse(id)}`,
@@ -401,7 +425,7 @@ const PARTS = {
 /** Whether a field ends above the keyboard. `where` ends in its lower edge and the page's height. */
 function innerIsSmaller(where) {
   const [bottom, high] = where.split(" ").slice(-2).map(Number);
-  return bottom <= high;
+  return bottom <= high && high < 800;
 }
 
 const part = process.argv[2];

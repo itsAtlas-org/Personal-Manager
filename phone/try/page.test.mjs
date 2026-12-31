@@ -176,7 +176,7 @@ describe("the page", { concurrency: 4 }, () => {
     await p.waitForTimeout(100);
     await p.press("Read:30");
     await p.waitForSelector("[data-slot=paper] > *");
-    await p.goBack();
+    assert.equal(await p.S(() => window.pm.back()), true);
     await p.waitForTimeout(300);
     assert.ok(Math.abs((await list.evaluate((e) => e.scrollTop)) - 2500) < 60);
     assert.equal(await p.S(() => window.pm.S.scr), "Main");
@@ -210,7 +210,7 @@ describe("the page", { concurrency: 4 }, () => {
     await p.tap('[aria-label="Attach a file"]');
     await p.waitForSelector("text=Plan.pdf");
     await p.fill("#subj", "Porto");
-    await p.goBack();
+    assert.equal(await p.S(() => window.pm.back()), true);
     await p.waitForTimeout(200);
     assert.match(await said(p), /Kept in Drafts/);
     await p.press("Drafts");
@@ -263,7 +263,7 @@ describe("the page", { concurrency: 4 }, () => {
     const make = await p.S(() => window.pm.S.make);
     assert.ok(make.e - make.s >= 1.75 && make.e - make.s <= 2.5, JSON.stringify(make));
     await p.waitForSelector(".sheet");
-    await p.goBack();
+    assert.equal(await p.S(() => window.pm.back()), true);
     await p.waitForTimeout(100);
     assert.equal(await p.locator(".ghost").count(), 0);
     const id = await p.S(() => window.pm.find("Drawings with Priya"));
@@ -325,7 +325,7 @@ describe("the page", { concurrency: 4 }, () => {
   it("writes a note, makes it a list, ticks it, and forgets an empty one", async (t) => {
     const p = await open(t);
     await p.press("!newnote");
-    await p.goBack();
+    assert.equal(await p.S(() => window.pm.back()), true);
     await p.waitForTimeout(100);
     assert.equal(await p.S(() => window.pm.S.notes.length), 0);
     await p.press("!newnote");
@@ -372,13 +372,15 @@ describe("the page", { concurrency: 4 }, () => {
     await p.finger(line([x, y], [x, y + 200]));
     assert.equal(await p.locator(".sheet").count(), 0);
     await p.press("MoveTo:1");
-    await p.goBack();
+    assert.equal(await p.S(() => window.pm.back()), true);
     await p.waitForTimeout(80);
     assert.equal(await p.S(() => window.pm.S.scr), "Read");
     assert.equal(await p.locator(".sheet").count(), 0);
-    await p.goBack();
+    assert.equal(await p.S(() => window.pm.back()), true);
     await p.waitForTimeout(80);
     assert.equal(await p.S(() => window.pm.S.scr), "Main");
+    // Nothing is left to go back to: Android puts PM aside.
+    assert.equal(await p.S(() => window.pm.back()), false);
   });
 
   it("stays locked for everything but a spoken note", async (t) => {

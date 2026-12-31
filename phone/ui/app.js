@@ -238,7 +238,6 @@ function draw(move = "") {
   const main = base.querySelector("main");
   if (main) main.inert = keepsBar;
   edges(l, made && (made[2] ?? {}));
-  guard();
 }
 
 let frame = 0;
@@ -332,6 +331,7 @@ function go(name, arg = "") {
     }
     if (name === "AccountMore") S.acname = S.names[arg]?.n ?? "";
     if (name === "Notifs") app.status();
+    if (name === "Task") DO.focus("ttxt");
     S.sheet = [name, arg];
     return "sheet";
   }
@@ -411,32 +411,15 @@ function press(what) {
   put(DO[name](...args));
 }
 
-// Android's back button walks through the page's history. One entry stands there as long as there is
-// something to go back to in PM; without one, Android puts PM aside.
-let entry = false;
-let own = false;
-function guard() {
-  // On its way back already: what is right then is seen when it has arrived.
-  if (own) return;
-  const want = !!S.sheet || (S.stack.length > 0 && S.scr !== "Unlock");
-  if (want && !entry) {
-    history.pushState({ pm: 1 }, "");
-    entry = true;
-  } else if (!want && entry) {
-    entry = false;
-    own = true;
-    history.back();
-  }
-}
-addEventListener("popstate", () => {
-  if (own) {
-    own = false;
-    guard();
-    return;
-  }
-  entry = false;
+/**
+ * Android's Back: one thing at a time, and `false` once nothing is left to go back to, when Android puts PM
+ * aside (MainActivity.kt). Not by way of the page's history: a WebView skips an entry that no finger made.
+ */
+function away() {
+  if (!S.sheet && (!S.stack.length || S.scr === "Unlock")) return false;
   press("back");
-});
+  return true;
+}
 
 // --- the lock ---------------------------------------------------------------------------------------
 
@@ -637,5 +620,13 @@ async function begin() {
 }
 begin();
 
-// The tests in try/ ask for these.
-window.pm = { S, press, draw, V, M, find: (name) => eventsOn(TODAY).find((e) => e.n === name)?.id };
+// Android asks for `back`, and the tests in try/ for the rest.
+window.pm = {
+  back: away,
+  S,
+  press,
+  draw,
+  V,
+  M,
+  find: (name) => eventsOn(TODAY).find((e) => e.n === name)?.id,
+};
