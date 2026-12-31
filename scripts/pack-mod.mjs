@@ -1070,7 +1070,7 @@ export function checkSignatureFile(bytes, manifest) {
  * a tokenizer that skips them sees a quote where the browser sees none, and so a different end of
  * the tag. Every whitespace test that models a start tag uses this set, never `\s`.
  */
-const isHtmlSpace = (ch) => ch !== undefined && /^[\t\n\f\r ]$/.test(ch);
+const isHtmlSpace = (ch) => ch === " " || ch === "\n" || ch === "\t" || ch === "\r" || ch === "\f";
 
 /**
  * The attributes of one start tag whose name ends at `from`, and where the tag ends: a quoted
