@@ -12,7 +12,7 @@ import { tripsOfLog } from "../exports/logTrips";
 import { readExport, type Reading } from "../exports/read";
 import { merged, seenFrom, type Seen } from "../exports/seen";
 import { suggest, type Suggestions } from "../exports/suggest";
-import { ExportError } from "../exports/zip";
+import { ExportError } from "../exports/read";
 import { tripName } from "../trips/trip";
 import { journeyName } from "../trips/calendar";
 import type { FoundTrip, JourneyDraft, TravelStore } from "../trips/types";

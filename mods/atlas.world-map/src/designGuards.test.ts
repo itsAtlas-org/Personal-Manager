@@ -45,7 +45,11 @@ describe("the design system's rules", () => {
   });
 
   it("no button is drawn by hand: every one is the kit's", () => {
-    expect(filesWith(/<(?:button|a|input|select|textarea)[\s>]/)).toEqual([]);
+    expect(filesWith(/<(?:button|a|select|textarea)[\s>]/)).toEqual([]);
+    // The kit has none for files. This one is out of sight, behind the kit's button.
+    const inputs = SOURCES.flatMap(([, text]) => text.split(/<input(?=\s)/).slice(1));
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toMatch(/^[^>]*type="file"[^>]*className="hidden"/);
   });
 
   it("the one <label> names its switch", () => {
@@ -66,7 +70,7 @@ describe("the design system's rules", () => {
 describe("the words", () => {
   /** What a person reads: the text between tags and in plain strings of the page, and the manifest. */
   const page = SOURCES.filter(([path]) =>
-    /^(?:components|frame)\/|^lib\/(?:notice|people)/.test(path),
+    /^(?:components|frame)\/|^lib\/(?:notice|people|saved)/.test(path),
   )
     .map(([, text]) => text.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "").replace(/^import .*$/gm, ""))
     .join("\n");

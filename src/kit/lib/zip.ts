@@ -6,12 +6,8 @@
 //
 // The format is PKWARE's APPNOTE 6.3.10; the section each number is from stands beside it.
 
-import { say } from "../../../../src/kit/lib/words";
-
-/** Something about the file, in words for the person. */
-export class ExportError extends Error {}
-
-const BROKEN = say("That zip file is damaged or wasn't downloaded completely. Download it again.");
+/** The file is damaged, or not all of it is there. Whoever reads it says so in their own words. */
+export class ZipError extends Error {}
 
 export interface ZipEntry {
   name: string;
@@ -36,7 +32,7 @@ const MOVED = 0xffffffff;
 const LIST_MOST = 512 * 1024 * 1024;
 
 const view = async (file: Blob, from: number, to: number): Promise<DataView> => {
-  if (from < 0 || to > file.size || to < from) throw new ExportError(BROKEN);
+  if (from < 0 || to > file.size || to < from) throw new ZipError("damaged");
   return new DataView(await file.slice(from, to).arrayBuffer());
 };
 
@@ -49,7 +45,7 @@ async function listPlace(file: Blob): Promise<{ from: number; length: number }> 
   const tail = await view(file, start, file.size);
   let end = tail.byteLength - END_LENGTH;
   while (end >= 0 && tail.getUint32(end, true) !== END) end -= 1;
-  if (end < 0) throw new ExportError(BROKEN);
+  if (end < 0) throw new ZipError("damaged");
   const [length, from] = [tail.getUint32(end + 12, true), tail.getUint32(end + 16, true)];
   const full = tail.getUint16(end + 10, true) === 0xffff;
   if (length !== MOVED && from !== MOVED && !full) return { from, length };
@@ -57,7 +53,7 @@ async function listPlace(file: Blob): Promise<{ from: number; length: number }> 
   if (place < 0 || tail.getUint32(place, true) !== END_64_PLACE) return { from, length };
   const at = long(tail, place + 8);
   const wide = await view(file, at, at + 56);
-  if (wide.getUint32(0, true) !== END_64) throw new ExportError(BROKEN);
+  if (wide.getUint32(0, true) !== END_64) throw new ZipError("damaged");
   return { from: long(wide, 48), length: long(wide, 40) };
 }
 
@@ -67,7 +63,7 @@ export async function zipEntries(
   wanted: (name: string) => boolean,
 ): Promise<ZipEntry[]> {
   const { from, length } = await listPlace(file);
-  if (length > LIST_MOST) throw new ExportError(BROKEN);
+  if (length > LIST_MOST) throw new ZipError("damaged");
   const list = await view(file, from, from + length);
   const words = new TextDecoder();
   const found: ZipEntry[] = [];
@@ -76,7 +72,7 @@ export async function zipEntries(
     const named = list.getUint16(at + 28, true);
     const extra = list.getUint16(at + 30, true);
     const next = at + 46 + named + extra + list.getUint16(at + 32, true);
-    if (next > list.byteLength) throw new ExportError(BROKEN);
+    if (next > list.byteLength) throw new ZipError("damaged");
     const name = words.decode(new Uint8Array(list.buffer, at + 46, named));
     // Bit 0 (4.4.4) is a password, which Google never sets.
     if (wanted(name) && (list.getUint16(at + 8, true) & 1) === 0) {

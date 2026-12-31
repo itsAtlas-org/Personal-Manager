@@ -13,14 +13,17 @@ import type { FrameThemeStore } from "../frame/theme";
 import { noticeFor, whyNobody, type Notice } from "../lib/notice";
 import { findSpot, type Spot } from "../lib/people";
 import { TOWN_ZOOM } from "../lib/pm";
+import type { SavedPlace } from "../lib/saved";
 import { downloaded, isUndecided, mustChoose, type MapStore } from "../lib/store";
 import type { MapEngine, StartEngine } from "../map/engine";
-import { onMap, townBounds, zoomToward } from "../map/view";
+import { onMap, townBounds, zoomToSaved, zoomToward } from "../map/view";
 import { Choices } from "./Choices";
 import { Passing, useWish } from "./keyboard";
 import { MapButtons } from "./MapButtons";
 import { PeoplePanel, type Unplaced } from "./PeoplePanel";
 import { GroupCard, PlaceCard } from "./PlaceCard";
+import { SavedCard } from "./SavedCard";
+import { SavedDialog } from "./SavedDialog";
 import { useCard, type Card } from "./useCard";
 import { useIsWide } from "./useIsWide";
 import { useMapEngine, useMapState } from "./useMapEngine";
@@ -136,6 +139,7 @@ export function WorldMap({
 }) {
   const state = useMapState(store);
   const { status, statusProblem, hasPieces, spots, hidden, showPeople, asked } = state;
+  const { saved, showSaved, savedList } = state;
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
   const isWide = useIsWide(look?.textScale ?? 1);
 
@@ -157,6 +161,13 @@ export function WorldMap({
   const isListOver = isListOpen && !isWide;
   const card = isListOver ? null : open;
 
+  /** The number of the saved place that was pressed or picked. */
+  const [pickedSaved, setPickedSaved] = useState<number | null>(null);
+  const savedWish = useWish();
+  const [isSavedOpen, setIsSavedOpen] = useState(false);
+  const one = pickedSaved === null || !showSaved || card || isListOver ? null : saved[pickedSaved];
+  const savedCard = one && (savedList === null || one.list === savedList) ? one : null;
+
   const { holder, engine, picture, isFurthest, failures, drawAgain, pins, step } = useMapEngine(
     store,
     theme,
@@ -164,6 +175,8 @@ export function WorldMap({
     {
       spots: placed,
       chosen: card?.spot?.n ?? card?.members[0].n ?? null,
+      chosenSaved: savedCard && pickedSaved,
+      onPickedSaved: setPickedSaved,
       onPicked: (members) => {
         store.doneAsking();
         press(members);
@@ -224,6 +237,20 @@ export function WorldMap({
     },
     [engine, status, hasPieces],
   );
+  const goToSaved = (place: SavedPlace) => {
+    const zoom = zoomToSaved(place, status, hasPieces);
+    engine()?.goTo({ lng: place.lon, lat: onMap(place.lat), zoom });
+  };
+  const pickSaved = (n: number) => {
+    setIsSavedOpen(false);
+    // One of another list than the one that is shown.
+    if (savedList !== null && saved[n].list !== savedList) store.setSavedList(null);
+    if (!showSaved) store.setShowSaved(true);
+    press(null);
+    savedWish.make();
+    setPickedSaved(n);
+    goToSaved(saved[n]);
+  };
   /** To where the group comes apart, or as near to that as the map goes by itself to its middle and to each of
    *  those in it. */
   const goToGroup = (members: readonly Spot[]) => {
@@ -243,6 +270,7 @@ export function WorldMap({
   };
   const show = useCallback(
     (spot: Spot, row?: Element | null) => {
+      setPickedSaved(null);
       openSpot(spot, row);
       goTo(spot);
       // Over the map the list has done its work; beside it, it stays.
@@ -324,84 +352,111 @@ export function WorldMap({
     );
 
   return (
-    <main
-      aria-label={say("World Map")}
-      className="flex h-full overflow-hidden bg-bg"
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        if (card) close();
-        else if (isListOver) hideList();
-      }}
-    >
-      <div className="relative min-w-0 flex-1 overflow-hidden">
-        <div ref={holder} data-help="world-map-move" className="absolute inset-0" />
-        <div className="pointer-events-none absolute inset-0 flex flex-col justify-end overflow-hidden">
-          {!isListOver && (
-            <MapButtons
-              state={state}
-              store={store}
-              engine={engine}
-              hasMap={isSettled && !isChoosing}
-              hasEdges={status !== null && downloaded(status).length > 0}
-              isDrawn={isDrawn}
-              isFurthest={isFurthest}
-              onOpenPlain={openPlain}
-              onOpenHere={openHere}
-              onShowPeople={onShowPeople}
-              onShowTravels={onShowTravels}
-              onShowList={showPeople && !isListOpen ? showList : undefined}
-            />
-          )}
-          <div className="flex min-h-0 flex-1 items-center justify-center px-2">
-            {isListOver ? (
-              <Passing key="list" engine={engine}>
-                <div className="wm-panel pointer-events-auto mt-2 min-h-0 w-full self-stretch rounded-[var(--radius)] border border-border2 bg-panel">
-                  {list}
+    <>
+      <main
+        aria-label={say("World Map")}
+        className="flex h-full overflow-hidden bg-bg"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          if (card) close();
+          else if (savedCard) setPickedSaved(null);
+          else if (isListOver) hideList();
+        }}
+      >
+        <div className="relative min-w-0 flex-1 overflow-hidden">
+          <div ref={holder} data-help="world-map-move" className="absolute inset-0" />
+          <div className="pointer-events-none absolute inset-0 flex flex-col justify-end overflow-hidden">
+            {!isListOver && (
+              <MapButtons
+                state={state}
+                store={store}
+                engine={engine}
+                hasMap={isSettled && !isChoosing}
+                hasEdges={status !== null && downloaded(status).length > 0}
+                isDrawn={isDrawn}
+                isFurthest={isFurthest}
+                onOpenPlain={openPlain}
+                onOpenHere={openHere}
+                onShowPeople={onShowPeople}
+                onShowTravels={onShowTravels}
+                onOpenSaved={() => setIsSavedOpen(true)}
+                onShowList={showPeople && !isListOpen ? showList : undefined}
+              />
+            )}
+            <div className="flex min-h-0 flex-1 items-center justify-center px-2">
+              {isListOver ? (
+                <Passing key="list" engine={engine}>
+                  <div className="wm-panel pointer-events-auto mt-2 min-h-0 w-full self-stretch rounded-[var(--radius)] border border-border2 bg-panel">
+                    {list}
+                  </div>
+                </Passing>
+              ) : !isDrawn ? (
+                <Passing key="picture" engine={engine}>
+                  <NoPicture wasLost={picture === "lost"} failures={failures} onRetry={drawAgain} />
+                </Passing>
+              ) : (
+                isChoosing &&
+                !card &&
+                !savedCard && (
+                  <Passing key="choice" engine={engine}>
+                    <Choices
+                      onStream={() => {
+                        store.leaveArea();
+                        openPlain();
+                      }}
+                      onDownload={() => store.wantArea(areaHere())}
+                      onBoth={() => store.wantBoth()}
+                    />
+                  </Passing>
+                )
+              )}
+            </div>
+            {card && (
+              <Passing key={card.spot?.n ?? `group ${card.opening}`} engine={engine}>
+                {/* A group's list may be of any length: it leaves room for the buttons, and for the map. */}
+                <div className={cn("flex min-h-0 shrink px-2 pt-2", !card.spot && "max-h-[60%]")}>
+                  {cardOf(card)}
                 </div>
               </Passing>
-            ) : !isDrawn ? (
-              <Passing key="picture" engine={engine}>
-                <NoPicture wasLost={picture === "lost"} failures={failures} onRetry={drawAgain} />
-              </Passing>
-            ) : (
-              isChoosing &&
-              !card && (
-                <Passing key="choice" engine={engine}>
-                  <Choices
-                    onStream={() => {
-                      store.leaveArea();
-                      openPlain();
-                    }}
-                    onDownload={() => store.wantArea(areaHere())}
-                    onBoth={() => store.wantBoth()}
-                  />
-                </Passing>
-              )
             )}
-          </div>
-          {card && (
-            <Passing key={card.spot?.n ?? `group ${card.opening}`} engine={engine}>
-              {/* A group's list may be of any length: it leaves room for the buttons, and for the map. */}
-              <div className={cn("flex min-h-0 shrink px-2 pt-2", !card.spot && "max-h-[60%]")}>
-                {cardOf(card)}
-              </div>
-            </Passing>
-          )}
-          <div className="flex shrink-0 flex-wrap items-end gap-2 p-2">
-            <NoticeLine notice={notice} isListOpen={isListOpen} engine={engine} onAct={act} />
-            <Credit
-              map={status?.attribution ?? null}
-              places={showPeople ? (status?.placesAttribution ?? null) : null}
-              hasTowns={state.showSpots && state.travels !== null}
-            />
+            {savedCard && (
+              <Passing key={`saved ${pickedSaved}`} engine={engine}>
+                <div className="flex min-h-0 shrink px-2 pt-2">
+                  <SavedCard
+                    place={savedCard}
+                    wish={savedWish}
+                    engine={engine}
+                    onGo={isDrawn ? () => goToSaved(savedCard) : undefined}
+                    onClose={() => setPickedSaved(null)}
+                  />
+                </div>
+              </Passing>
+            )}
+            <div className="flex shrink-0 flex-wrap items-end gap-2 p-2">
+              <NoticeLine notice={notice} isListOpen={isListOpen} engine={engine} onAct={act} />
+              <Credit
+                map={status?.attribution ?? null}
+                places={showPeople ? (status?.placesAttribution ?? null) : null}
+                hasTowns={state.showSpots && state.travels !== null}
+              />
+            </div>
           </div>
         </div>
-      </div>
-      {list && isWide && (
-        <Passing engine={engine}>
-          <div className="wm-side w-72 shrink-0 border-l border-border2 bg-panel">{list}</div>
-        </Passing>
+        {list && isWide && (
+          <Passing engine={engine}>
+            <div className="wm-side w-72 shrink-0 border-l border-border2 bg-panel">{list}</div>
+          </Passing>
+        )}
+      </main>
+      {/* Beside the page and not in it: a key pressed in the window is none of the page's. */}
+      {isSavedOpen && (
+        <SavedDialog
+          store={store}
+          places={saved}
+          onPick={pickSaved}
+          onClose={() => setIsSavedOpen(false)}
+        />
       )}
-    </main>
+    </>
   );
 }

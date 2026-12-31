@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.408.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The World Map shows the places you saved in Google Maps, from an export you bring in. Update it in the Mods tab.",
+    ],
+  },
+  {
     version: "3.407.0-alpha",
     date: "2026-12-31",
     highlights: [

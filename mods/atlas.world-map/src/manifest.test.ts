@@ -114,6 +114,12 @@ beforeAll(async () => {
   run.answer("people.done", refuse("MOD-2001"));
   run.answer("map.layersDone", { done: true });
   await flip("Hotspots");
+  await doing(() => fireEvent.click(screen.getByRole("button", { name: "Saved places" })));
+  const list = 'Title,Note,URL\nTarn,,"https://www.google.com/maps/search/47.6,13.1"\n';
+  const file = Object.assign(new File([list], "Lakes.csv"), { text: async () => list });
+  await doing(() =>
+    fireEvent.change(screen.getByLabelText("File to bring in"), { target: { files: [file] } }),
+  );
   act(() => void window.dispatchEvent(new Event("pagehide")));
   connectPm(null);
 });
@@ -171,13 +177,15 @@ describe("the storage keys", () => {
     const { keys } = manifest.data;
     expect(Object.fromEntries(keys.map((k) => [k.key, k.class]))).toEqual({
       settings: "content",
+      // Which places somebody likes is theirs, and not to be brought in again by itself.
+      saved: "content",
       view: "cache",
     });
   });
 
   it("are the ones the page reads and writes", () => {
-    expect(keysOf("storage.get")).toEqual(["settings", "view"]);
-    expect(keysOf("storage.set")).toEqual(["settings", "view"]);
+    expect(keysOf("storage.get")).toEqual(["saved", "settings", "view"]);
+    expect(keysOf("storage.set")).toEqual(["saved", "settings", "view"]);
   });
 });
 

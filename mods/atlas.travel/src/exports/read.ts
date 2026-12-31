@@ -4,10 +4,15 @@
 // The files a person chose, read on this computer: every zip of a Google Photos export, the one file a phone's
 // Timeline makes, or the table of a flight log. Only the small files with words in them are opened, never a picture.
 
+import { ZipError, zipEntries, zipText, type ZipEntry } from "../../../../src/kit/lib/zip";
 import { flightLog, type FlightLog } from "./flightLog";
 import { photoMoment, timeline, type Flown, type Found, type Moment } from "./moments";
-import { ExportError, zipEntries, zipText, type ZipEntry } from "./zip";
 import { say } from "../../../../src/kit/lib/words";
+
+/** Something about the file, in words for the person. */
+export class ExportError extends Error {}
+
+const BROKEN = say("That zip file is damaged or wasn't downloaded completely. Download it again.");
 
 export interface Reading {
   /** What was looked at so far, of how many. */
@@ -65,6 +70,17 @@ const together = (a: FlightLog, b: FlightLog): FlightLog => ({
 
 /** Read the files, or say in words (`ExportError`) why one of them can't be. Null when it was stopped. */
 export async function readExport(
+  files: readonly File[],
+  reading: Reading,
+): Promise<Exported | null> {
+  try {
+    return await readAll(files, reading);
+  } catch (error) {
+    throw error instanceof ZipError ? new ExportError(BROKEN) : error;
+  }
+}
+
+async function readAll(
   files: readonly File[],
   { onProgress, stopped }: Reading,
 ): Promise<Exported | null> {

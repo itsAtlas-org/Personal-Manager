@@ -19,6 +19,8 @@ export interface EngineEvents {
   stepped(step: number): void;
   /** The person pressed on a pin, given by the number of a place in it, or on the map beside them all. */
   picked(n: number | null): void;
+  /** The person pressed on a place they saved, given by its number, or beside them all. */
+  pickedSaved(n: number | null): void;
   /** The computer took its graphics away and didn't give them back. */
   lost(): void;
   /** They came back after all. */
