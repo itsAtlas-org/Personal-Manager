@@ -862,7 +862,7 @@ function GoogleMultiAccountHelp() {
  * The **Indexing speed** control: how hard PM works the machine while indexing Drive files and
  * imports. The setting is re-read mid-run, so a switch applies to the very next file.
  */
-function IndexingSpeedControl({
+export function IndexingSpeedControl({
   value,
   onChange,
 }: {

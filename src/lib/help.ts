@@ -1123,10 +1123,6 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Mods notice",
     body: "You ticked 'Don't show this again', so the Mods notice is folded to one line. 'Show it again' brings it back. What a mod asks to do is always listed.",
   },
-  "settings-walk": {
-    title: "Go through all settings",
-    body: "Shows Settings one thing at a time, page after page, with the same switches as always. Tick the pages you want first. Next goes on, Skip this page leaves the rest of a page, and Show all of Settings stops. PM remembers where you stopped, and you can start again whenever you like, at the end of setup or under General, Run setup again. Nothing changes unless you change it.",
-  },
   "settings-help-mode": {
     title: "Help mode",
     body: "While this is on, hover any highlighted section to see an explanation like this one.",

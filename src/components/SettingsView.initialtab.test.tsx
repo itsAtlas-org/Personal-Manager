@@ -289,9 +289,9 @@ describe("App's way in", () => {
     // App can't be rendered in a test, so its wiring is read from the source: the one opener sets
     // the page with the open, a mod tab's link passes its page through, and the modal gets it.
     // The opener also takes an element on the page to scroll to (the not-working card's "Edit my
-    // list" lands on the role's own list), and every plain open clears it, as it clears the tab and "Go through all settings".
+    // list" lands on the role's own list), and every plain open clears it, as it clears the tab.
     expect(app).toMatch(
-      /const openSettings = \(\s*tab: SettingsTab = "look",\s*section: string \| null = null,?\s*\) => \{\s*setSettingsTab\(tab\);\s*setSettingsSection\(section\);\s*setSettingsWalk\(false\);\s*setShowSettings\(true\);\s*\}/,
+      /const openSettings = \(\s*tab: SettingsTab = "look",\s*section: string \| null = null,?\s*\) => \{\s*setSettingsTab\(tab\);\s*setSettingsSection\(section\);\s*setShowSettings\(true\);\s*\}/,
     );
     expect(app).toMatch(/onOpenSettings=\{\(tab\) => openSettings\(tab\)\}/);
     expect(app).toMatch(
