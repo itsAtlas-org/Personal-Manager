@@ -2,6 +2,13 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.8.0
+
+- Where you've been says how much of the world you have seen, out of 195 countries, and lists your countries by
+  continent.
+- Make a picture draws your year, or all of them, as one picture with the map, the numbers and the countries. You
+  say where it is saved, and whether your flights are on it.
+
 ## 1.7.0
 
 - Bring in past trips, which was called Bring in from Google, also reads the flights in a file from OpenFlights

@@ -774,6 +774,7 @@ mod tests {
             "map.layers",
             "bookings.pick",
             "documents.pick",
+            "pictures.save",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
@@ -786,6 +787,7 @@ mod tests {
             "map.share",
             "bookings.pick",
             "documents.pick",
+            "pictures.save",
         ];
         insert_mod(
             &conn,

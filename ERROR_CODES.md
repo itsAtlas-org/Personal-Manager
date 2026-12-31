@@ -65,7 +65,8 @@ the calls for the person's own travels on it (`map.layer.set`, `map.layers`, `ma
 the lines on Focus (`focus.panel.set`),
 the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
 the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`),
-the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), a
+the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), the saving of a
+mod's picture (`ui.savePicture`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
 `ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
 (`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability

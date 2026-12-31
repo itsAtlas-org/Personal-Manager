@@ -384,6 +384,16 @@ pub const ROWS: &[Row] = &[
             Family::General,
         ),
     ),
+    // The system's own window for saving a picture the mod drew.
+    since(
+        (1, 14),
+        experimental_call(
+            "ui.savePicture",
+            "pictures.save",
+            Class::Local,
+            Family::General,
+        ),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -741,13 +751,15 @@ mod tests {
                     | "map.layersDone"
                     | "ui.pickBookings"
                     | "ui.pickDocuments"
-                    | "ui.openPickedDocument" => (Family::General, Kind::Call),
+                    | "ui.openPickedDocument"
+                    | "ui.savePicture" => (Family::General, Kind::Call),
                     "bookings.picked" | "documents.picked" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the thirty-eight"),
+                    other => panic!("{other} is experimental but isn't one of the thirty-nine"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
-                // `ai.kept` with 1.10, a map's layers with 1.12 and the picks of bookings and documents with 1.13; the others were there from the first.
+                // `ai.kept` with 1.10, a map's layers with 1.12 the picks of bookings and documents
+                // with 1.13 and the saving of a picture with 1.14; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
@@ -758,6 +770,7 @@ mod tests {
                     (_, Some("voice.words")) => (1, 9),
                     (_, Some("map.share" | "map.layers")) => (1, 12),
                     (_, Some("bookings.pick" | "documents.pick")) => (1, 13),
+                    (_, Some("pictures.save")) => (1, 14),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -772,7 +785,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these thirty-eight, in table order (the Developer tab lists them so).
+        // Exactly these thirty-nine, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -803,6 +816,7 @@ mod tests {
                 "ui.pickBookings",
                 "ui.pickDocuments",
                 "ui.openPickedDocument",
+                "ui.savePicture",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",

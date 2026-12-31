@@ -8,7 +8,8 @@
     "map.share",
     "map.layers",
     "bookings.pick",
-    "documents.pick"
+    "documents.pick",
+    "pictures.save"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
@@ -47,6 +48,16 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "pictures.save"],
+      "says": "only an Atlas mod may ask for \"pictures.save\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.places", "pictures.save"],
+      "says": "a mod that asks for \"people.places\" may not ask for \"pictures.save\" too"
+    },
     {
       "tier": "second",
       "permissions": ["storage", "map.share"],

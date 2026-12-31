@@ -41,6 +41,7 @@ import {
 const modFrameOpen = vi.fn();
 const modFrameClose = vi.fn();
 const modCall = vi.fn();
+const modSavePicture = vi.fn();
 const modEventsAck = vi.fn();
 const modThemeChanged = vi.fn();
 const modsHeartbeat = vi.fn();
@@ -62,6 +63,7 @@ vi.mock("../../lib/ipc", () => ({
     modFrameOpen(modId, onEvent),
   modFrameClose: (session: string) => modFrameClose(session),
   modCall: (session: string, method: string, args: unknown) => modCall(session, method, args),
+  modSavePicture: (name: string, png: string) => modSavePicture(name, png),
   modEventsAck: (session: string, seq: number) => modEventsAck(session, seq),
   modThemeChanged: (session: string, theme: unknown) => modThemeChanged(session, theme),
   modFrameFlushed: (session: string) => modFrameFlushed(session),
@@ -485,6 +487,41 @@ describe("ModFrame", () => {
     const open = { id: 3, method: "ui.openPickedDocument", args: { key: "0f".repeat(16) } };
     expect(await ask(port, open)).toEqual({ id: 3, ok: true, result: null });
     expect(openReaderById).toHaveBeenCalledWith(12);
+  });
+
+  it("saves a mod's picture through the system's own window, one at a time, and says only whether it was", async () => {
+    const picture = { name: "2026.png", png: "AAAA" };
+    modCall.mockResolvedValue({ kind: "page", action: "ui.savePicture", args: picture });
+    let close: (saved: boolean) => void = () => {};
+    modSavePicture.mockImplementation(() => new Promise<boolean>((done) => (close = done)));
+    render(<ModFrame modId="atlas.travel" name="Travel" tier="first" />);
+    const { port } = connect(await theFrame());
+    const save = { id: 1, method: "ui.savePicture", args: { name: "2026", png: "AAAA" } };
+    port.postMessage(save);
+    await waitFor(() => expect(modSavePicture).toHaveBeenCalledWith("2026.png", "AAAA"));
+    expect(await ask(port, { ...save, id: 2 })).toMatchObject({
+      id: 2,
+      ok: false,
+      error: { code: "MOD-3001" },
+    });
+    const first = new Promise((heard) => {
+      port.onmessage = (e: MessageEvent) => heard(e.data);
+    });
+    close(false);
+    expect(await first).toEqual({ id: 1, ok: true, result: { saved: false } });
+    // A failure is said in PM's words, and the next one may be saved again.
+    modSavePicture.mockRejectedValueOnce("PM couldn't write the file there.");
+    expect(await ask(port, { ...save, id: 3 })).toMatchObject({
+      id: 3,
+      ok: false,
+      error: { code: "MOD-9001", message: "PM couldn't write the file there." },
+    });
+    modSavePicture.mockResolvedValue(true);
+    expect(await ask(port, { ...save, id: 4 })).toEqual({
+      id: 4,
+      ok: true,
+      result: { saved: true },
+    });
   });
 
   describe("ui.openTaskEditor", () => {

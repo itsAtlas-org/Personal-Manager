@@ -827,6 +827,40 @@ pub async fn mod_hand_documents(
     .map_err(|e| Error::Other(e.to_string()))
 }
 
+/// Save the picture a mod drew where the person says (`ui.savePicture`): PM's page hands over what the call checked,
+/// and it is checked again here. `false` when they closed the window.
+#[tauri::command]
+pub async fn mod_save_picture(webview: Webview, name: String, png: String) -> Result<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    main_only(&webview)?;
+    let (Some(name), Some(png)) = (api::picture_name(&name), api::picture(&png)) else {
+        return Err(Error::Other("That is no picture PM can save.".into()));
+    };
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title(crate::app_language::say("Save the picture"))
+            .set_file_name(name)
+            .add_filter("PNG", &["png"])
+            .blocking_save_file();
+        let Some(picked) = picked else {
+            return Ok(false);
+        };
+        picked
+            .into_path()
+            .ok()
+            .and_then(|to| crate::vault::write_atomic(&to, &png).ok())
+            .ok_or_else(|| {
+                Error::Other("PM couldn't write the file there. Check that there is room, or pick another folder.".into())
+            })?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+}
+
 /// End a frame's session (its frame unmounted, or navigated). Ending an ended one is fine.
 #[tauri::command]
 pub fn mod_frame_close(

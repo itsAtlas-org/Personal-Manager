@@ -87,6 +87,7 @@ const WORDS: Record<string, string> = {
   "map.layers": say("Read the places and flights your other mods give it"),
   "bookings.pick": say("Ask you to pick flights, trains and stays that PM finds"),
   "documents.pick": say("Ask you to pick documents, and open those in PM"),
+  "pictures.save": say("Save pictures it draws, where you say"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -118,6 +119,9 @@ const NOTES: Record<string, string> = {
   ),
   "documents.pick": say(
     "PM shows you the list. The mod gets only the titles of the documents you tick. It can't read what is in them, and it can't see your other documents.",
+  ),
+  "pictures.save": say(
+    "Your system asks you each time where the picture goes, and nothing is saved if you close its window. The mod learns only whether it was saved.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

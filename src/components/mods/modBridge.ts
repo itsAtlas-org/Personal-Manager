@@ -118,6 +118,7 @@ export const PAGE_ACTIONS = [
   "voice.stop",
   "ui.pickBookings",
   "ui.pickDocuments",
+  "ui.savePicture",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];

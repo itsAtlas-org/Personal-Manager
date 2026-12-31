@@ -98,6 +98,8 @@ export async function memoryPm(
       result = { opened: true };
     } else if (method === "ui.openPickedDocument" && !(method in table)) {
       result = null;
+    } else if (method === "ui.savePicture" && !(method in table)) {
+      result = { saved: true };
     } else if (method in table) {
       const answer = table[method];
       result = typeof answer === "function" ? await answer(args) : answer;

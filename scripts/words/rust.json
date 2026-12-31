@@ -150,6 +150,10 @@
       "An overlay entry's {what} is not allowed.",
       "This mod hasn't declared a calendar overlay."
     ],
+    "mods/api/picture_calls.rs": [
+      "A picture is a whole PNG file, written as base64.",
+      "A picture's name is one line of at most {NAME_MAX_CHARS} characters."
+    ],
     "mods/api/place_calls.rs": [
       "Ask with the cursor of the page before it, or with nothing at first.",
       "Name a person as `people.places` does."

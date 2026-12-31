@@ -64,11 +64,13 @@ const namedEvents = named(eventRows.keys());
 // ---- what the page does ---------------------------------------------------------------------------
 
 /** Every call of a run through the page: it opens on a trip, and the person says where they live, changes the
- *  trip, asks for PM's lists of tickets and of documents, and opens one. */
+ *  trip, asks for PM's lists of tickets and of documents, opens one, and saves the picture of the year. */
 let run: MemoryPm;
 const pass = { key: "0f".repeat(16), title: "Boarding pass" };
 
 beforeAll(async () => {
+  HTMLCanvasElement.prototype.getContext = () => null;
+  HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
   document.body.innerHTML = '<div id="root"></div>';
   run = await memoryPm({
     seed: { trips: { v: 1, items: [trip({ stays: [stay()], papers: [pass] })] } },
@@ -88,6 +90,10 @@ beforeAll(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Bring in tickets" }));
     fireEvent.click(screen.getByRole("button", { name: "Add a document to Lisbon" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a picture" }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save the picture" }));
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -103,10 +109,10 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these eight", () => {
+  it("the calls the source names are the calls a run makes, and these nine", () => {
     expect(namedCalls).toEqual([
       ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
-      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
+      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments", "ui.savePicture"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
