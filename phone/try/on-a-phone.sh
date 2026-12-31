@@ -18,8 +18,10 @@ keytool -genkeypair -keystore /tmp/k -alias k -keyalg EC -validity 2 -dname CN=k
 apk=$(find phone/src-tauri/gen/android/app/build/outputs/apk -name '*unsigned.apk')
 "$tools/zipalign" -f -P 16 4 "$apk" /tmp/a.apk && "$tools/apksigner" sign --ks /tmp/k --ks-pass pass:throwaway --out /tmp/app.apk /tmp/a.apk
 
-echo no | avdmanager create avd -n pm -k "system-images;android-36;google_apis;x86_64" --force >/dev/null
-printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> ~/.android/avd/pm.avd/config.ini
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd -n pm -k "system-images;android-36;google_apis;x86_64" --force 2>&1 | tail -3
+printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/pm.avd/config.ini"
 ls -l /dev/kvm
 adb start-server
 setsid nohup emulator -avd pm -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-metrics > emu.log 2>&1 < /dev/null &
