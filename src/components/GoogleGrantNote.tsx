@@ -3,6 +3,7 @@
 
 import { GOOGLE_PERMISSIONS_URL, googleGrantNote } from "../lib/googleGrantNote";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
+import { say } from "../kit/lib/words";
 
 /** After a Google disconnect that kept PM's access alive: which features kept it, and where to remove
  *  it by hand. A status readout, so never folded. The live region stays mounted while empty — a
@@ -21,7 +22,7 @@ export function GoogleGrantNote({ outcome }: { outcome: GoogleGrantOutcome | nul
             rel="noreferrer"
             className="underline hover:text-ink2"
           >
-            myaccount.google.com
+            {say("myaccount.google.com")}
           </a>
           .
         </>

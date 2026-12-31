@@ -9,6 +9,7 @@
 // itself. Rename is left out where the chat has no title control to rename it with (a project chat).
 
 import type { MenuItem } from "../kit/lib/contextMenu";
+import { say } from "../kit/lib/words";
 
 export interface ConversationMenuHandlers {
   open: () => void;
@@ -23,10 +24,10 @@ export interface ConversationMenuHandlers {
 
 export function conversationMenuItems(h: ConversationMenuHandlers): MenuItem[] {
   return [
-    { label: "Open", onSelect: h.open },
-    ...(h.rename ? [{ label: "Rename", onSelect: h.rename } satisfies MenuItem] : []),
-    { label: "Move to project…", onSelect: h.askMove },
+    { label: say("Open"), onSelect: h.open },
+    ...(h.rename ? [{ label: say("Rename"), onSelect: h.rename } satisfies MenuItem] : []),
+    { label: say("Move to project…"), onSelect: h.askMove },
     { kind: "separator" },
-    { label: "Delete…", danger: true, onSelect: h.askDelete },
+    { label: say("Delete…"), danger: true, onSelect: h.askDelete },
   ];
 }

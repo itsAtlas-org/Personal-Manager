@@ -16,6 +16,7 @@ import { openUrl } from "../../../lib/ipc";
 import { dismissLinkFailure } from "../../../lib/linkFailure";
 import { JOIN_FAILED } from "../../../lib/calendarEdit/editReasons";
 import { Button, CopyLinkButton } from "../../ui";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   /** The call Google holds now; null for none, and for a new event. */
@@ -121,7 +122,7 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
         {label}
       </Button>
       {/* For joining from another browser, or sending the link on. */}
-      <CopyLinkButton url={link} to="the call" />
+      <CopyLinkButton url={link} to={say("the call")} />
     </span>
   );
 
@@ -130,20 +131,20 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
   if (other) {
     body = (
       <div className="flex flex-col items-start gap-1">
-        <span className="break-words text-sm text-ink2">{other.name || "Video call"}</span>
-        {other.join && join("Join", other.join)}
+        <span className="break-words text-sm text-ink2">{other.name || say("Video call")}</span>
+        {other.join && join(say("Join"), other.join)}
       </div>
     );
   } else if (held) {
     if (pending) {
-      status = "Google is still making the video call. Its link shows after a later refresh.";
+      status = say("Google is still making the video call. Its link shows after a later refresh.");
     }
-    if (!value) status = "The video call will be removed when you save.";
+    if (!value) status = say("The video call will be removed when you save.");
     body = (
       <div className="flex flex-col items-start gap-1.5">
         {value && meet.join && (
           <>
-            {join("Join with Google Meet", meet.join)}
+            {join(say("Join with Google Meet"), meet.join)}
             <span className="break-all text-xs text-ink3">{shownLink(meet.join)}</span>
           </>
         )}
@@ -152,11 +153,11 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
             ref={toggleRef}
             variant="tertiary"
             size="sm"
-            aria-label="Remove the video call"
+            aria-label={say("Remove the video call")}
             disabled={disabled}
             onClick={() => toggle(false)}
           >
-            Remove
+            {say("Remove")}
           </Button>
         ) : (
           <Button
@@ -166,29 +167,31 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
             disabled={disabled}
             onClick={() => toggle(true)}
           >
-            Keep it
+            {say("Keep it")}
           </Button>
         )}
       </div>
     );
   } else if (value) {
-    status = "Google Meet video conferencing. Google makes the link when you save.";
+    status = say("Google Meet video conferencing. Google makes the link when you save.");
     body = (
       <Button
         ref={toggleRef}
         variant="tertiary"
         size="sm"
-        aria-label="Don't add the video call"
+        aria-label={say("Don't add the video call")}
         disabled={disabled}
         onClick={() => toggle(false)}
       >
-        Don't add
+        {say("Don't add")}
       </Button>
     );
   } else if (offered) {
     body = (
       <div className="flex flex-col items-start gap-1">
-        {failed && <p className="text-xs text-st-due">Google couldn't make the video call.</p>}
+        {failed && (
+          <p className="text-xs text-st-due">{say("Google couldn't make the video call.")}</p>
+        )}
         <Button
           ref={toggleRef}
           variant="secondary"
@@ -196,7 +199,7 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
           disabled={disabled}
           onClick={() => toggle(true)}
         >
-          Add Google Meet video conferencing
+          {say("Add Google Meet video conferencing")}
         </Button>
       </div>
     );
@@ -205,7 +208,7 @@ function MeetRow({ call, value, offered, disabled = false, onChange, note }: Pro
   return (
     <div role="group" aria-labelledby={labelId} className="flex flex-col items-start gap-1">
       <span id={labelId} className="text-sm text-ink2">
-        Video call
+        {say("Video call")}
       </span>
       {/* What Save will do, read out as it changes: always there, so a screen reader hears the
           first line too. */}

@@ -20,9 +20,11 @@ import type { ChatThought, LiveThought, ThoughtFold } from "../lib/types";
 import { useNowTick } from "../lib/useNowTick";
 import { thinkingTitle } from "./thinkingWords";
 import { Collapsible } from "./ui";
+import { say } from "../kit/lib/words";
 
-export const NO_ROOM_COPY =
-  "Answered without thinking: this conversation is too long to leave your model room to think. Compress it, or give your model a longer context in Settings › Local AI.";
+export const NO_ROOM_COPY = say(
+  "Answered without thinking: this conversation is too long to leave your model room to think. Compress it, or give your model a longer context in Settings › Local AI.",
+);
 
 /** How close to its own bottom the body has to be to count as following the thought. */
 const PIN_SLACK_PX = 48;
@@ -92,7 +94,7 @@ function ThinkingFold({
             // box a tab stop by itself.
             tabIndex={open ? 0 : -1}
             role="region"
-            aria-label="The model's thinking"
+            aria-label={say("The model's thinking")}
             onScroll={() => {
               const el = boxRef.current;
               if (!el) return;

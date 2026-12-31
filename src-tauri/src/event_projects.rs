@@ -170,7 +170,7 @@ fn is_matchable(project: &str) -> bool {
 /// Lowercased alphanumeric tokens — so "3pm" stays one token (and never matches a
 /// "PM" project) while "PM sync" yields ["pm", "sync"].
 fn tokenize(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric())
+    s.split(|c: char| !crate::lang::is_word_char(c))
         .filter(|t| !t.is_empty())
         .map(|t| t.to_lowercase())
         .collect()

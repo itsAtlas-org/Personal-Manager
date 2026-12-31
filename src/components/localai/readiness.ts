@@ -44,6 +44,7 @@ import { inCloudName } from "./measureWords";
 import { sectionLabel } from "./sections";
 import { replySecs } from "./speedWords";
 import type { RoleTest } from "./useRoleTests";
+import { say, sayCommas, sayCount, sayList } from "../../kit/lib/words";
 
 /** The served context below which PM says so, under Assign roles. One filing batch is ~3.5k tokens
  *  of prompt before the reply reserve, so 8192 is the point at which a batch stops being comfortable
@@ -102,7 +103,7 @@ export function isLoopback(url: string | null | undefined): boolean {
  *  line call it what the lists beside them do. A LAN or remote server receives what PM sends it, and
  *  saying otherwise would be the one claim about privacy this tab must never get wrong. */
 export function whereOf(elsewhere: boolean): string {
-  return elsewhere ? "on your Local AI server" : "on this computer";
+  return elsewhere ? say("on your Local AI server") : say("on this computer");
 }
 
 // ── The start card ─────────────────────────────────────────────────────────────────────────────
@@ -194,8 +195,8 @@ export const ACTION_MIRRORS: Record<
     elsewhere?: readonly string[];
   }
 > = {
-  connect: { ipc: ["setLocalLlmEndpoint"], control: "Model server › Connect" },
-  download: { ipc: ["pullLocalModel"], control: "All models › Download" },
+  connect: { ipc: ["setLocalLlmEndpoint"], control: say("Model server › Connect") },
+  download: { ipc: ["pullLocalModel"], control: say("All models › Download") },
   assign: {
     // `placeThisComputer` (lib/routeSteps.ts) is the list edits that put this computer where the
     // plan says: the same promote / remove the list's own buttons make, checked again in Rust. It
@@ -206,12 +207,15 @@ export const ACTION_MIRRORS: Record<
     ipc: ["setLocalLlmRoleModel", "placeThisComputer"],
     // Where this computer sits in a role's list is that list's to set (one control, one home): the
     // card writes it through the same list edit AI & Models › Add a model › This computer makes.
-    control: "Assign roles › the model selects, and AI & Models › Add a model › This computer",
+    control: say("Assign roles › the model selects, and AI & Models › Add a model › This computer"),
     elsewhere: ["placeThisComputer"],
   },
-  test: { ipc: ["testLocalLlm"], control: "Assign roles › Test it" },
-  release: { ipc: ["releaseLocalGpu"], control: "Model memory › Release now" },
-  detect: { ipc: ["probeLocalLlmPorts"], control: "Model server › Auto-detect a local server" },
+  test: { ipc: ["testLocalLlm"], control: say("Assign roles › Test it") },
+  release: { ipc: ["releaseLocalGpu"], control: say("Model memory › Release now") },
+  detect: {
+    ipc: ["probeLocalLlmPorts"],
+    control: say("Model server › Auto-detect a local server"),
+  },
   // Moves the reader, writes nothing.
   locate: { ipc: [], control: null },
 };
@@ -263,11 +267,14 @@ export function primaryOf(step: Step): StepAction | null {
 }
 
 const ROLES: readonly LocalRole[] = ["chat", "background"];
-const ROLE_NAME: Record<LocalRole, string> = { chat: "Chat", background: "Background work" };
+const ROLE_NAME: Record<LocalRole, string> = {
+  chat: say("Chat"),
+  background: say("Background work"),
+};
 const ROUTING_LABEL: Record<string, string> = {
-  cloud: "Cloud",
-  local: "Local only",
-  "local-then-cloud": "Local, fall back to cloud",
+  cloud: say("Cloud"),
+  local: say("Local only"),
+  "local-then-cloud": say("Local, fall back to cloud"),
 };
 
 /** "Chat" | "Background work" | "Chat and background work". */
@@ -278,20 +285,6 @@ function whoCap(roles: readonly LocalRole[]): string {
 
 function who(roles: readonly LocalRole[]): string {
   return whoPhrase(roles.includes("chat"), roles.includes("background"));
-}
-
-function isAre(roles: readonly LocalRole[]): string {
-  return roles.length > 1 ? "are" : "is";
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
-/** "a, b and c". */
-function listJoin(items: readonly string[]): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
 /** The facts about one role, read once. */
@@ -340,7 +333,7 @@ function servedInCloud(i: ReadinessInput, model: string): boolean {
 
 /** The model and where it runs, as `standing` names them. */
 function placed(f: RoleFacts, where: string): string {
-  return f.inCloud ? inCloudName(f.name) : `${f.name}, ${where}`;
+  return f.inCloud ? inCloudName(f.name) : say("{name}, {text}", { name: f.name, text: where });
 }
 
 function cloudKeyOf(i: ReadinessInput, role: LocalRole) {
@@ -435,9 +428,13 @@ export function serverIgnoresCard(recs: LocalRecommendations | null, id: string)
  *  model's window, a hybrid model's recurrent state — four times over, past the figure on the card.
  *  Ollama sets its own slot count, one by default. */
 function serveFlags(fit: Pick<LocalFitResult, "context" | "kv">): string {
-  return `${fit.context != null ? ` --ctx-size ${fit.context}` : ""} -np 1${
-    fit.kv === "q8_0" ? " -fa on -ctk q8_0 -ctv q8_0" : ""
-  }`;
+  return fit.context != null
+    ? fit.kv === "q8_0"
+      ? ` ${`--ctx-size ${fit.context} -np 1 -fa on -ctk q8_0 -ctv q8_0`}`
+      : ` ${`--ctx-size ${fit.context} -np 1`}`
+    : fit.kv === "q8_0"
+      ? ` ${"-np 1 -fa on -ctk q8_0 -ctv q8_0"}`
+      : ` ${"-np 1"}`;
 }
 
 /** llama-server fetching `repo` at the fit's quant from Hugging Face, sized the way PM sized it. */
@@ -462,9 +459,12 @@ const USUAL_PORT: Record<RunnerName, string> = Object.fromEntries(
 /** What PM is connected to instead of a file's own runner on this computer, as a sentence names it. */
 function otherServer(own: RunnerName, baseUrl: string): string {
   const runner = runnerOf(baseUrl);
-  if (runner === own) return `the ${own} on your model server`;
+  if (runner === own) return say("the {own} on your model server", { own });
   if (runner) return runner;
-  return `a server that isn't ${own} on its usual port (${USUAL_PORT[own]})`;
+  return say("a server that isn't {own} on its usual port ({own2})", {
+    own,
+    own2: USUAL_PORT[own],
+  });
 }
 
 /**
@@ -503,31 +503,51 @@ export function onDiskHow(
       return {
         line: ownHere
           ? answered
-            ? "It's in an Ollama folder on this computer, but the Ollama PM is connected to isn't serving it — it probably keeps its models somewhere else."
-            : "It's in Ollama's folder on this computer, and the Ollama PM is connected to isn't answering — once it's running, this shows up by itself."
+            ? say(
+                "It's in an Ollama folder on this computer, but the Ollama PM is connected to isn't serving it — it probably keeps its models somewhere else.",
+              )
+            : say(
+                "It's in Ollama's folder on this computer, and the Ollama PM is connected to isn't answering — once it's running, this shows up by itself.",
+              )
           : elsewhere
-            ? `It's in Ollama's folder on this computer, but PM is connected to ${elsewhere} — once this computer's Ollama is connected instead, it shows up by itself.`
-            : "It's in Ollama's folder — once Ollama is connected, it shows up by itself.",
+            ? say(
+                "It's in Ollama's folder on this computer, but PM is connected to {elsewhere} — once this computer's Ollama is connected instead, it shows up by itself.",
+                { elsewhere },
+              )
+            : say("It's in Ollama's folder — once Ollama is connected, it shows up by itself."),
         command: null,
       };
     case "lm_studio":
       return {
         line: ownHere
           ? answered
-            ? "It's in LM Studio. Load it there — PM sees it within about half a minute."
-            : "It's in LM Studio, and the LM Studio server PM is connected to isn't answering. Load it there and switch LM Studio's server on — PM sees it within about half a minute."
+            ? say("It's in LM Studio. Load it there — PM sees it within about half a minute.")
+            : say(
+                "It's in LM Studio, and the LM Studio server PM is connected to isn't answering. Load it there and switch LM Studio's server on — PM sees it within about half a minute.",
+              )
           : elsewhere
-            ? `It's in LM Studio, but PM is connected to ${elsewhere}. To use it, load it in LM Studio, switch LM Studio's server on and connect PM to that instead.`
-            : "It's in LM Studio. Load it there and switch LM Studio's server on — PM sees it within about half a minute.",
+            ? say(
+                "It's in LM Studio, but PM is connected to {elsewhere}. To use it, load it in LM Studio, switch LM Studio's server on and connect PM to that instead.",
+                { elsewhere },
+              )
+            : say(
+                "It's in LM Studio. Load it there and switch LM Studio's server on — PM sees it within about half a minute.",
+              ),
         command,
       };
     default:
       return shards > 1
         ? {
-            line: `It's split into ${shards} files, so PM can't give you a one-line command to serve it.`,
+            line: say(
+              "It's split into {shards} files, so PM can't give you a one-line command to serve it.",
+              { shards },
+            ),
             command: null,
           }
-        : { line: "It's a file on this computer. llama-server can serve it as it is:", command };
+        : {
+            line: say("It's a file on this computer. llama-server can serve it as it is:"),
+            command,
+          };
   }
 }
 
@@ -539,8 +559,8 @@ export function standing(i: ReadinessInput): string {
   const { config, status } = i;
   if (!config)
     return i.configError
-      ? "PM couldn't read your local AI setup, so it can't say where things stand."
-      : "Reading your local AI setup…";
+      ? say("PM couldn't read your local AI setup, so it can't say where things stand.")
+      : say("Reading your local AI setup…");
   const chat = roleFacts(i, "chat");
   const background = roleFacts(i, "background");
 
@@ -554,52 +574,78 @@ export function standing(i: ReadinessInput): string {
     });
     const waiting =
       stuck.length > 0
-        ? ` ${whoCap(stuck)} ${isAre(stuck)} set to run on a local model, so ${
-            stuck.length > 1 ? "they" : "it"
-          } can't answer until PM is connected to a model server.`
+        ? ` ${sayCount(stuck.length, "{stuck} is set to run on a local model, so it can't answer until PM is connected to a model server.", "{stuck} are set to run on a local model, so they can't answer until PM is connected to a model server.", { stuck: whoCap(stuck) })}`
         : "";
     const found = sortedDetected(i.detected ?? []).map(detectedName);
     if (found.length === 1)
-      return `${found[0]} is running on this computer, but PM isn't connected to it yet.${waiting}`;
+      return say("{x} is running on this computer, but PM isn't connected to it yet.{waiting}", {
+        x: found[0],
+        waiting,
+      });
     if (found.length === 2)
-      return `${found[0]} and ${found[1]} are running on this computer, but PM isn't connected to either yet.${waiting}`;
+      return say(
+        "{x} and {x2} are running on this computer, but PM isn't connected to either yet.{waiting}",
+        { x: found[0], x2: found[1], waiting },
+      );
     if (found.length > 2)
-      return `${listJoin(found)} are running on this computer, but PM isn't connected to any of them yet.${waiting}`;
+      return say(
+        "{found} are running on this computer, but PM isn't connected to any of them yet.{waiting}",
+        { found: sayList(found), waiting },
+      );
     const idle = installedButIdle(i.recs);
     // LM Studio the app and LM Studio the server are two things: it can be open on screen with its
     // server off, which is how it starts. Ollama is its server.
     if (idle === "LM Studio")
-      return `LM Studio looks installed here, but its server isn't on, so PM can't use it yet.${waiting}`;
+      return say(
+        "LM Studio looks installed here, but its server isn't on, so PM can't use it yet.{waiting}",
+        { waiting },
+      );
     if (idle)
-      return `${idle} looks installed here, but it isn't running, so PM can't use it yet.${waiting}`;
+      return say(
+        "{idle} looks installed here, but it isn't running, so PM can't use it yet.{waiting}",
+        { idle, waiting },
+      );
     if (chat.effective === "cloud" && background.effective === "cloud")
-      return "No local model is set up on this computer yet, so PM uses your cloud model for everything.";
+      return say(
+        "No local model is set up on this computer yet, so PM uses your cloud model for everything.",
+      );
     if (
       chat.effective === "nothing" &&
       background.effective === "nothing" &&
       cloudKeyOf(i, "chat") === "absent" &&
       cloudKeyOf(i, "background") === "absent"
     )
-      return "No local model is set up on this computer yet, and there's no cloud key either, so PM has no AI model to use yet.";
-    return `No local model is set up on this computer yet.${waiting}`;
+      return say(
+        "No local model is set up on this computer yet, and there's no cloud key either, so PM has no AI model to use yet.",
+      );
+    return say("No local model is set up on this computer yet.{waiting}", { waiting });
   }
 
-  if (!status) return "Checking your model server…";
+  if (!status) return say("Checking your model server…");
   if (status.in_cooldown)
-    return `PM has paused calls to your model server for a moment, after several failed in a row.${consequence(chat, background)}`;
+    return say(
+      "PM has paused calls to your model server for a moment, after several failed in a row.{chat}",
+      { chat: consequence(chat, background) },
+    );
   if (!status.reachable)
-    return `PM can't reach your model server right now.${consequence(chat, background)}`;
+    return say("PM can't reach your model server right now.{chat}", {
+      chat: consequence(chat, background),
+    });
   if (status.background_cooldown_remaining_s > 0)
-    return "PM is resting your model server for background work for a moment, after several jobs in a row took too long. Chat isn't affected.";
+    return say(
+      "PM is resting your model server for background work for a moment, after several jobs in a row took too long. Chat isn't affected.",
+    );
 
   if (i.servedLoaded && chatCapable(i).length === 0) {
     return i.served.length > 0
-      ? "Your model server is running, but it only has embedding models, which can't answer chat or do background work."
-      : "Your model server is running, and it's empty.";
+      ? say(
+          "Your model server is running, but it only has embedding models, which can't answer chat or do background work.",
+        )
+      : say("Your model server is running, and it's empty.");
   }
 
   if (!chat.atWork && !background.atWork)
-    return "Your model server is ready, but PM isn't using it for anything yet.";
+    return say("Your model server is ready, but PM isn't using it for anything yet.");
 
   const where = whereOf(config.server_elsewhere);
   const fallsBack = (f: RoleFacts) =>
@@ -607,10 +653,15 @@ export function standing(i: ReadinessInput): string {
   let text: string;
   if (chat.atWork && background.atWork && chat.model === background.model) {
     if (chat.effective === "local_only" && background.effective === "local_only") {
-      const kept = chat.inCloud ? "" : ", and never use the cloud";
-      text = `Chat and background work run on ${placed(chat, where)}${kept}.`;
+      const kept = chat.inCloud ? "" : say(", and never use the cloud");
+      text = say("Chat and background work run on {chat}{kept}.", {
+        chat: placed(chat, where),
+        kept,
+      });
     } else if (fallsBack(chat) && fallsBack(background)) {
-      text = `Chat and background work run on ${placed(chat, where)}, with your cloud model as a fallback.`;
+      text = say("Chat and background work run on {chat}, with your cloud model as a fallback.", {
+        chat: placed(chat, where),
+      });
     } else {
       text = sentences(chat, background, where);
     }
@@ -620,7 +671,7 @@ export function standing(i: ReadinessInput): string {
 
   const moved = ROLES.filter((r) => roleFacts(i, r).effective === "cloud_for_power");
   if (moved.length > 0)
-    text += ` On battery, ${who(moved)} ${isAre(moved)} on your cloud model for now.`;
+    text += ` ${sayCount(moved.length, "On battery, {who} is on your cloud model for now.", "On battery, {who} are on your cloud model for now.", { who: who(moved) })}`;
   const missing = new Set<string>();
   for (const f of [chat, background]) {
     if (
@@ -631,24 +682,23 @@ export function standing(i: ReadinessInput): string {
     )
       missing.add(f.model);
   }
-  for (const m of missing) text += ` Your server isn't serving ${m} right now.`;
+  for (const m of missing)
+    text += ` ${say("Your server isn't serving {model} right now.", { model: m })}`;
   const slow = new Set<string>();
   for (const f of [chat, background]) {
     if (f.atWork && f.model && spillsOffCard(i.recs, f.model)) slow.add(f.model);
   }
   for (const m of slow)
-    text += ` ${m} runs at least partly from system memory rather than your graphics card — expect slow replies.`;
+    text += ` ${say("{model} runs at least partly from system memory rather than your graphics card — expect slow replies.", { model: m })}`;
   const cardless = new Set<string>();
   for (const f of [chat, background]) {
     if (f.atWork && f.model && serverIgnoresCard(i.recs, f.model)) cardless.add(f.model);
   }
   if (cardless.size > 0)
-    text += ` Your server isn't using your graphics card, so ${listJoin([...cardless])} ${
-      cardless.size > 1 ? "run" : "runs"
-    } entirely from system memory — expect slow replies. Check that it can see the card; a different model won't help.`;
+    text += ` ${sayCount(cardless.size, "Your server isn't using your graphics card, so {models} runs entirely from system memory — expect slow replies. Check that it can see the card; a different model won't help.", "Your server isn't using your graphics card, so {models} run entirely from system memory — expect slow replies. Check that it can see the card; a different model won't help.", { models: sayList([...cardless]) })}`;
   const unknown = ROLES.filter((r) => roleFacts(i, r).effective === "unknown");
   if (unknown.length > 0)
-    text += ` PM can't read your saved keys right now, so it can't say whether ${who(unknown)} would fall back to the cloud.`;
+    text += ` ${say("PM can't read your saved keys right now, so it can't say whether {who} would fall back to the cloud.", { who: who(unknown) })}`;
   return text;
 }
 
@@ -659,8 +709,9 @@ function consequence(chat: RoleFacts, background: RoleFacts): string {
   const stuck = roles.filter((f) => f.effective === "local_only").map((f) => f.role);
   let text = "";
   if (falling.length > 0)
-    text += ` ${whoCap(falling)} ${isAre(falling)} using your cloud model until it's back.`;
-  if (stuck.length > 0) text += ` ${whoCap(stuck)} can't answer until it's back.`;
+    text += ` ${sayCount(falling.length, "{who} is using your cloud model until it's back.", "{who} are using your cloud model until it's back.", { who: whoCap(falling) })}`;
+  if (stuck.length > 0)
+    text += ` ${say("{who} can't answer until it's back.", { who: whoCap(stuck) })}`;
   return text;
 }
 
@@ -673,24 +724,36 @@ function sentences(chat: RoleFacts, background: RoleFacts, where: string): strin
 
 /** One role's sentence for `standing`. */
 function roleSentence(f: RoleFacts, where: string): string {
-  const runs = f.role === "chat" ? "Chat runs" : "Background work runs";
+  const runs = f.role === "chat" ? say("Chat runs") : say("Background work runs");
   switch (f.effective) {
     case "local_only":
-      return `${runs} on ${placed(f, where)}${f.inCloud ? "" : ", and never uses the cloud"}.`;
+      return f.inCloud
+        ? say("{runs} on {f}.", { runs, f: placed(f, where) })
+        : say("{runs} on {f}, and never uses the cloud.", { runs, f: placed(f, where) });
     case "local_then_cloud":
     case "cloud_for_power":
-      return `${runs} on ${placed(f, where)}, with your cloud model as a fallback.`;
+      return say("{runs} on {f}, with your cloud model as a fallback.", {
+        runs,
+        f: placed(f, where),
+      });
     case "cloud_then_local":
-      return `${ROLE_NAME[f.role]} asks your cloud model first, with ${placed(f, where)}, behind it.`;
+      return say("{role} asks your cloud model first, with {f}, behind it.", {
+        role: ROLE_NAME[f.role],
+        f: placed(f, where),
+      });
     case "cloud":
-      return `${ROLE_NAME[f.role]} uses your cloud model.`;
+      return say("{role} uses your cloud model.", { role: ROLE_NAME[f.role] });
     case "nothing":
-      return `${ROLE_NAME[f.role]} has nothing to answer with${
-        f.routing === "cloud" ? " — there's no cloud key" : " — no local model is chosen"
-      }.`;
+      return f.routing === "cloud"
+        ? say("{role} has nothing to answer with — there's no cloud key.", {
+            role: ROLE_NAME[f.role],
+          })
+        : say("{role} has nothing to answer with — no local model is chosen.", {
+            role: ROLE_NAME[f.role],
+          });
     case "unknown":
       // Its local model is known; whether it falls back is what PM can't read, said once after.
-      return f.local ? `${runs} on ${placed(f, where)}.` : "";
+      return f.local ? say("{runs} on {f}.", { runs, f: placed(f, where) }) : "";
     default:
       return "";
   }
@@ -701,7 +764,7 @@ function waitingOn(step: Step, n: number): Step {
   return {
     ...step,
     state: "waiting",
-    line: `After step ${n}.`,
+    line: say("After step {n}.", { n }),
     action: null,
     secondary: [],
     command: null,
@@ -748,16 +811,16 @@ export function steps(i: ReadinessInput): Step[] {
   });
 }
 
-const LOOK_NOW: StepAction = { kind: "detect", label: "Look now" };
-const LOOKING_NOTE = "PM looks for a running server every half minute while this tab is open.";
+const LOOK_NOW: StepAction = { kind: "detect", label: say("Look now") };
+const LOOKING_NOTE = say("PM looks for a running server every half minute while this tab is open.");
 
 function serverStep(i: ReadinessInput): Step {
-  const step = blank("server", 1, "Get a model server");
+  const step = blank("server", 1, say("Get a model server"));
   const { config, status } = i;
   const toEndpoint: StepAction = {
     kind: "locate",
     to: "sec-localai-endpoint",
-    label: "What to check",
+    label: say("What to check"),
   };
   if (!config) {
     // The read failed, and nothing reads it again until the tab does: "Checking…" would never end.
@@ -766,39 +829,55 @@ function serverStep(i: ReadinessInput): Step {
       ? {
           ...step,
           state: "attention",
-          line: `PM couldn't read your local AI setup — what went wrong is under ${sectionLabel("sec-localai-endpoint")}.`,
+          line: say(
+            "PM couldn't read your local AI setup — what went wrong is under {sectionLabel}.",
+            { sectionLabel: sectionLabel("sec-localai-endpoint") },
+          ),
           action: toEndpoint,
         }
       : { ...step, state: "checking" };
   }
   const url = config.base_url;
   if (url) {
-    if (!status) return { ...step, state: "checking", line: `Checking your server at ${url}…` };
+    if (!status)
+      return { ...step, state: "checking", line: say("Checking your server at {url}…", { url }) };
     if (status.in_cooldown)
       return {
         ...step,
         state: "attention",
-        line: "PM paused calls to your server after several failed in a row, and tries again by itself.",
+        line: say(
+          "PM paused calls to your server after several failed in a row, and tries again by itself.",
+        ),
         action: toEndpoint,
       };
     if (!status.reachable)
       return {
         ...step,
         state: "attention",
-        line: `PM can't reach your server at ${url} — usually that means it isn't running.`,
+        line: say("PM can't reach your server at {url} — usually that means it isn't running.", {
+          url,
+        }),
         action: toEndpoint,
       };
     // Still done: the server answers, so nothing later in the list waits on it.
     const resting =
       status.background_cooldown_remaining_s > 0
-        ? " PM is resting it for background work after several slow jobs in a row; chat isn't affected."
+        ? ` ${say("PM is resting it for background work after several slow jobs in a row; chat isn't affected.")}`
         : "";
-    return { ...step, state: "done", line: `Your server is answering at ${url}.${resting}` };
+    return {
+      ...step,
+      state: "done",
+      line: say("Your server is answering at {url}.{resting}", { url, resting }),
+    };
   }
 
   // Not connected. Once connected, this step reads only the status — never the probe.
   if (i.detecting && i.detected === null)
-    return { ...step, state: "checking", line: "Looking for a model server on this computer…" };
+    return {
+      ...step,
+      state: "checking",
+      line: say("Looking for a model server on this computer…"),
+    };
   const found = sortedDetected(i.detected ?? []);
   if (found.length > 0) {
     const [first, ...others] = found;
@@ -806,16 +885,16 @@ function serverStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "next",
-      line: `${name} is running on this computer.`,
-      action: { kind: "connect", url: first.url, label: `Connect to ${name}` },
+      line: say("{name} is running on this computer.", { name }),
+      action: { kind: "connect", url: first.url, label: say("Connect to {name}", { name }) },
       secondary: others.map((d) => ({
         kind: "connect" as const,
         url: d.url,
-        label: `Connect to ${detectedName(d)} instead`,
+        label: say("Connect to {d} instead", { d: detectedName(d) }),
       })),
       notes:
         found.length > 1 && name === "Ollama"
-          ? ["Ollama is the only one PM can download models into for you."]
+          ? [say("Ollama is the only one PM can download models into for you.")]
           : [],
     };
   }
@@ -827,8 +906,13 @@ function serverStep(i: ReadinessInput): Step {
       // Opening LM Studio isn't enough: its server starts off, and has a switch of its own.
       line:
         idle === "LM Studio"
-          ? "LM Studio looks installed — PM found its model folder — but its server isn't answering. Open LM Studio and switch its server on (the toggle at the top of its Developer tab), and PM notices within about half a minute."
-          : `${idle} looks installed — PM found its model folder — but it isn't answering. Start it, and PM notices within about half a minute.`,
+          ? say(
+              "LM Studio looks installed — PM found its model folder — but its server isn't answering. Open LM Studio and switch its server on (the toggle at the top of its Developer tab), and PM notices within about half a minute.",
+            )
+          : say(
+              "{idle} looks installed — PM found its model folder — but it isn't answering. Start it, and PM notices within about half a minute.",
+              { idle },
+            ),
       setup: idle,
       notes: [LOOKING_NOTE],
       secondary: [LOOK_NOW],
@@ -836,7 +920,9 @@ function serverStep(i: ReadinessInput): Step {
   return {
     ...step,
     state: "next",
-    line: "PM doesn't come with a model server: you install one once, and it runs on this computer. Ollama is the easiest, and the only one PM can download models into for you.",
+    line: say(
+      "PM doesn't come with a model server: you install one once, and it runs on this computer. Ollama is the easiest, and the only one PM can download models into for you.",
+    ),
     setup: "Ollama",
     notes: [LOOKING_NOTE],
     secondary: [LOOK_NOW],
@@ -858,42 +944,65 @@ export function speedSentence(
   const basis = shown.fit.speed_basis;
   if (est == null || basis == null) return null;
   const n = est.toFixed(0);
-  const takes = `so an answer of a few paragraphs takes about ${replySecs(est, recs.chat_speed)}.`;
+  const takes = say("so an answer of a few paragraphs takes about {est}.", {
+    est: replySecs(est, recs.chat_speed),
+  });
   const measured = shown.fit.speed_correction !== undefined;
   switch (basis) {
     case "gpu_published":
     case "gpu_typical":
-      return `${measured ? "Going by your measurements, " : ""}PM expects it to reply at about ${n} tok/s on your graphics card, ${takes}`;
+      return measured
+        ? say(
+            "Going by your measurements, PM expects it to reply at about {n} tok/s on your graphics card, {takes}",
+            { n, takes },
+          )
+        : say("PM expects it to reply at about {n} tok/s on your graphics card, {takes}", {
+            n,
+            takes,
+          });
     case "shared":
       return measured
-        ? `Going by your measurements, PM expects it to reply at about ${n} tok/s in this computer's shared memory, ${takes}`
+        ? say(
+            "Going by your measurements, PM expects it to reply at about {n} tok/s in this computer's shared memory, {takes}",
+            { n, takes },
+          )
         : null;
     case "system":
       return measured
-        ? `Going by your measurements, PM expects it to reply at about ${n} tok/s from system memory, ${takes}`
-        : `From system memory, PM's rough guide puts it at about ${n} tok/s, ${takes}`;
+        ? say(
+            "Going by your measurements, PM expects it to reply at about {n} tok/s from system memory, {takes}",
+            { n, takes },
+          )
+        : say("From system memory, PM's rough guide puts it at about {n} tok/s, {takes}", {
+            n,
+            takes,
+          });
   }
 }
 
 function toAllModels(): StepAction {
-  return { kind: "locate", to: "catalog", label: `Go to ${sectionLabel("sec-localai-models")}` };
+  return {
+    kind: "locate",
+    to: "catalog",
+    label: say("Go to {sectionLabel}", { sectionLabel: sectionLabel("sec-localai-models") }),
+  };
 }
 
 function toRoles(): StepAction {
   return {
     kind: "locate",
     to: "sec-localai-roles",
-    label: `Go to ${sectionLabel("sec-localai-roles")}`,
+    label: say("Go to {sectionLabel}", { sectionLabel: sectionLabel("sec-localai-roles") }),
   };
 }
 
 function modelStep(i: ReadinessInput): Step {
   const pick = i.recs?.pick;
   const shown = pick && pick.kind !== "nothing" ? pick : null;
-  const step = blank("model", 2, shown ? "Get the model" : "Choose a model");
+  const step = blank("model", 2, shown ? say("Get the model") : say("Choose a model"));
   if (!i.config?.base_url) return waitingOn(step, 1);
   if (!i.servedLoaded)
-    return { ...step, state: "checking", line: "Checking what your server has…" };
+    return { ...step, state: "checking", line: say("Checking what your server has…") };
   const capable = chatCapable(i);
   const allModels = sectionLabel("sec-localai-models");
   // A job already runs on a model the server is serving: a setup that works is set up. The pick
@@ -904,16 +1013,19 @@ function modelStep(i: ReadinessInput): Step {
   // reads as running locally, and there the pick's download is exactly what the server needs.
   const working = ROLES.some((r) => runsOnServed(i, roleFacts(i, r)));
   const tryIt = (name: string, where: string) =>
-    `Your jobs already run on a model your server has. ${name} is PM's pick for this computer, if you'd like to try it — it's under ${where} too.`;
+    say(
+      "Your jobs already run on a model your server has. {name} is PM's pick for this computer, if you'd like to try it — it's under {where} too.",
+      { name, where },
+    );
 
   if (shown?.kind === "catalogue") {
-    if (servedId(i, shown.tag)) return { ...step, state: "done", line: "Your server has it." };
+    if (servedId(i, shown.tag)) return { ...step, state: "done", line: say("Your server has it.") };
     if (i.pull.tag === shown.tag) {
       return {
         ...step,
         state: "next",
         progress: true,
-        notes: ["You can leave this tab — the download carries on."],
+        notes: [say("You can leave this tab — the download carries on.")],
       };
     }
     if (working) return { ...step, state: "done", line: tryIt(shown.display_name, allModels) };
@@ -921,14 +1033,23 @@ function modelStep(i: ReadinessInput): Step {
     const others =
       capable.length > 0
         ? [
-            `Your server already has ${plural(capable.length, "other model")} — you can give one a job under ${sectionLabel("sec-localai-roles")} instead.`,
+            say(
+              "Your server already has {n} — you can give one a job under {sectionLabel} instead.",
+              {
+                n: sayCount(capable.length, "{n} other model", "{n} other models"),
+                sectionLabel: sectionLabel("sec-localai-roles"),
+              },
+            ),
           ]
         : [];
     if (i.pull.tag) {
       return {
         ...step,
         state: "next",
-        line: `Downloading ${nameForTag(i.recs, i.pull.tag)} under ${allModels} — PM can fetch its pick when that finishes.`,
+        line: say(
+          "Downloading {recs} under {allModels} — PM can fetch its pick when that finishes.",
+          { recs: nameForTag(i.recs, i.pull.tag), allModels },
+        ),
         notes: others,
       };
     }
@@ -948,12 +1069,21 @@ function modelStep(i: ReadinessInput): Step {
       return {
         ...step,
         state: "next",
-        line: `A ${size} download.${speed ? ` ${speed}` : ""} Your Ollama fetches it from Hugging Face — PM doesn't download anything itself.${
-          asks
-            ? " Its licence has its own terms, which PM shows you before the download starts."
-            : ""
-        }`,
-        action: { kind: "download", repo: shown.repo, tag: shown.tag, label: `Download (${size})` },
+        line: asks
+          ? say(
+              "A {size} download.{x} Your Ollama fetches it from Hugging Face — PM doesn't download anything itself. Its licence has its own terms, which PM shows you before the download starts.",
+              { size, x: speed ? ` ${speed}` : "" },
+            )
+          : say(
+              "A {size} download.{x} Your Ollama fetches it from Hugging Face — PM doesn't download anything itself.",
+              { size, x: speed ? ` ${speed}` : "" },
+            ),
+        action: {
+          kind: "download",
+          repo: shown.repo,
+          tag: shown.tag,
+          label: say("Download ({size})", { size }),
+        },
         tag: shown.tag,
         notes: others,
       };
@@ -962,7 +1092,10 @@ function modelStep(i: ReadinessInput): Step {
       return {
         ...step,
         state: "next",
-        line: `PM can't download into LM Studio. In LM Studio's Discover tab, search for the name below, download its ${quant} file, then load it.`,
+        line: say(
+          "PM can't download into LM Studio. In LM Studio's Discover tab, search for the name below, download its {quant} file, then load it.",
+          { quant },
+        ),
         command: shown.repo,
         notes: withSpeed,
       };
@@ -972,7 +1105,7 @@ function modelStep(i: ReadinessInput): Step {
       return {
         ...step,
         state: "next",
-        line: "llama-server serves one model at a time. Stop it, then start it again with:",
+        line: say("llama-server serves one model at a time. Stop it, then start it again with:"),
         command,
         notes: withSpeed,
       };
@@ -980,7 +1113,10 @@ function modelStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "next",
-      line: `PM can only download into an Ollama on its usual port (11434). Get ${shown.repo} at ${quant} into your server — with llama-server, that's:`,
+      line: say(
+        "PM can only download into an Ollama on its usual port (11434). Get {repo} at {quant} into your server — with llama-server, that's:",
+        { repo: shown.repo, quant },
+      ),
       command,
       notes: withSpeed,
     };
@@ -988,7 +1124,7 @@ function modelStep(i: ReadinessInput): Step {
 
   if (shown?.kind === "owned") {
     if (shown.served || servedId(i, shown.id))
-      return { ...step, state: "done", line: "Your server has it." };
+      return { ...step, state: "done", line: say("Your server has it.") };
     // The same rule as the catalogue's pick. A file on disk is listed, with how to serve it, under
     // Already on this device.
     if (working)
@@ -1022,21 +1158,28 @@ function modelStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "done",
-      line: `Your server has ${plural(capable.length, "model")} you can use.`,
+      line: say("Your server has {n} you can use.", {
+        n: sayCount(capable.length, "{n} model", "{n} models"),
+      }),
     };
   if (i.served.length > 0)
     return {
       ...step,
       state: "next",
-      line: "Your server only has embedding models, which can't hold a conversation. It needs a chat model too.",
+      line: say(
+        "Your server only has embedding models, which can't hold a conversation. It needs a chat model too.",
+      ),
       action: toAllModels(),
     };
   return {
     ...step,
     state: "next",
     line: pick
-      ? `PM isn't picking a model for this computer — the reason is just above. You can still choose one under ${allModels}; each says how it would run here.`
-      : `Choose one under ${allModels}; each says how it would run here.`,
+      ? say(
+          "PM isn't picking a model for this computer — the reason is just above. You can still choose one under {allModels}; each says how it would run here.",
+          { allModels },
+        )
+      : say("Choose one under {allModels}; each says how it would run here.", { allModels }),
     action: toAllModels(),
   };
 }
@@ -1087,7 +1230,9 @@ export function assignPlan(
   const set = ROLES.filter((r) => routing[r] !== null);
   let clause = "";
   if (set.length > 0 && unreadable.length === set.length) {
-    clause = `PM can't read your saved keys right now, so it sets ${who(set)} to Local only.`;
+    clause = say("PM can't read your saved keys right now, so it sets {set} to Local only.", {
+      set: who(set),
+    });
   } else if (set.length === 2 && set.every((r) => routing[r] === "local-then-cloud")) {
     // Every way the gateway hands a Local-then-cloud request to the cloud (llm_gateway.rs,
     // run_local_complete / run_local_stream / resolve_provider): nothing answering, or the server
@@ -1095,30 +1240,42 @@ export function assignPlan(
     // the window the server is proven to serve (prompt_fit_failure), with the server up and well; a
     // timeout or a failed reply, before any of it is shown; and On battery's move, which needs the
     // user's own say-so. "Only if your server stops" ruled out all but the first.
-    clause = `PM sets both to Local, fall back to cloud: your cloud model answers whenever PM can't use your server — it isn't answering, a request is too long for the room your server gives the model, or a reply fails or times out — and when your battery runs low, if you've allowed that under ${sectionLabel("sec-localai-power")}.`;
+    clause = say(
+      "PM sets both to Local, fall back to cloud: your cloud model answers whenever PM can't use your server — it isn't answering, a request is too long for the room your server gives the model, or a reply fails or times out — and when your battery runs low, if you've allowed that under {sectionLabel}.",
+      { sectionLabel: sectionLabel("sec-localai-power") },
+    );
     if (!inCloud)
-      clause += ` Choose Local only under ${sectionLabel("sec-localai-roles")} to keep everything ${loopback ? "on this computer" : "on your server"}.`;
+      clause += ` ${loopback ? say("Choose Local only under {section} to keep everything on this computer.", { section: sectionLabel("sec-localai-roles") }) : say("Choose Local only under {section} to keep everything on your server.", { section: sectionLabel("sec-localai-roles") })}`;
   } else if (
     set.length === 2 &&
     set.every((r) => routing[r] === "local") &&
     unreadable.length === 0
   ) {
-    clause = "PM sets both to Local only — there's no cloud key to fall back to.";
+    clause = say("PM sets both to Local only — there's no cloud key to fall back to.");
   } else if (set.length > 0) {
-    clause = `PM sets ${set
-      .map((r) => `${who([r])} to ${ROUTING_LABEL[routing[r] ?? "local"]}`)
-      .join(" and ")}.`;
+    clause = say("PM sets {join}.", {
+      join: sayList(
+        set.map((r) =>
+          say("{who} to {x}", { who: who([r]), x: ROUTING_LABEL[routing[r] ?? "local"] }),
+        ),
+      ),
+    });
   }
   const kept = ROLES.filter((r) => routing[r] === null).map((r) => {
     const stored = r === "chat" ? config.chat_routing : config.background_routing;
-    return `${ROLE_NAME[r]} keeps its current setting, ${ROUTING_LABEL[stored] ?? stored}.`;
+    return say("{r} keeps its current setting, {x}.", {
+      r: ROLE_NAME[r],
+      x: ROUTING_LABEL[stored] ?? stored,
+    });
   });
   return {
     models: { chat: model, background: model },
     routing,
     // Joined rather than concatenated: with both jobs kept there is no clause, and a space for it.
     sentence: [
-      "One model for both jobs — chat and background work — so your server only ever holds one.",
+      say(
+        "One model for both jobs — chat and background work — so your server only ever holds one.",
+      ),
       clause,
       ...kept,
     ]
@@ -1128,7 +1285,7 @@ export function assignPlan(
 }
 
 function rolesStep(i: ReadinessInput): Step {
-  const step = blank("roles", 3, "Put it to work");
+  const step = blank("roles", 3, say("Put it to work"));
   if (!i.config?.base_url) return waitingOn(step, 1);
   const chat = roleFacts(i, "chat");
   const background = roleFacts(i, "background");
@@ -1148,7 +1305,9 @@ function rolesStep(i: ReadinessInput): Step {
       )
     : null;
   const useForBoth: StepAction | null =
-    cand && plan ? { kind: "assign", plan, label: `Use ${cand.name} for both` } : null;
+    cand && plan
+      ? { kind: "assign", plan, label: say("Use {name} for both", { name: cand.name }) }
+      : null;
 
   // The traps first: a job that looks set up and can't do what it says.
   for (const f of facts) {
@@ -1159,9 +1318,16 @@ function rolesStep(i: ReadinessInput): Step {
       return {
         ...step,
         state: "attention",
-        line: `${ROLE_NAME[f.role]} is set to run on your server but has no model chosen, so ${
-          f.effective === "cloud" ? "it uses your cloud model" : "it has nothing to answer with"
-        }.`,
+        line:
+          f.effective === "cloud"
+            ? say(
+                "{role} is set to run on your server but has no model chosen, so it uses your cloud model.",
+                { role: ROLE_NAME[f.role] },
+              )
+            : say(
+                "{role} is set to run on your server but has no model chosen, so it has nothing to answer with.",
+                { role: ROLE_NAME[f.role] },
+              ),
         action: roles,
         secondary: useForBoth ? [useForBoth] : [],
         notes: plan ? [plan.sentence] : [],
@@ -1178,7 +1344,10 @@ function rolesStep(i: ReadinessInput): Step {
       return {
         ...step,
         state: "attention",
-        line: `${ROLE_NAME[f.role]} is set to ${f.model}, which your server isn't serving right now.`,
+        line: say("{role} is set to {model}, which your server isn't serving right now.", {
+          role: ROLE_NAME[f.role],
+          model: f.model,
+        }),
         action: roles,
       };
     }
@@ -1199,7 +1368,10 @@ function rolesStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "attention",
-      line: `${chat.model} and ${background.model} are too big to keep loaded together, so your server swaps between them, a few seconds each time.`,
+      line: say(
+        "{model} and {model2} are too big to keep loaded together, so your server swaps between them, a few seconds each time.",
+        { model: chat.model, model2: background.model },
+      ),
       action: roles,
       secondary: [
         {
@@ -1212,7 +1384,7 @@ function rolesStep(i: ReadinessInput): Step {
           },
           // "for both jobs", not Assign roles' own "Use … for both": two buttons with one name would
           // be two controls a screen reader can't tell apart.
-          label: `Use ${chat.model} for both jobs`,
+          label: say("Use {model} for both jobs", { model: chat.model }),
         },
       ],
     };
@@ -1225,7 +1397,10 @@ function rolesStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "next",
-      line: `Choose which model answers chat and which does background work under ${sectionLabel("sec-localai-roles")}.`,
+      line: say(
+        "Choose which model answers chat and which does background work under {sectionLabel}.",
+        { sectionLabel: sectionLabel("sec-localai-roles") },
+      ),
       action: roles,
     };
   }
@@ -1238,27 +1413,27 @@ function rolesStep(i: ReadinessInput): Step {
   /** The other job's half of the sentence, from where its requests really go. */
   const elsewhere = (f: RoleFacts) => {
     const name = who([f.role]);
-    if (f.effective === "nothing") return `${name} has nothing to answer with`;
+    if (f.effective === "nothing") return say("{name} has nothing to answer with", { name });
     if (f.effective === "unknown")
-      return `PM can't say where ${name} goes while it can't read your saved keys`;
-    return `${name} uses your cloud model`;
+      return say("PM can't say where {name} goes while it can't read your saved keys", { name });
+    return say("{name} uses your cloud model", { name });
   };
   let line: string;
   if (c && b) {
     line =
       c === b
-        ? `Chat and background work both use ${c}.`
-        : `Chat uses ${c}; background work uses ${b}.`;
+        ? say("Chat and background work both use {c}.", { c })
+        : say("Chat uses {c}; background work uses {b}.", { c, b });
   } else if (c) {
-    line = `Chat uses ${c}; ${elsewhere(background)}.`;
+    line = say("Chat uses {c}; {background}.", { c, background: elsewhere(background) });
   } else {
-    line = `Background work uses ${b}; ${elsewhere(chat)}.`;
+    line = say("Background work uses {b}; {chat}.", { b, chat: elsewhere(chat) });
   }
   return { ...step, state: "done", line };
 }
 
 function checkStep(i: ReadinessInput): Step {
-  const step = blank("check", 4, "Check it works");
+  const step = blank("check", 4, say("Check it works"));
   if (!i.config?.base_url) return waitingOn(step, 1);
   const chat = roleFacts(i, "chat");
   const background = roleFacts(i, "background");
@@ -1286,8 +1461,10 @@ function checkStep(i: ReadinessInput): Step {
       ...step,
       state: "checking",
       line: loads
-        ? "Waiting for the reply. The first one includes loading the model, which can take a while."
-        : "Waiting for the reply.",
+        ? say(
+            "Waiting for the reply. The first one includes loading the model, which can take a while.",
+          )
+        : say("Waiting for the reply."),
     };
   }
   const status = i.status;
@@ -1297,20 +1474,31 @@ function checkStep(i: ReadinessInput): Step {
   // chat is refused by it — sent to the cloud instead where it can be. Only while a job is answering
   // locally: On battery, nothing is meeting it right now.
   if (!onBattery && win != null && proven && win < COMFORTABLE_WINDOW) {
-    const room = `Your server gives the model room for ${formatNumber(win)} tokens at a time`;
+    const room = say("Your server gives the model room for {win} tokens at a time", {
+      win: formatNumber(win),
+    });
     return {
       ...step,
       state: "attention",
       line: background.local
-        ? `${room}, so PM sends background work in smaller pieces. Giving it more room makes that work better.`
-        : `${room}, so a long chat can be too much for it to answer${
-            chat.effective === "local_then_cloud" ? ", and goes to your cloud model instead" : ""
-          }. Giving it more room fixes that.`,
+        ? say(
+            "{room}, so PM sends background work in smaller pieces. Giving it more room makes that work better.",
+            { room },
+          )
+        : chat.effective === "local_then_cloud"
+          ? say(
+              "{room}, so a long chat can be too much for it to answer, and goes to your cloud model instead. Giving it more room fixes that.",
+              { room },
+            )
+          : say(
+              "{room}, so a long chat can be too much for it to answer. Giving it more room fixes that.",
+              { room },
+            ),
       action: {
         kind: "locate",
         // The steps live in Model server's tuning fold, which exists only for a server PM can name.
         to: runnerOf(i.config.base_url) ? "tuning" : "sec-localai-endpoint",
-        label: "How to raise it",
+        label: say("How to raise it"),
       },
     };
   }
@@ -1322,11 +1510,13 @@ function checkStep(i: ReadinessInput): Step {
   // switch.
   const test =
     own?.error || own?.result?.model === model ? own : other?.result?.model === model ? other : own;
-  const tryAgain: StepAction = { kind: "test", role, label: "Try again" };
+  const tryAgain: StepAction = { kind: "test", role, label: say("Try again") };
   const failed = {
     ...step,
     state: "attention" as const,
-    line: `The last test didn't get a usable reply — what happened is under ${sectionLabel("sec-localai-roles")}.`,
+    line: say("The last test didn't get a usable reply — what happened is under {sectionLabel}.", {
+      sectionLabel: sectionLabel("sec-localai-roles"),
+    }),
     secondary: [tryAgain],
   };
   if (test?.error) return failed;
@@ -1335,22 +1525,36 @@ function checkStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "done",
-      line: `The last test replied in ${(test.result.elapsed_ms / 1000).toFixed(1)} s.${
+      line:
         win != null && proven && win >= COMFORTABLE_WINDOW
-          ? ` Your server gives it room for ${formatNumber(win)} tokens at a time.`
-          : ""
-      }`,
+          ? say(
+              "The last test replied in {x} s. Your server gives it room for {win} tokens at a time.",
+              { x: (test.result.elapsed_ms / 1000).toFixed(1), win: formatNumber(win) },
+            )
+          : say("The last test replied in {x} s.", {
+              x: (test.result.elapsed_ms / 1000).toFixed(1),
+            }),
     };
   }
-  const send: StepAction = { kind: "test", role, label: "Send a test message" };
+  const send: StepAction = { kind: "test", role, label: say("Send a test message") };
   // Never a primary on battery: a test loads the local model On battery has just moved off.
   if (onBattery) {
     return {
       ...step,
       state: "optional",
       line: inOllamaCloud(facts.model, i.served)
-        ? `${whoCap(moved)} ${isAre(moved)} on your cloud model while the battery is low, but a test still asks ${YOUR_CLOUD_MODEL}.`
-        : `${whoCap(moved)} ${isAre(moved)} on your cloud model while the battery is low, but a test still asks the local model, and loads it to answer.`,
+        ? sayCount(
+            moved.length,
+            "{moved} is on your cloud model while the battery is low, but a test still asks {yourcloudmodel}.",
+            "{moved} are on your cloud model while the battery is low, but a test still asks {yourcloudmodel}.",
+            { moved: whoCap(moved), yourcloudmodel: YOUR_CLOUD_MODEL },
+          )
+        : sayCount(
+            moved.length,
+            "{moved} is on your cloud model while the battery is low, but a test still asks the local model, and loads it to answer.",
+            "{moved} are on your cloud model while the battery is low, but a test still asks the local model, and loads it to answer.",
+            { moved: whoCap(moved) },
+          ),
       secondary: [send],
     };
   }
@@ -1358,7 +1562,9 @@ function checkStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "next",
-      line: "Send one short message and see what comes back — the only check that proves the model really answers.",
+      line: say(
+        "Send one short message and see what comes back — the only check that proves the model really answers.",
+      ),
       action: send,
     };
   }
@@ -1367,7 +1573,9 @@ function checkStep(i: ReadinessInput): Step {
   return {
     ...step,
     state: "optional",
-    line: `No test of ${facts.name} since PM started, or since your server changed.`,
+    line: say("No test of {name} since PM started, or since your server changed.", {
+      name: facts.name,
+    }),
     secondary: [send],
   };
 }
@@ -1379,13 +1587,13 @@ export function overall(
   list: readonly Step[],
   i: Pick<ReadinessInput, "config" | "configError" | "status">,
 ): { label: string; token: string } | null {
-  if (!i.config) return i.configError ? { label: "Needs attention", token: "--st-due" } : null;
+  if (!i.config) return i.configError ? { label: say("Needs attention"), token: "--st-due" } : null;
   if (i.config.base_url && !i.status) return null;
   if (list.some((s) => s.state === "attention"))
-    return { label: "Needs attention", token: "--st-due" };
-  if (list[0]?.state !== "done") return { label: "Not set up", token: "--ink4" };
-  if (list.some((s) => s.state === "next")) return { label: "Setting up", token: "--st-look" };
-  return { label: "Set up", token: "--st-quick" };
+    return { label: say("Needs attention"), token: "--st-due" };
+  if (list[0]?.state !== "done") return { label: say("Not set up"), token: "--ink4" };
+  if (list.some((s) => s.state === "next")) return { label: say("Setting up"), token: "--st-look" };
+  return { label: say("Set up"), token: "--st-quick" };
 }
 
 /** The returning user's readout: what the server is holding right now, and what On battery does. */
@@ -1403,7 +1611,7 @@ export function rightNow(i: ReadinessInput): RightNow {
   let holding: string | null = null;
   let pmLoaded: boolean | null = null;
   if (res === null || res?.resident === null) {
-    holding = "Right now PM can't see what your server has loaded.";
+    holding = say("Right now PM can't see what your server has loaded.");
   } else if (res) {
     const held = res.resident;
     if (held.length === 0) {
@@ -1411,16 +1619,25 @@ export function rightNow(i: ReadinessInput): RightNow {
       const models = [i.config?.chat_model, i.config?.background_model].filter(Boolean);
       holding =
         models.length > 0 && models.every((m) => inOllamaCloud(m, i.served))
-          ? "Right now nothing is loaded."
-          : "Right now nothing is loaded. The next request loads the model, which takes a few seconds.";
+          ? say("Right now nothing is loaded.")
+          : say(
+              "Right now nothing is loaded. The next request loads the model, which takes a few seconds.",
+            );
     } else {
       const card = hasCard(i.recs) && res.vram_gb != null;
       const atLeast = held.reduce((n, m) => n + m.size_vram_gb, 0);
-      holding = `Right now your server is holding ${held.map((m) => m.model).join(", ")}${
-        card
-          ? ` — at least ${formatGib(atLeast)} of your ${formatGib(res.vram_gb)} card`
-          : " in memory"
-      }.`;
+      holding = card
+        ? say(
+            "Right now your server is holding {join} — at least {atLeast} of your {vramGb} card.",
+            {
+              join: sayCommas(held.map((m) => m.model)),
+              atLeast: formatGib(atLeast),
+              vramGb: formatGib(res.vram_gb),
+            },
+          )
+        : say("Right now your server is holding {join} in memory.", {
+            join: sayCommas(held.map((m) => m.model)),
+          });
       pmLoaded = held.some((m) => m.pm_loaded);
     }
   }

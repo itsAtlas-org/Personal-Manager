@@ -19,6 +19,7 @@ import { SpanView } from "./SpanView";
 import { useNews } from "./useNews";
 import { Welcome } from "./Welcome";
 import { VIEWS, type View } from "./words";
+import { say } from "../../../../src/kit/lib/words";
 
 export function NewsView({ store }: { store: NewsStore }) {
   const state = useNews(store);
@@ -49,7 +50,7 @@ export function NewsView({ store }: { store: NewsStore }) {
   };
 
   const page = () => {
-    if (!ready) return <p className="text-sm text-ink3">Opening your news…</p>;
+    if (!ready) return <p className="text-sm text-ink3">{say("Opening your news…")}</p>;
     if (welcome) {
       return <Welcome onBegin={(choice) => thenFocusPane(() => store.begin(choice))} />;
     }
@@ -90,7 +91,7 @@ export function NewsView({ store }: { store: NewsStore }) {
       <main
         ref={pane}
         tabIndex={-1}
-        aria-label={welcome ? "Welcome" : VIEWS.find((v) => v.value === view)?.label}
+        aria-label={welcome ? say("Welcome") : VIEWS.find((v) => v.value === view)?.label}
         className="pm-page pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
         <div className="pm-news-column mx-auto max-w-[46rem] px-4 pb-12 pt-5">

@@ -368,7 +368,7 @@ const BEHIND_A_NAME: &[&str] = &[
 fn has_a_word_of(label: &str, text: &str) -> bool {
     let (label, text) = (fold(label), fold(text));
     let words = |of: &str| -> HashSet<String> {
-        of.split(|c: char| !c.is_alphanumeric())
+        of.split(|c: char| !crate::lang::is_word_char(c))
             .filter(|w| w.chars().count() > 2 && !matches!(*w, "the" | "and" | "for" | "with"))
             .map(str::to_owned)
             .collect()
@@ -402,7 +402,7 @@ fn named(written: &str, refs: &[Cited]) -> String {
             .chars()
             .next()
             .is_none_or(|c| matches!(c, ',' | ';' | '.' | '\n' | '['));
-        let last = line.rsplit(|c: char| !c.is_alphanumeric()).next();
+        let last = line.rsplit(|c: char| !crate::lang::is_word_char(c)).next();
         let wants_one = last.is_some_and(|w| BEFORE_A_NAME.contains(&fold(w).as_str()));
         let said = fold(line);
         let on_the_line = behind.split(['\n', '[']).next().unwrap_or_default();

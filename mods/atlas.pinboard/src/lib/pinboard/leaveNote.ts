@@ -16,11 +16,12 @@ import {
   type TextEdit,
 } from "./notesMarkdown";
 import { moveCell } from "./noteTables";
+import { say } from "../../../../../src/kit/lib/words";
 
 /** What the note's text tells a person who cannot see the page, said once for both editors. */
-export const LEAVE_NOTE_HINT = "Esc then Tab leaves the note";
+export const LEAVE_NOTE_HINT = say("Esc then Tab leaves the note");
 
-const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph"]);
+const MODIFIERS = new Set([say("Shift"), say("Control"), say("Alt"), say("Meta"), "AltGraph"]);
 
 /** Whether Escape-then-Tab is armed after the key press `e`, given whether it was armed before it.
  *  Escape arms it; Tab leaves it as it was (it is the key it is for, and `isTabKey` knows WebKitGTK's

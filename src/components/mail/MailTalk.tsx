@@ -6,6 +6,7 @@
 
 import type { MailRow } from "../../lib/types";
 import { Button } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function MailTalk({
   mails,
@@ -34,15 +35,15 @@ export function MailTalk({
   return (
     <div
       role="group"
-      aria-label="Conversation"
+      aria-label={say("Conversation")}
       data-help="mail-stack"
       className="-mb-4 flex items-center gap-1 px-6 pt-3 text-xs text-ink3"
     >
       <span className="mr-1">
-        Mail {at + 1} of {mails.length} in this conversation
+        {say("Mail {x} of {n} in this conversation", { x: at + 1, n: mails.length })}
       </span>
-      {step("Older", mails[at - 1])}
-      {step("Newer", mails[at + 1])}
+      {step(say("Older"), mails[at - 1])}
+      {step(say("Newer"), mails[at + 1])}
     </div>
   );
 }

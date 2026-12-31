@@ -21,6 +21,7 @@
 import { simulate, type LayoutRequest, type LayoutResponse } from "./forceLayout";
 import { reduceToUnit, type Reduction } from "./pca";
 import { tsne } from "./tsne";
+import { say } from "../../../src/kit/lib/plainWords";
 
 export interface SemanticRequest {
   id: number;
@@ -104,7 +105,7 @@ export type Interim = Extract<WorkerReply, { kind: "provisional" | "progress" }>
  *  working); with no `emit` they are dropped. Never throws. */
 export function handle(request: unknown, emit?: (reply: Interim) => void): WorkerReply {
   const id = idOf(request);
-  if (!isRecord(request)) return fail(id, "The layout request was not understood.");
+  if (!isRecord(request)) return fail(id, say("The layout request was not understood."));
   try {
     switch (request.kind) {
       case "semantic": {
@@ -117,7 +118,7 @@ export function handle(request: unknown, emit?: (reply: Interim) => void): Worke
           typeof wantTsne !== "boolean" ||
           (!pca && !wantTsne)
         ) {
-          return fail(id, "The layout request was not understood.");
+          return fail(id, say("The layout request was not understood."));
         }
         if (!wantTsne) {
           const { coords, method } = reduceToUnit(vectors, count, dimension);
@@ -138,15 +139,15 @@ export function handle(request: unknown, emit?: (reply: Interim) => void): Worke
       }
       case "force": {
         const layout = readForce(request.request);
-        if (!layout) return fail(id, "The layout request was not understood.");
+        if (!layout) return fail(id, say("The layout request was not understood."));
         return { id, kind: "force", positions: simulate(layout).positions };
       }
       default:
-        return fail(id, "The layout request was not understood.");
+        return fail(id, say("The layout request was not understood."));
     }
   } catch (error) {
     // Our own words (pca.ts says what was wrong with the data), nothing from a document.
-    return fail(id, error instanceof Error ? error.message : "The layout failed.");
+    return fail(id, error instanceof Error ? error.message : say("The layout failed."));
   }
 }
 

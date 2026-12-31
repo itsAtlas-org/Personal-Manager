@@ -69,12 +69,13 @@ NEVER = 1.0e9
 # Dictation is one session. The meeting recorder may run beside it, and nothing needs more.
 MAX_SESSIONS = 4
 
-# What a model folder must hold. Rust checks each file's size and SHA-256 when it downloads them.
+# What a model folder must hold, each under one of these names: a publisher leaves a small part as
+# it was. Rust checks each file's size and SHA-256 when it downloads them.
 MODEL_FILES = {
-    "encoder": "encoder.int8.onnx",
-    "decoder": "decoder.int8.onnx",
-    "joiner": "joiner.int8.onnx",
-    "tokens": "tokens.txt",
+    "encoder": ("encoder.int8.onnx",),
+    "decoder": ("decoder.int8.onnx", "decoder.onnx"),
+    "joiner": ("joiner.int8.onnx",),
+    "tokens": ("tokens.txt",),
 }
 
 
@@ -171,6 +172,10 @@ UNSPACED = (
 )
 
 
+# The marks of Chinese and Japanese, which are as wide as a letter with the space already in them.
+WIDE_MARKS = "，。？！、；："
+
+
 def is_unspaced(char):
     return any(low <= ord(char) <= high for low, high in UNSPACED)
 
@@ -207,7 +212,9 @@ def words_of(result):
         # A mark in an unspaced script, a vowel sign or a full stop, belongs to the piece before it.
         begins = first and is_unspaced(char) and char.isalnum()
         if gap or begins or not words:
-            words.append([(" " if gap else "") + char, max(0.0, round(base + time, 2))])
+            # Chinese has no space after its marks, whatever the model writes.
+            space = gap and not (words and words[-1][0][-1] in WIDE_MARKS)
+            words.append([(" " if space else "") + char, max(0.0, round(base + time, 2))])
         else:
             words[-1][0] += char
         gap = False
@@ -232,10 +239,12 @@ def model_paths(model):
     root = os.environ.get("PM_MODELS_DIR") or ""
     if not root or not model or os.path.basename(model) != model or model in (".", ".."):
         raise NoModel("no such speech model")
-    paths = {part: os.path.join(root, model, name) for part, name in MODEL_FILES.items()}
-    for path in paths.values():
-        if not os.path.isfile(path) or os.path.getsize(path) == 0:
-            raise NoModel(f"the speech model is missing {os.path.basename(path)}")
+    paths = {}
+    for part, names in MODEL_FILES.items():
+        here = (os.path.join(root, model, name) for name in names)
+        paths[part] = next((p for p in here if os.path.isfile(p) and os.path.getsize(p) > 0), None)
+        if paths[part] is None:
+            raise NoModel(f"the speech model is missing {names[0]}")
     return paths
 
 
@@ -265,7 +274,7 @@ def get_recognizer(model, threads):
             rule1_min_trailing_silence=10.0,
             rule2_min_trailing_silence=PAUSE_SECONDS,
             rule3_min_utterance_length=NEVER,
-            **MODEL_FILES,
+            **{part: os.path.basename(path) for part, path in paths.items()},
         )
     finally:
         os.chdir(before)

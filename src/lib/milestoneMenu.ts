@@ -13,6 +13,7 @@
 import type { MenuItem } from "../kit/lib/contextMenu";
 import { MILESTONE_STATUSES } from "../kit/lib/milestoneStatus";
 import type { Milestone, MilestoneStatus } from "./types";
+import { say } from "../kit/lib/words";
 
 export interface MilestoneMenuHandlers {
   setStatus: (next: MilestoneStatus) => void;
@@ -45,14 +46,14 @@ export function milestoneMenuItems(
     ...(move
       ? ([
           { kind: "separator" },
-          { label: "Move up", disabled: h.isFirst, onSelect: () => move(-1) },
-          { label: "Move down", disabled: h.isLast, onSelect: () => move(1) },
+          { label: say("Move up"), disabled: h.isFirst, onSelect: () => move(-1) },
+          { label: say("Move down"), disabled: h.isLast, onSelect: () => move(1) },
         ] satisfies MenuItem[])
       : []),
     { kind: "separator" },
     ...(m.calendar_linked
-      ? [{ label: "Unlink from calendar…", onSelect: h.askUnlink } satisfies MenuItem]
+      ? [{ label: say("Unlink from calendar…"), onSelect: h.askUnlink } satisfies MenuItem]
       : []),
-    { label: "Remove…", danger: true, onSelect: h.askRemove },
+    { label: say("Remove…"), danger: true, onSelect: h.askRemove },
   ];
 }

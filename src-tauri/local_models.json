@@ -1,8 +1,8 @@
 {
-  "schema_version": 4,
-  "catalog_version": 6,
-  "content_hash": "sha256:4eb3d37e5120f0910301b07f4b7cdea9eeb350570b618b5933fb5f2a0600aced",
-  "generated_at": "2026-10-02",
+  "schema_version": 5,
+  "catalog_version": 7,
+  "content_hash": "sha256:b874a74fa0529455a5fc638017a91b3e67b15cd6d85734b5689abd86a55414df",
+  "generated_at": "2026-12-31",
   "source": "huggingface-gguf",
   "entries": [
     {
@@ -10,6 +10,7 @@
       "display_name": "SmolVLM 500M Instruct",
       "architecture": "llama",
       "role_hint": "background",
+      "languages": [],
       "parameters_b": 0.41,
       "active_parameters_b": 0.41,
       "context_length": 8192,
@@ -46,6 +47,7 @@
       "display_name": "gemma 3 1b it",
       "architecture": "gemma3",
       "role_hint": "background",
+      "languages": [],
       "parameters_b": 1,
       "active_parameters_b": 1,
       "context_length": 32768,
@@ -90,6 +92,10 @@
       "display_name": "Llama 3.2 1B Instruct",
       "architecture": "llama",
       "role_hint": "background",
+      "languages": [
+        "de",
+        "hi"
+      ],
       "parameters_b": 1.24,
       "active_parameters_b": 1.24,
       "context_length": 131072,
@@ -150,6 +156,7 @@
       "display_name": "gemma 2 2b it",
       "architecture": "gemma2",
       "role_hint": "background",
+      "languages": [],
       "parameters_b": 2.61,
       "active_parameters_b": 2.61,
       "context_length": 8192,
@@ -210,6 +217,10 @@
       "display_name": "Llama 3.2 3B Instruct",
       "architecture": "llama",
       "role_hint": "background",
+      "languages": [
+        "de",
+        "hi"
+      ],
       "parameters_b": 3.21,
       "active_parameters_b": 3.21,
       "context_length": 131072,
@@ -270,6 +281,10 @@
       "display_name": "Phi 3.5 mini instruct",
       "architecture": "phi3",
       "role_hint": "background",
+      "languages": [
+        "de",
+        "zh"
+      ],
       "parameters_b": 3.82,
       "active_parameters_b": 3.82,
       "context_length": 131072,
@@ -338,6 +353,11 @@
       "display_name": "gemma 3 4b it",
       "architecture": "gemma3",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 3.88,
       "active_parameters_b": 3.88,
       "context_length": 131072,
@@ -382,6 +402,11 @@
       "display_name": "Qwen3.5 4B",
       "architecture": "qwen35",
       "role_hint": "background",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 4.21,
       "active_parameters_b": 4.21,
       "context_length": 262144,
@@ -450,6 +475,10 @@
       "display_name": "Qwen2.5 7B Instruct",
       "architecture": "qwen2",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "zh"
+      ],
       "parameters_b": 7.62,
       "active_parameters_b": 7.62,
       "context_length": 32768,
@@ -518,6 +547,10 @@
       "display_name": "Meta Llama 3.1 8B Instruct",
       "architecture": "llama",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi"
+      ],
       "parameters_b": 8.03,
       "active_parameters_b": 8.03,
       "context_length": 131072,
@@ -586,6 +619,11 @@
       "display_name": "Qwen3.5 9B",
       "architecture": "qwen35",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 8.95,
       "active_parameters_b": 8.95,
       "context_length": 262144,
@@ -654,6 +692,11 @@
       "display_name": "gemma 4 12b it",
       "architecture": "gemma4",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 11.91,
       "active_parameters_b": 11.91,
       "context_length": 262144,
@@ -722,6 +765,10 @@
       "display_name": "Qwen2.5 14B Instruct",
       "architecture": "qwen2",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "zh"
+      ],
       "parameters_b": 14.77,
       "active_parameters_b": 14.77,
       "context_length": 32768,
@@ -790,6 +837,11 @@
       "display_name": "gemma 4 26B A4B it",
       "architecture": "gemma4",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 25.23,
       "active_parameters_b": 3.82,
       "context_length": 262144,
@@ -858,6 +910,11 @@
       "display_name": "Qwen3.6 27B",
       "architecture": "qwen35",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 26.9,
       "active_parameters_b": 26.9,
       "context_length": 262144,
@@ -926,6 +983,11 @@
       "display_name": "Qwen3.6 35B A3B",
       "architecture": "qwen35moe",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
       "parameters_b": 34.66,
       "active_parameters_b": 3.45,
       "context_length": 262144,
@@ -994,6 +1056,10 @@
       "display_name": "Qwen2.5 72B Instruct",
       "architecture": "qwen2",
       "role_hint": "chat",
+      "languages": [
+        "de",
+        "zh"
+      ],
       "parameters_b": 72.71,
       "active_parameters_b": 72.71,
       "context_length": 32768,

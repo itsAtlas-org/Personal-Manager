@@ -12,6 +12,7 @@ import type { NavEntryDef, View } from "./nav";
 import { subscribeUntilCleanup } from "./subscribe";
 import { panelOfTarget, targetOfPanel, USUAL_PANEL } from "./panelParts";
 import type { OpenAnywhereStatus, OpenPlace } from "./types";
+import { say } from "../kit/lib/words";
 
 /** What a request does in the main window. Windows of their own are opened by Rust and never get here. */
 export type OpenAction =
@@ -44,15 +45,16 @@ export function openChoices(
       .filter((e) => !e.requires && !e.absent)
       .map((e) => ({ word: e.id as string, label: e.label })),
     windows: [
-      { word: small, label: "A small window with what you tick" },
-      { word: "calendar-window", label: "Calendar, in its own window" },
+      { word: small, label: say("A small window with what you tick") },
+      { word: "calendar-window", label: say("Calendar, in its own window") },
     ],
   };
   const known =
     chosen === "last" ||
     chosen === "new-document" ||
     [...offered.tabs, ...offered.windows].some((c) => c.word === chosen);
-  const label = chosen === "review" ? "To review, in Documents" : "A tab that isn't here now";
+  const label =
+    chosen === "review" ? say("To review, in Documents") : say("A tab that isn't here now");
   return { ...offered, gone: known ? null : { word: chosen, label } };
 }
 
@@ -83,7 +85,13 @@ export function acceleratorOf(
   // Windows registers the letter and the page reports the place on the keyboard, which differ on a
   // French or German layout. macOS registers the place.
   const key = windows && /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code;
-  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super", key]
+  return [
+    e.ctrlKey && say("Ctrl"),
+    e.altKey && say("Alt"),
+    e.shiftKey && say("Shift"),
+    e.metaKey && say("Super"),
+    key,
+  ]
     .filter(Boolean)
     .join("+");
 }

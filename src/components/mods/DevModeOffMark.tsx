@@ -10,6 +10,7 @@
 
 import { cn } from "../ui/cn";
 import { toneSurface } from "../ui/tone";
+import { say } from "../../kit/lib/words";
 
 export function DevModeOffMark({ className }: { className?: string }) {
   return (
@@ -18,7 +19,7 @@ export function DevModeOffMark({ className }: { className?: string }) {
       style={toneSurface("warning")}
       data-help="mod-dev-mode-off"
     >
-      Developer mode off
+      {say("Developer mode off")}
     </span>
   );
 }

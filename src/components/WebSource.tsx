@@ -4,6 +4,7 @@
 import { formatDate } from "../lib/format";
 import type { WebCitation } from "../lib/types";
 import { webSourceLink } from "../lib/webSearch";
+import { say } from "../kit/lib/words";
 
 export const SOURCE_LINK =
   "border-0 bg-transparent p-0 text-left align-baseline text-accent-text underline decoration-dotted underline-offset-2 transition hover:brightness-110 motion-reduce:transition-none";
@@ -15,8 +16,9 @@ export function WebSource({ source }: { source: WebCitation }) {
   if (source.url === null) {
     return (
       <>
-        A web page (its link isn&apos;t kept)
-        {source.fetched_at ? `, ${formatDate(source.fetched_at)}` : ""}
+        {say("A web page (its link isn't kept){x}", {
+          x: source.fetched_at ? `, ${formatDate(source.fetched_at)}` : "",
+        })}
       </>
     );
   }

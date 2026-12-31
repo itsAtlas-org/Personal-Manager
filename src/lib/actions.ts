@@ -14,6 +14,7 @@ import { createReasonFor, createTargets } from "./calendarEdit/createTargets";
 import { isEditableProvider } from "./calendarEdit/serviceWords";
 import { settingsPlace } from "./calendarEdit/settingsPlace";
 import { calendarOverview } from "./ipc";
+import { appLanguage, say, sayAs } from "../kit/lib/words";
 
 /** What a host can do, each the same thing as a button of PM's. A host leaves out what it has no
  *  way to do, and that action is then not available. */
@@ -67,21 +68,33 @@ const asked = (noun: string, article = "a") =>
     `${verb} new ${noun}`,
   ]);
 
+/** The same in PM's language, from one text with a comma after each. The English ones always work too, and
+ *  stand in the code as they are, so an English PM gets nothing from here. */
+const ways = (list: string): string[] =>
+  appLanguage() === "en" ? [] : list.split(/[,，、]\s*/).filter(Boolean);
+
 export const ACTIONS: readonly Action[] = [
   {
     id: "add-task",
-    name: "Add a task",
-    words: [...asked("task"), ...asked("todo")],
-    keywords: ["task", "todo"],
+    name: say("Add a task"),
+    words: [
+      ...asked("task"),
+      ...asked("todo"),
+      ...ways(sayAs("ways of asking PM for it", "add task, new task, create task")),
+    ],
+    keywords: ["task", "todo", ...ways(sayAs("search words", "task, todo"))],
     takesText: true,
     available: (_, h) => !!h.addTask,
     run: (h, text) => h.addTask?.(text),
   },
   {
     id: "add-event",
-    name: "Add an event",
-    words: asked("event", "an"),
-    keywords: ["event"],
+    name: say("Add an event"),
+    words: [
+      ...asked("event", "an"),
+      ...ways(sayAs("ways of asking PM for it", "add event, new event, create event")),
+    ],
+    keywords: ["event", ...ways(sayAs("search words", "event"))],
     takesText: true,
     available: (s, h) => !!h.addEvent && s.calendarWritable,
     why: (s) => s.noEventsBecause,
@@ -89,16 +102,22 @@ export const ACTIONS: readonly Action[] = [
   },
   {
     id: "add-person",
-    name: "Add a person",
-    words: [...asked("person"), ...asked("contact")],
-    keywords: ["person", "contact"],
+    name: say("Add a person"),
+    words: [
+      ...asked("person"),
+      ...asked("contact"),
+      ...ways(
+        sayAs("ways of asking PM for it", "add person, new person, add contact, new contact"),
+      ),
+    ],
+    keywords: ["person", "contact", ...ways(sayAs("search words", "person, contact"))],
     takesText: true,
     available: (_, h) => !!h.addPerson,
     run: (h, text) => h.addPerson?.(text),
   },
   {
     id: "new-document",
-    name: "New document",
+    name: say("New document"),
     words: [
       "new doc",
       "create document",
@@ -109,8 +128,16 @@ export const ACTIONS: readonly Action[] = [
       "create note",
       "create a note",
       "text editor",
+      ...ways(sayAs("ways of asking PM for it", "new document, create document, write a document")),
     ],
-    keywords: ["document", "doc", "write", "note", "editor"],
+    keywords: [
+      "document",
+      "doc",
+      "write",
+      "note",
+      "editor",
+      ...ways(sayAs("search words", "document, write, note, editor")),
+    ],
     // A new document is named when it is first saved.
     takesText: false,
     available: (_, h) => !!h.newDocument,
@@ -118,27 +145,42 @@ export const ACTIONS: readonly Action[] = [
   },
   {
     id: "new-chat",
-    name: "New chat",
-    words: ["new conversation", "start a chat", "start a new chat"],
-    keywords: ["chat", "conversation"],
+    name: say("New chat"),
+    words: [
+      "new conversation",
+      "start a chat",
+      "start a new chat",
+      ...ways(sayAs("ways of asking PM for it", "new chat, start a chat")),
+    ],
+    keywords: ["chat", "conversation", ...ways(sayAs("search words", "chat, conversation"))],
     takesText: false,
     available: (_, h) => !!h.newChat,
     run: (h) => h.newChat?.(),
   },
   {
     id: "back-up",
-    name: "Back up…",
-    words: ["back up now", "back up", "backup now", "backup"],
-    keywords: ["backup"],
+    name: say("Back up…"),
+    words: [
+      "back up now",
+      "back up",
+      "backup now",
+      "backup",
+      ...ways(sayAs("ways of asking PM for it", "back up, back up now")),
+    ],
+    keywords: ["backup", ...ways(sayAs("search words", "backup"))],
     takesText: false,
     available: (_, h) => !!h.openBackup,
     run: (h) => h.openBackup?.(),
   },
   {
     id: "whats-new",
-    name: "What's new",
-    words: ["changelog", "release notes"],
-    keywords: ["what's", "changelog"],
+    name: say("What's new"),
+    words: [
+      "changelog",
+      "release notes",
+      ...ways(sayAs("ways of asking PM for it", "what's new, release notes")),
+    ],
+    keywords: ["what's", "changelog", ...ways(sayAs("search words", "new, news, changelog"))],
     takesText: false,
     available: (_, h) => !!h.showWhatsNew,
     run: (h) => h.showWhatsNew?.(),
@@ -150,7 +192,15 @@ export const ACTIONS_MAX = 5;
 
 /** A first word that asks for something by itself. Any other needs the second word begun, or a
  *  search for "back" or "text" would have an action on top of it. */
-const OPENERS = ["add", "new", "create"];
+const OPENERS = [
+  "add",
+  "new",
+  "create",
+  ...ways(sayAs("first words that ask for something new", "add, new, create")),
+];
+
+/** Chinese has no spaces between words, so what is asked for may follow at once. */
+const HAN = /\p{Script=Han}$/u;
 
 /** The fewest letters of the last word typed that find a keyword they only begin. */
 const KEYWORD_PREFIX_MIN = 3;
@@ -173,7 +223,7 @@ export interface ActionMatches {
 function fold(word: string): string {
   return word
     .normalize("NFD")
-    .replace(/[\p{M}'’]/gu, "")
+    .replace(/[\u0300-\u036f\u093c'’]/g, "")
     .replace(/^@+/, "")
     .toLowerCase();
 }
@@ -193,6 +243,9 @@ function beginning(
       used = Math.max(used, words.length);
       continue;
     }
+    if (words.length === 1 && HAN.test(phrase) && typed[0].startsWith(words[0])) {
+      return action.takesText ? restAfter(0).slice(phrase.length).trimStart() : null;
+    }
     if (typed.length > words.length) continue;
     // Part of the way there. The first word has to be whole: one letter is a search, not a request.
     const last = typed.length - 1;
@@ -200,6 +253,7 @@ function beginning(
     if (sofar && typed[0] === words[0] && (typed.length > 1 || OPENERS.includes(typed[0]))) {
       partial = true;
     }
+    if (sofar && HAN.test(phrase) && OPENERS.some((o) => typed[0].startsWith(o))) partial = true;
   }
   if (used > 0 && (typed.length === used || action.takesText)) return restAfter(used);
   return partial ? "" : null;
@@ -248,7 +302,10 @@ export async function loadActionState(): Promise<ActionState> {
       calendarWritable: false,
       noEventsBecause: connected
         ? createReasonFor(overview, targets)
-        : `PM can only add events to a Google, Outlook or iCloud calendar. You can connect one in ${settingsPlace("Connectors")}.`,
+        : say(
+            "PM can only add events to a Google, Outlook or iCloud calendar. You can connect one in {settingsPlace}.",
+            { settingsPlace: settingsPlace(say("Connectors")) },
+          ),
     };
   } catch {
     return NOTHING_KNOWN;

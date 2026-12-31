@@ -19,6 +19,7 @@ import {
   type RunwayTaskCard,
   type TaskPlan,
 } from "../../../lib/runway";
+import { milestoneName } from "../../../lib/milestoneName";
 import {
   deadlineInfo,
   nextStatus,
@@ -49,6 +50,7 @@ import {
   type RunwayMenuCtx,
 } from "../views/runwayMenu";
 import { DeleteTaskAsk, EventsStrip, MoveMenu } from "../views/runwayParts";
+import { say } from "../../../kit/lib/words";
 
 /** The task open in the editor from a row's edit. A new task is CalendarView's (the top bar's + New
  *  task). */
@@ -68,8 +70,8 @@ interface RowCtx extends RunwayMenuCtx {
 }
 
 const LANES: { lane: TaskLane; label: string }[] = [
-  { lane: "foreground", label: "fg" },
-  { lane: "background", label: "bg" },
+  { lane: "foreground", label: say("fg") },
+  { lane: "background", label: say("bg") },
 ];
 
 export function TerminalRunway(props: RunwayProps) {
@@ -115,7 +117,7 @@ export function TerminalRunway(props: RunwayProps) {
                 <button
                   type="button"
                   aria-expanded={open}
-                  title={open ? "Fold this column" : "Show this column"}
+                  title={open ? say("Fold this column") : say("Show this column")}
                   onClick={() => toggle(c)}
                   className={cn(
                     "hover:text-ink",
@@ -130,10 +132,10 @@ export function TerminalRunway(props: RunwayProps) {
                     variant="tertiary"
                     size="xs"
                     className="font-mono"
-                    aria-label={`Edit the window ${c.label}`}
+                    aria-label={say("Edit the window {label}", { label: c.label })}
                     onClick={() => onEditWindow(windowId)}
                   >
-                    edit
+                    {say("edit")}
                   </Button>
                 )}
               </div>
@@ -153,7 +155,7 @@ export function TerminalRunway(props: RunwayProps) {
                   <div key={lane} className="pl-2">
                     <p className="text-ink4">{label}</p>
                     {lanes[lane].length === 0 ? (
-                      <p className="pl-3 text-ink4">empty</p>
+                      <p className="pl-3 text-ink4">{say("empty")}</p>
                     ) : (
                       <ul className="flex flex-col">
                         {lanes[lane].map((card) => (
@@ -172,10 +174,10 @@ export function TerminalRunway(props: RunwayProps) {
             </section>
           );
         })}
-        <section aria-label="Parked">
-          <p className="text-ink2">── Parked ──</p>
+        <section aria-label={say("Parked")}>
+          <p className="text-ink2">{say("── Parked ──")}</p>
           {model.parked.length === 0 ? (
-            <p className="pl-3 text-ink4">nothing parked</p>
+            <p className="pl-3 text-ink4">{say("nothing parked")}</p>
           ) : (
             <ul className="flex flex-col pl-2">
               {model.parked.map((card) => (
@@ -228,15 +230,17 @@ function Row({
     return (
       <li
         className="flex items-baseline gap-2 pl-3"
-        onContextMenu={onCardMenu(`Milestone ${m.label}`, () => milestoneCardItems(m, ctx))}
+        onContextMenu={onCardMenu(say("Milestone {label}", { label: milestoneName(m.label) }), () =>
+          milestoneCardItems(m, ctx),
+        )}
       >
         <button
           type="button"
           onClick={() => ctx.onOpenProject?.(m.project_name)}
-          title={`Open ${m.project_name}`}
+          title={say("Open {projectName}", { projectName: m.project_name })}
           className={cn("min-w-0 text-left text-ink2 hover:text-ink", met && "line-through")}
         >
-          ◆ {m.label} · {m.project_name}
+          ◆ {milestoneName(m.label)} · {m.project_name}
         </button>
         <MadeByChip made={m.madeBy} />
         {info && <span className={TONE_CLASS[info.tone]}>{info.text}</span>}
@@ -263,7 +267,7 @@ function StackRow({
   return (
     <li
       className="flex flex-col pl-3"
-      onContextMenu={onCardMenu(`Stack ${title}`, () =>
+      onContextMenu={onCardMenu(say("Stack {title}", { title }), () =>
         stackCardItems(card.tasks, column, laneCards, ctx, open, setOpen),
       )}
     >
@@ -274,11 +278,13 @@ function StackRow({
           onClick={() => setOpen(!open)}
           className="min-w-0 text-left text-ink2 hover:text-ink"
         >
-          ≡ {title} ({card.left} left) {open ? "▾" : "▸"}
+          {say("≡ {title} ({left} left) {x}", { title, left: card.left, x: open ? "▾" : "▸" })}
         </button>
-        {card.next && showMeta && <span className="text-ink3">next: {card.next.title}</span>}
+        {card.next && showMeta && (
+          <span className="text-ink3">{say("next: {title}", { title: card.next.title })}</span>
+        )}
         <MoveMenu
-          name={`the stack ${title}`}
+          name={say("the stack {title}", { title })}
           tasks={card.tasks}
           columns={ctx.columns}
           here={column?.id ?? null}
@@ -292,7 +298,7 @@ function StackRow({
         <div className="flex flex-col pl-3">
           {card.stack.note && <p className="whitespace-pre-wrap text-ink3">{card.stack.note}</p>}
           {/* The whole stack, each task saying where it is planned. */}
-          <ul className="flex flex-col" aria-label={`The stack ${title}`}>
+          <ul className="flex flex-col" aria-label={say("The stack {title}", { title })}>
             {card.chain.map((m) => (
               <TaskRow
                 key={m.card.task.id}
@@ -324,7 +330,10 @@ function TextTick({
   onCycle: (next: TaskStatus) => void;
 }) {
   const next = nextStatus(status);
-  const name = `${TASK_STATUS_LABEL[status]}: mark as ${TASK_STATUS_LABEL[next].toLowerCase()}`;
+  const name = say("{status}: mark as {next}", {
+    status: TASK_STATUS_LABEL[status],
+    next: TASK_STATUS_LABEL[next].toLowerCase(),
+  });
   return (
     <button
       type="button"
@@ -371,7 +380,7 @@ function TaskRow({
   return (
     <li
       className="flex flex-col"
-      onContextMenu={onCardMenu(`Task ${t.title}`, (anchor) =>
+      onContextMenu={onCardMenu(say("Task {title}", { title: t.title }), (anchor) =>
         taskCardItems(t, column, laneCards, ctx, anchor),
       )}
     >
@@ -381,7 +390,7 @@ function TaskRow({
           <button
             type="button"
             aria-expanded={whyOpen}
-            title={whyOpen ? "Hide the note" : "Show why"}
+            title={whyOpen ? say("Hide the note") : say("Show why")}
             onClick={() => setWhyOpen(!whyOpen)}
             className={cn(titleCls, "hover:text-accent-text")}
           >
@@ -398,7 +407,7 @@ function TaskRow({
           <button
             type="button"
             className="text-ink3 hover:text-ink"
-            title={`Open ${t.project_name}`}
+            title={say("Open {projectName}", { projectName: t.project_name })}
             onClick={() => ctx.onOpenProject?.(t.project_name!)}
           >
             {t.project_name}
@@ -409,7 +418,7 @@ function TaskRow({
             type="button"
             className="text-ink3 hover:text-ink"
             title={drawnTitle(ev)}
-            aria-label={`Open the event ${drawnTitle(ev)}`}
+            aria-label={say("Open the event {ev}", { ev: drawnTitle(ev) })}
             onClick={(e) => ctx.onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
           >
             @ {eventWhen(ev)}
@@ -420,10 +429,10 @@ function TaskRow({
           size="xs"
           className="font-mono"
           onClick={() => ctx.edit(t)}
-          aria-label={`Edit ${t.title}`}
-          title="Edit task"
+          aria-label={say("Edit {title}", { title: t.title })}
+          title={say("Edit task")}
         >
-          edit
+          {say("edit")}
         </Button>
         <MoveMenu
           name={t.title}

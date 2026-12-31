@@ -49,6 +49,7 @@ import {
 } from "./stored";
 import { tripOf, tripOfStay, widened } from "./trip";
 import type { Day, Ticket, TravelState, TravelStore, Trip } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface StoreEnv {
   today(): Day;
@@ -57,18 +58,29 @@ export interface StoreEnv {
   likelyHome(): string | null;
 }
 
-const NOT_SAVED = "Your change wasn't saved.";
-const NOT_ON_CALENDAR = "The dates on PM's Calendar couldn't be brought up to date.";
-const NOT_ON_MAP = "World Map couldn't be brought up to date.";
-const NOT_VALID = "That can't be kept as it is.";
-const FULL = `You have ${TRIPS_MOST} trips, which is as many as Travel keeps. Delete one to add another.`;
-const DAYS_LOCKED =
-  "Travel couldn't read some of the days it keeps, so it has left those years as they are.";
-const PARTS_FULL = `A trip has room for ${PARTS_MOST} journeys and ${PARTS_MOST} places. Add another trip for the rest.`;
+const NOT_SAVED = say("Your change wasn't saved.");
+const NOT_ON_CALENDAR = say("The dates on PM's Calendar couldn't be brought up to date.");
+const NOT_ON_MAP = say("World Map couldn't be brought up to date.");
+const NOT_VALID = say("That can't be kept as it is.");
+const FULL = say(
+  "You have {tripsmost} trips, which is as many as Travel keeps. Delete one to add another.",
+  { tripsmost: TRIPS_MOST },
+);
+const DAYS_LOCKED = say(
+  "Travel couldn't read some of the days it keeps, so it has left those years as they are.",
+);
+const PARTS_FULL = say(
+  "A trip has room for {partsmost} journeys and {partsmost} places. Add another trip for the rest.",
+  { partsmost: PARTS_MOST },
+);
 
-const PAPERS_FULL = `A trip has room for ${PAPERS_MOST} documents. Take one off to add another.`;
-const PAPER_GONE =
-  "That document isn't in PM any more, or it has another place there. Remove it from the trip, and add it again if you still have it.";
+const PAPERS_FULL = say(
+  "A trip has room for {papersmost} documents. Take one off to add another.",
+  { papersmost: PAPERS_MOST },
+);
+const PAPER_GONE = say(
+  "That document isn't in PM any more, or it has another place there. Remove it from the trip, and add it again if you still have it.",
+);
 
 export function createTravelStore(env: StoreEnv): TravelStore {
   const listeners = new Set<() => void>();

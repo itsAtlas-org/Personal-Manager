@@ -23,6 +23,7 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** Settings > Search > Web search: the Brave key, whether the composer offers its Web button, and
  *  whether PM may decide by itself when to search. Switching it on for a message is the composer's
@@ -74,13 +75,13 @@ export function WebSearchSettings() {
     const key = typed.trim();
     if (!key) return;
     // A refused key stays in the field, to be put right.
-    if (await change(() => saveWebSearchKey(key), "✓ Saved to your keychain")) setTyped("");
+    if (await change(() => saveWebSearchKey(key), say("✓ Saved to your keychain"))) setTyped("");
   }
 
   async function remove() {
     // The button goes with the key, so focus moves on first.
     inputRef.current?.focus();
-    await change(clearWebSearchKey, "Key removed");
+    await change(clearWebSearchKey, say("Key removed"));
   }
 
   const hasKey = state?.key === "present";
@@ -93,15 +94,16 @@ export function WebSearchSettings() {
     >
       <SectionLabel
         explain={
-          <Explain title="What is web search?">
+          <Explain title={say("What is web search?")}>
             <p>
-              With a Brave Search key, PM can search the web for a message in chat. You switch it on
-              for each message, with Web beside the message box, or you let PM decide when to.
+              {say(
+                "With a Brave Search key, PM can search the web for a message in chat. You switch it on for each message, with Web beside the message box, or you let PM decide when to.",
+              )}
             </p>
           </Explain>
         }
       >
-        Web search
+        {say("Web search")}
       </SectionLabel>
       {/* The live state in words, so nobody has to read it off the switches and the field. */}
       {state && state.key !== "unreadable" && (
@@ -110,36 +112,39 @@ export function WebSearchSettings() {
             {hasKey && state.enabled ? "✓" : "○"}
           </span>
           {!hasKey
-            ? "No key yet, so PM can't search the web."
+            ? say("No key yet, so PM can't search the web.")
             : state.enabled
-              ? "Key saved. Web is beside the message box."
-              : "Key saved. Web is switched off."}
+              ? say("Key saved. Web is beside the message box.")
+              : say("Key saved. Web is switched off.")}
         </p>
       )}
       {/* What leaves this computer stands in the open: it is the thing to know before saving a key. */}
       <div className="mt-2 space-y-1 text-xs text-ink3">
         <p>
-          For a message you switch it on for, what you type in that message then goes to Brave with
-          your key, and nothing else does.
+          {say(
+            "For a message you switch it on for, what you type in that message then goes to Brave with your key, and nothing else does.",
+          )}
         </p>
         <p>
-          If you let PM decide, search words taken from the last few messages you typed in a chat
-          can go instead. With the assistant on, a line in the Focus box that is about the world
-          goes too, without asking.
+          {say(
+            "If you let PM decide, search words taken from the last few messages you typed in a chat can go instead. With the assistant on, a line in the Focus box that is about the world goes too, without asking.",
+          )}
         </p>
-        <p>Either way they go there even when your chat runs on a model on this computer.</p>
+        <p>
+          {say("Either way they go there even when your chat runs on a model on this computer.")}
+        </p>
       </div>
 
       {state?.key === "unreadable" && (
         <Callout tone="warning" body="ink" live={false} className="mt-3">
-          PM can&apos;t read your saved Brave key right now.
+          {say("PM can't read your saved Brave key right now.")}
         </Callout>
       )}
 
       <form onSubmit={(e) => void save(e)} className="mt-3" noValidate>
         <Field
-          label="Brave Search API key"
-          description="Brave charges per search. PM doesn't count these in its spending."
+          label={say("Brave Search API key")}
+          description={say("Brave charges per search. PM doesn't count these in its spending.")}
           error={error}
         >
           {(cp) => (
@@ -154,7 +159,9 @@ export function WebSearchSettings() {
                 setError(null);
                 setSaid("");
               }}
-              placeholder={hasKey ? "•••••••• (saved, type to replace)" : "Paste your key"}
+              placeholder={
+                hasKey ? say("•••••••• (saved, type to replace)") : say("Paste your key")
+              }
             />
           )}
         </Field>
@@ -164,21 +171,21 @@ export function WebSearchSettings() {
           rel="noreferrer"
           className="mt-1 inline-block text-xs text-ink3 underline hover:text-ink2"
         >
-          Get a key at brave.com/search/api →
+          {say("Get a key at brave.com/search/api →")}
         </a>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button type="submit" variant="secondary" aria-disabled={busy ? true : undefined}>
-            Save key
+            {say("Save key")}
           </Button>
           {(hasKey || state?.key === "unreadable") && (
             <Button
               type="button"
               variant="tertiary"
-              aria-label="Remove Brave Search key"
+              aria-label={say("Remove Brave Search key")}
               aria-disabled={busy ? true : undefined}
               onClick={() => void remove()}
             >
-              Remove key
+              {say("Remove key")}
             </Button>
           )}
           {/* Here from the start and empty, so what is put in it is read out. */}
@@ -189,7 +196,7 @@ export function WebSearchSettings() {
       </form>
 
       {hasKey && (
-        <SettingRow label="Offer Web beside the message box" emphasis="strong">
+        <SettingRow label={say("Offer Web beside the message box")} emphasis="strong">
           {(a11y) => (
             <Toggle
               {...a11y}
@@ -203,8 +210,10 @@ export function WebSearchSettings() {
 
       {hasKey && state.enabled && (
         <SettingRow
-          label="Let PM decide when to search"
-          description="Your chat model decides when the web would help. What you typed in the chat can then go to Brave without you pressing Web."
+          label={say("Let PM decide when to search")}
+          description={say(
+            "Your chat model decides when the web would help. What you typed in the chat can then go to Brave without you pressing Web.",
+          )}
           helpId="settings-web-search-auto"
         >
           {(a11y) => (
@@ -218,48 +227,51 @@ export function WebSearchSettings() {
         </SettingRow>
       )}
 
-      <SectionInfo title="About web search">
+      <SectionInfo title={say("About web search")}>
         <p>
-          PM gets up to six results back, each with a short excerpt, and gives them to the model
-          along with what it found in your files. It doesn&apos;t open the pages. The ones the
-          answer used are listed under it with the files, as links.
+          {say(
+            "PM gets up to six results back, each with a short excerpt, and gives them to the model along with what it found in your files. It doesn't open the pages. The ones the answer used are listed under it with the files, as links.",
+          )}
         </p>
         <p>
-          The links stay under the answer until PM closes or locks, because Brave doesn&apos;t allow
-          keeping them longer.
+          {say(
+            "The links stay under the answer until PM closes or locks, because Brave doesn't allow keeping them longer.",
+          )}
         </p>
         <p>
-          Unless you let PM decide, it doesn&apos;t notice by itself when a question needs the web,
-          so switch Web on when you ask about something recent. It turns off again after each
-          message.
+          {say(
+            "Unless you let PM decide, it doesn't notice by itself when a question needs the web, so switch Web on when you ask about something recent. It turns off again after each message.",
+          )}
         </p>
         <p>
-          If you do, your chat model is asked one small extra question about every message, which
-          costs a little, and on a model on this computer takes a moment. It is shown only what you
-          typed: the message and up to three before it. Never your files, the answers or your
-          profile. When PM searches, a line under the answer says what for. It doesn&apos;t search
-          by itself when the words hold the name of somebody in your contacts. Press Web for that.
+          {say(
+            "If you do, your chat model is asked one small extra question about every message, which costs a little, and on a model on this computer takes a moment. It is shown only what you typed: the message and up to three before it. Never your files, the answers or your profile. When PM searches, a line under the answer says what for. It doesn't search by itself when the words hold the name of somebody in your contacts. Press Web for that.",
+          )}
         </p>
         <p>
-          The Focus box can search as well, when the assistant is on. A chat that sees nothing in PM
-          does it, after you press Search the web. If the search needs something PM knows, you
-          always see the exact words first.
+          {say(
+            "The Focus box can search as well, when the assistant is on. A chat that sees nothing in PM does it, after you press Search the web. If the search needs something PM knows, you always see the exact words first.",
+          )}
         </p>
         <p>
-          PM doesn&apos;t tell Brave which language you write in or where you are. Brave then gives
-          results for English, so a question in another language can find less.
+          {say(
+            "PM doesn't tell Brave which language you write in or where you are. Brave then gives results for English, so a question in another language can find less.",
+          )}
         </p>
         <p>
-          If a reply fails and you send the message again within five minutes, PM uses what the
-          first search found, so you don&apos;t pay for it twice.
+          {say(
+            "If a reply fails and you send the message again within five minutes, PM uses what the first search found, so you don't pay for it twice.",
+          )}
         </p>
         <p>
-          Brave says it keeps a record of searches for at most 90 days, for billing and
-          troubleshooting, unless the law asks for something else.
+          {say(
+            "Brave says it keeps a record of searches for at most 90 days, for billing and troubleshooting, unless the law asks for something else.",
+          )}
         </p>
         <p>
-          PM doesn&apos;t try a key when you save it, because that would be a search you pay for. If
-          Brave doesn&apos;t accept it, the first answer you ask for with Web on says so.
+          {say(
+            "PM doesn't try a key when you save it, because that would be a search you pay for. If Brave doesn't accept it, the first answer you ask for with Web on says so.",
+          )}
         </p>
       </SectionInfo>
     </div>

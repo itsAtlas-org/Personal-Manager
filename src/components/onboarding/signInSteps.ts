@@ -12,6 +12,7 @@
 
 import { ACCOUNT_SERVICES } from "../../lib/everything";
 import type { AccountService } from "../../lib/types";
+import { say, sayCount } from "../../kit/lib/words";
 
 export type Provider = "google" | "microsoft" | "apple";
 /** All that one sign-in can open, with the right to change things there. Each thing it links is one of the
@@ -44,69 +45,74 @@ export interface ServiceInfo {
 export const SERVICES: Record<Service, ServiceInfo> = {
   "google-everything": {
     provider: "google",
-    name: "Everything from Google",
-    brings: "Calendar, contacts, files and mail in one sign-in, with nothing to turn on later.",
+    name: say("Everything from Google"),
+    brings: say(
+      "Calendar, contacts, files and mail in one sign-in, with nothing to turn on later.",
+    ),
   },
   "microsoft-everything": {
     provider: "microsoft",
-    name: "Everything from Microsoft",
-    brings: "Calendar, contacts, files and mail in one sign-in, with nothing to turn on later.",
+    name: say("Everything from Microsoft"),
+    brings: say(
+      "Calendar, contacts, files and mail in one sign-in, with nothing to turn on later.",
+    ),
   },
   "google-calendar": {
     provider: "google",
     name: "Google Calendar",
-    brings: "PM shows your events and only reads them.",
+    brings: say("PM shows your events and only reads them."),
   },
   "outlook-calendar": {
     provider: "microsoft",
-    name: "Outlook Calendar",
-    brings: "PM shows your events and only reads them.",
+    name: say("Outlook Calendar"),
+    brings: say("PM shows your events and only reads them."),
   },
   "apple-calendar": {
     provider: "apple",
-    name: "iCloud Calendar",
-    brings: "PM shows your events and only reads them.",
+    name: say("iCloud Calendar"),
+    brings: say("PM shows your events and only reads them."),
   },
   "google-contacts": {
     provider: "google",
     name: "Google Contacts",
-    brings: "PM copies your contacts into People. It changes nothing in Google.",
+    brings: say("PM copies your contacts into People. It changes nothing in Google."),
   },
   "outlook-contacts": {
     provider: "microsoft",
-    name: "Outlook Contacts",
-    brings: "PM copies your contacts into People. It changes nothing in Outlook.",
+    name: say("Outlook Contacts"),
+    brings: say("PM copies your contacts into People. It changes nothing in Outlook."),
   },
   "apple-contacts": {
     provider: "apple",
-    name: "iCloud Contacts",
-    brings: "PM copies your contacts into People. It changes nothing in iCloud.",
+    name: say("iCloud Contacts"),
+    brings: say("PM copies your contacts into People. It changes nothing in iCloud."),
   },
   "google-mail": {
     provider: "google",
     name: "Gmail",
-    brings:
+    brings: say(
       "PM shows your mail in its Mail tab and only reads it, unless you turn on filing there.",
+    ),
   },
   "outlook-mail": {
     provider: "microsoft",
-    name: "Outlook Mail",
-    brings: "PM shows your mail in its Mail tab and only reads it.",
+    name: say("Outlook Mail"),
+    brings: say("PM shows your mail in its Mail tab and only reads it."),
   },
   "apple-mail": {
     provider: "apple",
-    name: "iCloud Mail",
-    brings: "PM shows your mail in its Mail tab, and moves one only when you press a folder.",
+    name: say("iCloud Mail"),
+    brings: say("PM shows your mail in its Mail tab, and moves one only when you press a folder."),
   },
   "google-drive": {
     provider: "google",
     name: "Google Drive",
-    brings: "PM makes your files searchable and only reads them. They stay in Drive.",
+    brings: say("PM makes your files searchable and only reads them. They stay in Drive."),
   },
   onedrive: {
     provider: "microsoft",
     name: "OneDrive",
-    brings: "PM makes your files searchable and only reads them. They stay in OneDrive.",
+    brings: say("PM makes your files searchable and only reads them. They stay in OneDrive."),
   },
 };
 
@@ -118,10 +124,10 @@ export const COMPANY: Record<Provider, string> = {
 
 /** The page's groups, by kind of thing. */
 export const GROUPS: { title: string; services: Service[] }[] = [
-  { title: "Calendar", services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
-  { title: "Contacts", services: ["google-contacts", "outlook-contacts", "apple-contacts"] },
-  { title: "Mail", services: ["google-mail", "outlook-mail", "apple-mail"] },
-  { title: "Files", services: ["google-drive", "onedrive"] },
+  { title: say("Calendar"), services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
+  { title: say("Contacts"), services: ["google-contacts", "outlook-contacts", "apple-contacts"] },
+  { title: say("Mail"), services: ["google-mail", "outlook-mail", "apple-mail"] },
+  { title: say("Files"), services: ["google-drive", "onedrive"] },
 ];
 
 /** What each thing of an account is called here. */
@@ -148,6 +154,10 @@ export const partsOf = (service: Service): AccountService[] =>
   isWhole(service)
     ? [...ACCOUNT_SERVICES]
     : ACCOUNT_SERVICES.filter((s) => WHOLES.some((w) => PART_OF[w][s] === service));
+
+/** What is linked, as a name: a company for all of it, else the service. */
+export const linkedName = (s: Service): string =>
+  isWhole(s) ? COMPANY[SERVICES[s].provider] : SERVICES[s].name;
 
 /** Whether all of a company can still be linked in one go: none of it is yet. Asking an account that is
  *  linked for the rest of it is Settings' to do, where its choices are. */
@@ -221,8 +231,11 @@ export function stepsLeft(service: Service, state: SignInState): string {
   const n = guideSteps(service, state).length;
   // The answer to the first question makes it shorter, or not.
   if (SERVICES[service].provider === "google" && !state.googleReady && !state.googleAccounts)
-    return `${guideSteps(service, { ...state, googleAccounts: "one" }).length} to ${n} steps`;
-  return `${n} ${n === 1 ? "step" : "steps"}`;
+    return say("{n} to {n2} steps", {
+      n: guideSteps(service, { ...state, googleAccounts: "one" }).length,
+      n2: n,
+    });
+  return sayCount(n, "{n} step", "{n} steps");
 }
 
 /** The same, with what the steps are. */
@@ -231,16 +244,19 @@ export function effortLine(service: Service, state: SignInState): string {
   switch (SERVICES[service].provider) {
     case "google":
       return state.googleReady
-        ? `${steps}. Google sign-in is already set up.`
-        : `${steps} the first time. You make a free Google project of your own.`;
+        ? say("{steps}. Google sign-in is already set up.", { steps })
+        : say("{steps} the first time. You make a free Google project of your own.", { steps });
     case "microsoft":
       return state.microsoftReady
-        ? `${steps}. Microsoft sign-in is already set up.`
-        : `${steps} the first time. You register an app of your own with Microsoft.`;
+        ? say("{steps}. Microsoft sign-in is already set up.", { steps })
+        : say("{steps} the first time. You register an app of your own with Microsoft.", { steps });
     case "apple":
       return heldFor(service, state) !== null
-        ? `${steps}. PM already has a password for ${heldFor(service, state)}.`
-        : `${steps}, with a password Apple makes for PM.`;
+        ? say("{steps}. PM already has a password for {service}.", {
+            steps,
+            service: heldFor(service, state),
+          })
+        : say("{steps}, with a password Apple makes for PM.", { steps });
   }
 }
 

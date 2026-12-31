@@ -5,12 +5,13 @@
 // value is one of the words below, in small letters, or the user's own word. No IPC, no React.
 
 import { foldName } from "./people";
+import { say } from "../kit/lib/words";
 
 /** The words PM offers, in the groups the picker draws. */
 export const RELATION_GROUPS: readonly { title: string; values: readonly string[] }[] = [
-  { title: "Partner", values: ["partner"] },
+  { title: say("Partner"), values: ["partner"] },
   {
-    title: "Family",
+    title: say("Family"),
     values: [
       "mum",
       "dad",
@@ -33,20 +34,51 @@ export const RELATION_GROUPS: readonly { title: string; values: readonly string[
       "extended family",
     ],
   },
-  { title: "Friends", values: ["friend", "close friend"] },
-  { title: "Around you", values: ["flatmate", "classmate", "colleague", "neighbour"] },
+  { title: say("Friends"), values: ["friend", "close friend"] },
+  { title: say("Around you"), values: ["flatmate", "classmate", "colleague", "neighbour"] },
 ];
 
 /** The groups the side panel filters as one. */
-const WHOLE_GROUPS = RELATION_GROUPS.filter((g) => g.title === "Family" || g.title === "Friends");
+const WHOLE_GROUPS = RELATION_GROUPS.filter(
+  (g) => g.values.includes("mum") || g.values.includes("friend"),
+);
 
 const OFFERED = new Set(RELATION_GROUPS.flatMap((g) => g.values));
 
 export const isOffered = (value: string) => OFFERED.has(value);
 
+/** How PM's own words read; what is stored stays in English. */
+const SHOWN: Record<string, string> = {
+  partner: say("Partner"),
+  mum: say("Mum"),
+  dad: say("Dad"),
+  parent: say("Parent"),
+  brother: say("Brother"),
+  sister: say("Sister"),
+  sibling: say("Sibling"),
+  son: say("Son"),
+  daughter: say("Daughter"),
+  child: say("Child"),
+  grandma: say("Grandma"),
+  grandad: say("Grandad"),
+  grandparent: say("Grandparent"),
+  aunt: say("Aunt"),
+  uncle: say("Uncle"),
+  cousin: say("Cousin"),
+  niece: say("Niece"),
+  nephew: say("Nephew"),
+  "in-law": say("In-law"),
+  "extended family": say("Extended family"),
+  friend: say("Friend"),
+  "close friend": say("Close friend"),
+  flatmate: say("Flatmate"),
+  classmate: say("Classmate"),
+  colleague: say("Colleague"),
+  neighbour: say("Neighbour"),
+};
+
 /** How a stored value reads: "close friend" is "Close friend", an own word is as typed. */
-export const relationWord = (value: string) =>
-  isOffered(value) ? value[0].toUpperCase() + value.slice(1) : value;
+export const relationWord = (value: string) => SHOWN[value] ?? value;
 
 /** "Friend · Colleague"; empty with none. */
 export const relationWords = (values: readonly string[]) => values.map(relationWord).join(" · ");
@@ -55,7 +87,8 @@ export const relationWords = (values: readonly string[]) => values.map(relationW
 export function relationValue(typed: string): string {
   const word = typed.trim().replace(/\s+/g, " ");
   const plain = foldName(word);
-  return isOffered(plain) ? plain : word;
+  if (isOffered(plain)) return plain;
+  return Object.keys(SHOWN).find((value) => foldName(SHOWN[value]) === plain) ?? word;
 }
 
 export const sameRelation = (a: string, b: string) => foldName(a) === foldName(b);

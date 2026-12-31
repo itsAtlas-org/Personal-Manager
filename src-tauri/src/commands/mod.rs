@@ -10,6 +10,7 @@
 //! `__cmd__*` macros `#[tauri::command]` generates alongside each fn. Submodules stay
 //! private so there is exactly one public path to every item.
 
+mod app_language;
 mod archivist;
 mod assistant;
 mod assistant_about_pm;
@@ -60,6 +61,7 @@ mod map_data;
 mod meetings;
 mod open_anywhere;
 mod organise;
+mod own_record;
 mod people;
 mod prefs;
 mod read_at_source;
@@ -80,6 +82,7 @@ mod web_search;
 mod windows;
 mod work_log;
 
+pub use app_language::*;
 pub use archivist::*;
 pub use assistant::*;
 pub use assistant_about_pm::*;
@@ -128,6 +131,7 @@ pub use map_data::*;
 pub use meetings::*;
 pub use open_anywhere::*;
 pub use organise::*;
+pub use own_record::*;
 pub use people::*;
 pub use prefs::*;
 pub(crate) use read_at_source::*;

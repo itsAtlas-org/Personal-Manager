@@ -5,6 +5,7 @@ import { whyNot } from "../lib/backup";
 import { dismissFileRun, useFileRun } from "../lib/fileRun";
 import { BackupRunProgress } from "./backup/BackupRunProgress";
 import { Button, Callout } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * An export, or a backup to a file, that goes on while the person is somewhere else in PM: how far it is,
@@ -23,8 +24,9 @@ export function FileRunStrip({ onBackupTab = false }: { onBackupTab?: boolean })
   if (run.phase) {
     return (
       <Callout tone="info" variant="strip" size="md" body="ink">
-        {isExport ? "PM is exporting your data." : "PM is saving your backup."} You can go on
-        working.
+        {isExport
+          ? say("PM is exporting your data. You can go on working.")
+          : say("PM is saving your backup. You can go on working.")}
         <BackupRunProgress
           running
           kind={run.kind}
@@ -36,7 +38,7 @@ export function FileRunStrip({ onBackupTab = false }: { onBackupTab?: boolean })
       </Callout>
     );
   }
-  const done = isExport ? "Your data was exported to" : "Your backup was saved to";
+  const done = isExport ? say("Your data was exported to") : say("Your backup was saved to");
   return (
     <Callout
       tone={run.error ? undefined : "info"}
@@ -49,7 +51,7 @@ export function FileRunStrip({ onBackupTab = false }: { onBackupTab?: boolean })
         {run.error ? whyNot(run.kind, run.error) : `${done} ${run.dest}`}
       </span>
       <Button size="sm" variant="tertiary" onClick={dismissFileRun}>
-        Dismiss
+        {say("Dismiss")}
       </Button>
     </Callout>
   );

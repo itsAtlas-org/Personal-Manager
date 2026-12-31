@@ -22,7 +22,7 @@
 // the NSIS uninstaller, macOS has none (PM reveals the .app so the user can bin it, and never
 // deletes itself), Linux leaves the binary to the package manager.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { exit } from "@tauri-apps/plugin-process";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -43,6 +43,7 @@ import { MICROSOFT_APPS } from "../lib/providerPages";
 import { beginTeardown } from "../lib/teardown";
 import type { WipeReport } from "../lib/types";
 import { Button, Callout, Dialog, Explain, Input } from "./ui";
+import { say, sayCommas, sayCountWith, sayWith } from "../kit/lib/words";
 
 interface Props {
   /** Whether the OS can run a Windows Hello / Touch ID check (from app-lock status). When true, the
@@ -51,7 +52,7 @@ interface Props {
 }
 
 /** The exact phrase the user must type to arm the final Delete. */
-const CONFIRM_PHRASE = "Delete PM Data";
+const CONFIRM_PHRASE = say("Delete PM Data");
 
 /** Where to finish revoking Microsoft access (no programmatic revoke for a public desktop client). */
 // Where an Apple ID's app-specific passwords are listed and deleted: Apple has no revoke call.
@@ -76,6 +77,16 @@ interface Selection {
   localStorage: boolean;
 }
 
+const pageLink = (href: string) =>
+  function link(words: ReactNode) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer" className="underline hover:brightness-110">
+        {words}
+      </a>
+    );
+  };
+const permissionsPage = pageLink(GOOGLE_PERMISSIONS_URL);
+
 const EMPTY_SELECTION: Selection = {
   regenerable: false,
   vaultAndDb: false,
@@ -99,27 +110,32 @@ interface Item {
 const ITEMS: Item[] = [
   {
     key: "regenerable",
-    label: "Downloaded components",
-    detail:
+    label: say("Downloaded components"),
+    detail: say(
       "The document engine, the enhanced-map and photo-text add-ons, and the downloaded search and OCR models.",
-    consequence: "Frees the most space. Re-downloads automatically the next time it's needed.",
+    ),
+    consequence: say("Frees the most space. Re-downloads automatically the next time it's needed."),
   },
   {
     key: "vaultAndDb",
-    label: "Vault & database",
-    detail:
+    label: say("Vault & database"),
+    detail: say(
       "Every document, note, chat and project — plus everything stored in the database: which cloud accounts and folders you've connected, your model choices, and your preferences. This is your Markdown vault and its encrypted store. Any map areas you downloaded go too, wherever you keep them, and so do the lists that place people on the map.",
-    consequence:
+    ),
+    consequence: say(
       "Permanent. Everything you've put into PM — and every connection and setting — is gone unless you have a backup.",
+    ),
     danger: true,
   },
   {
     key: "keychain",
-    label: "Saved keys & sign-ins",
-    detail:
+    label: say("Saved keys & sign-ins"),
+    detail: say(
       "The secrets in your OS keychain: your API keys, the database key, the backup passphrase, the sign-in tokens for connected Google / Microsoft accounts, and the app-specific passwords of linked Apple accounts. (Which accounts you connected is recorded in the database above — this removes the keys, not that list.)",
-    consequence:
+    ),
+    consequence: say(
       "Forgets every key and revokes PM's Google access, except on the account your backups go to, where PM keeps its permission so you can still restore those backups (you can remove it by hand if you like). Microsoft access is finished by hand at account.live.com, and an Apple password is deleted by hand at account.apple.com (Apple has no way to revoke it for you). PM links to each.",
+    ),
     danger: true,
   },
   // This detail is only true while the webview store holds UI STATE and nothing else. It was not:
@@ -130,11 +146,13 @@ const ITEMS: Item[] = [
   // people read before deciding what to delete.
   {
     key: "localStorage",
-    label: "App preferences",
-    detail:
+    label: say("App preferences"),
+    detail: say(
       "Theme, panel sizes, and other on-device interface preferences — and the webview data your system stores them in.",
-    consequence:
+    ),
+    consequence: say(
       "Resets the interface to its defaults. On a Mac this also clears the files macOS keeps outside PM’s own folder, so a reinstall starts genuinely fresh.",
+    ),
   },
 ];
 
@@ -222,11 +240,11 @@ export function RemovePmData({ biometricAvailable }: Props) {
       try {
         const ok = await confirmWipeIdentity();
         if (!ok) {
-          setError("Verification was cancelled — nothing was removed.");
+          setError(say("Verification was cancelled — nothing was removed."));
           return;
         }
       } catch (e) {
-        setError(`Couldn't verify: ${String(e)}`);
+        setError(say("Couldn't verify: {e}", { e: String(e) }));
         return;
       } finally {
         setVerifying(false);
@@ -322,10 +340,10 @@ export function RemovePmData({ biometricAvailable }: Props) {
     } catch (e) {
       setError(
         prologueRan
-          ? `${String(e)} Your data has not been removed — but this window's interface preferences ` +
-              `were already cleared before that failed, so please restart PM before trying again. ` +
-              `Until you do it won't remember your theme or layout, and the floating briefing window ` +
-              `stays closed.`
+          ? say(
+              "{e} Your data has not been removed — but this window's interface preferences were already cleared before that failed, so please restart PM before trying again. Until you do it won't remember your theme or layout, and the floating briefing window stays closed.",
+              { e: String(e) },
+            )
           : String(e),
       );
       // Only offer a retry from a window that can still honour one. Once the prologue has run, this
@@ -389,21 +407,26 @@ export function RemovePmData({ biometricAvailable }: Props) {
   return (
     <div className="mt-6 border-t border-border pt-4" data-help="settings-remove-data">
       <div className="flex items-center gap-1">
-        <h2 className="pm-h3 font-head text-base font-semibold text-st-due">Remove PM data</h2>
-        <Explain title="How is this different from uninstalling?">
-          <p>Uninstalling PM the usual way already clears the big re-downloadable parts.</p>
-          <p>This also clears your actual data, saved keys and sign-ins.</p>
+        <h2 className="pm-h3 font-head text-base font-semibold text-st-due">
+          {say("Remove PM data")}
+        </h2>
+        <Explain title={say("How is this different from uninstalling?")}>
+          <p>
+            {say("Uninstalling PM the usual way already clears the big re-downloadable parts.")}
+          </p>
+          <p>{say("This also clears your actual data, saved keys and sign-ins.")}</p>
         </Explain>
       </div>
       <p className="mt-1 text-sm text-ink3">
-        Erase PM from this computer. You choose what goes, and some of it can&apos;t be undone.
+        {say("Erase PM from this computer. You choose what goes, and some of it can't be undone.")}
       </p>
       {/* Said once, up front, before any checkbox is ticked. PM keeps no copy of anything it
           removes here, and a backup made afterwards is worth nothing. */}
       <p className="mt-1 text-sm text-ink3">
-        <span className="font-medium text-ink">Back up first.</span> Keep a backup or an export
-        somewhere PM isn&apos;t, such as another drive or computer. PM keeps no copy of what it
-        removes here and can&apos;t put any of it back.
+        {sayWith(
+          "<span>Back up first.</span> Keep a backup or an export somewhere PM isn't, such as another drive or computer. PM keeps no copy of what it removes here and can't put any of it back.",
+          { span: (c) => <span className="font-medium text-ink">{c}</span> },
+        )}
       </p>
 
       {stage === "locked" && (
@@ -416,7 +439,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
             }}
             style={{ color: "var(--st-due)" }}
           >
-            Remove PM data…
+            {say("Remove PM data…")}
           </Button>
         </div>
       )}
@@ -450,7 +473,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
                       {item.label}
                       {locked && (
                         <span className="ml-1.5 font-normal text-ink4">
-                          · included with saved keys
+                          {say("· included with saved keys")}
                         </span>
                       )}
                     </span>
@@ -463,31 +486,38 @@ export function RemovePmData({ biometricAvailable }: Props) {
 
           {vaultForcedByKeychain && (
             <Callout as="p" className="mt-2">
-              Removing your saved keys also removes the vault &amp; database — the database&apos;s
-              only key lives in the keychain, so the store can&apos;t be kept without it. Both are
-              permanent.
               {oldVaults && oldVaults.count > 0
-                ? " Nothing can open the database of an old vault or copy without a passphrase after " +
-                  "that either."
-                : ""}
+                ? say(
+                    "Removing your saved keys also removes the vault & database — the database's only key lives in the keychain, so the store can't be kept without it. Both are permanent. Nothing can open the database of an old vault or copy without a passphrase after that either.",
+                  )
+                : say(
+                    "Removing your saved keys also removes the vault & database — the database's only key lives in the keychain, so the store can't be kept without it. Both are permanent.",
+                  )}
             </Callout>
           )}
 
           {/* Backups sit apart — PM won't delete them here on purpose. */}
           <div className="mt-4 border-t border-border pt-3">
             <p className="text-xs text-ink4">
-              <span className="font-medium text-ink3">Encrypted backups</span> aren&apos;t removed
-              here. Any <span className="font-mono">.pmbackup</span> files on this computer or on a
-              USB drive, and your Proton / Google Drive backups, live outside PM. Delete those
-              yourself, where they are, if you want them gone.
+              {sayWith(
+                "<span>Encrypted backups</span> aren't removed here. Any <span2>.pmbackup</span2> files on this computer or on a USB drive, and your Proton / Google Drive backups, live outside PM. Delete those yourself, where they are, if you want them gone.",
+                {
+                  span: (c) => <span className="font-medium text-ink3">{c}</span>,
+                  span2: (c) => <span className="font-mono">{c}</span>,
+                },
+              )}
             </p>
             {oldVaults && oldVaults.count > 0 && (
               <p className="mt-2 text-xs text-ink4">
-                <span className="font-medium text-ink3">Old vaults and copies</span> aren&apos;t
-                removed here either. PM keeps {oldVaults.count} on this computer (
-                {formatBytes(oldVaults.bytes)}). If you want {oldVaults.count === 1 ? "it" : "them"}{" "}
-                gone too, first go to Settings → Storage and delete{" "}
-                {oldVaults.count === 1 ? "it" : "them"} there.
+                {sayCountWith(
+                  oldVaults.count,
+                  "<span>Old vaults and copies</span> aren't removed here either. PM keeps {n} on this computer ({bytes}). If you want it gone too, first go to Settings → Storage and delete it there.",
+                  "<span>Old vaults and copies</span> aren't removed here either. PM keeps {n} on this computer ({bytes}). If you want them gone too, first go to Settings → Storage and delete them there.",
+                  {
+                    span: (c) => <span className="font-medium text-ink3">{c}</span>,
+                    bytes: formatBytes(oldVaults.bytes),
+                  },
+                )}
               </p>
             )}
           </div>
@@ -496,7 +526,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
 
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="tertiary" onClick={reset}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button
               variant="secondary"
@@ -507,7 +537,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
               }}
               style={anySelected ? { color: "var(--st-due)" } : undefined}
             >
-              Continue
+              {say("Continue")}
             </Button>
           </div>
         </div>
@@ -519,20 +549,20 @@ export function RemovePmData({ biometricAvailable }: Props) {
         onClose={verifying ? () => {} : () => setStage("select")}
         widthClassName="max-w-md"
         tone="danger"
-        title="Remove this data?"
+        title={say("Remove this data?")}
         footer={
           <>
             <Button variant="tertiary" onClick={() => setStage("select")} disabled={verifying}>
-              Back
+              {say("Back")}
             </Button>
             <Button variant="danger" onClick={() => void proceedFromConfirm()} disabled={verifying}>
-              {verifying ? "Verifying…" : "Continue to deletion"}
+              {verifying ? say("Verifying…") : say("Continue to deletion")}
             </Button>
           </>
         }
       >
         <p className="mt-2 text-sm text-ink3">
-          You&apos;re about to remove the following from this machine:
+          {say("You're about to remove the following from this machine:")}
         </p>
         <ul className="mt-3 space-y-2">
           {selectedItems.map((item) => (
@@ -546,19 +576,21 @@ export function RemovePmData({ biometricAvailable }: Props) {
         </ul>
         {vaultForcedByKeychain && (
           <p className="mt-3 text-xs text-st-due">
-            Removing your saved keys removes the vault &amp; database along with them — the
-            database&apos;s only key is in the keychain, so it can&apos;t be kept.
+            {say(
+              "Removing your saved keys removes the vault & database along with them — the database's only key is in the keychain, so it can't be kept.",
+            )}
           </p>
         )}
         {sel.vaultAndDb && (
           <p className="mt-3 text-xs font-medium text-st-due">
-            Your vault and database can&apos;t be recovered once removed. If you haven&apos;t
-            already backed them up, do that first.
+            {say(
+              "Your vault and database can't be recovered once removed. If you haven't already backed them up, do that first.",
+            )}
           </p>
         )}
         {(sel.vaultAndDb || sel.keychain) && (
           <p className="mt-3 text-xs text-ink4">
-            This can&apos;t be undone, and PM will close afterwards.
+            {say("This can't be undone, and PM will close afterwards.")}
           </p>
         )}
         {error && <p className="mt-3 text-xs text-st-due">{error}</p>}
@@ -570,25 +602,30 @@ export function RemovePmData({ biometricAvailable }: Props) {
         onClose={() => setStage("select")}
         widthClassName="max-w-md"
         tone="danger"
-        title="Final confirmation"
+        title={say("Final confirmation")}
         footer={
           <>
             <Button variant="tertiary" onClick={() => setStage("select")}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button
               variant="danger"
               disabled={confirmText !== CONFIRM_PHRASE}
               onClick={() => beforeLosingText("restart", () => void runWipe())}
             >
-              Delete PM data
+              {say("Delete PM data")}
             </Button>
           </>
         }
       >
         <p className="mt-2 text-sm text-ink3">
-          Type <span className="font-mono font-medium text-ink2">{CONFIRM_PHRASE}</span> to confirm
-          you want to permanently remove the selected data.
+          {sayWith(
+            "Type <span>{confirmphrase}</span> to confirm you want to permanently remove the selected data.",
+            {
+              span: (c) => <span className="font-mono font-medium text-ink2">{c}</span>,
+              confirmphrase: CONFIRM_PHRASE,
+            },
+          )}
         </p>
         <Input
           data-dictation="off"
@@ -611,48 +648,48 @@ export function RemovePmData({ biometricAvailable }: Props) {
         widthClassName="max-w-md"
         title={
           stage === "working"
-            ? "Removing…"
+            ? say("Removing…")
             : report?.fullPurge
               ? macFinish || manualFinish
                 ? // Nothing further runs on its own here — the app bundle is the user's to
                   // remove — so don't claim an in-progress removal that isn't happening.
-                  "PM removed from this machine"
-                : "Removing PM from this machine…"
-              : "PM data removed"
+                  say("PM removed from this machine")
+                : say("Removing PM from this machine…")
+              : say("PM data removed")
         }
         footer={
           stage === "done" ? (
             macFinish ? (
               <>
                 <Button variant="secondary" onClick={() => void revealApp()}>
-                  Show PM in Finder
+                  {say("Show PM in Finder")}
                 </Button>
                 <Button variant="primary" onClick={() => void quitApp()}>
-                  Close PM
+                  {say("Close PM")}
                 </Button>
               </>
             ) : manualFinish ? (
               <Button variant="primary" onClick={() => void quitApp()}>
-                Close PM
+                {say("Close PM")}
               </Button>
             ) : report?.fullPurge ? (
               <Button
                 variant="primary"
                 onClick={() => void (uninstallHint ? quitApp() : finishUninstall())}
               >
-                {uninstallHint ? "Close PM" : "Finish uninstall"}
+                {uninstallHint ? say("Close PM") : say("Finish uninstall")}
               </Button>
             ) : report?.quitRequired ? (
               <Button variant="primary" onClick={() => void quitApp()}>
-                Close PM
+                {say("Close PM")}
               </Button>
             ) : sel.localStorage ? (
               <Button variant="primary" onClick={() => window.location.reload()}>
-                Reload
+                {say("Reload")}
               </Button>
             ) : (
               <Button variant="primary" onClick={reset}>
-                Done
+                {say("Done")}
               </Button>
             )
           ) : undefined
@@ -660,8 +697,9 @@ export function RemovePmData({ biometricAvailable }: Props) {
       >
         {stage === "working" ? (
           <p className="mt-2 text-sm text-ink3">
-            Clearing the selected data{sel.keychain ? " and revoking access" : ""}. This can take a
-            moment.
+            {sel.keychain
+              ? say("Clearing the selected data and revoking access. This can take a moment.")
+              : say("Clearing the selected data. This can take a moment.")}
           </p>
         ) : (
           <>
@@ -671,84 +709,69 @@ export function RemovePmData({ biometricAvailable }: Props) {
               ))}
               {/* The backend lists this itself once it has removed the OS-level store behind the
                     webview (macOS). Only fill in where it didn't, so it's never listed twice. */}
-              {sel.localStorage && !report?.osLeftoversRemoved && <li>• App preferences</li>}
+              {sel.localStorage && !report?.osLeftoversRemoved && (
+                <li>{say("• App preferences")}</li>
+              )}
             </ul>
             {report && (
               <div className="mt-3 space-y-1 text-xs text-ink4">
-                {report.freedBytes > 0 && <p>Freed about {formatBytes(report.freedBytes)}.</p>}
+                {report.freedBytes > 0 && (
+                  <p>
+                    {say("Freed about {freedBytes}.", {
+                      freedBytes: formatBytes(report.freedBytes),
+                    })}
+                  </p>
+                )}
                 {report.keychainDeleted > 0 && (
-                  <p>{report.keychainDeleted} saved key(s) removed from the keychain.</p>
+                  <p>
+                    {say("{n} saved key(s) removed from the keychain.", {
+                      n: report.keychainDeleted,
+                    })}
+                  </p>
                 )}
                 {/* Shown when every revoke failed too: that's the case the user most needs to hear. */}
                 {(report.googleRevoked > 0 || report.googleRevokeFailures > 0) && (
                   <p className={report.googleRevokeFailures > 0 ? "text-st-due" : undefined}>
-                    {report.googleRevoked} Google sign-in(s) revoked
-                    {report.googleRevokeFailures > 0 ? (
+                    {say("{n} Google sign-in(s) revoked.", { n: report.googleRevoked })}
+                    {report.googleRevokeFailures > 0 && (
                       <>
-                        . {report.googleRevokeFailures} couldn&apos;t be revoked, so PM&apos;s
-                        access there is still on at Google (the sign-ins themselves are gone from
-                        this computer). Remove it at{" "}
-                        <a
-                          href={GOOGLE_PERMISSIONS_URL}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline hover:brightness-110"
-                        >
-                          myaccount.google.com/permissions
-                        </a>
+                        {" "}
+                        {sayWith(
+                          "{n} couldn't be revoked, so PM's access there is still on at Google (the sign-ins themselves are gone from this computer). Remove it at <page>myaccount.google.com/permissions</page>.",
+                          { n: report.googleRevokeFailures, page: permissionsPage },
+                        )}
                       </>
-                    ) : (
-                      ""
                     )}
-                    .
                   </p>
                 )}
                 {report.googleKeptForBackups.length > 0 && (
                   <p className="text-st-due">
-                    PM removed its sign-in for {report.googleKeptForBackups.join(", ")} from this
-                    computer but left Google&apos;s permission in place, because the backups PM
-                    saved to that Google Drive depend on it. Removing it ends PM&apos;s hold on
-                    those backups on every computer, so restoring one could mean downloading it from
-                    Google Drive yourself. To remove it anyway, go to{" "}
-                    <a
-                      href={GOOGLE_PERMISSIONS_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline hover:brightness-110"
-                    >
-                      myaccount.google.com/permissions
-                    </a>
-                    .
+                    {sayWith(
+                      "PM removed its sign-in for {accounts} from this computer but left Google's permission in place, because the backups PM saved to that Google Drive depend on it. Removing it ends PM's hold on those backups on every computer, so restoring one could mean downloading it from Google Drive yourself. To remove it anyway, go to <page>myaccount.google.com/permissions</page>.",
+                      { accounts: sayCommas(report.googleKeptForBackups), page: permissionsPage },
+                    )}
                   </p>
                 )}
                 {report.microsoftAccounts.length > 0 && (
                   <p className="text-st-due">
-                    Finish removing PM&apos;s access to {report.microsoftAccounts.join(", ")} at{" "}
-                    <a
-                      href={MICROSOFT_APPS.personal}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline hover:brightness-110"
-                    >
-                      account.live.com
-                    </a>
-                    .
+                    {sayWith(
+                      "Finish removing PM's access to {accounts} at <page>account.live.com</page>.",
+                      {
+                        accounts: sayCommas(report.microsoftAccounts),
+                        page: pageLink(MICROSOFT_APPS.personal),
+                      },
+                    )}
                   </p>
                 )}
                 {report.appleAccounts.length > 0 && (
                   <p className="text-st-due">
-                    PM deleted its copy of the app-specific password for{" "}
-                    {report.appleAccounts.join(", ")}, but Apple can&apos;t be told. Delete
-                    &ldquo;PM&rdquo; under Sign-In and Security, App-Specific Passwords at{" "}
-                    <a
-                      href={APPLE_ACCOUNT_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline hover:brightness-110"
-                    >
-                      account.apple.com
-                    </a>{" "}
-                    so it stops working.
+                    {sayWith(
+                      "PM deleted its copy of the app-specific password for {accounts}, but Apple can't be told. Delete “PM” under Sign-In and Security, App-Specific Passwords at <page>account.apple.com</page> so it stops working.",
+                      {
+                        accounts: sayCommas(report.appleAccounts),
+                        page: pageLink(APPLE_ACCOUNT_URL),
+                      },
+                    )}
                   </p>
                 )}
               </div>
@@ -759,7 +782,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
             {(report?.couldNotRemove.length ?? 0) > 0 && (
               <div className="mt-3 rounded-[var(--radius-sm)] border border-st-due p-3">
                 <p className="text-xs font-medium text-st-due">
-                  PM did not remove these &mdash; they are yours to delete
+                  {say("PM did not remove these — they are yours to delete")}
                 </p>
                 <ul className="mt-2 space-y-2">
                   {report?.couldNotRemove.map((l) => (
@@ -776,42 +799,55 @@ export function RemovePmData({ biometricAvailable }: Props) {
                 // macOS: everything PM wrote is gone, but the .app is the user's to bin.
                 <>
                   <p className="mt-3 text-xs text-ink3">
-                    PM has removed everything it stored on this Mac
-                    {(report?.couldNotRemove.length ?? 0) > 0 ? " except what's listed above" : ""}.
-                    macOS has no uninstaller, so the last step is yours: drag{" "}
-                    <span className="font-medium text-ink2">PM</span> from Applications to the
-                    Trash.
+                    {(report?.couldNotRemove.length ?? 0) > 0
+                      ? sayWith(
+                          "PM has removed everything it stored on this Mac except what's listed above. macOS has no uninstaller, so the last step is yours: drag <span>PM</span> from Applications to the Trash.",
+                          { span: (c) => <span className="font-medium text-ink2">{c}</span> },
+                        )
+                      : sayWith(
+                          "PM has removed everything it stored on this Mac. macOS has no uninstaller, so the last step is yours: drag <span>PM</span> from Applications to the Trash.",
+                          { span: (c) => <span className="font-medium text-ink2">{c}</span> },
+                        )}
                   </p>
                   {/* A failed reveal must still say so — the instruction above is the real
                         deliverable, and Finder is only a convenience on top of it. */}
                   {uninstallHint && (
                     <p className="mt-2 text-xs text-st-due">
-                      Couldn’t open Finder for you — find PM in Applications yourself.
+                      {say("Couldn’t open Finder for you — find PM in Applications yourself.")}
                     </p>
                   )}
                 </>
               ) : manualFinish ? (
                 <p className="mt-3 text-xs text-ink3">
-                  PM has removed everything it stored
-                  {(report?.couldNotRemove.length ?? 0) > 0 ? " except what's listed above" : ""}.
-                  Remove the app itself the way you installed it — your package manager, or by
-                  deleting the AppImage.
+                  {(report?.couldNotRemove.length ?? 0) > 0
+                    ? say(
+                        "PM has removed everything it stored except what's listed above. Remove the app itself the way you installed it — your package manager, or by deleting the AppImage.",
+                      )
+                    : say(
+                        "PM has removed everything it stored. Remove the app itself the way you installed it — your package manager, or by deleting the AppImage.",
+                      )}
                 </p>
               ) : uninstallHint ? (
                 <p className="mt-3 text-xs text-st-due">
-                  Your data is removed. Finish uninstalling PM through your operating system to
-                  clear the last of it.
+                  {say(
+                    "Your data is removed. Finish uninstalling PM through your operating system to clear the last of it.",
+                  )}
                 </p>
               ) : actionRequired ? (
                 <p className="mt-3 text-xs text-ink3">
                   {accessStepRequired
-                    ? "Your data is gone. Finish the access step noted above first, then choose “Finish uninstall” to remove PM completely and close it."
-                    : "Your data is gone. Read the notes above, then choose “Finish uninstall” to remove PM completely and close it."}
+                    ? say(
+                        "Your data is gone. Finish the access step noted above first, then choose “Finish uninstall” to remove PM completely and close it.",
+                      )
+                    : say(
+                        "Your data is gone. Read the notes above, then choose “Finish uninstall” to remove PM completely and close it.",
+                      )}
                 </p>
               ) : (
                 <p className="mt-3 text-xs text-ink4">
-                  Your data is gone. Finishing the uninstall now — this window will close, and the
-                  uninstaller clears the rest.
+                  {say(
+                    "Your data is gone. Finishing the uninstall now — this window will close, and the uninstaller clears the rest.",
+                  )}
                 </p>
               ))}
           </>

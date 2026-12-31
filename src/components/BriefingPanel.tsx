@@ -34,6 +34,7 @@ import {
   subscribeBriefingPrefs,
   writeBriefingFloat,
 } from "../lib/briefingPrefs";
+import { say } from "../kit/lib/words";
 
 function viewport() {
   return { w: window.innerWidth, h: window.innerHeight };
@@ -105,7 +106,7 @@ export function BriefingPanel() {
   return (
     <div
       role="complementary"
-      aria-label="Today's briefing"
+      aria-label={say("Today's briefing")}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
       className={`pm-menu fixed z-[45] flex flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-panel shadow-2xl ${
         dragging ? "select-none" : ""
@@ -117,10 +118,10 @@ export function BriefingPanel() {
         className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-border px-2 py-1 active:cursor-grabbing"
       >
         {/* Same title as the always-on-top window's strip (PopoverRoot) — one briefing, one name. */}
-        <span className="text-xs font-semibold text-ink3">Today's briefing</span>
+        <span className="text-xs font-semibold text-ink3">{say("Today's briefing")}</span>
         <IconButton
-          label="Hide the floating briefing"
-          title="Hide the floating briefing (turn it back on in Settings → General → Focus)"
+          label={say("Hide the floating briefing")}
+          title={say("Hide the floating briefing (turn it back on in Settings → General → Focus)")}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => {
             setEnabled(false);
@@ -143,8 +144,8 @@ export function BriefingPanel() {
       <div
         onPointerDown={(e) => startGesture(e, "resize")}
         role="separator"
-        aria-label="Resize the briefing panel"
-        title="Drag to resize"
+        aria-label={say("Resize the briefing panel")}
+        title={say("Drag to resize")}
         className="absolute bottom-0 right-0 h-4 w-4 cursor-se-resize touch-none"
       >
         <svg viewBox="0 0 16 16" className="h-full w-full text-ink3" aria-hidden="true">

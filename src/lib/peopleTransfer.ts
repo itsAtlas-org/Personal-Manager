@@ -9,6 +9,7 @@
 // and the people's names are the only text of anyone's own, and the dialogs render them as React
 // text.
 
+import { inEnglish } from "./said";
 import type {
   PeopleExportDone,
   PeopleExportScope,
@@ -17,9 +18,10 @@ import type {
   PeopleImportResult,
   PeopleImportWarningKind,
 } from "./types";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 /** "1 person", "2 people". */
-export const peopleCount = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+export const peopleCount = (n: number) => sayCount(n, "{n} person", "{n} people");
 
 /** What the backend says when a held preview can no longer be used (`people::import::STALE`). The
  *  dialog offers to pick the file again when it sees this. */
@@ -27,7 +29,7 @@ export const STALE_PREVIEW_START = "That file was read a while ago";
 
 /** The backend's refusal of an old, replaced or foreign preview, as it words it. */
 export const isStalePreview = (err: unknown): boolean =>
-  typeof err === "string" && err.startsWith(STALE_PREVIEW_START);
+  typeof err === "string" && inEnglish(err).startsWith(STALE_PREVIEW_START);
 
 // --- the header's Import… menu ---------------------------------------------------------------------
 
@@ -53,25 +55,27 @@ export function importSources(state: {
   canOpenSettings: boolean;
 }): ImportSource[] {
   const sources: ImportSource[] = [
-    { key: "vcard", label: "From a vCard file…", hint: null, opens: "file" },
+    { key: "vcard", label: say("From a vCard file…"), hint: null, opens: "file" },
   ];
   if (state.canOpenSettings) {
     sources.push({
       key: "google",
-      label: state.googleLinked ? "Google Contacts settings…" : "Link Google Contacts…",
-      hint: "Opens Settings",
+      label: state.googleLinked ? say("Google Contacts settings…") : say("Link Google Contacts…"),
+      hint: say("Opens Settings"),
       opens: "settings",
     });
     sources.push({
       key: "icloud",
-      label: state.appleLinked ? "Apple Contacts settings…" : "Link Apple Contacts…",
-      hint: "Opens Settings",
+      label: state.appleLinked ? say("Apple Contacts settings…") : say("Link Apple Contacts…"),
+      hint: say("Opens Settings"),
       opens: "settings",
     });
     sources.push({
       key: "microsoft",
-      label: state.outlookLinked ? "Outlook Contacts settings…" : "Link Outlook Contacts…",
-      hint: "Opens Settings",
+      label: state.outlookLinked
+        ? say("Outlook Contacts settings…")
+        : say("Link Outlook Contacts…"),
+      hint: say("Opens Settings"),
       opens: "settings",
     });
   }
@@ -83,48 +87,69 @@ export function importSources(state: {
 /** "{n} people in {file}": the preview's heading. */
 export function previewHeading(p: Pick<PeopleImportPreview, "people" | "file_name">): string {
   return p.file_name
-    ? `${peopleCount(p.people)} in ${p.file_name}`
-    : `${peopleCount(p.people)} in this file`;
+    ? say("{people} in {fileName}", { people: peopleCount(p.people), fileName: p.file_name })
+    : say("{people} in this file", { people: peopleCount(p.people) });
 }
-
-const cardsHad = (n: number, rest: string) =>
-  `${n === 1 ? "1 card had" : `${n} cards had`} ${rest}`;
 
 /** The warnings other than "no name" (which has its own count on the preview), in plain words. */
 const WARNING_WORDS: Record<Exclude<PeopleImportWarningKind, "no_name">, (n: number) => string> = {
   bad_encoding: (n) =>
-    `${n === 1 ? "1 line wasn't" : `${n} lines weren't`} in a text encoding PM could be sure of, so PM read ${n === 1 ? "it" : "them"} as plain Western text.`,
+    sayCount(
+      n,
+      "1 line wasn't in a text encoding PM could be sure of, so PM read it as plain Western text.",
+      "{n} lines weren't in a text encoding PM could be sure of, so PM read them as plain Western text.",
+    ),
   value_cut: (n) =>
-    `${n === 1 ? "1 very long value was" : `${n} very long values were`} cut short.`,
+    sayCount(n, "1 very long value was cut short.", "{n} very long values were cut short."),
   bad_date: (n) =>
-    `${n === 1 ? "1 date" : `${n} dates`} couldn't be read, so ${n === 1 ? "it was" : "they were"} kept as written or left out.`,
+    sayCount(
+      n,
+      "1 date couldn't be read, so it was kept as written or left out.",
+      "{n} dates couldn't be read, so they were kept as written or left out.",
+    ),
   unfinished_card: (n) =>
-    `${n === 1 ? "1 card stopped" : `${n} cards stopped`} before ${n === 1 ? "its" : "their"} end. PM read as much as it could.`,
+    sayCount(
+      n,
+      "1 card stopped before its end. PM read as much as it could.",
+      "{n} cards stopped before their end. PM read as much as it could.",
+    ),
   too_many_properties: (n) =>
-    `${cardsHad(n, "more details than PM keeps, so the extra ones were left out.")}`,
+    sayCount(
+      n,
+      "1 card had more details than PM keeps, so the extra ones were left out.",
+      "{n} cards had more details than PM keeps, so the extra ones were left out.",
+    ),
   too_many_details: (n) =>
-    `${cardsHad(n, "more details or labels than one person holds, so the extra ones were left out.")}`,
+    sayCount(
+      n,
+      "1 card had more details or labels than one person holds, so the extra ones were left out.",
+      "{n} cards had more details or labels than one person holds, so the extra ones were left out.",
+    ),
   unreadable_line: (n) =>
-    `${n === 1 ? "1 line" : `${n} lines`} inside ${n === 1 ? "a card" : "cards"} couldn't be read and ${n === 1 ? "was" : "were"} skipped.`,
+    sayCount(
+      n,
+      "1 line inside a card couldn't be read and was skipped.",
+      "{n} lines inside cards couldn't be read and were skipped.",
+    ),
 };
 
 /** Property names in a vCard file, in words, for the "left out" line. Photos have their own line. */
 const IGNORED_WORDS: Record<string, string> = {
-  LOGO: "logos",
-  SOUND: "sounds",
-  KEY: "keys",
-  SOURCE: "source links",
+  LOGO: say("logos"),
+  SOUND: say("sounds"),
+  KEY: say("keys"),
+  SOURCE: say("source links"),
   FBURL: "free/busy links",
-  CALURI: "calendar links",
-  GEO: "map positions",
-  TZ: "time zones",
-  PRODID: "the program that made the file",
-  "X-ABUID": "address book ids",
+  CALURI: say("calendar links"),
+  GEO: say("map positions"),
+  TZ: say("time zones"),
+  PRODID: say("the program that made the file"),
+  "X-ABUID": say("address book ids"),
   // A card set aside as a group or a place says so on one of these lines (`KIND` is the standard
   // one, the X- pair is Apple's): the counts are of such cards and of the people listed in them.
-  KIND: "group and place cards",
-  "X-ADDRESSBOOKSERVER-KIND": "lists of people",
-  "X-ADDRESSBOOKSERVER-MEMBER": "list members",
+  KIND: say("group and place cards"),
+  "X-ADDRESSBOOKSERVER-KIND": say("lists of people"),
+  "X-ADDRESSBOOKSERVER-MEMBER": say("list members"),
 };
 
 /** The most kinds the "left out" line names before it says how many more there were. */
@@ -136,11 +161,20 @@ export function ignoredLine(ignored: readonly { name: string; count: number }[])
   const rows = ignored.filter((i) => i.name !== "PHOTO" && i.count > 0);
   if (rows.length === 0) return null;
   const shown = rows.slice(0, IGNORED_SHOWN).map((i) => {
-    const words = IGNORED_WORDS[i.name] ?? (i.name.startsWith("X-") ? `${i.name} fields` : i.name);
+    const words =
+      IGNORED_WORDS[i.name] ??
+      (i.name.startsWith("X-") ? say("{name} fields", { name: i.name }) : i.name);
     return `${words} (${i.count})`;
   });
   const more = rows.length - shown.length;
-  return `Left out, because PM doesn't keep them: ${shown.join(", ")}${more > 0 ? `, and ${more} more ${more === 1 ? "kind" : "kinds"}` : ""}.`;
+  return more > 0
+    ? sayCount(
+        more,
+        "Left out, because PM doesn't keep them: {join}, and {n} more kind.",
+        "Left out, because PM doesn't keep them: {join}, and {n} more kinds.",
+        { join: sayCommas(shown) },
+      )
+    : say("Left out, because PM doesn't keep them: {join}.", { join: sayCommas(shown) });
 }
 
 /** One line the preview shows below its heading. `tone` is `warn` for something the person may want
@@ -161,31 +195,39 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
   if (p.already > 0) {
     add(
       "already",
-      `${p.already} ${p.already === 1 ? "is" : "are"} already in PM. PM fills in what's missing and keeps what you have.`,
+      sayCount(
+        p.already,
+        "{n} is already in PM. PM fills in what's missing and keeps what you have.",
+        "{n} are already in PM. PM fills in what's missing and keeps what you have.",
+      ),
     );
   }
   if (p.from_trash > 0) {
     add(
       "trash",
       p.from_trash === 1
-        ? "1 of them is in Trash, and comes back."
-        : `${p.from_trash} of them are in Trash, and come back.`,
+        ? say("1 of them is in Trash, and comes back.")
+        : say("{fromTrash} of them are in Trash, and come back.", { fromTrash: p.from_trash }),
     );
   }
   if (p.look_alike > 0) {
     add(
       "alike",
       p.look_alike === 1
-        ? "1 looks like someone you have. You can merge them after the import."
-        : `${p.look_alike} look like people you have. You can merge them after the import.`,
+        ? say("1 looks like someone you have. You can merge them after the import.")
+        : say("{lookAlike} look like people you have. You can merge them after the import.", {
+            lookAlike: p.look_alike,
+          }),
     );
   }
   if (p.no_name > 0) {
     add(
       "noname",
       p.no_name === 1
-        ? "1 card had no name, email or phone and was skipped."
-        : `${p.no_name} cards had no name, email or phone and were skipped.`,
+        ? say("1 card had no name, email or phone and was skipped.")
+        : say("{noName} cards had no name, email or phone and were skipped.", {
+            noName: p.no_name,
+          }),
       "warn",
     );
   }
@@ -193,8 +235,10 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
     add(
       "repeated",
       p.repeated === 1
-        ? "1 card repeated an earlier card's id, so it was added as a new person."
-        : `${p.repeated} cards repeated an earlier card's id, so they were added as new people.`,
+        ? say("1 card repeated an earlier card's id, so it was added as a new person.")
+        : say("{repeated} cards repeated an earlier card's id, so they were added as new people.", {
+            repeated: p.repeated,
+          }),
       "warn",
     );
   }
@@ -207,11 +251,13 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
   if (!p.complete) {
     add(
       "incomplete",
-      "The file ended early or went past what PM reads at once, so some people may be missing.",
+      say(
+        "The file ended early or went past what PM reads at once, so some people may be missing.",
+      ),
       "warn",
     );
   }
-  if (p.photos_skipped) add("photos", "Photos are skipped.");
+  if (p.photos_skipped) add("photos", say("Photos are skipped."));
   const ignored = ignoredLine(p.ignored);
   if (ignored) add("ignored", ignored);
   return lines;
@@ -221,18 +267,18 @@ export function previewLines(p: PeopleImportPreview): PreviewLine[] {
 
 /** One person PM kept its own details for: "Ada Example: birthday, notes". */
 export const keptLine = (k: { name: string; fields: readonly string[] }) =>
-  `${k.name}: ${k.fields.join(", ")}`;
+  say("{name}: {text}", { name: k.name, text: sayCommas(k.fields) });
 
 /** "Imported {n} people." and, when some were already there, how that split. */
 export function importedLine(r: PeopleImportResult): string {
   const total = r.added + r.updated + r.unchanged;
-  const head = `Imported ${peopleCount(total)}.`;
+  const head = say("Imported {total}.", { total: peopleCount(total) });
   const already = r.updated + r.unchanged;
   if (already === 0) return head;
-  const parts = [`${r.added} new`];
-  if (r.updated > 0) parts.push(`${r.updated} filled in`);
-  if (r.unchanged > 0) parts.push(`${r.unchanged} already complete`);
-  return `${head} ${parts.join(", ")}.`;
+  const parts = [say("{added} new", { added: r.added })];
+  if (r.updated > 0) parts.push(say("{updated} filled in", { updated: r.updated }));
+  if (r.unchanged > 0) parts.push(say("{unchanged} already complete", { unchanged: r.unchanged }));
+  return `${head} ${sayCommas(parts)}.`;
 }
 
 /** The most kept notes (and restored names) the result lists before it says how many more. */
@@ -242,10 +288,15 @@ export const KEPT_SHOWN = 12;
  *  list names the first few and says how many more. */
 export function restoredLine(names: readonly string[]): string | null {
   if (names.length === 0) return null;
-  const head = names.length === 1 ? "1 person came back" : `${names.length} people came back`;
+  const head =
+    names.length === 1
+      ? say("1 person came back")
+      : say("{n} people came back", { n: names.length });
   const more = names.length - KEPT_SHOWN;
-  const shown = names.slice(0, KEPT_SHOWN).join(", ");
-  return `${head} from Trash: ${shown}${more > 0 ? `, and ${more} more` : ""}.`;
+  const shown = sayCommas(names.slice(0, KEPT_SHOWN));
+  return more > 0
+    ? say("{head} from Trash: {shown}, and {more} more.", { head, shown, more })
+    : say("{head} from Trash: {shown}.", { head, shown });
 }
 
 // --- export ---------------------------------------------------------------------------------------------
@@ -264,7 +315,7 @@ export interface ExportChoice {
 
 /** "Export 3 people", or plain "Export people" while the count isn't known. */
 export const exportTitle = (count: number | null) =>
-  count === null ? "Export people" : `Export ${peopleCount(count)}`;
+  count === null ? say("Export people") : say("Export {count}", { count: peopleCount(count) });
 
 /** The choices the header's Export… offers. Looking at one label offers that label's people first
  *  and everyone second; any other view offers everyone (the filter is a way to look, not a scope). */
@@ -277,7 +328,7 @@ export function headerExportChoices(
   const everyone = (count: number | null): ExportChoice => ({
     key: "all",
     scope: "All",
-    label: "Everyone",
+    label: say("Everyone"),
     count,
     filter: "All",
   });
@@ -286,7 +337,9 @@ export function headerExportChoices(
       {
         key: "label",
         scope: { Label: filter.Label },
-        label: `People labelled ${label?.name ?? "this label"}${label?.hasBelow ? ", or a label under it" : ""}`,
+        label: label?.hasBelow
+          ? say("People labelled {x}, or a label under it", { x: label?.name ?? say("this label") })
+          : say("People labelled {x}", { x: label?.name ?? say("this label") }),
         count: visible.searching ? null : visible.count,
         filter: { Label: filter.Label },
       },
@@ -301,7 +354,7 @@ export function selectionExportChoice(ids: readonly number[]): ExportChoice {
   return {
     key: "ids",
     scope: { Ids: [...ids] },
-    label: ids.length === 1 ? "The person you ticked" : "The people you ticked",
+    label: ids.length === 1 ? say("The person you ticked") : say("The people you ticked"),
     count: ids.length,
     filter: null,
   };
@@ -309,4 +362,4 @@ export function selectionExportChoice(ids: readonly number[]): ExportChoice {
 
 /** What an export wrote: "Exported 3 people." The files are named beneath it, by the dialog. */
 export const exportedLine = (done: Pick<PeopleExportDone, "people">) =>
-  `Exported ${peopleCount(done.people)}.`;
+  say("Exported {people}.", { people: peopleCount(done.people) });

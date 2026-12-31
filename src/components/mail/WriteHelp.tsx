@@ -11,6 +11,7 @@ import { seenWords, stillUnsaid, usedWords } from "../../lib/mailWriting";
 import type { MailAccount, MailWritten } from "../../lib/types";
 import { Button, Callout, Input } from "../ui";
 import { AssistantLeave } from "./AssistantLeave";
+import { say } from "../../kit/lib/words";
 
 /** What the assistant can change of a mail. */
 interface Words {
@@ -54,7 +55,7 @@ export function WriteHelp({ draftId, now, reads, ask, keep, onPut, onWriting }: 
         await live.current.keep();
         const written = await helpWriteMail(draftId, words);
         if (!here.current) return;
-        if (written === null) return setSaid("Stopped.");
+        if (written === null) return setSaid(say("Stopped."));
         const before = live.current.now;
         live.current.onPut({ text: written.text, subject: written.subject ?? before.subject });
         setWrote({ written, before });
@@ -107,11 +108,11 @@ export function WriteHelp({ draftId, now, reads, ask, keep, onPut, onWriting }: 
     <div className="flex flex-col gap-2" data-help="mail-help-write">
       <div className="flex items-center gap-2">
         <Input
-          aria-label="Tell the assistant what to write"
+          aria-label={say("Tell the assistant what to write")}
           placeholder={
             now.text.trim() === ""
-              ? "Tell the assistant what to write: Thursday works"
-              : "Tell the assistant what to change: shorter, in French"
+              ? say("Tell the assistant what to write: Thursday works")
+              : say("Tell the assistant what to change: shorter, in French")
           }
           className="min-w-0 flex-1"
           maxLength={1000}
@@ -125,26 +126,28 @@ export function WriteHelp({ draftId, now, reads, ask, keep, onPut, onWriting }: 
           }}
         />
         {running ? (
-          <Button onClick={() => void stopMailWriting().catch(() => {})}>Stop</Button>
+          <Button onClick={() => void stopMailWriting().catch(() => {})}>{say("Stop")}</Button>
         ) : (
           <Button disabled={typed.trim() === ""} onClick={() => void write(typed)}>
-            {now.text.trim() === "" ? "Write" : "Change"}
+            {now.text.trim() === "" ? say("Write") : say("Change")}
           </Button>
         )}
       </div>
       <p role="status" className="text-xs text-ink3 empty:hidden">
         {running
-          ? "The assistant is writing…"
-          : (said ?? (untouched ? "Read it before you send it." : ""))}
+          ? say("The assistant is writing…")
+          : (said ?? (untouched ? say("Read it before you send it.") : ""))}
       </p>
       {wrote && !running && now.text.trim() !== "" && (
         <>
           {wrote.written.missing !== null && (
-            <Callout as="p">Still missing: {wrote.written.missing}</Callout>
+            <Callout as="p">
+              {say("Still missing: {missing}", { missing: wrote.written.missing })}
+            </Callout>
           )}
           {check.length > 0 && (
             <Callout>
-              <p>Nobody told the assistant this, so check it:</p>
+              <p>{say("Nobody told the assistant this, so check it:")}</p>
               <ul className="m-0 list-disc pl-5">
                 {check.map((words) => (
                   <li key={words}>{words}</li>
@@ -154,7 +157,7 @@ export function WriteHelp({ draftId, now, reads, ask, keep, onPut, onWriting }: 
           )}
           <div className="flex items-start justify-between gap-3">
             <ul
-              aria-label="What PM looked at"
+              aria-label={say("What PM looked at")}
               className="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0 text-xs text-ink3"
             >
               {wrote.written.told.map((one, at) => {
@@ -176,7 +179,7 @@ export function WriteHelp({ draftId, now, reads, ask, keep, onPut, onWriting }: 
                   setWrote(null);
                 }}
               >
-                Undo
+                {say("Undo")}
               </Button>
             )}
           </div>

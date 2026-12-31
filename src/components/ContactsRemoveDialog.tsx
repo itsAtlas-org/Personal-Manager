@@ -10,6 +10,7 @@ import { useState } from "react";
 import { REMOVE_KEEP, removeForget, removeIntro, removeTitle } from "../lib/contactsWords";
 import type { ContactsAccount } from "../lib/types";
 import { ConfirmDialog, RadioChoice } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** Mounted only while the question is open, so each opening starts on keeping the links. */
 export function ContactsRemoveDialog({
@@ -34,7 +35,7 @@ export function ContactsRemoveDialog({
     <ConfirmDialog
       open
       title={removeTitle(a.email)}
-      confirmLabel="Remove"
+      confirmLabel={say("Remove")}
       danger={choice === "forget"}
       initialFocus="cancel"
       helpId={helpId}
@@ -43,7 +44,7 @@ export function ContactsRemoveDialog({
     >
       <p>{removeIntro(a.provider, a.email, a.mode === "live" || a.signed_in, passwordKeptFor)}</p>
       <fieldset className="mt-2 flex flex-col gap-1">
-        <legend className="sr-only">What happens to each person&rsquo;s link?</legend>
+        <legend className="sr-only">{say("What happens to each person’s link?")}</legend>
         {canKeep && (
           <RadioChoice
             name="contacts-remove"

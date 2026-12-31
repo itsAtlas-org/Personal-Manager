@@ -9,6 +9,7 @@ import { DevSection, DeveloperKit } from "./DeveloperKit";
 import { OFF_HINT } from "./kitWords";
 import { TestKeys } from "./TestKeys";
 import { TestMods } from "./TestMods";
+import { say } from "../../kit/lib/words";
 
 /** The Developer-mode Settings tab. `devMode` is switched for THIS device by the backend, which
  *  owns it (`useDevMode`): the toggle waits for the answer, shows what the backend now holds, and
@@ -28,7 +29,7 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
     try {
       await setDevMode(on);
     } catch (e) {
-      setError(failureText(e, "PM couldn't change developer mode."));
+      setError(failureText(e, say("PM couldn't change developer mode.")));
     } finally {
       setBusy(false);
     }
@@ -42,46 +43,51 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
         className="max-w-2xl"
         data-help="settings-developer"
       >
-        <SectionLabel>Developer mode</SectionLabel>
+        <SectionLabel>{say("Developer mode")}</SectionLabel>
         <SettingRow
-          label="Developer mode"
-          description="Shows PM’s internals and allows unsigned mods, on this computer only."
+          label={say("Developer mode")}
+          description={say("Shows PM’s internals and allows unsigned mods, on this computer only.")}
         >
           {(a11y) => <Toggle {...a11y} checked={devMode} disabled={busy} onChange={change} />}
         </SettingRow>
         {error && (
           <p role="alert" className="mt-2 text-xs text-st-due">
-            {error} Developer mode is still {devMode ? "on" : "off"}.
+            {devMode
+              ? say("{error} Developer mode is still on.", { error })
+              : say("{error} Developer mode is still off.", { error })}
           </p>
         )}
         <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-          <span className="text-ink3">Signals</span>
+          <span className="text-ink3">{say("Signals")}</span>
           <span className="font-mono text-ink4">
-            build: {isDevBuild ? "dev" : "release"} · runtime: {devMode ? "on" : "off"}
+            {isDevBuild
+              ? devMode
+                ? say("build: dev · runtime: on")
+                : say("build: dev · runtime: off")
+              : devMode
+                ? say("build: release · runtime: on")
+                : say("build: release · runtime: off")}
           </span>
         </div>
         {devMode && onOpenDev && (
           <div className="mt-3">
             <Button variant="tertiary" onClick={onOpenDev}>
-              Open Dev tab →
+              {say("Open Dev tab →")}
             </Button>
           </div>
         )}
         {/* The build/runtime signals above stay put — a readout. Only the paragraphs about
           what the switch does fold. */}
-        <SectionInfo title="What does developer mode do?">
+        <SectionInfo title={say("What does developer mode do?")}>
           <p>
-            Shows read-only inspection surfaces — a dedicated Dev tab (raw tables, row counts, the
-            corrections log, system &amp; build info) plus internals shown in place — for debugging
-            and watching how PM works. Those never change your data.
+            {say(
+              "Shows read-only inspection surfaces — a dedicated Dev tab (raw tables, row counts, the corrections log, system & build info) plus internals shown in place — for debugging and watching how PM works. Those never change your data.",
+            )}
           </p>
           <p className="mt-2">
-            It also allows unsigned mods: installing a mod file nobody has signed, and loading a
-            test mod from a folder. Unsigned mods are the part that can matter, so this setting
-            belongs to this computer only: a restored backup or a shared vault never turns it on
-            somewhere else, and switching it here never changes another computer. Turning it off
-            pauses every unsigned mod until it is turned back on, and unloads every test mod for
-            good. Independent of the density preset, and off by default.
+            {say(
+              "It also allows unsigned mods: installing a mod file nobody has signed, and loading a test mod from a folder. Unsigned mods are the part that can matter, so this setting belongs to this computer only: a restored backup or a shared vault never turns it on somewhere else, and switching it here never changes another computer. Turning it off pauses every unsigned mod until it is turned back on, and unloads every test mod for good. Independent of the density preset, and off by default.",
+            )}
           </p>
         </SectionInfo>
       </div>
@@ -91,7 +97,7 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
       <DevSection
         id="sec-dev-testmods"
         helpId="settings-developer-testmods"
-        title="Load a test mod"
+        title={say("Load a test mod")}
         off={!devMode}
       >
         {devMode ? <TestMods /> : <p className="text-sm text-ink3">{OFF_HINT}</p>}
@@ -100,7 +106,7 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
       <DevSection
         id="sec-dev-testkeys"
         helpId="settings-developer-testkeys"
-        title="Test keys"
+        title={say("Test keys")}
         off={!devMode}
       >
         {devMode ? <TestKeys /> : <p className="text-sm text-ink3">{OFF_HINT}</p>}

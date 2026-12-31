@@ -13,13 +13,14 @@ import { CLOSEST_ZOOM } from "../map/view";
 import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
 import { Passing } from "./keyboard";
 import { Switch } from "./Switch";
+import { say } from "../../../../src/kit/lib/words";
 
 /** A button at the end of its range says so, and keeps the keyboard where it is, as `disabled` wouldn't. */
 const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const LOOKS = [
-  { value: "plain", label: "PM's colours" },
-  { value: "streets", label: "Street map" },
+  { value: "plain", label: say("PM's colours") },
+  { value: "streets", label: say("Street map") },
 ] as const;
 
 /** A solid ground for a button that stands on the map. */
@@ -52,19 +53,23 @@ function Travels({
         className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-0.5"
       >
         <Switch
-          label="Plane routes"
+          label={say("Plane routes")}
           checked={showRoutes}
           onChange={(on) => onShow({ showRoutes: on })}
         />
-        <Switch label="Hotspots" checked={showSpots} onChange={(on) => onShow({ showSpots: on })} />
+        <Switch
+          label={say("Hotspots")}
+          checked={showSpots}
+          onChange={(on) => onShow({ showSpots: on })}
+        />
         {showsTravels(state) && years.length > 1 && (
           <Select
             compact
-            aria-label="Which year of your travels"
+            aria-label={say("Which year of your travels")}
             value={year ?? ""}
             onChange={(event) => onYear(event.target.value ? Number(event.target.value) : null)}
           >
-            <option value="">All years</option>
+            <option value="">{say("All years")}</option>
             {years.map((one) => (
               <option key={one} value={one}>
                 {one}
@@ -116,12 +121,12 @@ export function MapButtons({
           <Passing engine={engine}>
             <OnMap>
               <Button size="sm" data-help="world-map-data" onClick={onOpenPlain}>
-                Map data
+                {say("Map data")}
               </Button>
             </OnMap>
             <OnMap>
               <Button size="sm" data-help="world-map-data" onClick={onOpenHere}>
-                Download this area
+                {say("Download this area")}
               </Button>
             </OnMap>
           </Passing>
@@ -132,7 +137,7 @@ export function MapButtons({
               {/* Both names stand on the map: in a list the one that isn't chosen is out of sight. */}
               <div data-help="world-map-look" className="flex">
                 <SegmentedControl<Look>
-                  ariaLabel="How the map looks"
+                  ariaLabel={say("How the map looks")}
                   value={look}
                   options={LOOKS}
                   onChange={(chosen) => store.setLook(chosen)}
@@ -146,7 +151,7 @@ export function MapButtons({
             <OnMap>
               <div className="px-2 py-0.5">
                 <Switch
-                  label="Show downloaded areas"
+                  label={say("Show downloaded areas")}
                   checked={showAreas}
                   onChange={(on) => store.setShowAreas(on)}
                 />
@@ -157,7 +162,7 @@ export function MapButtons({
         {isReady && (
           <OnMap>
             <div data-help="world-map-people" className="px-2 py-0.5">
-              <Switch label="Show people" checked={showPeople} onChange={onShowPeople} />
+              <Switch label={say("Show people")} checked={showPeople} onChange={onShowPeople} />
             </div>
           </OnMap>
         )}
@@ -168,7 +173,7 @@ export function MapButtons({
           <Passing engine={engine}>
             <OnMap>
               <Button size="sm" onClick={onShowList}>
-                Show list
+                {say("Show list")}
               </Button>
             </OnMap>
           </Passing>
@@ -176,11 +181,15 @@ export function MapButtons({
       </div>
       {isDrawn && (
         <Passing engine={engine}>
-          <div role="group" aria-label="Move the map" className="flex shrink-0 flex-col gap-1">
+          <div
+            role="group"
+            aria-label={say("Move the map")}
+            className="flex shrink-0 flex-col gap-1"
+          >
             <OnMap>
               <Button
                 size="sm"
-                aria-label="Closer"
+                aria-label={say("Closer")}
                 aria-disabled={view.zoom >= CLOSEST_ZOOM || undefined}
                 className={AT_END}
                 onClick={() => engine()?.zoom(1)}
@@ -191,7 +200,7 @@ export function MapButtons({
             <OnMap>
               <Button
                 size="sm"
-                aria-label="Further away"
+                aria-label={say("Further away")}
                 aria-disabled={isFurthest || undefined}
                 className={AT_END}
                 onClick={() => engine()?.zoom(-1)}
@@ -204,7 +213,7 @@ export function MapButtons({
                 <OnMap>
                   <Button
                     size="sm"
-                    aria-label="Turn north up"
+                    aria-label={say("Turn north up")}
                     onClick={() => engine()?.faceNorth()}
                   >
                     <NorthIcon />

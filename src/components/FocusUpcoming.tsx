@@ -85,6 +85,7 @@ import {
   type FocusUpcomingMode,
 } from "../lib/focusPrefs";
 import { useRegionLocale } from "../kit/lib/region";
+import { say } from "../kit/lib/words";
 
 /** A day in the range over the grid: "Thu 31". */
 const dayInRange = (d: Date) => `${weekdayShort(d)} ${d.getDate()}`;
@@ -330,14 +331,14 @@ export function FocusUpcoming({
   return (
     <section className="pm-sec pm-upcoming mb-6" data-help="focus-agenda">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="pm-h2">Upcoming</h2>
+        <h2 className="pm-h2">{say("Upcoming")}</h2>
         <SegmentedControl
-          ariaLabel="Upcoming view"
+          ariaLabel={say("Upcoming view")}
           value={mode}
           onChange={changeMode}
           options={[
-            { value: "list", label: "List", title: "A simple agenda list" },
-            { value: "week", label: "Days", title: "A day-by-day calendar grid" },
+            { value: "list", label: say("List"), title: say("A simple agenda list") },
+            { value: "week", label: say("Days"), title: say("A day-by-day calendar grid") },
           ]}
         />
       </div>
@@ -355,7 +356,7 @@ export function FocusUpcoming({
               <button
                 type="button"
                 onClick={() => setAnchor((a) => addDays(a, -1))}
-                title="Previous day"
+                title={say("Previous day")}
                 className={navBtn}
               >
                 ‹
@@ -364,7 +365,7 @@ export function FocusUpcoming({
               <button
                 type="button"
                 onClick={() => setAnchor((a) => addDays(a, 1))}
-                title="Next day"
+                title={say("Next day")}
                 className={navBtn}
               >
                 ›
@@ -373,22 +374,22 @@ export function FocusUpcoming({
                 <button
                   type="button"
                   onClick={() => setAnchor(startOfDay(new Date()))}
-                  title="Back to today"
+                  title={say("Back to today")}
                   className={`${navBtn} ml-1`}
                 >
-                  Today
+                  {say("Today")}
                 </button>
               )}
             </div>
             <div className="flex items-center gap-1.5">
               <SegmentedControl
-                ariaLabel="Days to show"
+                ariaLabel={say("Days to show")}
                 value={String(days)}
                 onChange={(v) => changeDays(Number(v))}
                 options={FOCUS_UPCOMING_DAY_CHOICES.map((n) => ({
                   value: String(n),
                   label: String(n),
-                  title: n === 1 ? "One day" : `${n} days`,
+                  title: n === 1 ? say("One day") : say("{n} days", { n }),
                 }))}
               />
               {/* The Calendar tab's control, narrowed to Work/Day: each carries a ▾ that sets the
@@ -426,7 +427,7 @@ export function FocusUpcoming({
 
       {onConnectCalendar && (
         <Button variant="tertiary" size="sm" className="mt-2" onClick={onConnectCalendar}>
-          Connect a calendar to see its events here
+          {say("Connect a calendar to see its events here")}
         </Button>
       )}
 
@@ -460,9 +461,9 @@ const LIST_ROWS = 10;
 
 /** What a row is, when it isn't an event. Another mod's date already ends in the mod's name. */
 function kindOf(ev: CalendarEvent): string | null {
-  if (isTaskEvent(ev)) return "Task";
-  if (isMilestoneEvent(ev)) return "Milestone";
-  if (isPinboardEvent(ev)) return "Pinboard";
+  if (isTaskEvent(ev)) return say("Task");
+  if (isMilestoneEvent(ev)) return say("Milestone");
+  if (isPinboardEvent(ev)) return say("Pinboard");
   return null;
 }
 
@@ -515,12 +516,14 @@ function AgendaList({
                 >
                   {e.summary}
                 </span>
-                {declined && <span className="sr-only">, declined</span>}
+                {declined && <span className="sr-only">{say(", declined")}</span>}
                 {e.location && (
                   <span className="ml-2 break-words text-xs text-ink3">{e.location}</span>
                 )}
                 {kind && <span className="ml-2 whitespace-nowrap text-xs text-ink3">{kind}</span>}
-                {ended && <span className="ml-2 whitespace-nowrap text-xs text-ink3">ended</span>}
+                {ended && (
+                  <span className="ml-2 whitespace-nowrap text-xs text-ink3">{say("ended")}</span>
+                )}
               </span>
             </>
           );
@@ -560,7 +563,7 @@ function AgendaList({
           aria-expanded={all}
           onClick={() => setAll((on) => !on)}
         >
-          {all ? "Show fewer" : `Show ${rows.length - LIST_ROWS} more`}
+          {all ? say("Show fewer") : say("Show {x} more", { x: rows.length - LIST_ROWS })}
         </Button>
       )}
     </>

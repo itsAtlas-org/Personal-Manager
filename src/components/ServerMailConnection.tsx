@@ -24,24 +24,32 @@ import { useOnBoard } from "./connectors/board";
 import { PartBar, ServiceParts, type AccountPart } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog, Input } from "./ui";
 import { AssistantReads } from "./mail/AssistantLeave";
+import { say, sayAs } from "../kit/lib/words";
 
 const OWN_PASSWORD = (who: string, where: string) =>
-  `${who} wants an app password here, not your usual one. You make it ${where}.`;
+  say("{who} wants an app password here, not your usual one. You make it {where}.", { who, where });
 const IMAP_ON = (who: string) =>
-  `${who} lets PM in only after you turn on access by POP3 and IMAP in its own settings.`;
+  say("{who} lets PM in only after you turn on access by POP3 and IMAP in its own settings.", {
+    who,
+  });
 
 /** What to know about a provider's password before typing one. */
 const KNOWN: Record<NonNullable<MailServerFound["known"]>, string> = {
-  yahoo: OWN_PASSWORD("Yahoo", "in your Yahoo account, under Security"),
-  aol: OWN_PASSWORD("AOL", "in your AOL account, under Security"),
-  fastmail: `${OWN_PASSWORD("Fastmail", "in Fastmail’s settings")} Its Basic plan has none.`,
+  yahoo: OWN_PASSWORD("Yahoo", say("in your Yahoo account, under Security")),
+  aol: OWN_PASSWORD("AOL", say("in your AOL account, under Security")),
+  fastmail: say("{ownpassword} Its Basic plan has none.", {
+    ownpassword: OWN_PASSWORD("Fastmail", say("in Fastmail’s settings")),
+  }),
   gmx: IMAP_ON("GMX"),
   web_de: IMAP_ON("WEB.DE"),
-  zoho: "Turn on IMAP in Zoho Mail’s settings first. With two-step sign-in, use an app password. An organisation’s mail is often at imappro.zoho.com.",
-  virgin: OWN_PASSWORD("Virgin Media", "in My Virgin Media"),
+  zoho: say(
+    "Turn on IMAP in Zoho Mail’s settings first. With two-step sign-in, use an app password. An organisation’s mail is often at imappro.zoho.com.",
+  ),
+  virgin: OWN_PASSWORD(say("Virgin Media"), say("in My Virgin Media")),
 };
-const ANY =
-  "If you sign in with a second step, your provider probably wants an app password, which you make in its settings.";
+const ANY = say(
+  "If you sign in with a second step, your provider probably wants an app password, which you make in its settings.",
+);
 
 export function ServerMailConnection() {
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
@@ -88,9 +96,9 @@ export function ServerMailConnection() {
       : {
           names: linked.map((a) => a.address),
           attention: linked.some((a) => a.needs_reconnect)
-            ? "PM can’t sign in to a mailbox"
+            ? say("PM can’t sign in to a mailbox")
             : readError !== null
-              ? "Email has an error"
+              ? say("Email has an error")
               : null,
           lastSync: newest(linked.map((a) => a.last_synced_at)),
           syncing: linked.some((a) => a.live.reading),
@@ -113,7 +121,7 @@ export function ServerMailConnection() {
                 status={
                   <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                     {a.needs_reconnect
-                      ? "Its server didn’t take the password. The mail already here is kept."
+                      ? say("Its server didn’t take the password. The mail already here is kept.")
                       : mailboxState(a)}
                   </span>
                 }
@@ -122,10 +130,10 @@ export function ServerMailConnection() {
                   <Button
                     size="sm"
                     disabled={busy !== null}
-                    aria-label={`Reconnect ${a.address}`}
+                    aria-label={say("Reconnect {address}", { address: a.address })}
                     onClick={() => setAgain(a.owner)}
                   >
-                    Reconnect
+                    {say("Reconnect")}
                   </Button>
                 )}
                 <MailSync account={a} disabled={busy !== null} />
@@ -134,10 +142,10 @@ export function ServerMailConnection() {
                   variant="tertiary"
                   size="sm"
                   disabled={busy !== null}
-                  aria-label={`Remove the mail of ${a.address}`}
+                  aria-label={say("Remove the mail of {address}", { address: a.address })}
                   onClick={() => setRemoving(a.owner)}
                 >
-                  Remove
+                  {say("Remove")}
                 </Button>
               </PartBar>
               {again === a.owner && a.server && (
@@ -161,26 +169,25 @@ export function ServerMailConnection() {
     >
       <ServiceParts
         service="mail"
-        title="Another provider"
+        title={say("Another provider")}
         about={{
-          title: "How other providers work",
+          title: say("How other providers work"),
           body: (
             <>
               <p>
-                PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all
-                of it, and the text of the last 90 days, encrypted on this computer and in no
-                backup. It only reads. It can&rsquo;t move or send mail there yet.
+                {say(
+                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It only reads. It can’t move or send mail there yet.",
+                )}
               </p>
               <p>
-                PM keeps the password in this computer&rsquo;s keychain and gives it only to the
-                server you name, over an encrypted connection, after checking that it is that
-                server.
+                {say(
+                  "PM keeps the password in this computer’s keychain and gives it only to the server you name, over an encrypted connection, after checking that it is that server.",
+                )}
               </p>
               <p>
-                Gmail, Outlook and iCloud have their own places here, also for work or school
-                addresses they run. Proton Mail, Tuta and HEY can&rsquo;t be linked: Tuta and HEY
-                let only their own apps in, and Proton only through its Bridge, which PM can&rsquo;t
-                use yet.
+                {say(
+                  "Gmail, Outlook and iCloud have their own places here, also for work or school addresses they run. Proton Mail, Tuta and HEY can’t be linked: Tuta and HEY let only their own apps in, and Proton only through its Bridge, which PM can’t use yet.",
+                )}
               </p>
             </>
           ),
@@ -191,8 +198,10 @@ export function ServerMailConnection() {
           <>
             {removed !== null && (
               <p role="status" className="mt-2 text-xs text-ink3">
-                Removed the mail of {removed}, and its password. If you made an app password for PM,
-                you can delete it at your provider too.
+                {say(
+                  "Removed the mail of {removed}, and its password. If you made an app password for PM, you can delete it at your provider too.",
+                  { removed },
+                )}
               </p>
             )}
             {(error ?? readError) && (
@@ -206,9 +215,9 @@ export function ServerMailConnection() {
 
       <ConfirmDialog
         open={removing !== null}
-        title="Remove this mail from PM?"
+        title={say("Remove this mail from PM?")}
         danger
-        confirmLabel="Remove"
+        confirmLabel={say("Remove")}
         onConfirm={() => {
           const address = removing;
           setRemoving(null);
@@ -216,8 +225,10 @@ export function ServerMailConnection() {
         }}
         onClose={() => setRemoving(null)}
       >
-        PM deletes its copy of the mail of {removing}, and the password. Your mailbox stays as it
-        is, and you can link it again.
+        {say(
+          "PM deletes its copy of the mail of {removing}, and the password. Your mailbox stays as it is, and you can link it again.",
+          { removing },
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -245,18 +256,18 @@ function AddMailbox({ more, onLinked }: { more: boolean; onLinked: () => Promise
   return (
     <form
       className="conn-add"
-      aria-label="Link a mailbox"
+      aria-label={say("Link a mailbox")}
       onSubmit={(e) => {
         e.preventDefault();
         void run("find", async () => setFound(await findMailServer(address.trim())));
       }}
     >
       <p className="text-xs text-ink3">
-        Yahoo, Fastmail, your work or school, or your own domain. PM only reads the mail.
+        {say("Yahoo, Fastmail, your work or school, or your own domain. PM only reads the mail.")}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 flex-1 basis-60 flex-col gap-1 text-xs text-ink3">
-          {more ? "Another email address" : "Email address"}
+          {more ? say("Another email address") : say("Email address")}
           <Input
             type="email"
             autoComplete="off"
@@ -266,7 +277,7 @@ function AddMailbox({ more, onLinked }: { more: boolean; onLinked: () => Promise
           />
         </label>
         <Button type="submit" disabled={busy !== null || address.trim() === ""}>
-          {busy ? "Looking for its server…" : "Next"}
+          {busy ? say("Looking for its server…") : sayAs("go on", "Next")}
         </Button>
       </div>
       {error !== null && <Callout as="p">{error}</Callout>}
@@ -304,7 +315,11 @@ function PasswordForm({
   return (
     <form
       className="conn-add"
-      aria-label={fixed ? `Reconnect ${found.address}` : `Link ${found.address}`}
+      aria-label={
+        fixed
+          ? say("Reconnect {address}", { address: found.address })
+          : say("Link {address}", { address: found.address })
+      }
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
@@ -322,26 +337,28 @@ function PasswordForm({
           <p className="text-sm text-ink">{found.address}</p>
           <p className="text-xs text-ink3">
             {noServer
-              ? "PM found no mail server for this address. Its name is in your provider’s help, under IMAP. It often begins with imap."
+              ? say(
+                  "PM found no mail server for this address. Its name is in your provider’s help, under IMAP. It often begins with imap.",
+                )
               : found.known
                 ? KNOWN[found.known]
                 : ANY}
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs text-ink3">
-              Mail server (IMAP)
+              {say("Mail server (IMAP)")}
               <Input
                 ref={serverField}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="imap.example.org"
+                placeholder={say("imap.example.org")}
                 value={server}
                 onChange={(e) => setServer(e.target.value)}
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-ink3">
-              User name
+              {say("User name")}
               <Input
                 autoComplete="off"
                 autoCapitalize="none"
@@ -354,7 +371,7 @@ function PasswordForm({
         </>
       )}
       <label className="flex flex-col gap-1 text-xs text-ink3">
-        {fixed ? "New password" : "Password"}
+        {fixed ? say("New password") : say("Password")}
         <Input
           ref={secretField}
           type="password"
@@ -365,15 +382,17 @@ function PasswordForm({
         />
       </label>
       <p className="text-xs text-ink4">
-        PM keeps it in this computer&rsquo;s keychain and gives it only to{" "}
-        {server.trim() || "this server"}, over an encrypted connection.
+        {say(
+          "PM keeps it in this computer’s keychain and gives it only to {x}, over an encrypted connection.",
+          { x: server.trim() || say("this server") },
+        )}
       </p>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={!ready}>
-          {busy ? "Asking the server…" : fixed ? "Reconnect" : "Link"}
+          {busy ? say("Asking the server…") : fixed ? say("Reconnect") : say("Link")}
         </Button>
         <Button type="button" variant="tertiary" disabled={busy !== null} onClick={onBack}>
-          {fixed ? "Cancel" : "Back"}
+          {fixed ? say("Cancel") : say("Back")}
         </Button>
       </div>
       {error !== null && <Callout as="p">{error}</Callout>}

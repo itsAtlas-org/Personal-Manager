@@ -14,6 +14,7 @@ import {
 import type { DriveScope, SharedDrive, SharedSelection, SwmRoot } from "../lib/types";
 import { FolderPicker } from "./FolderPicker";
 import { SegmentedControl } from "./ui";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** Sentinel `driveId` the folder picker passes to walk the **personal** My Drive (matches the
  *  backend's `MY_DRIVE_ROOT`); it's also My Drive's root-folder alias, so it doubles as the top-level
@@ -76,10 +77,10 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
   if (loading || scope == null) {
     return (
       <p className="mt-2 text-xs text-ink4">
-        {error ?? "Loading shared drives…"}
+        {error ?? say("Loading shared drives…")}
         {error && (
           <button type="button" onClick={load} className="ml-2 underline">
-            Retry
+            {say("Retry")}
           </button>
         )}
       </p>
@@ -184,10 +185,12 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
             className="mt-0.5"
           />
           <span>
-            <span className="text-ink2">My Drive (personal)</span>: index your personal drive.{" "}
+            {sayWith("<span>My Drive (personal)</span>: index your personal drive.", {
+              span: (c) => <span className="text-ink2">{c}</span>,
+            })}{" "}
             {!scope.my_drive && (
               <span className="text-ink4">
-                Off: existing My Drive items stay findable, but new changes won’t sync.
+                {say("Off: existing My Drive items stay findable, but new changes won’t sync.")}
               </span>
             )}
           </span>
@@ -195,12 +198,12 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
         {scope.my_drive && (
           <div className="mt-2 pl-5">
             <SegmentedControl
-              ariaLabel="My Drive scope"
+              ariaLabel={say("My Drive scope")}
               value={myWhole ? "whole" : "folders"}
               onChange={(v) => setMyDriveWhole(v === "whole")}
               options={[
-                { value: "whole", label: "Entire drive" },
-                { value: "folders", label: "Choose folders" },
+                { value: "whole", label: say("Entire drive") },
+                { value: "folders", label: say("Choose folders") },
               ]}
             />
             {!myWhole && (
@@ -223,18 +226,20 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       </div>
 
       <div>
-        <div className="text-xs font-semibold text-ink2">Shared drives</div>
+        <div className="text-xs font-semibold text-ink2">{say("Shared drives")}</div>
         {drives == null && error ? (
           // The live half failed while the scope read succeeded — say so here, next to the list that
           // is missing, instead of blanking the whole editor.
           <p className="mt-1 break-words text-xs text-st-due">
-            Couldn&rsquo;t list shared drives: {error}
+            {say("Couldn’t list shared drives: {error}", { error })}
             <button type="button" onClick={() => void load()} className="ml-2 underline">
-              Retry
+              {say("Retry")}
             </button>
           </p>
         ) : drives && drives.length === 0 && lost.length === 0 ? (
-          <p className="mt-1 text-xs text-ink4">No shared drives are available on this account.</p>
+          <p className="mt-1 text-xs text-ink4">
+            {say("No shared drives are available on this account.")}
+          </p>
         ) : (
           <ul className="mt-2 divide-y divide-rule">
             {drives?.map((d) => {
@@ -251,8 +256,10 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
                       <span className="truncate text-ink3">{d.name}</span>
                     </div>
                     <p className="mt-0.5 pl-5 text-[0.6875rem] text-ink4">
-                      Already synced by <span className="text-ink3">{ownedBy}</span>. Shared drives
-                      are indexed once across your accounts.
+                      {sayWith(
+                        "Already synced by <span>{ownedBy}</span>. Shared drives are indexed once across your accounts.",
+                        { span: (c) => <span className="text-ink3">{c}</span>, ownedBy },
+                      )}
                     </p>
                   </li>
                 );
@@ -270,12 +277,12 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
                   {sel != null && (
                     <div className="mt-2 pl-5">
                       <SegmentedControl
-                        ariaLabel={`${d.name} scope`}
+                        ariaLabel={say("{name} scope", { name: d.name })}
                         value={whole ? "whole" : "folders"}
                         onChange={(v) => setWhole(d.id, v === "whole")}
                         options={[
-                          { value: "folders", label: "Choose folders" },
-                          { value: "whole", label: "Entire drive" },
+                          { value: "folders", label: say("Choose folders") },
+                          { value: "whole", label: say("Entire drive") },
                         ]}
                       />
                       {!whole && (
@@ -311,8 +318,9 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
                   <span className="truncate text-ink2">{s.name}</span>
                 </label>
                 <p className="mt-0.5 pl-5 text-[0.6875rem] text-ink4">
-                  This account can’t open it any more: you may have left it, or it was deleted.
-                  Untick it to stop PM looking for it. Its files stay findable here.
+                  {say(
+                    "This account can’t open it any more: you may have left it, or it was deleted. Untick it to stop PM looking for it. Its files stay findable here.",
+                  )}
                 </p>
               </li>
             ))}
@@ -321,7 +329,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       </div>
 
       <div>
-        <div className="text-xs font-semibold text-ink2">Shared with me</div>
+        <div className="text-xs font-semibold text-ink2">{say("Shared with me")}</div>
         <label className="mt-2 flex items-start gap-2 text-xs">
           <input
             type="checkbox"
@@ -330,22 +338,26 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
             className="mt-0.5"
           />
           <span>
-            <span className="text-ink2">Files &amp; folders shared with you</span>: index items
-            others shared directly with this account (separate from My Drive and shared drives).{" "}
+            {sayWith(
+              "<span>Files & folders shared with you</span>: index items others shared directly with this account (separate from My Drive and shared drives).",
+              { span: (c) => <span className="text-ink2">{c}</span> },
+            )}{" "}
             {!scope.shared_with_me && (
-              <span className="text-ink4">Off by default: this collection can be large.</span>
+              <span className="text-ink4">
+                {say("Off by default: this collection can be large.")}
+              </span>
             )}
           </span>
         </label>
         {scope.shared_with_me && (
           <div className="mt-2 pl-5">
             <SegmentedControl
-              ariaLabel="Shared with me scope"
+              ariaLabel={say("Shared with me scope")}
               value={swmWhole ? "whole" : "choose"}
               onChange={(v) => setSwmWhole(v === "whole")}
               options={[
-                { value: "choose", label: "Choose items" },
-                { value: "whole", label: "Everything" },
+                { value: "choose", label: say("Choose items") },
+                { value: "whole", label: say("Everything") },
               ]}
             />
             {!swmWhole && (
@@ -362,8 +374,13 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       {error && <p className="text-xs text-st-due">{error}</p>}
 
       <p className="text-[0.6875rem] text-ink4">
-        {saving ? "Saving…" : "Changes saved"}. Applied next time you{" "}
-        <span className="text-ink3">Sync now</span> above.
+        {saving
+          ? sayWith("Saving…. Applied next time you <span>Sync now</span> above.", {
+              span: (c) => <span className="text-ink3">{c}</span>,
+            })
+          : sayWith("Changes saved. Applied next time you <span>Sync now</span> above.", {
+              span: (c) => <span className="text-ink3">{c}</span>,
+            })}
       </p>
     </div>
   );
@@ -419,7 +436,7 @@ function RootFilesToggle({
         className="mt-0.5"
       />
       <span className="text-ink3">
-        Also index files in the drive’s root (loose files not inside any folder).
+        {say("Also index files in the drive’s root (loose files not inside any folder).")}
       </span>
     </label>
   );
@@ -487,16 +504,18 @@ function SharedWithMeRoots({
       <p className="mt-2 text-xs text-st-due">
         {error}
         <button type="button" onClick={load} className="ml-2 underline">
-          Retry
+          {say("Retry")}
         </button>
       </p>
     );
   }
   if (roots == null) {
-    return <p className="mt-2 text-xs text-ink4">Loading shared items…</p>;
+    return <p className="mt-2 text-xs text-ink4">{say("Loading shared items…")}</p>;
   }
   if (roots.length === 0) {
-    return <p className="mt-2 text-xs text-ink4">Nothing has been shared with this account.</p>;
+    return (
+      <p className="mt-2 text-xs text-ink4">{say("Nothing has been shared with this account.")}</p>
+    );
   }
 
   const sel = new Set(selected);
@@ -513,18 +532,28 @@ function SharedWithMeRoots({
     <>
       <p className="mt-2 flex items-center justify-between gap-2 text-[0.6875rem] text-ink4">
         <span>
-          {roots.length} shared item{roots.length === 1 ? "" : "s"}
-          {chosen > 0 ? ` · ${chosen} selected` : ""}
+          {chosen > 0
+            ? sayCount(
+                roots.length,
+                "{n} shared item · {chosen} selected",
+                "{n} shared items · {chosen} selected",
+                { chosen },
+              )
+            : sayCount(roots.length, "{n} shared item", "{n} shared items")}
         </span>
         <span className="flex items-center gap-2">
-          {roots.length > VISIBLE_ROOTS && <span>scroll for more</span>}
+          {roots.length > VISIBLE_ROOTS && <span>{say("scroll for more")}</span>}
           <SegmentedControl
-            ariaLabel="Sort shared items"
+            ariaLabel={say("Sort shared items")}
             value={rootSort}
             onChange={setRootSort}
             options={[
-              { value: "recent", label: "Recent", title: "Most recently shared with you first" },
-              { value: "name", label: "Name", title: "A to Z" },
+              {
+                value: "recent",
+                label: say("Recent"),
+                title: say("Most recently shared with you first"),
+              },
+              { value: "name", label: say("Name"), title: say("A to Z") },
             ]}
           />
         </span>
@@ -561,12 +590,18 @@ function SharedWithMeRoots({
                   empty "Shared by". Distinct from "Already synced by", which is one of YOUR accounts. */}
               {r.shared_by && (
                 <p className="mt-0.5 pl-5 text-[0.6875rem] text-ink4">
-                  Shared by <span className="text-ink3">{r.shared_by}</span>
+                  {sayWith("Shared by <span>{sharedBy}</span>", {
+                    span: (c) => <span className="text-ink3">{c}</span>,
+                    sharedBy: r.shared_by,
+                  })}
                 </p>
               )}
               {ownedBy && (
                 <p className="mt-0.5 pl-5 text-[0.6875rem] text-ink4">
-                  Already synced by <span className="text-ink3">{ownedBy}</span>.
+                  {sayWith("Already synced by <span>{ownedBy}</span>.", {
+                    span: (c) => <span className="text-ink3">{c}</span>,
+                    ownedBy,
+                  })}
                 </p>
               )}
             </li>

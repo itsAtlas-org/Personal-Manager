@@ -17,13 +17,14 @@ import { cn } from "../../ui";
 import { DayListPanel } from "./DayListPanel";
 import { dayKey } from "../../../lib/calendar-layout";
 import { dayList, longDay } from "./useMonthGrid";
+import { say } from "../../../kit/lib/words";
 
 /** "+N more" as a day's button says it. The word goes where the cell (a `@container`) is too narrow
  *  for the line: 3.25rem holds "+NN more" in the mono (8 characters of 0.6 × 0.625rem, and `pl-1`). */
 export const moreWords = (hidden: number) => (
   <>
     {`+${hidden}`}
-    <span className="hidden @min-[3.25rem]:inline"> more</span>
+    <span className="hidden @min-[3.25rem]:inline"> {say("more")}</span>
   </>
 );
 
@@ -68,7 +69,7 @@ export function useDayList(events: CalendarEvent[]) {
         "shrink-0 whitespace-nowrap leading-[0.875rem] text-ink3 hover:underline focus-visible:-outline-offset-2",
         className,
       )}
-      aria-label={`${hidden} more on ${longDay(day)}`}
+      aria-label={say("{hidden} more on {day}", { hidden, day: longDay(day) })}
       aria-haspopup="dialog"
       data-no-create={noCreate}
       onClick={(e) => {

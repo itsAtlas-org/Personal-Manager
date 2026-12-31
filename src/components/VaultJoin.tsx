@@ -16,6 +16,7 @@ import type { SharedVaultAd } from "../lib/types";
 import { paddedPassphraseHint } from "../lib/vaultPassphrase";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout, Input } from "./ui";
+import { say, sayCount } from "../kit/lib/words";
 
 /** The join-failure story by classified fault code — a joiner-persona message for each
  *  distinct cause, so "the owner hasn't added you" is never read as "wrong passphrase"
@@ -30,23 +31,24 @@ export function joinErrorMessage(e: unknown, passphrase = ""): string {
       // manual join that reaches this message is offered on a Mac and on Linux too, where the folder
       // was simply not opened to this account.
       return PLATFORM === "windows"
-        ? "The vault's owner needs to add this Windows account before you can join — on " +
-            "their side: Settings → Data & Security → Manage sharing. (If this vault is yours, " +
-            "open PM on the account that set it up and use Repair access.)"
-        : "This account isn't allowed to open that folder. The vault's owner needs to give " +
-            "this account access to the folder before you can join. (If this vault is yours, " +
-            "open PM on the account that set it up and use Repair access.)";
+        ? say(
+            "The vault's owner needs to add this Windows account before you can join — on their side: Settings → Data & Security → Manage sharing. (If this vault is yours, open PM on the account that set it up and use Repair access.)",
+          )
+        : say(
+            "This account isn't allowed to open that folder. The vault's owner needs to give this account access to the folder before you can join. (If this vault is yours, open PM on the account that set it up and use Repair access.)",
+          );
     case "wrong-passphrase":
-      return (
-        "That passphrase doesn't match this vault. The folder itself is fine." +
-        paddedPassphraseHint(passphrase)
+      return say(
+        "That passphrase doesn't match this vault. The folder itself is fine.{passphrase}",
+        { passphrase: paddedPassphraseHint(passphrase) },
       );
     case "no-vault":
-      return "No PM vault in that folder — pick the folder that holds vault-meta.json and pm.sqlite.";
+      return say(
+        "No PM vault in that folder — pick the folder that holds vault-meta.json and pm.sqlite.",
+      );
     case "corrupt":
-      return (
-        "The passphrase is right, but the vault's database won't open — it may be damaged. " +
-        "Its owner can restore it from a backup."
+      return say(
+        "The passphrase is right, but the vault's database won't open — it may be damaged. Its owner can restore it from a backup.",
       );
     default:
       return String(e);
@@ -110,13 +112,13 @@ export function VaultJoin({
       }
     >
       <div>
-        <h1 className="pm-h1">Join the shared vault?</h1>
+        <h1 className="pm-h1">{say("Join the shared vault?")}</h1>
         <p className="mt-1 max-w-sm text-sm text-ink3">
-          {vaults.length > 1
-            ? "More than one shared Personal Manager vault was found on this PC — pick yours and enter its passphrase."
-            : `A shared Personal Manager vault was found on this PC${
-                vault?.owner ? ` — set up by ${vault.owner}` : ""
-              }. Enter its passphrase to open the same documents, chats, and projects here.`}
+          {sayCount(
+            vaults.length,
+            "A shared Personal Manager vault was found on this PC. Enter its passphrase to open the same documents, chats, and projects here.",
+            "More than one shared Personal Manager vault was found on this PC — pick yours and enter its passphrase.",
+          )}
         </p>
       </div>
 
@@ -156,24 +158,27 @@ export function VaultJoin({
           type="password"
           autoComplete="current-password"
           autoFocus
-          placeholder="Vault passphrase"
+          placeholder={say("Vault passphrase")}
           value={pass}
           onChange={(e) => setPass(e.target.value)}
           disabled={busy}
         />
         {error && <Callout as="p">{error}</Callout>}
         <Button variant="primary" type="submit" disabled={busy || pass.length === 0}>
-          {busy ? "Joining…" : "Join this vault"}
+          {busy ? say("Joining…") : say("Join this vault")}
         </Button>
       </form>
 
       <div className="max-w-sm space-y-1">
         <p className="text-xs text-ink3">
-          Anything already set up on this account is kept safely aside — nothing is deleted.
+          {say(
+            "Anything already set up on this account is kept safely aside — nothing is deleted.",
+          )}
         </p>
         <p className="text-xs text-ink3">
-          If PM is open on the other account right now, you'll be asked to take over — only one
-          account writes at a time.
+          {say(
+            "If PM is open on the other account right now, you'll be asked to take over — only one account writes at a time.",
+          )}
         </p>
       </div>
 
@@ -182,7 +187,7 @@ export function VaultJoin({
         disabled={busy}
         onClick={onSkip}
       >
-        Set up my own PM instead
+        {say("Set up my own PM instead")}
       </button>
 
       {vaults.length === 1 && vault && (

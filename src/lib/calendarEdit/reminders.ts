@@ -10,6 +10,7 @@
 
 import type { Reminder, RemindersDraft } from "../types";
 import { formatHM } from "../format";
+import { say } from "../../kit/lib/words";
 
 /** Google's limits on an event's own notifications. */
 export const MAX_REMINDERS = 5;
@@ -21,8 +22,8 @@ export const isKnownMethod = (m: string): m is ReminderMethod => m === "popup" |
 
 /** The ways PM sets a notification, by the names Google's menu gives them. */
 export const METHODS: readonly { value: ReminderMethod; label: string }[] = [
-  { value: "popup", label: "Notification" },
-  { value: "email", label: "Email" },
+  { value: "popup", label: say("Notification") },
+  { value: "email", label: say("Email") },
 ];
 
 export type TimedUnit = "minutes" | "hours" | "days" | "weeks";
@@ -101,21 +102,21 @@ export function reminderText(r: Reminder, allDay: boolean): string {
     const p = allDayParts(r.minutes);
     when =
       p.n === 0
-        ? `On the day at ${formatHM(p.at)}`
-        : `${p.n} ${unitWord(p.n, p.unit)} before at ${formatHM(p.at)}`;
+        ? say("On the day at {at}", { at: formatHM(p.at) })
+        : say("{n} {n2} before at {at}", { n: p.n, n2: unitWord(p.n, p.unit), at: formatHM(p.at) });
   } else if (r.minutes === 0) {
-    when = "When it starts";
+    when = say("When it starts");
   } else if (r.minutes < 0) {
     // Google's range starts at 0, so only an app writing past it leaves one.
     const p = timedParts(-r.minutes);
-    when = `${p.n} ${unitWord(p.n, p.unit)} after it starts`;
+    when = say("{n} {n2} after it starts", { n: p.n, n2: unitWord(p.n, p.unit) });
   } else {
     const p = timedParts(r.minutes);
-    when = `${p.n} ${unitWord(p.n, p.unit)} before`;
+    when = say("{n} {n2} before", { n: p.n, n2: unitWord(p.n, p.unit) });
   }
   if (r.method === "popup") return when;
-  if (r.method === "email") return `${when}, by email`;
-  return `${when} (sent a way PM can't change)`;
+  if (r.method === "email") return say("{when}, by email", { when });
+  return say("{when} (sent a way PM can't change)", { when });
 }
 
 /** A row's count as typed: a whole number, or null. */
@@ -128,10 +129,10 @@ export function parseCount(text: string): number | null {
  *  counts from the midnight before it, so the day itself, at any time of it, would be after that:
  *  0 days at 09:00 is −540), or past four weeks. */
 export function rowProblem(minutes: number | null, allDay: boolean): string | null {
-  if (minutes === null || !Number.isInteger(minutes)) return "Use a whole number.";
-  if (allDay && minutes <= 0) return "Pick at least 1 day before.";
-  if (minutes < 0) return "Use a whole number.";
-  if (minutes > MAX_MINUTES) return "Google allows notifications up to 4 weeks before.";
+  if (minutes === null || !Number.isInteger(minutes)) return say("Use a whole number.");
+  if (allDay && minutes <= 0) return say("Pick at least 1 day before.");
+  if (minutes < 0) return say("Use a whole number.");
+  if (minutes > MAX_MINUTES) return say("Google allows notifications up to 4 weeks before.");
   return null;
 }
 
@@ -141,7 +142,7 @@ export const isEditable = (r: Reminder, allDay: boolean) =>
   isKnownMethod(r.method) && rowProblem(r.minutes, allDay) === null;
 
 /** The same notification twice on one list: Google would keep one or refuse the save. */
-export const ALREADY_LISTED = "Already on the list.";
+export const ALREADY_LISTED = say("Already on the list.");
 
 const sameOne = (a: Reminder, b: Reminder) => a.method === b.method && a.minutes === b.minutes;
 
@@ -178,26 +179,36 @@ export function newRow(list: readonly Reminder[], allDay: boolean): Reminder {
   return { method: "popup", minutes };
 }
 
-/** "Work's" in a sentence, or "the calendar's" (`start`: "The calendar's") when it has no name. */
-function owner(name: string | null, start = false): string {
-  if (name) return `${name}'s`;
-  return start ? "The calendar's" : "the calendar's";
-}
+// A calendar may have no name PM knows: `null`.
 
-export const defaultsText = (name: string | null) => `${owner(name, true)} default notifications:`;
+export const defaultsText = (name: string | null) =>
+  name
+    ? say("{name}'s default notifications:", { name })
+    : say("The calendar's default notifications:");
 
 export const noDefaultsText = (name: string | null) =>
-  `${name ?? "The calendar"} has no default notifications.`;
+  name
+    ? say("{name} has no default notifications.", { name })
+    : say("The calendar has no default notifications.");
 
 export const allDayDefaultsText = (name: string | null) =>
-  `${owner(name, true)} default notifications for all-day events.`;
+  name
+    ? say("{name}'s default notifications for all-day events.", { name })
+    : say("The calendar's default notifications for all-day events.");
 
 /** The button that puts the defaults back. */
-export const defaultsButtonLabel = (name: string | null) => `Use ${owner(name)} defaults`;
+export const defaultsButtonLabel = (name: string | null) =>
+  name ? say("Use {name}'s defaults", { name }) : say("Use the calendar's defaults");
 
 /** Said under the list after a switch between timed and all-day put the defaults back. */
 export const kindSwitchText = (name: string | null, allDay: boolean) =>
-  `Notifications went back to ${owner(name)} defaults for ${allDay ? "all-day" : "timed"} events.`;
+  allDay
+    ? name
+      ? say("Notifications went back to {name}'s defaults for all-day events.", { name })
+      : say("Notifications went back to the calendar's defaults for all-day events.")
+    : name
+      ? say("Notifications went back to {name}'s defaults for timed events.", { name })
+      : say("Notifications went back to the calendar's defaults for timed events.");
 
 /** What a kind switch that replaced a list says under it (`remindersAfterKindSwitch`): the list went
  *  back to the calendar's defaults, or to the one the event has in Google. */
@@ -207,5 +218,5 @@ export type KindSwitchNote = "defaults" | "event";
  *  event's own list in Google over one the user made (C13 review round 1), or to the defaults. */
 export const kindNoteText = (note: KindSwitchNote, name: string | null, allDay: boolean) =>
   note === "event"
-    ? "Notifications went back to the ones this event has in Google."
+    ? say("Notifications went back to the ones this event has in Google.")
     : kindSwitchText(name, allDay);

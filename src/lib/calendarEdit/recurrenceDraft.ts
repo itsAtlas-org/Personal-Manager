@@ -14,6 +14,7 @@
 import type { DayCode, NthCode, RepeatRule, RepeatStart, TimeDraft } from "../types";
 import { isoToDate } from "../dateField";
 import { formatDateOnly } from "../format";
+import { say, sayAs } from "../../kit/lib/words";
 
 /** Every 1 to this many days, weeks, months or years. */
 export const MAX_INTERVAL = 99;
@@ -51,33 +52,40 @@ export type RepeatProblem =
 
 /** The days of the week, Monday first (PM's weeks, and the order the backend writes them in). */
 export const WEEKDAYS: readonly { code: DayCode; name: string }[] = [
-  { code: "mon", name: "Monday" },
-  { code: "tue", name: "Tuesday" },
-  { code: "wed", name: "Wednesday" },
-  { code: "thu", name: "Thursday" },
-  { code: "fri", name: "Friday" },
-  { code: "sat", name: "Saturday" },
-  { code: "sun", name: "Sunday" },
+  { code: "mon", name: say("Monday") },
+  { code: "tue", name: say("Tuesday") },
+  { code: "wed", name: say("Wednesday") },
+  { code: "thu", name: say("Thursday") },
+  { code: "fri", name: say("Friday") },
+  { code: "sat", name: say("Saturday") },
+  { code: "sun", name: say("Sunday") },
 ];
 
 const DAY_ORDER: readonly DayCode[] = WEEKDAYS.map((d) => d.code);
 
 const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  say("January"),
+  say("February"),
+  say("March"),
+  say("April"),
+  say("May"),
+  say("June"),
+  say("July"),
+  say("August"),
+  say("September"),
+  say("October"),
+  say("November"),
+  say("December"),
 ];
 
 const NTHS: readonly NthCode[] = ["first", "second", "third", "fourth"];
+const NTH_WORDS: Record<NthCode, string> = {
+  first: sayAs("on the first Monday", "first"),
+  second: sayAs("on the second Monday", "second"),
+  third: sayAs("on the third Monday", "third"),
+  fourth: sayAs("on the fourth Monday", "fourth"),
+  last: sayAs("on the last Monday", "last"),
+};
 
 /** A day's full English name, as the backend's words say it. */
 export const dayName = (code: DayCode) => WEEKDAYS[DAY_ORDER.indexOf(code)].name;
@@ -238,17 +246,19 @@ export function ruleFromForm(
 export function repeatProblemText(problem: RepeatProblem): string {
   switch (problem) {
     case "interval":
-      return `Repeat every 1 to ${MAX_INTERVAL}.`;
+      return say("Repeat every 1 to {maxinterval}.", { maxinterval: MAX_INTERVAL });
     case "no_weekdays":
-      return "Pick at least one day of the week.";
+      return say("Pick at least one day of the week.");
     case "count":
-      return "It has to happen at least once.";
+      return say("It has to happen at least once.");
     case "too_many":
-      return `Google allows at most ${MAX_OCCURRENCES} occurrences of a repeating event.`;
+      return say("Google allows at most {maxoccurrences} occurrences of a repeating event.", {
+        maxoccurrences: MAX_OCCURRENCES,
+      });
     case "no_end_date":
-      return "Pick an end date.";
+      return say("Pick an end date.");
     case "ends_before_start":
-      return "The end date is before the first occurrence.";
+      return say("The end date is before the first occurrence.");
   }
 }
 
@@ -274,23 +284,30 @@ export function monthlyChoices(startDate: string, current?: MonthlyChoice): Mont
 /** A Monthly choice as Google's dialog says it: "Monthly on day 13", "Monthly on the last Friday". */
 export function monthlyLabel(c: MonthlyChoice): string {
   return c.by === "day"
-    ? `Monthly on day ${c.day}`
-    : `Monthly on the ${c.nth} ${dayName(c.weekday)}`;
+    ? say("Monthly on day {day}", { day: c.day })
+    : say("Monthly on the {nth} {weekday}", {
+        nth: NTH_WORDS[c.nth],
+        weekday: dayName(c.weekday),
+      });
 }
 
 /** `date` (YYYY-MM-DD) as a day and an English month, as the backend says a yearly rule's date:
  *  "13 October". */
 export function formatDayMonth(date: string): string {
   const d = dayOf(date);
-  return d ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : date;
+  return d ? say("{day} {month}", { day: d.getDate(), month: MONTHS[d.getMonth()] }) : date;
 }
 
 /** The Custom dialog's yearly line: "Annually on 13 October" on the start's own date, or a weekday
  *  rule's own words (Google's dialog offers no yearly choices, so this is text). */
 export function yearlyLabel(c: YearlyChoice, startDate: string): string {
   return c.by === "date"
-    ? `Annually on ${formatDayMonth(startDate)}`
-    : `Annually on the ${c.nth} ${dayName(c.weekday)} of ${MONTHS[c.month - 1] ?? ""}`;
+    ? say("Annually on {date}", { date: formatDayMonth(startDate) })
+    : say("Annually on the {nth} {weekday} of {month}", {
+        nth: NTH_WORDS[c.nth],
+        weekday: dayName(c.weekday),
+        month: MONTHS[c.month - 1] ?? "",
+      });
 }
 
 /** Whether two rules mean the same (weekday order aside). */
@@ -435,5 +452,8 @@ export const startDateOf = (time: TimeDraft) =>
  *  the first day this repeat allows." The editor's own date stays as typed; the save moves it. */
 export function movedStartText(starts: string): string {
   const short = dayName(dayCodeOf(starts)).slice(0, 3);
-  return `Starts on ${short} ${formatDateOnly(starts)}, the first day this repeat allows.`;
+  return say("Starts on {short} {starts}, the first day this repeat allows.", {
+    short,
+    starts: formatDateOnly(starts),
+  });
 }

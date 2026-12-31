@@ -17,6 +17,7 @@ import { useWebSearchOffered } from "../lib/webSearch";
 import { MentionSuggest } from "./MentionSuggest";
 import { WebToggle } from "./WebToggle";
 import { Button, Textarea } from "./ui";
+import { say } from "../kit/lib/words";
 
 interface Props {
   disabled: boolean;
@@ -299,13 +300,13 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
             placeholder={
               disabled
                 ? stalled
-                  ? "The queue has stopped. Start it again or remove a message above."
-                  : "Waiting for the queue to clear…"
+                  ? say("The queue has stopped. Start it again or remove a message above.")
+                  : say("Waiting for the queue to clear…")
                 : stalled && !busy
-                  ? "Queue a message…  (Enter sends the waiting ones first)"
+                  ? say("Queue a message…  (Enter sends the waiting ones first)")
                   : busy
-                    ? "Queue a message…  (Enter to queue, @ for a tag or milestone)"
-                    : "Ask anything…  (Enter to send, @ for a tag or milestone)"
+                    ? say("Queue a message…  (Enter to queue, @ for a tag or milestone)")
+                    : say("Ask anything…  (Enter to send, @ for a tag or milestone)")
             }
             className="min-w-0 flex-1 px-3 py-2"
           />
@@ -317,7 +318,7 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
             </div>
           )}
           <Button variant="primary" size="lg" onClick={submit} disabled={disabled || !text.trim()}>
-            {busy || stalled ? "Queue" : "Send"}
+            {busy || stalled ? say("Queue") : say("Send")}
           </Button>
         </div>
 

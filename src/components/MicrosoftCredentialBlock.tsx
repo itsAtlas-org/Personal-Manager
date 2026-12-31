@@ -7,6 +7,7 @@ import { AZURE_FREE_URL, MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { PageLink, SetupStep, SetupSteps, SignInSetup } from "./connectors/SignInSetup";
 import { Button, ConfirmDialog, Input, SectionInfo } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
@@ -58,19 +59,23 @@ export function MicrosoftCredentialBlock({
         about={
           <>
             <p>
-              An app registration that you make in your own Microsoft Entra account. You paste it
-              once and OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail all use it.
+              {say(
+                "An app registration that you make in your own Microsoft Entra account. You paste it once and OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail all use it.",
+              )}
             </p>
             <p>
-              It is a desktop app, so there is no secret, only the client ID, which stays in your
-              keychain. Setting it up connects nothing on its own.
+              {say(
+                "It is a desktop app, so there is no secret, only the client ID, which stays in your keychain. Setting it up connects nothing on its own.",
+              )}
             </p>
           </>
         }
-        effort="You’ll register your own app with Microsoft: a few steps, some of them technical."
+        effort={say(
+          "You’ll register your own app with Microsoft: a few steps, some of them technical.",
+        )}
         steps={<ClientSetupGuide />}
         configured={configured}
-        clearLabel="Clear client ID"
+        clearLabel={say("Clear client ID")}
         busy={busy != null}
         error={error}
         onClear={() => setConfirmClear(true)}
@@ -79,32 +84,30 @@ export function MicrosoftCredentialBlock({
           data-dictation="off"
           type="text"
           autoComplete="off"
-          aria-label="Application (client) ID"
+          aria-label={say("Application (client) ID")}
           value={clientId}
           onChange={(e) => setClientId(e.target.value)}
-          placeholder="Application (client) ID"
+          placeholder={say("Application (client) ID")}
         />
         <Button variant="primary" onClick={saveCreds} disabled={busy != null || !clientId.trim()}>
-          {busy === "save" ? "Saving…" : "Save client ID"}
+          {busy === "save" ? say("Saving…") : say("Save client ID")}
         </Button>
       </SignInSetup>
 
       <ConfirmDialog
         open={confirmClear}
-        title="Clear Microsoft client ID?"
+        title={say("Clear Microsoft client ID?")}
         danger
-        confirmLabel="Clear"
+        confirmLabel={say("Clear")}
         onConfirm={() => {
           setConfirmClear(false);
           void clearCreds();
         }}
         onClose={() => setConfirmClear(false)}
       >
-        This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook
-        Calendar, Outlook Contacts and Outlook Mail account, because they all sign in through it.
-        OneDrive&rsquo;s indexed items stay findable, and people from Outlook stay in PM. PM&rsquo;s
-        copies of your Outlook events and mail are deleted; your calendar and mailbox stay as they
-        are. You can enter the client ID again anytime and reconnect.
+        {say(
+          "This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail account, because they all sign in through it. OneDrive’s indexed items stay findable, and people from Outlook stay in PM. PM’s copies of your Outlook events and mail are deleted; your calendar and mailbox stay as they are. You can enter the client ID again anytime and reconnect.",
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -117,66 +120,89 @@ function ClientSetupGuide() {
   return (
     <>
       <SetupSteps>
-        <SetupStep name="Get a free Azure account">
-          With a personal Microsoft account, make a{" "}
-          <PageLink href={AZURE_FREE_URL}>free Azure account</PageLink> first: Microsoft no longer
-          lets you register an app without one. Azure asks for a phone number and a bank card to
-          check who you are. A work or school account doesn’t need this, but its admin may have to
-          let you register apps.
+        <SetupStep name={say("Get a free Azure account")}>
+          {sayWith(
+            "With a personal Microsoft account, make a <page>free Azure account</page> first: Microsoft no longer lets you register an app without one. Azure asks for a phone number and a bank card to check who you are. A work or school account doesn’t need this, but its admin may have to let you register apps.",
+            { page: (c) => <PageLink href={AZURE_FREE_URL}>{c}</PageLink> },
+          )}
         </SetupStep>
-        <SetupStep name="Register an app">
-          Open <PageLink href={MICROSOFT_REGISTER_URL}>Entra ID → App registrations</PageLink> and
-          choose <span className={said}>New registration</span>. Name it anything, “PM” for example.
+        <SetupStep name={say("Register an app")}>
+          {sayWith(
+            "Open <pagelink>Entra ID → App registrations</pagelink> and choose <span>New registration</span>. Name it anything, “PM” for example.",
+            {
+              pagelink: (c) => <PageLink href={MICROSOFT_REGISTER_URL}>{c}</PageLink>,
+              span: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </SetupStep>
-        <SetupStep name="Say who may sign in">
-          Under <span className={said}>Supported account types</span> choose{" "}
+        <SetupStep name={say("Say who may sign in")}>
+          {sayWith(
+            "Under <span>Supported account types</span> choose <span2>Accounts in any organizational directory and personal Microsoft accounts</span2>. That lets both work or school and personal accounts sign in.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
+        </SetupStep>
+        <SetupStep name={say("Tell Microsoft where PM is")}>
+          {sayWith(
+            "Under <span>Redirect URI</span>, pick <span2>Public client/native (mobile & desktop)</span2> and enter <span3>http://127.0.0.1</span3>, then register. (You can also do this later, under",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+              span3: (c) => <span className={mono}>{c}</span>,
+            },
+          )}{" "}
           <span className={said}>
-            Accounts in any organizational directory and personal Microsoft accounts
-          </span>
-          . That lets both work or school and personal accounts sign in.
-        </SetupStep>
-        <SetupStep name="Tell Microsoft where PM is">
-          Under <span className={said}>Redirect URI</span>, pick{" "}
-          <span className={said}>Public client/native (mobile &amp; desktop)</span> and enter{" "}
-          <span className={mono}>http://127.0.0.1</span>, then register. (You can also do this
-          later, under{" "}
-          <span className={said}>
-            Authentication → Add a platform → Mobile and desktop applications
+            {say("Authentication → Add a platform → Mobile and desktop applications")}
           </span>
           .)
         </SetupStep>
-        <SetupStep name="Paste the ID here">
-          On the app’s <span className={said}>Overview</span>, copy the{" "}
-          <span className={said}>Application (client) ID</span> into the field below. There is no
-          secret to create: leave it as a public client.
+        <SetupStep name={say("Paste the ID here")}>
+          {sayWith(
+            "On the app’s <span>Overview</span>, copy the <span2>Application (client) ID</span2> into the field below. There is no secret to create: leave it as a public client.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </SetupStep>
       </SetupSteps>
-      <SectionInfo title="Rather not make an Azure account?">
+      <SectionInfo title={say("Rather not make an Azure account?")}>
         <p>
-          Add your Outlook calendar by its published link, under{" "}
-          <span className={said}>Calendar subscriptions</span>, or let the OneDrive app keep your
-          files on this computer and add that folder under{" "}
-          <span className={said}>Folders on this computer</span>.
+          {sayWith(
+            "Add your Outlook calendar by its published link, under <span>Calendar subscriptions</span>, or let the OneDrive app keep your files on this computer and add that folder under",
+            { span: (c) => <span className={said}>{c}</span> },
+          )}{" "}
+          <span className={said}>{say("Folders on this computer")}</span>.
         </p>
       </SectionInfo>
-      <SectionInfo title="A sign-in failed?">
+      <SectionInfo title={say("A sign-in failed?")}>
         <p>
-          <span className={said}>“need admin approval / AADSTS65001”</span>: a work or school
-          account whose admin has to approve the permission:{" "}
-          <span className={said}>Files.Read</span> for OneDrive,{" "}
-          <span className={said}>Calendars.Read</span> for Outlook Calendar,{" "}
-          <span className={said}>Contacts.Read</span> for Outlook Contacts,{" "}
-          <span className={said}>Mail.Read</span> for Outlook Mail. Ask your admin, or use a
-          personal Microsoft account instead.
+          {sayWith(
+            "<span>“need admin approval / AADSTS65001”</span>: a work or school account whose admin has to approve the permission: <span2>Files.Read</span2> for OneDrive, <span3>Calendars.Read</span3> for Outlook Calendar, <span4>Contacts.Read</span4> for Outlook Contacts, <span5>Mail.Read</span5> for Outlook Mail. Ask your admin, or use a personal Microsoft account instead.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+              span3: (c) => <span className={said}>{c}</span>,
+              span4: (c) => <span className={said}>{c}</span>,
+              span5: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </p>
         <p>
-          <span className={said}>“Unverified app”</span>: expected with your own app. Continue past
-          it.
+          {sayWith("<span>“Unverified app”</span>: expected with your own app. Continue past it.", {
+            span: (c) => <span className={said}>{c}</span>,
+          })}
         </p>
         <p>
-          <span className={said}>The browser can’t reach the sign-in page</span>: check that the
-          redirect URI is exactly <span className={mono}>http://127.0.0.1</span> under Mobile &amp;
-          desktop.
+          {sayWith(
+            "<span>The browser can’t reach the sign-in page</span>: check that the redirect URI is exactly <span2>http://127.0.0.1</span2> under Mobile & desktop.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={mono}>{c}</span>,
+            },
+          )}
         </p>
       </SectionInfo>
     </>

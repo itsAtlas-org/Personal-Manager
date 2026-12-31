@@ -3,9 +3,10 @@
 
 // The few words more than one part of the page writes.
 
-import { formatDateOnly, formatNumber, monthAndYear } from "../../../../src/kit/lib/format";
+import { formatDateOnly, monthAndYear } from "../../../../src/kit/lib/format";
 import { daysBetween } from "../money/recur";
 import type { Day, Unit } from "../money/types";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 export interface Rhythm {
   every: number;
@@ -26,24 +27,25 @@ export const RHYTHMS: readonly Rhythm[] = [
 ];
 
 /** "Every month", "Every 3 months". */
-export const rhythmText = ({ every, unit }: Rhythm): string =>
-  every === 1 ? `Every ${unit}` : `Every ${every} ${unit}s`;
+export function rhythmText({ every, unit }: Rhythm): string {
+  if (unit === "week") return sayCount(every, "Every week", "Every {n} weeks");
+  if (unit === "month") return sayCount(every, "Every month", "Every {n} months");
+  return sayCount(every, "Every year", "Every {n} years");
+}
 
 export const rhythmKey = ({ every, unit }: Rhythm): string => `${every}-${unit}`;
 
 /** "today", "tomorrow", "in 12 days". */
 export function awayText(day: Day, today: Day): string {
   const days = daysBetween(today, day);
-  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+  return days === 0 ? say("today") : days === 1 ? say("tomorrow") : say("in {days} days", { days });
 }
 
 /** "14-02, in 12 days". */
 export const dayText = (day: Day, today: Day): string =>
-  `${formatDateOnly(day)}, ${awayText(day, today)}`;
+  say("{name}, {text}", { name: formatDateOnly(day), text: awayText(day, today) });
 
 /** "1 payment", "1,204 payments". */
-export const countText = (n: number, one: string): string =>
-  `${formatNumber(n)} ${one}${n === 1 ? "" : "s"}`;
 
 /** "November 2026", from "2026-11". */
 export const monthText = (month: string): string => monthAndYear(new Date(`${month}-01T00:00`));

@@ -6,6 +6,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Input, Popover, cn } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** How many are drawn at once, in a list that scrolls; more letters find the rest. */
 const SHOWN = 200;
@@ -164,7 +165,8 @@ export function NamePick<T extends Named>(p: Props<T>) {
           className="m-0 max-h-[min(24rem,50vh)] list-none overflow-y-auto p-0"
         >
           {hits.map((f, i) => option(i, f.name))}
-          {isNew && option(hits.length, making ? `Making ${name}…` : p.fresh(name), true)}
+          {isNew &&
+            option(hits.length, making ? say("Making {name}…", { name }) : p.fresh(name), true)}
         </ul>
         {count === 0 && <p className="px-2 py-1.5 text-xs text-ink3">{p.words.none}</p>}
         {error !== null && (

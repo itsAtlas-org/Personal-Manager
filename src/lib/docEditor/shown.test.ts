@@ -30,6 +30,8 @@ const ENDS: Record<string, number> = {
   // The switch asks. "Continue" is what comes after it, with the vault already switched.
   "components/backup/RestoredVaultCard.tsx": 2,
   "components/ui/ErrorBoundary.tsx": 1,
+  // Another language: the button asks, and every window then reads its page again.
+  "lib/changeLanguage.ts": 1,
   // Asks before each step (useUpdater.test.tsx).
   "lib/useUpdater.ts": 1,
 };

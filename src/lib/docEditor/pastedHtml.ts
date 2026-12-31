@@ -438,7 +438,7 @@ class Reader {
       runs = [];
       if (words.length) out.push(S.nodes.paragraph.create({ align: side }, words));
     };
-    const say = (words: string, now: Look) => {
+    const saying = (words: string, now: Look) => {
       const text = words.replace(/[\0\u200b\ufeff]/g, "");
       const marks = marksOf(now);
       if (!now.spaces) runs.push({ text: text.replace(/[ \t\n\f\r]+/g, " "), marks });
@@ -453,7 +453,7 @@ class Reader {
       for (let i = 0; i < nodes.length; i++) {
         const el = nodes[i];
         if (!isEl(el)) {
-          say(el, out_);
+          saying(el, out_);
           continue;
         }
         if (notShown(el) || (isMarker(el) && !out_.heading)) continue;
@@ -479,7 +479,7 @@ class Reader {
         else if (name === "img") {
           // Many apps draw an emoji as a picture.
           const alt = attrs.get("alt") ?? "";
-          if (alt.length < 16 && /\p{Extended_Pictographic}/u.test(alt)) say(alt, now);
+          if (alt.length < 16 && /\p{Extended_Pictographic}/u.test(alt)) saying(alt, now);
         } else if (name === "input") {
           if (asciiLower(attrs.get("type") ?? "") === "checkbox") tick ??= attrs.has("checked");
         } else if (heading) {

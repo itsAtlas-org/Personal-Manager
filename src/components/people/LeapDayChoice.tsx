@@ -7,6 +7,7 @@
 
 import { useId } from "react";
 import type { LeapDay } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   value: LeapDay | null;
@@ -16,15 +17,17 @@ interface Props {
 }
 
 const CHOICES: { value: LeapDay; label: string }[] = [
-  { value: "feb28", label: "28 February" },
-  { value: "mar1", label: "1 March" },
+  { value: "feb28", label: say("28 February") },
+  { value: "mar1", label: say("1 March") },
 ];
 
 export function LeapDayChoice({ value, onChange, error }: Props) {
   const name = useId();
   return (
     <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-      <legend className="p-0 text-sm text-ink2">In years without 29 February, mark it on</legend>
+      <legend className="p-0 text-sm text-ink2">
+        {say("In years without 29 February, mark it on")}
+      </legend>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {CHOICES.map((c) => {
           const id = `${name}-${c.value}`;

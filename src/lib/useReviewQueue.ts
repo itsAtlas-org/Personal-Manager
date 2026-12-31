@@ -43,6 +43,8 @@ import {
   type ReviewEdit,
 } from "./reviewProposals";
 import type { Document, FiledDocument, MetadataProposal, ReviewDecision } from "./types";
+import { say, sayCount } from "../kit/lib/words";
+import { storedProjectName, UNSORTED } from "./projectName";
 
 /** What the user changed on a file that waits. */
 const editCache = new Map<number, ReviewEdit>();
@@ -63,7 +65,7 @@ onDocumentWritten(({ id }) => {
 
 /** `project` when it is one, not nothing and not Unsorted. */
 export function realProject(project: string): string | null {
-  const name = project.trim();
+  const name = storedProjectName(project);
   return name && name.toLowerCase() !== "unsorted" ? name : null;
 }
 
@@ -200,7 +202,7 @@ export function useReviewQueue(options: Options): ReviewQueue {
         const status = await aiProviderStatus();
         if (runRef.current !== myRun) return;
         if (!backgroundAiReady(status)) {
-          setAiError("no AI model is set up for background work yet");
+          setAiError(say("no AI model is set up for background work yet"));
           return;
         }
         await proposeMetadata((event) => {
@@ -246,7 +248,7 @@ export function useReviewQueue(options: Options): ReviewQueue {
     const from = proposal ?? doc;
     return {
       document_id: doc.id,
-      project: project ?? (edit.project.trim() || "Unsorted"),
+      project: project ?? (storedProjectName(edit.project) || UNSORTED),
       tags: edit.tags,
       importance: edit.importance,
       proposed_project: from.project,
@@ -309,7 +311,11 @@ export function useReviewQueue(options: Options): ReviewQueue {
       const left = filed.length - back.size;
       if (left > 0) {
         latest.current.onError(
-          `${left === 1 ? "One file was" : `${left} files were`} changed since, so PM left ${left === 1 ? "it" : "them"} as ${left === 1 ? "it is" : "they are"}.`,
+          sayCount(
+            left,
+            "One file was changed since, so PM left it as it is.",
+            "{n} files were changed since, so PM left them as they are.",
+          ),
         );
       }
     } catch (e) {

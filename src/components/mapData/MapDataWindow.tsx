@@ -40,6 +40,7 @@ import { AREA_IS, isBeingPlaced, LIST_UNREAD } from "./areaWords";
 import { DownloadArea } from "./DownloadArea";
 import { PlaceLists } from "./PlaceLists";
 import { useHold } from "./useHold";
+import { say } from "../../kit/lib/words";
 
 /** How often the window looks again while an area or a list comes in. */
 export const LOOK_EVERY_MS = 1000;
@@ -188,10 +189,12 @@ export function MapDataWindow({
   const stream = info && (
     <section>
       <SettingRow
-        label="Stream the map"
+        label={say("Stream the map")}
         emphasis="strong"
         spacing="none"
-        description="PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may."
+        description={say(
+          "PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may.",
+        )}
       >
         {(a11y) => (
           <Toggle
@@ -204,20 +207,26 @@ export function MapDataWindow({
       </SettingRow>
       <p className="mt-2 text-xs text-ink3">
         {info.streaming
-          ? "On, on this computer only. Turn it off and PM stops asking for what you look at, at once."
-          : "While this is off, PM asks nobody for the map you look at. It asks only for an area or a list you choose to download."}
+          ? say(
+              "On, on this computer only. Turn it off and PM stops asking for what you look at, at once.",
+            )
+          : say(
+              "While this is off, PM asks nobody for the map you look at. It asks only for an area or a list you choose to download.",
+            )}
         {/* Whichever way the switch stands: it has no say over a download. One that only has to be put in its
             place asks nobody. */}
-        {running &&
-          !isBeingPlaced(running) &&
-          " An area is being downloaded now, and that goes on until it's done or you stop it."}
+        {running && !isBeingPlaced(running)
+          ? ` ${say("An area is being downloaded now, and that goes on until it's done or you stop it.")}`
+          : ""}
       </p>
       {wentWrong("stream")}
       <div className="mt-4">
         <SettingRow
-          label="Show people and your places at town level only while streaming"
+          label={say("Show people and your places at town level only while streaming")}
           spacing="none"
-          description="Going close to a home on the map would tell OpenFreeMap roughly where that is. While a map shows your people or where you've been, PM fetches nothing closer than a town for it, also when you open it again. An area you downloaded still shows its streets."
+          description={say(
+            "Going close to a home on the map would tell OpenFreeMap roughly where that is. While a map shows your people or where you've been, PM fetches nothing closer than a town for it, also when you open it again. An area you downloaded still shows its streets.",
+          )}
         >
           {(a11y) => (
             <Toggle
@@ -286,10 +295,17 @@ export function MapDataWindow({
     ) : (
       !form && (
         <section>
-          <SectionLabel as="h3">Map areas</SectionLabel>
+          <SectionLabel as="h3">{say("Map areas")}</SectionLabel>
           <p className="mt-2 text-xs text-ink3">
-            {!info?.listUnread && "None yet. "}
-            {AREA_IS} To get one, go close to the place on the map and press Download there.
+            {!info?.listUnread
+              ? say(
+                  "None yet. {areais} To get one, go close to the place on the map and press Download there.",
+                  { areais: AREA_IS },
+                )
+              : say(
+                  "{areais} To get one, go close to the place on the map and press Download there.",
+                  { areais: AREA_IS },
+                )}
           </p>
         </section>
       )
@@ -305,20 +321,20 @@ export function MapDataWindow({
   return (
     <Dialog
       open
-      title="Map data"
+      title={say("Map data")}
       helpId="map-data"
       onClose={onClose}
       widthClassName="max-w-lg"
       footer={
         <Button variant="tertiary" onClick={onClose}>
-          Close
+          {say("Close")}
         </Button>
       }
     >
       <div ref={text} tabIndex={-1} className="mt-3 space-y-6 focus:outline-none">
         {wentWrong("window")}
         {info === null ? (
-          !wrong && <p className="text-sm text-ink4">Looking at what is here…</p>
+          !wrong && <p className="text-sm text-ink4">{say("Looking at what is here…")}</p>
         ) : (
           <>
             {/* What the person came for stands before the switch, and the areas before the lists. */}
@@ -344,20 +360,19 @@ export function MapDataWindow({
             )}
 
             <section>
-              <SectionLabel as="h3">Kept on this computer</SectionLabel>
+              <SectionLabel as="h3">{say("Kept on this computer")}</SectionLabel>
               <div className="mt-2 flex items-start justify-between gap-4">
                 <p className="text-xs text-ink3">
-                  PM keeps what it fetched while you looked for {info.keptDays} days, encrypted, so
-                  it needn&apos;t ask for the same part again. It takes up{" "}
-                  {formatBytes(info.keptCapBytes)} at most and is never in a backup. Turning
-                  streaming off doesn&apos;t delete it. Clear does, and leaves the areas you
-                  downloaded.
+                  {say(
+                    "PM keeps what it fetched while you looked for {keptDays} days, encrypted, so it needn't ask for the same part again. It takes up {keptCapBytes} at most and is never in a backup. Turning streaming off doesn't delete it. Clear does, and leaves the areas you downloaded.",
+                    { keptDays: info.keptDays, keptCapBytes: formatBytes(info.keptCapBytes) },
+                  )}
                 </p>
                 <div className="flex shrink-0 items-center gap-3">
                   <span role="status" className="font-num text-xs text-ink3">
-                    <VisuallyHidden>Kept: </VisuallyHidden>
+                    <VisuallyHidden>{say("Kept:")} </VisuallyHidden>
                     <span data-testid="map-kept">
-                      {info.keptBytes > 0 ? formatBytes(info.keptBytes) : "Nothing"}
+                      {info.keptBytes > 0 ? formatBytes(info.keptBytes) : say("Nothing")}
                     </span>
                   </span>
                   {/* `aria-disabled`, so the press that clears it all keeps its focus. */}
@@ -369,14 +384,16 @@ export function MapDataWindow({
                       if (!cantClear) void change("kept", clearMapData);
                     }}
                   >
-                    Clear
+                    {say("Clear")}
                   </Button>
                 </div>
               </div>
               {wentWrong("kept")}
             </section>
 
-            <p className="text-xs text-ink4">Map data: {info.credit}</p>
+            <p className="text-xs text-ink4">
+              {say("Map data: {credit}", { credit: info.credit })}
+            </p>
           </>
         )}
       </div>

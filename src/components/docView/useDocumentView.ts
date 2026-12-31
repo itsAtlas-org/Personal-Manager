@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { closeDocumentView, viewDocument } from "../../lib/ipc";
 import { canDraw, type DocView } from "../../lib/docView";
+import { say } from "../../kit/lib/words";
 
 export interface Viewed {
   /** `none`: there is only the text. */
@@ -20,7 +21,7 @@ export interface Viewed {
 
 const LOADING: Viewed = { state: "loading", view: null, changed: false, note: null, failed: false };
 
-const FAILED = "PM couldn't show this file with its formatting, so this is its text.";
+const FAILED = say("PM couldn't show this file with its formatting, so this is its text.");
 
 /** `written` counts PM's own writes to the document: a new number asks again. */
 export function useDocumentView(docId: number, written: number): Viewed {

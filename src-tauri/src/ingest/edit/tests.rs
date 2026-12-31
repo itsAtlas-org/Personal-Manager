@@ -690,7 +690,6 @@ fn a_save_is_what_everything_reads_afterwards() {
             k: 8,
             filters: Filters::default(),
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         let found = retrieval::retrieve_fused(&world.conn(), &query).unwrap();
         assert!(found.iter().any(|c| c.content.contains("pelican")));

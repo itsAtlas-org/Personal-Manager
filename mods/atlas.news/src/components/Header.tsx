@@ -8,9 +8,10 @@ import { useState } from "react";
 import { Button, cn, SegmentedControl, VisuallyHidden } from "../../../../src/kit";
 import type { NewsState, NewsStore, TopicId } from "../news/types";
 import { checkedText } from "../news/when";
-import { count, VIEWS, type View } from "./words";
+import { VIEWS, type View } from "./words";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
-const CHECKING = "Checking your sources…";
+const CHECKING = say("Checking your sources…");
 
 export function Header({
   store,
@@ -38,9 +39,12 @@ export function Header({
   const loading = on.filter((s) => s.loading).length;
   const last = Math.max(0, ...on.map((s) => s.checkedAt ?? 0));
   const failed = state.internetOff || on.some((s) => s.error !== null);
-  const never = failed ? "Couldn't check" : checkedText(null, now);
+  const never = failed ? say("Couldn't check") : checkedText(null, now);
   if (said.text === CHECKING && loading === 0) {
-    setSaid({ text: state.internetOff ? "Couldn't check." : "Finished checking.", n: said.n });
+    setSaid({
+      text: state.internetOff ? say("Couldn't check.") : say("Finished checking."),
+      n: said.n,
+    });
   }
   return (
     // The 12px is the width of the scrollbar in the pane below (style.css).
@@ -48,7 +52,7 @@ export function Header({
       <div className="pm-news-column mx-auto max-w-[46rem] space-y-2 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <SegmentedControl
-            ariaLabel="View"
+            ariaLabel={say("View")}
             options={VIEWS}
             value={view}
             onChange={onView}
@@ -61,7 +65,9 @@ export function Header({
             >
               <span className="text-xs text-ink3">
                 {loading > 0
-                  ? `Checking ${count(loading, "source", "sources")}…`
+                  ? say("Checking {loading}…", {
+                      loading: sayCount(loading, "{n} source", "{n} sources"),
+                    })
                   : last > 0 && !state.internetOff
                     ? checkedText(last, now)
                     : never}
@@ -72,10 +78,13 @@ export function Header({
                   store.refresh();
                   const { settings, sources } = store.get();
                   const started = settings.sources.some((id) => sources[id].loading);
-                  setSaid({ text: started ? CHECKING : "Nothing to check yet.", n: said.n + 1 });
+                  setSaid({
+                    text: started ? CHECKING : say("Nothing to check yet."),
+                    n: said.n + 1,
+                  });
                 }}
               >
-                Refresh
+                {say("Refresh")}
               </Button>
               <VisuallyHidden role="status">
                 <span key={said.n}>{said.text}</span>
@@ -84,8 +93,8 @@ export function Header({
           )}
         </div>
         {(view === "day" || view === "week") && topics.length > 1 && (
-          <div role="group" aria-label="Topic" className="flex flex-wrap gap-0.5">
-            {[{ id: "all" as const, label: "All" }, ...topics].map(({ id, label }) => (
+          <div role="group" aria-label={say("Topic")} className="flex flex-wrap gap-0.5">
+            {[{ id: "all" as const, label: say("All") }, ...topics].map(({ id, label }) => (
               <button
                 key={id}
                 type="button"

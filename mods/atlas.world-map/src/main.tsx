@@ -7,6 +7,8 @@
 import "../../../src/kit/looks.css";
 import "../../look.css";
 import "./style.css";
+// PM's language first: a text at the top of a module is made when the module is loaded.
+import "./locales";
 import workerCode from "inline-worker:maplibre-gl/dist/maplibre-gl-worker.mjs";
 import { connectHost } from "../../../src/kit/host";
 import { pointerFeedback } from "../../../src/kit/lib/pointerFeedback";

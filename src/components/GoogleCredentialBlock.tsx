@@ -7,6 +7,7 @@ import { GOOGLE_PAGES } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { PageLink, SetupStep, SetupSteps, SignInSetup } from "./connectors/SignInSetup";
 import { Button, ConfirmDialog, Input, SectionInfo } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /**
  * The shared **BYO Google OAuth client** credential block — one Google Cloud "Desktop app"
@@ -54,19 +55,23 @@ export function GoogleCredentialBlock({
         about={
           <>
             <p>
-              A “Desktop app” client that you make in your own Google Cloud project. You paste it
-              once and Calendar, Drive, Contacts and Gmail all use it.
+              {say(
+                "A “Desktop app” client that you make in your own Google Cloud project. You paste it once and Calendar, Drive, Contacts and Gmail all use it.",
+              )}
             </p>
             <p>
-              PM ships no Google secret: you supply your own, and it stays in your keychain. Setting
-              it up connects nothing on its own.
+              {say(
+                "PM ships no Google secret: you supply your own, and it stays in your keychain. Setting it up connects nothing on its own.",
+              )}
             </p>
           </>
         }
-        effort="You’ll make your own project in Google Cloud: a handful of steps, some of them technical."
+        effort={say(
+          "You’ll make your own project in Google Cloud: a handful of steps, some of them technical.",
+        )}
         steps={<ClientSetupGuide />}
         configured={configured}
-        clearLabel="Clear credentials"
+        clearLabel={say("Clear credentials")}
         busy={busy != null}
         error={error}
         onClear={() => setConfirmClear(true)}
@@ -75,44 +80,42 @@ export function GoogleCredentialBlock({
           data-dictation="off"
           type="text"
           autoComplete="off"
-          aria-label="Client ID"
+          aria-label={say("Client ID")}
           value={clientId}
           onChange={(e) => setClientId(e.target.value)}
-          placeholder="Client ID (…apps.googleusercontent.com)"
+          placeholder={say("Client ID (…apps.googleusercontent.com)")}
         />
         <Input
           type="password"
           autoComplete="off"
-          aria-label="Client secret"
+          aria-label={say("Client secret")}
           value={clientSecret}
           onChange={(e) => setClientSecret(e.target.value)}
-          placeholder="Client secret"
+          placeholder={say("Client secret")}
         />
         <Button
           variant="primary"
           onClick={saveCreds}
           disabled={busy != null || !clientId.trim() || !clientSecret.trim()}
         >
-          {busy === "save" ? "Saving…" : "Save credentials"}
+          {busy === "save" ? say("Saving…") : say("Save credentials")}
         </Button>
       </SignInSetup>
 
       <ConfirmDialog
         open={confirmClear}
-        title="Clear Google credentials?"
+        title={say("Clear Google credentials?")}
         danger
-        confirmLabel="Clear"
+        confirmLabel={say("Clear")}
         onConfirm={() => {
           setConfirmClear(false);
           void clearCreds();
         }}
         onClose={() => setConfirmClear(false)}
       >
-        This forgets your Google client ID + secret and signs out every connected Google service
-        (Calendar, Drive, Contacts, Gmail), clearing its mirrored data. Google Drive backups are
-        turned off and their sign-in is removed; the backups already in your Drive are kept. Your
-        people stay in PM. They keep their links to their Google contacts, shown as Not syncing.
-        Calendar subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.
+        {say(
+          "This forgets your Google client ID + secret and signs out every connected Google service (Calendar, Drive, Contacts, Gmail), clearing its mirrored data. Google Drive backups are turned off and their sign-in is removed; the backups already in your Drive are kept. Your people stay in PM. They keep their links to their Google contacts, shown as Not syncing. Calendar subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.",
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -124,78 +127,111 @@ function ClientSetupGuide() {
   return (
     <>
       <SetupSteps>
-        <SetupStep name="Make a project">
-          Open the <PageLink href={GOOGLE_PAGES.project}>Google Cloud Console</PageLink> and create
-          a project, or reuse one.
+        <SetupStep name={say("Make a project")}>
+          {sayWith(
+            "Open the <pagelink>Google Cloud Console</pagelink> and create a project, or reuse one.",
+            { pagelink: (c) => <PageLink href={GOOGLE_PAGES.project}>{c}</PageLink> },
+          )}
         </SetupStep>
-        <SetupStep name="Turn on what you’ll use">
-          With your project selected, open{" "}
-          <PageLink href={GOOGLE_PAGES.allApis}>all six on one page</PageLink> and press{" "}
-          <span className={said}>Enable</span>. Or turn on only the ones you want:{" "}
+        <SetupStep name={say("Turn on what you’ll use")}>
+          {say("With your project selected, open")}{" "}
+          <PageLink href={GOOGLE_PAGES.allApis}>{say("all six on one page")}</PageLink>{" "}
+          {sayWith("and press <span>Enable</span>. Or turn on only the ones you want:", {
+            span: (c) => <span className={said}>{c}</span>,
+          })}{" "}
           <PageLink href={GOOGLE_PAGES.calendarApi}>Google Calendar API</PageLink>,{" "}
-          <PageLink href={GOOGLE_PAGES.peopleApi}>Google People API</PageLink> (that is Contacts),{" "}
+          <PageLink href={GOOGLE_PAGES.peopleApi}>{say("Google People API")}</PageLink>{" "}
+          {say("(that is Contacts),")}{" "}
           <PageLink href={GOOGLE_PAGES.driveApi}>Google Drive API</PageLink>,{" "}
-          <PageLink href={GOOGLE_PAGES.sheetsApi}>Google Sheets API</PageLink> (lets Drive read a
-          spreadsheet’s tabs and column headers, not just its name),{" "}
-          <PageLink href={GOOGLE_PAGES.docsApi}>Google Docs API</PageLink> (lets you edit a Google
-          Doc in PM) and <PageLink href={GOOGLE_PAGES.gmailApi}>Gmail API</PageLink>.
+          <PageLink href={GOOGLE_PAGES.sheetsApi}>{say("Google Sheets API")}</PageLink>{" "}
+          {say("(lets Drive read a spreadsheet’s tabs and column headers, not just its name),")}{" "}
+          <PageLink href={GOOGLE_PAGES.docsApi}>{say("Google Docs API")}</PageLink>{" "}
+          {say("(lets you edit a Google Doc in PM) and")}{" "}
+          <PageLink href={GOOGLE_PAGES.gmailApi}>Gmail API</PageLink>.
         </SetupStep>
-        <SetupStep name="Say who may sign in">
-          On the <PageLink href={GOOGLE_PAGES.audience}>OAuth consent screen</PageLink> choose user
-          type <span className={said}>External</span>. Then add the exact Google account you’ll sign
-          in with under <span className={said}>Audience → Test users</span>.
+        <SetupStep name={say("Say who may sign in")}>
+          {sayWith(
+            "On the <pagelink>OAuth consent screen</pagelink> choose user type <span>External</span>. Then add the exact Google account you’ll sign in with under <span2>Audience → Test users</span2>.",
+            {
+              pagelink: (c) => <PageLink href={GOOGLE_PAGES.audience}>{c}</PageLink>,
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </SetupStep>
-        <SetupStep name="Create the client">
-          Under{" "}
-          <PageLink href="https://console.cloud.google.com/apis/credentials">Credentials</PageLink>{" "}
-          press <span className={said}>Create credentials → OAuth client ID</span> and choose{" "}
-          <span className={said}>Desktop app</span>.
+        <SetupStep name={say("Create the client")}>
+          {say("Under")}{" "}
+          <PageLink href="https://console.cloud.google.com/apis/credentials">
+            {say("Credentials")}
+          </PageLink>{" "}
+          {sayWith("press <span>Create credentials → OAuth client ID</span> and choose", {
+            span: (c) => <span className={said}>{c}</span>,
+          })}{" "}
+          <span className={said}>{say("Desktop app")}</span>.
         </SetupStep>
-        <SetupStep name="Paste it here">
-          Copy the Client ID and Client secret into the fields below before you close Google’s
-          window: it shows the whole secret only once.
+        <SetupStep name={say("Paste it here")}>
+          {say(
+            "Copy the Client ID and Client secret into the fields below before you close Google’s window: it shows the whole secret only once.",
+          )}
         </SetupStep>
       </SetupSteps>
-      <SectionInfo title="Only ever one Google account? There is a shorter way">
+      <SectionInfo title={say("Only ever one Google account? There is a shorter way")}>
         <p>
-          Make a <PageLink href={GOOGLE_PAGES.personal}>Personal project</PageLink> with that
-          account, turn on the APIs above, and paste its Client ID and secret below. No other
-          account can sign in with it, and it can’t be changed later. For several accounts, or a
-          work or school one, follow the steps.
+          {sayWith(
+            "Make a <pagelink>Personal project</pagelink> with that account, turn on the APIs above, and paste its Client ID and secret below. No other account can sign in with it, and it can’t be changed later. For several accounts, or a work or school one, follow the steps.",
+            { pagelink: (c) => <PageLink href={GOOGLE_PAGES.personal}>{c}</PageLink> },
+          )}
         </p>
       </SectionInfo>
-      <SectionInfo title="More than one Google account?">
+      <SectionInfo title={say("More than one Google account?")}>
         <p>
-          Every account uses the same Client ID and secret. Add each one’s email under{" "}
-          <span className={said}>Audience → Test users</span>, then press{" "}
-          <span className={said}>Add a Google account</span> in PM and sign in with it. A separate
-          project is only needed if you’d rather keep accounts fully apart.
+          {sayWith(
+            "Every account uses the same Client ID and secret. Add each one’s email under <span>Audience → Test users</span>, then press <span2>Add a Google account</span2> in PM and sign in with it. A separate project is only needed if you’d rather keep accounts fully apart.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </p>
         <p>
-          <span className={said}>Advanced Protection</span> accounts can’t use a shared project at
-          all. Connect each one with{" "}
-          <span className={said}>“Advanced Protection account? Use its own project”</span> under the
-          Drive, Calendar or Gmail connect button, pasting a Client ID and secret from a project
-          that account owns: one project for each such account.
+          {sayWith(
+            "<span>Advanced Protection</span> accounts can’t use a shared project at all. Connect each one with <span2>“Advanced Protection account? Use its own project”</span2> under the Drive, Calendar or Gmail connect button, pasting a Client ID and secret from a project that account owns: one project for each such account.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </p>
       </SectionInfo>
-      <SectionInfo title="A sign-in failed?">
+      <SectionInfo title={say("A sign-in failed?")}>
         <p>
-          <span className={said}>“…isn’t turned on in your Google Cloud project” (403)</span>: the
-          API in step 2 is still off. Enable it, then wait about a minute.
+          {sayWith(
+            "<span>“…isn’t turned on in your Google Cloud project” (403)</span>: the API in step 2 is still off. Enable it, then wait about a minute.",
+            { span: (c) => <span className={said}>{c}</span> },
+          )}
         </p>
         <p>
-          <span className={said}>“Access blocked… developer-approved testers” (403)</span>: the
-          account isn’t under <span className={said}>Audience → Test users</span> (step 3).
+          {sayWith(
+            "<span>“Access blocked… developer-approved testers” (403)</span>: the account isn’t under <span2>Audience → Test users</span2> (step 3).",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </p>
         <p>
-          <span className={said}>“Unverified app”</span>: expected with your own app. Continue past
-          it.
+          {sayWith("<span>“Unverified app”</span>: expected with your own app. Continue past it.", {
+            span: (c) => <span className={said}>{c}</span>,
+          })}
         </p>
         <p>
-          <span className={said}>Signed out every 7 days</span>: that is Test mode. To avoid it, use{" "}
-          <span className={said}>Audience → Publish app</span>. It makes your consent screen public,
-          though only your saved client secret can actually use it.
+          {sayWith(
+            "<span>Signed out every 7 days</span>: that is Test mode. To avoid it, use <span2>Audience → Publish app</span2>. It makes your consent screen public, though only your saved client secret can actually use it.",
+            {
+              span: (c) => <span className={said}>{c}</span>,
+              span2: (c) => <span className={said}>{c}</span>,
+            },
+          )}
         </p>
       </SectionInfo>
     </>

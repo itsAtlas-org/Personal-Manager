@@ -122,7 +122,7 @@ pub fn subject_key(subject: &str) -> String {
             return format!("[{}]", tag.trim());
         }
     }
-    rest.split(|c: char| !c.is_alphanumeric())
+    rest.split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| !w.is_empty() && !w.chars().any(|c| c.is_numeric()))
         .take(4)
         .collect::<Vec<_>>()

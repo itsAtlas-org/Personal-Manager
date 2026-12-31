@@ -8,6 +8,7 @@
 
 import { ChevronDownIcon, Popover } from "../ui";
 import { MonthPicker } from "./parts/MonthPicker";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   /** The current period label shown in the header (e.g. "July 2026"). */
@@ -22,7 +23,7 @@ export function MiniCalendarPopover({ label, cursor, onPick }: Props) {
   return (
     <Popover
       align="left"
-      ariaLabel="Jump to a date"
+      ariaLabel={say("Jump to a date")}
       trigger={({ open, toggle }) => (
         <button
           type="button"
@@ -32,7 +33,7 @@ export function MiniCalendarPopover({ label, cursor, onPick }: Props) {
           // the header row's one height, so its hover highlight is as tall as the buttons beside it.
           // Same floor as Button's `bar` size; the text is centred in it by flex.
           className="pm-cal-period flex min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)] items-center gap-1 rounded-[var(--radius-sm)] px-1 font-head text-sm text-ink hover:bg-surface"
-          title="Pick a date"
+          title={say("Pick a date")}
         >
           {label}
           <span className="text-ink3">

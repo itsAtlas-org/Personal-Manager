@@ -13,8 +13,7 @@ import type { Watch, WatchedEntry, WatchSorting } from "../../lib/types";
 import { useWatching, type WatchAsk } from "../../lib/watching";
 import { Button, Callout, SectionLabel, Select, Skeleton } from "../ui";
 import { WatchDialog } from "../WatchDialog";
-
-const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+import { say, sayCount, sayWith } from "../../kit/lib/words";
 
 export function AssistantWatching() {
   const watching = useWatching();
@@ -54,14 +53,16 @@ export function AssistantWatching() {
       aria-labelledby="assistant-watching"
       data-help="assistant-watching"
     >
-      <SectionLabel id="assistant-watching">Watching</SectionLabel>
+      <SectionLabel id="assistant-watching">{say("Watching")}</SectionLabel>
       {watching.watches.length === 0 && (
         <p className="mt-2 text-sm text-ink3">
-          Nothing yet. Right-click a document in Documents to be told what is added to it.
+          {say("Nothing yet. Right-click a document in Documents to be told what is added to it.")}
         </p>
       )}
       {!watching.on && (
-        <p className="mt-2 text-sm text-ink3">PM reads these again once the assistant is on.</p>
+        <p className="mt-2 text-sm text-ink3">
+          {say("PM reads these again once the assistant is on.")}
+        </p>
       )}
       {error && <Callout className="mt-3">{error}</Callout>}
       {watching.watches.length > 0 && (
@@ -79,7 +80,7 @@ export function AssistantWatching() {
                       className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink3"
                       data-help="assistant-watching-file"
                     >
-                      New entries
+                      {say("New entries")}
                       <Select
                         compact
                         value={watch.sorting}
@@ -101,7 +102,7 @@ export function AssistantWatching() {
                         aria-expanded={open === watch.id}
                         onClick={() => setOpen(open === watch.id ? null : watch.id)}
                       >
-                        {open === watch.id ? "Hide entries" : "Show entries"}
+                        {open === watch.id ? say("Hide entries") : say("Show entries")}
                       </Button>
                     )}
                     <Button
@@ -110,7 +111,7 @@ export function AssistantWatching() {
                       disabled={reading !== null}
                       onClick={() => void read(watch.id)}
                     >
-                      {reading === watch.id ? "Reading…" : "Read now"}
+                      {reading === watch.id ? say("Reading…") : say("Read now")}
                     </Button>
                     <Button
                       size="sm"
@@ -118,14 +119,17 @@ export function AssistantWatching() {
                       disabled={reading === watch.id}
                       onClick={() => setAsk({ stop: watch })}
                     >
-                      Stop…
+                      {say("Stop…")}
                     </Button>
                   </div>
                 </div>
                 {watch.error && (
                   <Callout className="mt-2">
-                    PM couldn&apos;t read {watch.kind === "folder" ? "a document in it" : "it"} the
-                    last time. {watch.error}
+                    {watch.kind === "folder"
+                      ? say("PM couldn't read a document in it the last time. {error}", {
+                          error: watch.error,
+                        })
+                      : say("PM couldn't read it the last time. {error}", { error: watch.error })}
                   </Callout>
                 )}
                 {open === watch.id && (
@@ -143,12 +147,17 @@ export function AssistantWatching() {
 
 function Standing({ watch }: { watch: Watch }) {
   const parts = [
-    watch.kind === "folder" && `Folder, ${some(watch.documents, "document", "documents")}`,
-    some(watch.entries, "entry", "entries"),
-    watch.fresh > 0 && `${watch.fresh} new this week`,
+    watch.kind === "folder" &&
+      say("Folder, {documents}", {
+        documents: sayCount(watch.documents, "{n} document", "{n} documents"),
+      }),
+    sayCount(watch.entries, "{n} entry", "{n} entries"),
+    watch.fresh > 0 && say("{fresh} new this week", { fresh: watch.fresh }),
     watch.unread > 0 &&
-      (watch.kind === "folder" ? `${watch.unread} still to read` : "not read yet"),
-    watch.kind === "document" && watch.document === null && "no longer in PM",
+      (watch.kind === "folder"
+        ? say("{unread} still to read", { unread: watch.unread })
+        : say("not read yet")),
+    watch.kind === "document" && watch.document === null && say("no longer in PM"),
   ].filter(Boolean);
   return (
     <p className="mt-0.5 text-xs text-ink3">
@@ -156,7 +165,10 @@ function Standing({ watch }: { watch: Watch }) {
       {watch.read_at && (
         <>
           {" "}
-          · Checked <span className="font-num">{formatDateTime(watch.read_at)}</span>
+          {sayWith("· Checked <span>{readAt}</span>", {
+            span: (c) => <span className="font-num">{c}</span>,
+            readAt: formatDateTime(watch.read_at),
+          })}
         </>
       )}
     </p>
@@ -164,9 +176,9 @@ function Standing({ watch }: { watch: Watch }) {
 }
 
 const DETAILS = [
-  ["why", "Why for me"],
-  ["check", "Check"],
-  ["source", "Source"],
+  ["why", say("Why for me")],
+  ["check", say("Check")],
+  ["source", say("Source")],
 ] as const;
 
 const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
@@ -197,7 +209,9 @@ function Entries({ watch, inFolder }: { watch: number; inFolder: boolean }) {
       {entries.map((e) => (
         <li key={e.id} className="py-2 text-xs text-ink3 [overflow-wrap:anywhere]">
           <p className="text-sm text-ink2">
-            {isFresh(e) && <span className="mr-1.5 font-medium text-accent-text">New</span>}
+            {isFresh(e) && (
+              <span className="mr-1.5 font-medium text-accent-text">{say("New")}</span>
+            )}
             {e.title}
           </p>
           {e.says && <p className="mt-0.5 text-ink2">{e.says}</p>}
@@ -211,8 +225,8 @@ function Entries({ watch, inFolder }: { watch: number; inFolder: boolean }) {
           )}
           <p className="mt-0.5">
             {[
-              e.found_at && `Found ${formatDate(e.found_at)}`,
-              e.day && `Dated ${formatDate(e.day)}`,
+              e.found_at && say("Found {foundAt}", { foundAt: formatDate(e.found_at) }),
+              e.day && say("Dated {day}", { day: formatDate(e.day) }),
               e.kind,
               inFolder && e.document,
             ]
@@ -227,7 +241,7 @@ function Entries({ watch, inFolder }: { watch: number; inFolder: boolean }) {
                   rel="noreferrer"
                   className="underline hover:text-ink"
                 >
-                  Open {siteOf(e.link)}
+                  {say("Open {link}", { link: siteOf(e.link) })}
                 </a>
               </>
             )}

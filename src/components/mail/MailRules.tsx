@@ -52,6 +52,7 @@ import type {
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout, Dialog, Input, Select, Skeleton, Toggle } from "../ui";
 import { FolderPick } from "./FolderPick";
+import { say, sayAs } from "../../kit/lib/words";
 
 /** Who asks the person whether PM may make rules there. */
 const ASKS = { gmail: "Google", outlook: "Microsoft", icloud: "Apple", server: "" };
@@ -119,7 +120,9 @@ export function MailRules({ accounts, tags, first, onClose, onChanged, onDid }: 
     <Dialog
       open
       chrome="bar"
-      title={form === null ? "Rules" : form.id === null ? "New rule" : "Change the rule"}
+      title={
+        form === null ? say("Rules") : form.id === null ? say("New rule") : say("Change the rule")
+      }
       widthClassName="max-w-2xl"
       helpId="mail-rules"
       onClose={onClose}
@@ -152,14 +155,14 @@ export function MailRules({ accounts, tags, first, onClose, onChanged, onDid }: 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-ink2">
                 {rules.length === 0
-                  ? "Say what should happen to which mail, and it happens to every new one."
-                  : "What happens to new mail."}
+                  ? say("Say what should happen to which mail, and it happens to every new one.")
+                  : say("What happens to new mail.")}
               </p>
               <Button variant="primary" size="sm" onClick={fresh}>
-                New rule
+                {say("New rule")}
               </Button>
             </div>
-            <ul aria-label="Your rules" className="m-0 flex list-none flex-col p-0">
+            <ul aria-label={say("Your rules")} className="m-0 flex list-none flex-col p-0">
               {rules.map((rule) => (
                 <Row
                   key={rule.id}
@@ -191,7 +194,8 @@ function Theirs({ account, found }: { account: MailAccount; found?: MailRuleTher
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2 border-t border-border pt-4">
       <h2 id={id} className="text-sm font-medium text-ink">
-        Made in {provider} <span className="font-normal text-ink3">{account.address}</span>
+        {say("Made in {provider}", { provider })}{" "}
+        <span className="font-normal text-ink3">{account.address}</span>
       </h2>
       {typeof found === "string" ? (
         <Callout>{found}</Callout>
@@ -201,12 +205,14 @@ function Theirs({ account, found }: { account: MailAccount; found?: MailRuleTher
             {found.map((rule) => (
               <li key={rule.id} className="break-words text-sm text-ink2">
                 {rule.name !== "" && <span className="font-medium text-ink">{rule.name}: </span>}
-                {rule.which}. {rule.what}
-                {!rule.on && <span className="text-ink3"> (off)</span>}
+                {say("{which}. {what}", { which: rule.which, what: rule.what })}
+                {!rule.on && <span className="text-ink3"> {say("(off)")}</span>}
               </li>
             ))}
           </ul>
-          <p className="text-xs text-ink3">Change these in {provider}’s own settings.</p>
+          <p className="text-xs text-ink3">
+            {say("Change these in {provider}’s own settings.", { provider })}
+          </p>
         </>
       )}
     </section>
@@ -227,7 +233,7 @@ function Row(p: {
   const [sure, setSure] = useState(false);
   const id = useId();
   const which = whichWords(rule.when);
-  const trouble = rule.lost ? "Its folder or tag is gone. Give it another one." : rule.trouble;
+  const trouble = rule.lost ? say("Its folder or tag is gone. Give it another one.") : rule.trouble;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border py-3">
       <div className="min-w-0 flex-1 basis-64">
@@ -240,8 +246,13 @@ function Row(p: {
             whereWords(rule.at_provider, account),
             p.named && account?.address,
             rule.caught > 0
-              ? `${rule.caught} so far${rule.last_at ? `, last ${formatWhen(rule.last_at)}` : ""}`
-              : !rule.at_provider && "Nothing yet",
+              ? rule.last_at
+                ? say("{caught} so far, last {lastAt}", {
+                    caught: rule.caught,
+                    lastAt: formatWhen(rule.last_at),
+                  })
+                : say("{caught} so far", { caught: rule.caught })
+              : !rule.at_provider && say("Nothing yet"),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -252,16 +263,16 @@ function Row(p: {
         {sure ? (
           <>
             <Button size="sm" variant="danger" onClick={p.onDelete}>
-              Delete it
+              {say("Delete it")}
             </Button>
             <Button size="sm" variant="tertiary" onClick={() => setSure(false)}>
-              Keep it
+              {say("Keep it")}
             </Button>
           </>
         ) : (
           <>
             <Button size="sm" variant="tertiary" aria-describedby={id} onClick={p.onEdit}>
-              Change
+              {say("Change")}
             </Button>
             <Button
               size="sm"
@@ -269,7 +280,7 @@ function Row(p: {
               aria-describedby={id}
               onClick={() => setSure(true)}
             >
-              Delete
+              {say("Delete")}
             </Button>
           </>
         )}
@@ -329,7 +340,7 @@ function Form(p: {
       const lost = [
         words.left_out,
         words.folder !== "" && next.place === "folder" && next.folder === null
-          ? `There is no folder called ${words.folder}.`
+          ? say("There is no folder called {folder}.", { folder: words.folder })
           : "",
       ];
       setLeftOut(lost.filter(Boolean).join(" "));
@@ -394,12 +405,12 @@ function Form(p: {
     >
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 flex-1 basis-72 flex-col gap-1 text-xs text-ink3">
-          In your own words
+          {say("In your own words")}
           <Input
             autoFocus
             value={form.said}
             maxLength={500}
-            placeholder="Put receipts in Receipts and mark them as read"
+            placeholder={say("Put receipts in Receipts and mark them as read")}
             onChange={(e) => put({ said: e.target.value })}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
@@ -414,13 +425,13 @@ function Form(p: {
           disabled={busy !== null || form.said.trim() === ""}
           onClick={readWords}
         >
-          {busy === "words" ? "Reading…" : "Fill in the rule"}
+          {busy === "words" ? say("Reading…") : say("Fill in the rule")}
         </Button>
       </div>
-      {leftOut !== "" && <Callout>Not in the rule: {leftOut}</Callout>}
+      {leftOut !== "" && <Callout>{say("Not in the rule: {leftOut}", { leftOut })}</Callout>}
       {p.accounts.length > 1 && (
         <label className="flex flex-col gap-1 text-xs text-ink3">
-          For mail to
+          {say("For mail to")}
           <Select
             value={form.sourceId}
             onChange={(e) => {
@@ -437,49 +448,55 @@ function Form(p: {
         </label>
       )}
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm font-medium text-ink">Which mail</legend>
+        <legend className="mb-2 text-sm font-medium text-ink">{say("Which mail")}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
-          {line("From", "from", "Corner Shop, shop.example")}
-          {line("Subject has", "subject", "receipt, invoice")}
-          {line("To", "to", "Any address")}
+          {line(sayAs("who sent it", "From"), "from", say("Corner Shop, shop.example"))}
+          {line(say("Subject has"), "subject", "receipt, invoice")}
+          {line("To", "to", say("Any address"))}
           <div className="flex flex-col justify-end gap-1">
-            {tick("Newsletters", form.newsletters, (newsletters) => put({ newsletters }))}
-            {tick("With files", form.files, (files) => put({ files }))}
+            {tick(say("Newsletters"), form.newsletters, (newsletters) => put({ newsletters }))}
+            {tick(say("With files"), form.files, (files) => put({ files }))}
           </div>
         </div>
       </fieldset>
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm font-medium text-ink">What happens to it</legend>
+        <legend className="mb-2 text-sm font-medium text-ink">{say("What happens to it")}</legend>
         {!moves && (
           <p className="text-xs text-ink3">
             {account?.provider === "outlook"
-              ? "PM can’t move Outlook mail yet, so a rule that runs in PM can only put a tag on it."
+              ? say(
+                  "PM can’t move Outlook mail yet, so a rule that runs in PM can only put a tag on it.",
+                )
               : account?.provider === "server"
-                ? "PM can’t move this account’s mail yet, so a rule can only put a tag on it."
-                : "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail."}
+                ? say("PM can’t move this account’s mail yet, so a rule can only put a tag on it.")
+                : say(
+                    "To move this account’s mail or mark it as read from PM, turn on filing for it first: the button is under any open mail.",
+                  )}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <Select
-            aria-label="Where it goes"
+            aria-label={say("Where it goes")}
             value={form.place}
             disabled={!moves}
             onChange={(e) => put({ place: e.target.value as RulePlace })}
           >
-            <option value="inbox">Stays in the inbox</option>
-            {archiveOf(account) && <option value="archive">Is archived</option>}
-            <option value="folder">Goes to a folder</option>
+            <option value="inbox">{say("Stays in the inbox")}</option>
+            {archiveOf(account) && <option value="archive">{say("Is archived")}</option>}
+            <option value="folder">{say("Goes to a folder")}</option>
           </Select>
           {form.place === "folder" && (
             <FolderPick
               label={
                 form.folder === null
-                  ? "Pick a folder"
+                  ? say("Pick a folder")
                   : form.folder.id === null
-                    ? `New folder ${form.folder.name}`
+                    ? say("New folder {name}", { name: form.folder.name })
                     : form.folder.name
               }
-              ariaLabel={form.folder ? `Folder: ${form.folder.name}` : undefined}
+              ariaLabel={
+                form.folder ? say("Folder: {name}", { name: form.folder.name }) : undefined
+              }
               folders={filingFolders(account)}
               onPick={(folder) => put({ folder })}
               onMake={
@@ -493,20 +510,22 @@ function Form(p: {
               }
             />
           )}
-          {tick("Mark as read", form.read, (read) => put({ read }), !moves)}
+          {tick(say("Mark as read"), form.read, (read) => put({ read }), !moves)}
           {(p.tags.length > 0 || form.tag !== null) && (
             <Select
-              aria-label="Tag"
+              aria-label={say("Tag")}
               value={form.tag === null ? "" : (form.tag.id ?? "new")}
               onChange={(e) =>
                 put({ tag: p.tags.find((t) => String(t.id) === e.target.value) ?? null })
               }
             >
-              <option value="">No tag</option>
-              {form.tag?.id === null && <option value="new">New tag {form.tag.name}</option>}
+              <option value="">{say("No tag")}</option>
+              {form.tag?.id === null && (
+                <option value="new">{say("New tag {name}", { name: form.tag.name })}</option>
+              )}
               {p.tags.map((t) => (
                 <option key={t.id} value={t.id}>
-                  Tag {t.name}
+                  {say("Tag {name}", { name: t.name })}
                 </option>
               ))}
             </Select>
@@ -515,7 +534,7 @@ function Form(p: {
       </fieldset>
       <div className="flex flex-col gap-1">
         <h2 id={`${ids}-runs`} className="text-sm font-medium text-ink">
-          Where it runs
+          {say("Where it runs")}
         </h2>
         {inPm === null ? (
           <Select
@@ -524,15 +543,17 @@ function Form(p: {
             value={there ? "there" : "pm"}
             onChange={(e) => put({ atProvider: e.target.value === "there" })}
           >
-            <option value="there">In {provider}, also while PM is closed</option>
-            <option value="pm">In PM, while it is open</option>
+            <option value="there">
+              {say("In {provider}, also while PM is closed", { provider })}
+            </option>
+            <option value="pm">{say("In PM, while it is open")}</option>
           </Select>
         ) : (
-          <p className="text-sm text-ink2">In PM, while it is open. {inPm}</p>
+          <p className="text-sm text-ink2">{say("In PM, while it is open. {inPm}", { inPm })}</p>
         )}
         {asks && (
           <p id={`${ids}-asks`} className="text-xs text-ink3">
-            {asks} asks you to allow it once.
+            {say("{asks} asks you to allow it once.", { asks })}
           </p>
         )}
       </div>
@@ -540,17 +561,21 @@ function Form(p: {
         <section aria-labelledby={`${ids}-caught`} className="flex flex-col gap-2">
           <h2 id={`${ids}-caught`} role="status" className="text-sm font-medium text-ink">
             {caught.count === 0
-              ? "None of the mail you have fits."
-              : `It would have caught ${caught.count} of your mails${
-                  caught.count > caught.some.length ? ". The newest" : ""
-                }:`}
+              ? say("None of the mail you have fits.")
+              : caught.count > caught.some.length
+                ? say("It would have caught {count} of your mails. The newest:", {
+                    count: caught.count,
+                  })
+                : say("It would have caught {count} of your mails:", { count: caught.count })}
           </h2>
           {caught.some.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {caught.some.map((m) => (
                 <li key={m.id} className="flex min-w-0 gap-2 text-xs text-ink2">
                   <span className="w-32 shrink-0 truncate">{partyName(m.from)}</span>
-                  <span className="min-w-0 flex-1 truncate">{m.subject || "(no subject)"}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {m.subject || say("(no subject)")}
+                  </span>
                   <span className="shrink-0 text-ink3">{formatWhen(m.received_at)}</span>
                 </li>
               ))}
@@ -559,8 +584,8 @@ function Form(p: {
           {atOnce &&
             tick(
               inbox === 1
-                ? "Do it with the one in the inbox now"
-                : `Do it with the ${inbox} in the inbox now`,
+                ? say("Do it with the one in the inbox now")
+                : say("Do it with the {inbox} in the inbox now", { inbox }),
               now,
               setNow,
             )}
@@ -569,7 +594,7 @@ function Form(p: {
       {error !== null && <Callout>{error}</Callout>}
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Button type="button" variant="tertiary" onClick={p.onBack}>
-          Cancel
+          {say("Cancel")}
         </Button>
         <Button
           type="submit"
@@ -578,11 +603,11 @@ function Form(p: {
         >
           {busy === "keep"
             ? asks
-              ? `Waiting for ${asks}…`
-              : "Saving…"
+              ? say("Waiting for {asks}…", { asks })
+              : say("Saving…")
             : form.id === null
-              ? "Make the rule"
-              : "Keep the change"}
+              ? say("Make the rule")
+              : say("Keep the change")}
         </Button>
       </div>
     </form>

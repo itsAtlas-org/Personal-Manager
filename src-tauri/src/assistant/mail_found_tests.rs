@@ -195,6 +195,33 @@ fn the_words_the_names_and_the_days_of_a_question_find_its_mail() {
 }
 
 #[test]
+fn mail_is_found_in_german_hindi_and_chinese() {
+    let m = Mailbox::filled();
+    let (inbox, day) = (m.inbox, "10T09:00");
+    m.put(
+        inbox,
+        ANN,
+        day,
+        true,
+        "Rückgabe",
+        "Der Schlüssel liegt hier.",
+    );
+    m.put(inbox, ANN, day, true, "किराया", "मकान का किराया भेज दिया है।");
+    m.put(inbox, ANN, day, true, "合同", "租房合同在附件里。");
+    for (typed, found) in [
+        ("Welche Mail erwähnt den Schlüssel?", "Rückgabe"),
+        ("किराया वाला ईमेल दिखाओ", "किराया"),
+        ("关于合同的邮件", "合同"),
+    ] {
+        assert_eq!(m.subjects(typed), [found], "{typed}");
+    }
+    for typed in ["Gibt es neue Mails?", "क्या कोई नया ईमेल है?", "有新邮件吗？"]
+    {
+        assert_eq!(m.subjects(typed), ["Ladder", "Lunch"], "{typed}");
+    }
+}
+
+#[test]
 fn a_contact_is_found_by_the_name_on_the_mail() {
     let m = Mailbox::filled();
     let mails = m.ask("any emails from auntie?", &["Ann Reed"]).unwrap();

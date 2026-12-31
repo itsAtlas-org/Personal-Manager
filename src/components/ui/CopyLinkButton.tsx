@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, type ButtonProps } from "./Button";
+import { say } from "../../kit/lib/words";
 
 /** How long "Copied ✓" shows before the button reads "Copy link" again, in ms. */
 const COPIED_MS = 1500;
@@ -24,7 +25,7 @@ export interface CopyLinkButtonProps extends Omit<ButtonProps, "children" | "onC
 
 export function CopyLinkButton({
   url,
-  what = "link",
+  what = say("link"),
   to,
   variant = "tertiary",
   size = "sm",
@@ -42,7 +43,13 @@ export function CopyLinkButton({
       variant={variant}
       size={size}
       // The visible words lead the name, so "Copy link" said aloud still finds it.
-      aria-label={to ? `${copied ? "Copied" : "Copy"} ${what} to ${to}` : undefined}
+      aria-label={
+        to
+          ? copied
+            ? say("Copied {what} to {to}", { what, to })
+            : say("Copy {what} to {to}", { what, to })
+          : undefined
+      }
       {...rest}
       // `?.`: a webview without a clipboard leaves the button inert rather than throwing, and a
       // refused write leaves it reading "Copy link".
@@ -53,7 +60,7 @@ export function CopyLinkButton({
         )
       }
     >
-      {copied ? "Copied ✓" : `Copy ${what}`}
+      {copied ? say("Copied ✓") : say("Copy {what}", { what })}
     </Button>
   );
 }

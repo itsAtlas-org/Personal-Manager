@@ -31,6 +31,13 @@ const STAMP_VERSION: u32 = 1;
 /// `CREATE VIRTUAL TABLE chunks_fts` DDL in `db/migrations.rs`.
 const FTS_TOKENIZER: &str = "unicode61";
 
+/// How [`crate::fts_segment`] cuts words today. A change to the cut needs a new value, and an answer in
+/// `fts_segment::refresh` for the stores that have this one.
+const WORDS: &str = "words-v2";
+
+/// The value of a store whose `chunks_fts` holds every passage as it was written.
+pub(crate) const WORDS_AS_WRITTEN: &str = "none";
+
 /// The index-time configuration of a vault. Equality is field-wise: any difference means the
 /// stored index no longer matches what this build would produce, so a Rebuild is offered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,12 +61,10 @@ pub struct RetrievalConfig {
     pub dimension: usize,
     /// A string seam for fusion/index knobs that affect stored structure.
     pub index_params: String,
-    /// The `chunks_fts` tokenisation mode — `cjk-bigram-v1` on a multilingual vault (CJK/kana/Hangul
-    /// runs pre-segmented into bigrams so keyword search works, F-33), otherwise `none`. The default
-    /// keeps English vaults' stamp byte-identical to before, so **only** a vault already on the
-    /// multilingual embedder sees a mismatch and is offered the one-time Rebuild. Serde-defaulted so
-    /// a stamp written before this field parses cleanly (to `none`) instead of failing to deserialize
-    /// and forcing every vault to rebuild.
+    /// How a passage is cut into words before `chunks_fts` sees it: [`WORDS`] today, in every vault.
+    /// `none` ([`WORDS_AS_WRITTEN`]) and `cjk-bigram-v1` are what older builds wrote for an English and
+    /// a multilingual vault; [`crate::fts_segment::refresh`] brings those up to date where it can,
+    /// without asking for a Rebuild. Serde-defaulted, so a stamp from before the field still parses.
     #[serde(default = "default_fts_segmentation")]
     pub fts_segmentation: String,
     /// The base `chunks_fts` tokeniser descriptor ([`FTS_TOKENIZER`], F-34). The segmentation field
@@ -72,10 +77,9 @@ pub struct RetrievalConfig {
 }
 
 /// The pre-field value: a stamp written before FTS segmentation existed described a plain
-/// unicode61 index, i.e. no CJK segmentation — so it defaults to `"none"`, which equals what an
-/// English vault produces today and therefore never triggers a spurious Rebuild.
+/// unicode61 index.
 fn default_fts_segmentation() -> String {
-    "none".to_string()
+    WORDS_AS_WRITTEN.to_string()
 }
 
 /// The pre-field value: a stamp written before the base tokeniser was stamped described the same
@@ -109,14 +113,7 @@ impl RetrievalConfig {
                 retrieval::RRF_K,
                 retrieval::HALF_LIFE_DAYS
             ),
-            // Gated on the registry capability, never a model id (model-agnostic). This is the
-            // whole delta that makes ONLY multilingual vaults rebuild for F-33 — no STAMP_VERSION
-            // bump, which would drag English vaults into a rebuild too.
-            fts_segmentation: if embedder.multilingual {
-                "cjk-bigram-v1".to_string()
-            } else {
-                "none".to_string()
-            },
+            fts_segmentation: WORDS.to_string(),
             // The base tokeniser under the segmentation layer (F-34); same for every vault today.
             fts_tokenizer: FTS_TOKENIZER.to_string(),
         }
@@ -173,25 +170,9 @@ mod tests {
     }
 
     #[test]
-    fn fts_segmentation_is_gated_on_the_multilingual_embedder() {
-        // English default → "none" (byte-identical to pre-field vaults, so no rebuild); the
-        // multilingual embedder → the CJK-bigram marker (F-33), so those vaults — and only those —
-        // see a stamp mismatch and are offered the Rebuild.
-        assert_eq!(RetrievalConfig::current().fts_segmentation, "none");
-        let e5 = registry::lookup("intfloat/multilingual-e5-large").unwrap();
-        assert!(e5.multilingual);
-        assert_eq!(
-            RetrievalConfig::current_for(&e5).fts_segmentation,
-            "cjk-bigram-v1"
-        );
-    }
-
-    #[test]
     fn a_stamp_written_before_the_field_defaults_to_none() {
-        // The load-bearing serde default: a stamp serialized before fts_segmentation existed must
-        // deserialize to "none", NOT fail to parse. get_retrieval_stamp swallows a parse error into
-        // None (a mismatch), so a non-defaulted field would force EVERY vault — English included —
-        // to rebuild. With the default, an English vault's old stamp still compares equal.
+        // get_retrieval_stamp swallows a parse error into None, which only a Rebuild settles. Read as
+        // "none", an old English stamp is one `fts_segment::refresh` brings up to date by itself.
         let mut value = serde_json::to_value(RetrievalConfig::current()).unwrap();
         value
             .as_object_mut()
@@ -199,9 +180,7 @@ mod tests {
             .remove("fts_segmentation")
             .expect("field present in the current serialization");
         let back: RetrievalConfig = serde_json::from_value(value).unwrap();
-        assert_eq!(back.fts_segmentation, "none");
-        // …and that reconstructed stamp still equals the current English stamp → no spurious rebuild.
-        assert_eq!(back, RetrievalConfig::current());
+        assert_eq!(back.fts_segmentation, WORDS_AS_WRITTEN);
     }
 
     #[test]

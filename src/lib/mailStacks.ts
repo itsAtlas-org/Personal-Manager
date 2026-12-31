@@ -6,6 +6,7 @@
 
 import { partyName } from "./mail";
 import type { MailRow, MailTag } from "./types";
+import { say, sayCommas } from "../kit/lib/words";
 
 /** The most mails one press may name (`AT_ONCE` in `commands/mail_filing.rs`). */
 export const MOST_PICKED = 500;
@@ -89,10 +90,12 @@ export function together(line: MailLine): MailRow {
 
 /** Who wrote in a conversation, in the order they came in. What the person sent is theirs. */
 export const talkers = (stack: readonly MailRow[]): string =>
-  union(
-    [...stack].reverse().map((m) => (m.to.length > 0 ? "you" : partyName(m.from))),
-    (name) => name,
-  ).join(", ");
+  sayCommas(
+    union(
+      [...stack].reverse().map((m) => (m.to.length > 0 ? say("you") : partyName(m.from))),
+      (name) => name,
+    ),
+  );
 
 /** The tags that all of them have. */
 export const sharedTags = (mails: readonly MailRow[]): MailTag[] =>

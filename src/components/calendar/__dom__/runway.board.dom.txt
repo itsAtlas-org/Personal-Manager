@@ -14,14 +14,18 @@
           aria-expanded="false"
           aria-label="Show Before today"
           class="flex flex-1 items-center gap-2 px-2 py-2 text-xs hover:bg-surface text-ink3"
-          style="writing-mode: vertical-rl;"
           title="Before today · last 14 days"
           type="button"
         >
           <span
-            class="font-head"
+            class="flex flex-1 items-center gap-2"
+            style="writing-mode: vertical-rl;"
           >
-            Before today
+            <span
+              class="font-head"
+            >
+              Before today
+            </span>
           </span>
         </button>
       </section>

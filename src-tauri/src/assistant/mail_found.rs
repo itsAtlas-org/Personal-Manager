@@ -18,6 +18,7 @@ use super::cite::Target;
 use super::gather;
 use super::question::{fold, Question, Span};
 use crate::error::Result;
+use crate::lang;
 use crate::mail::store::{self, Found, Readable, Sought, Waiting};
 
 /// The most mails told of where the question's words find them, where it asks for a list, and where it didn't
@@ -259,6 +260,13 @@ fn by_words(
         .filter(|name| !name.is_empty())
         .collect();
     let mut looked: Vec<String> = words.to_vec();
+    // The words are without accents and in small letters, and SQLite finds "Rückzahlung" by neither.
+    for typed in lang::words(&wanted.question.typed).filter(|w| !w.is_ascii()) {
+        if words.contains(&fold(typed)) {
+            looked.push(typed.to_owned());
+            looked.push(typed.to_lowercase());
+        }
+    }
     looked.extend(people.iter().flatten().cloned());
     looked.sort_unstable();
     looked.dedup();
@@ -309,7 +317,7 @@ fn by_words(
 /// The words of a name, folded.
 fn parts(name: &str) -> Vec<String> {
     fold(name)
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| w.chars().count() > 1)
         .map(str::to_owned)
         .collect()

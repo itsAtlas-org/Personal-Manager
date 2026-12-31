@@ -23,6 +23,7 @@ import {
 } from "../ui";
 import { ResetLink } from "./ResetControls";
 import { WebSearchSettings } from "./WebSearchSettings";
+import { say } from "../../kit/lib/words";
 
 /** The Search Settings tab: the vault's search language (with the guided re-index on a populated
  *  vault), the query-time reranking toggle, and web search (`WebSearchSettings`). Self-contained: reranking persists immediately, and
@@ -127,23 +128,23 @@ export function SearchSettings() {
       {error && <Callout className="mt-4">{error}</Callout>}
 
       <div id="sec-search-files" data-settings-section className="mt-4">
-        <SectionLabel>Your files</SectionLabel>
+        <SectionLabel>{say("Your files")}</SectionLabel>
         {langOpts && langOpts.options.length > 1 && (
           <div className="mt-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="flex items-center gap-1 text-sm font-medium text-ink2">
-                Search language
-                <Explain title="What is the search language?">
+                {say("Search language")}
+                <Explain title={say("What is the search language?")}>
                   <p>
-                    The languages PM can search your files in. Switching re-indexes your whole
-                    library from your Markdown files. Multilingual downloads a larger model the
-                    first time (about 1 GB, once).
+                    {say(
+                      "The languages PM can search your files in. Switching re-indexes your whole library from your Markdown files. Multilingual downloads a larger model the first time (about 1 GB, once).",
+                    )}
                   </p>
-                  <p>Your original files are never touched.</p>
+                  <p>{say("Your original files are never touched.")}</p>
                 </Explain>
               </span>
               <SegmentedControl
-                ariaLabel="Search language"
+                ariaLabel={say("Search language")}
                 value={embedderId}
                 onChange={requestLanguageSwitch}
                 options={langOpts.options.map((o) => ({ value: o.id, label: o.label }))}
@@ -153,12 +154,18 @@ export function SearchSettings() {
           </div>
         )}
         <SettingRow
-          label="Re-rank search results"
+          label={say("Re-rank search results")}
           emphasis="strong"
           explain={
-            <Explain title="What is re-ranking?">
-              <p>A second pass that re-scores what was found, so the best matches come first.</p>
-              <p>The first use downloads a small model. Turn it off for the fastest results.</p>
+            <Explain title={say("What is re-ranking?")}>
+              <p>
+                {say(
+                  "A second pass that re-scores what was found, so the best matches come first.",
+                )}
+              </p>
+              <p>
+                {say("The first use downloads a small model. Turn it off for the fastest results.")}
+              </p>
             </Explain>
           }
           aside={
@@ -177,25 +184,29 @@ export function SearchSettings() {
 
       <ConfirmDialog
         open={switchTarget !== null}
-        title="Switch search language?"
-        confirmLabel="Switch & re-index"
+        title={say("Switch search language?")}
+        confirmLabel={say("Switch & re-index")}
         onConfirm={() => void confirmLanguageSwitch()}
         onClose={() => setSwitchTarget(null)}
       >
-        This re-indexes your whole library from your Markdown files
         {langOpts?.options.find((o) => o.id === switchTarget)?.multilingual
-          ? ", and downloads a larger language model the first time (about 1 GB, once)"
-          : ""}
-        . Your original files aren&apos;t changed, and it can take a while on a large library.
+          ? say(
+              "This re-indexes your whole library from your Markdown files, and downloads a larger language model the first time (about 1 GB, once). Your original files aren't changed, and it can take a while on a large library.",
+            )
+          : say(
+              "This re-indexes your whole library from your Markdown files. Your original files aren't changed, and it can take a while on a large library.",
+            )}
       </ConfirmDialog>
 
       {switching && (
         <RebuildProgress
           open={rebuildOpen}
-          title="Switching search language"
-          subtitle={`Re-indexing your library for ${
-            langOpts?.options.find((o) => o.id === switching.to)?.label ?? "the new language"
-          }.`}
+          title={say("Switching search language")}
+          subtitle={say("Re-indexing your library for {x}.", {
+            x:
+              langOpts?.options.find((o) => o.id === switching.to)?.label ??
+              say("the new language"),
+          })}
           onError={() => {
             // The re-index failed (e.g. offline): revert the selection so search keeps working on
             // the existing index.

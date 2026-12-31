@@ -16,21 +16,22 @@ import { useEffect, useState } from "react";
 import { mergeProjectPreview, mergeProjects } from "../lib/ipc";
 import type { MergePreview } from "../lib/types";
 import { Button, Callout, Dialog, Select } from "./ui";
+import { say, sayCount, sayList, sayWith } from "../kit/lib/words";
 
 /** The live counts as one plain clause, omitting zeros so a project with no milestones doesn't
  *  read "0 milestones". `null` when nothing moves at all — saying so is more honest than an
  *  empty list, and it tells the user this merge is only deleting an empty project. */
 export function movesClause(preview: MergePreview): string | null {
   const parts: string[] = [];
-  if (preview.files > 0) parts.push(`${preview.files} file${preview.files === 1 ? "" : "s"}`);
-  if (preview.chats > 0) parts.push(`${preview.chats} chat${preview.chats === 1 ? "" : "s"}`);
+  if (preview.files > 0) parts.push(sayCount(preview.files, "{n} file", "{n} files"));
+  if (preview.chats > 0) parts.push(sayCount(preview.chats, "{n} chat", "{n} chats"));
   if (preview.milestones > 0) {
-    parts.push(`${preview.milestones} milestone${preview.milestones === 1 ? "" : "s"}`);
+    parts.push(sayCount(preview.milestones, "{n} milestone", "{n} milestones"));
   }
-  if (preview.tasks > 0) parts.push(`${preview.tasks} task${preview.tasks === 1 ? "" : "s"}`);
+  if (preview.tasks > 0) parts.push(sayCount(preview.tasks, "{n} task", "{n} tasks"));
   if (parts.length === 0) return null;
   if (parts.length === 1) return parts[0];
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return sayList(parts);
 }
 
 export function MergeProjectDialog({
@@ -102,26 +103,27 @@ export function MergeProjectDialog({
       open
       onClose={() => (busy ? undefined : onClose())}
       widthClassName="max-w-md"
-      title="Merge into another project"
+      title={say("Merge into another project")}
       footer={
         <>
           <Button variant="tertiary" onClick={onClose} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => void run()} disabled={!confirmed || busy}>
-            {busy ? "Merging…" : "Merge and delete"}
+            {busy ? say("Merging…") : say("Merge and delete")}
           </Button>
         </>
       }
     >
       <p className="mt-2 text-sm leading-relaxed text-ink3">
-        Fold <span className="font-medium text-ink2">{project}</span> into a project it was always
-        part of. Everything it holds moves across, and{" "}
-        <span className="font-medium text-ink2">{project}</span> is permanently deleted.
+        {sayWith(
+          "Fold <span>{project}</span> into a project it was always part of. Everything it holds moves across, and <span>{project}</span> is permanently deleted.",
+          { span: (c) => <span className="font-medium text-ink2">{c}</span>, project },
+        )}
       </p>
 
       <label className="mt-4 block text-xs text-ink3" htmlFor="merge-target">
-        Keep this project
+        {say("Keep this project")}
       </label>
       <Select
         id="merge-target"
@@ -133,7 +135,7 @@ export function MergeProjectDialog({
         className="mt-1 w-full"
         disabled={busy}
       >
-        <option value="">Choose a project…</option>
+        <option value="">{say("Choose a project…")}</option>
         {otherProjects.map((p) => (
           <option key={p} value={p}>
             {p}
@@ -153,21 +155,35 @@ export function MergeProjectDialog({
           <p className="mt-4 text-sm leading-relaxed text-ink3">
             {moves ? (
               <>
-                <span className="font-medium text-ink2">{moves}</span> will move to{" "}
+                {sayWith("<span>{moves}</span> will move to", {
+                  span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                  moves,
+                })}{" "}
                 <span className="font-medium text-ink2">{preview.into_canonical}</span>.
               </>
             ) : (
               <>
-                <span className="font-medium text-ink2">{project}</span> is empty — nothing will
-                move to <span className="font-medium text-ink2">{preview.into_canonical}</span>.
+                {sayWith(
+                  "<span>{project}</span> is empty — nothing will move to <span2>{intoCanonical}</span2>.",
+                  {
+                    span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                    project,
+                    span2: (c) => <span className="font-medium text-ink2">{c}</span>,
+                    intoCanonical: preview.into_canonical,
+                  },
+                )}
               </>
             )}{" "}
-            Its deadlines, manual priority and activity history are deleted with it. This
-            can&rsquo;t be undone from inside PM.
+            {say(
+              "Its deadlines, manual priority and activity history are deleted with it. This can’t be undone from inside PM.",
+            )}
           </p>
 
           <label className="mt-4 block text-xs text-ink3" htmlFor="merge-confirm">
-            Type <span className="font-medium text-ink2">{preview.into_canonical}</span> to confirm
+            {sayWith("Type <span>{intoCanonical}</span> to confirm", {
+              span: (c) => <span className="font-medium text-ink2">{c}</span>,
+              intoCanonical: preview.into_canonical,
+            })}
           </label>
           <input
             data-dictation="off"

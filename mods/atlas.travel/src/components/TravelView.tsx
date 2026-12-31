@@ -22,9 +22,11 @@ import { TripRow, type Opened } from "./TripRow";
 import { useTravel } from "./useTravel";
 import { countText, dayText, distanceText, endText, hoursText } from "./words";
 import { WorldPicture } from "./WorldPicture";
+import { say, sayCommas, sayCount } from "../../../../src/kit/lib/words";
 
-const LOCKED =
-  "Travel couldn't read your trips, so it has left them as they are. Open this tab again, or update Travel, to try again.";
+const LOCKED = say(
+  "Travel couldn't read your trips, so it has left them as they are. Open this tab again, or update Travel, to try again.",
+);
 
 type Open = Opened | { form: "new trip" } | { form: "new journey" } | { form: "import" };
 
@@ -39,7 +41,7 @@ export function TravelView({ store }: { store: TravelStore }) {
     .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
 
   const page = () => {
-    if (!ready) return <p className="text-sm text-ink3">Opening your trips…</p>;
+    if (!ready) return <p className="text-sm text-ink3">{say("Opening your trips…")}</p>;
     if (locked) {
       return (
         <Callout tone="warning" size="md">
@@ -50,26 +52,27 @@ export function TravelView({ store }: { store: TravelStore }) {
     const add = (
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={() => setOpen({ form: "new trip" })}>
-          Add a trip
+          {say("Add a trip")}
         </Button>
-        <Button onClick={() => setOpen({ form: "new journey" })}>Add a flight or journey</Button>
+        <Button onClick={() => setOpen({ form: "new journey" })}>
+          {say("Add a flight or journey")}
+        </Button>
         <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
-          Bring in from Google
+          {say("Bring in from Google")}
         </Button>
         <Button data-help="travel-tickets" onClick={store.askForTickets}>
-          Bring in tickets
+          {say("Bring in tickets")}
         </Button>
       </div>
     );
     if (trips.length === 0 && seen.size === 0) {
       return (
         <div data-help="travel-trips" className="space-y-4">
-          <h2 className="pm-h2 font-head text-xl font-semibold text-ink">No trips yet</h2>
+          <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("No trips yet")}</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
-            Add a trip you have planned, or one you have been on. Travel keeps its flights, places
-            and booking references together, puts the dates on PM's Calendar, and counts where you
-            have been each year. It can also find your past trips in an export from Google Photos or
-            Timeline, and the flights, trains and hotels in your calendar and your mail.
+            {say(
+              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos or Timeline, and the flights, trains and hotels in your calendar and your mail.",
+            )}
           </p>
           {add}
         </div>
@@ -78,9 +81,9 @@ export function TravelView({ store }: { store: TravelStore }) {
     return (
       <div className="space-y-10">
         {add}
-        <Section title="Coming up" help="travel-trips">
+        <Section title={say("Coming up")} help="travel-trips">
           {ahead.length === 0 ? (
-            <p className="py-4 text-sm text-ink3">Nothing planned at the moment.</p>
+            <p className="py-4 text-sm text-ink3">{say("Nothing planned at the moment.")}</p>
           ) : (
             <ul className="divide-y divide-rule">
               {ahead.map((trip) => (
@@ -197,7 +200,7 @@ export function TravelView({ store }: { store: TravelStore }) {
 
   return (
     <main
-      aria-label="Travel"
+      aria-label={say("Travel")}
       className="pm-page pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
     >
       <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">{page()}</div>
@@ -211,8 +214,8 @@ export function TravelView({ store }: { store: TravelStore }) {
       )}
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete ${deleting ? tripName(deleting) : ""}?`}
-        confirmLabel="Delete"
+        title={say("Delete {x}?", { x: deleting ? tripName(deleting) : "" })}
+        confirmLabel={say("Delete")}
         danger
         initialFocus="cancel"
         onClose={() => setDeleting(null)}
@@ -221,7 +224,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           setDeleting(null);
         }}
       >
-        The trip goes for good, with its journeys and places. Its documents stay in PM.
+        {say("The trip goes for good, with its journeys and places. Its documents stay in PM.")}
       </ConfirmDialog>
     </main>
   );
@@ -262,21 +265,21 @@ function WhereYouHaveBeen({
     .filter((t) => t.to < today && isIn(t, year, today))
     .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
   const numbers: [string, string][] = [
-    ["Countries", formatNumber(found.countries.length)],
-    ["Towns", formatNumber(found.towns.length)],
-    ["Nights away", formatNumber(found.nights)],
-    ["Flights", formatNumber(found.flights)],
-    ["Flown", distanceText(found.flown)],
-    ["In the air", hoursText(found.hours)],
+    [say("Countries"), formatNumber(found.countries.length)],
+    [say("Towns"), formatNumber(found.towns.length)],
+    [say("Nights away"), formatNumber(found.nights)],
+    [say("Flights"), formatNumber(found.flights)],
+    [say("Flown"), distanceText(found.flown)],
+    [say("In the air"), hoursText(found.hours)],
   ];
   return (
     <Section
-      title="Where you've been"
+      title={say("Where you've been")}
       help="travel-been"
       beside={
         <Select
           compact
-          aria-label="Year"
+          aria-label={say("Year")}
           value={year ?? ALL}
           onChange={(e) => setChosen(e.target.value === ALL ? null : Number(e.target.value))}
         >
@@ -285,7 +288,7 @@ function WhereYouHaveBeen({
               {y}
             </option>
           ))}
-          <option value={ALL}>All years</option>
+          <option value={ALL}>{say("All years")}</option>
         </Select>
       }
     >
@@ -301,10 +304,10 @@ function WhereYouHaveBeen({
       <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <p className="min-w-0 flex-1 basis-56 text-sm text-ink2">
           {found.countries.length === 0
-            ? "No other countries."
-            : found.countries.map(countryName).join(", ")}
+            ? say("No other countries.")
+            : sayCommas(found.countries.map(countryName))}
         </p>
-        <Field label="Where you live, which isn't counted">
+        <Field label={say("Where you live, which isn't counted")}>
           {(field) => (
             <Select
               {...field}
@@ -312,7 +315,7 @@ function WhereYouHaveBeen({
               value={home ?? ""}
               onChange={(e) => onHome(e.target.value === "" ? null : e.target.value)}
             >
-              <option value="">Count every country</option>
+              <option value="">{say("Count every country")}</option>
               {countries().map(({ code, name }) => (
                 <option key={code} value={code}>
                   {name}
@@ -337,7 +340,12 @@ function WhereYouHaveBeen({
             rows={found.airlines.map(({ what, flights }) => [what, flights])}
             note={
               found.unnamed > 0
-                ? `${countText(found.unnamed, "flight")} without a flight number.`
+                ? sayCount(
+                    found.unnamed,
+                    "{n} flight without a flight number.",
+                    "{n} flights without a flight number.",
+                    { n: formatNumber(found.unnamed) },
+                  )
                 : undefined
             }
           />
@@ -345,7 +353,10 @@ function WhereYouHaveBeen({
       )}
       {seen.size > 0 && <Kept seen={seen} store={store} />}
       {past.length > 0 && (
-        <ul aria-label="Past trips" className="mt-4 divide-y divide-rule border-t border-rule">
+        <ul
+          aria-label={say("Past trips")}
+          className="mt-4 divide-y divide-rule border-t border-rule"
+        >
           {past.map((trip) => (
             <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={onOpen} />
           ))}
@@ -374,7 +385,7 @@ function Most({
   return (
     <div className="min-w-0 flex-1 basis-64">
       <h3 id={id} className="text-xs text-ink3">
-        {rows.length === 0 ? "Airlines" : countText(rows.length, one)}
+        {rows.length === 0 ? say("Airlines") : countText(rows.length, one)}
       </h3>
       <ul aria-labelledby={id} className="mt-1 text-sm">
         {(all ? rows : rows.slice(0, FIRST)).map(([name, flights]) => (
@@ -386,7 +397,7 @@ function Most({
       </ul>
       {rows.length > FIRST && (
         <Button size="sm" variant="tertiary" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${formatNumber(rows.length)}`}
+          {all ? say("Show fewer") : say("Show all {n}", { n: formatNumber(rows.length) })}
         </Button>
       )}
       {note !== undefined && <p className="mt-1 text-xs text-ink3">{note}</p>}
@@ -402,24 +413,34 @@ function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-ink3">
       <p className="min-w-0 flex-1 basis-56">
-        {`From Google: ${countText(days.length, "day")}, ${dayText(days[0])} to ${dayText(days[days.length - 1])}, ${
-          exact ? "with the exact spots" : "only the towns"
-        }.`}
+        {exact
+          ? say("From Google: {n}, {dayText} to {dayText2}, with the exact spots.", {
+              n: countText(days.length, "day"),
+              dayText: dayText(days[0]),
+              dayText2: dayText(days[days.length - 1]),
+            })
+          : say("From Google: {n}, {dayText} to {dayText2}, only the towns.", {
+              n: countText(days.length, "day"),
+              dayText: dayText(days[0]),
+              dayText2: dayText(days[days.length - 1]),
+            })}
       </p>
       <div className="flex flex-wrap gap-1">
         {exact && (
           <Button size="sm" variant="tertiary" onClick={() => setAsked("spots")}>
-            Keep only the towns
+            {say("Keep only the towns")}
           </Button>
         )}
         <Button size="sm" variant="tertiary" onClick={() => setAsked("all")}>
-          Delete these days
+          {say("Delete these days")}
         </Button>
       </div>
       <ConfirmDialog
         open={asked !== null}
-        title={asked === "spots" ? "Forget the exact spots?" : "Delete the days from Google?"}
-        confirmLabel={asked === "spots" ? "Forget them" : "Delete"}
+        title={
+          asked === "spots" ? say("Forget the exact spots?") : say("Delete the days from Google?")
+        }
+        confirmLabel={asked === "spots" ? say("Forget them") : say("Delete")}
         danger
         initialFocus="cancel"
         onClose={() => setAsked(null)}
@@ -430,8 +451,10 @@ function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
         }}
       >
         {asked === "spots"
-          ? "Travel keeps the day and the town. To have the spots again, bring the export in again."
-          : "Your trips stay. To have the days again, bring the export in again."}
+          ? say(
+              "Travel keeps the day and the town. To have the spots again, bring the export in again.",
+            )
+          : say("Your trips stay. To have the days again, bring the export in again.")}
       </ConfirmDialog>
     </div>
   );

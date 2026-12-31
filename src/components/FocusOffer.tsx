@@ -7,6 +7,7 @@
 
 import type { PmOffer } from "../lib/types";
 import { CopyLinkButton } from "./ui";
+import { say } from "../kit/lib/words";
 
 const REPO = "https://github.com/itsAtlas-org/Personal-Manager/blob/main";
 
@@ -16,18 +17,18 @@ export function FocusOffer({ offer, compact }: { offer: PmOffer; compact: boolea
     <>
       {prompt && (
         <section
-          aria-label="Your idea as a prompt"
+          aria-label={say("Your idea as a prompt")}
           className="mt-2 shrink-0 rounded-[var(--radius-sm)] border border-border bg-surface"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1">
-            <span className="font-medium text-ink">Your idea as a prompt</span>
-            <CopyLinkButton url={prompt} what="prompt" />
+            <span className="font-medium text-ink">{say("Your idea as a prompt")}</span>
+            <CopyLinkButton url={prompt} what={say("prompt")} />
           </div>
           <div
             // A scroller the keyboard can reach.
             tabIndex={0}
             role="group"
-            aria-label="The prompt"
+            aria-label={say("The prompt")}
             className={`select-text overflow-y-auto whitespace-pre-wrap px-3 py-2 text-ink2 [overflow-wrap:anywhere] ${
               compact ? "max-h-40" : "max-h-80"
             }`}
@@ -35,8 +36,9 @@ export function FocusOffer({ offer, compact }: { offer: PmOffer; compact: boolea
             {prompt}
           </div>
           <p className="border-t border-border px-3 py-1.5 text-xs text-ink3">
-            Written for Claude, because what PM knows about you says that you make PM. Nothing is
-            sent until you paste it somewhere.
+            {say(
+              "Written for Claude, because what PM knows about you says that you make PM. Nothing is sent until you paste it somewhere.",
+            )}
           </p>
         </section>
       )}
@@ -44,18 +46,20 @@ export function FocusOffer({ offer, compact }: { offer: PmOffer; compact: boolea
         <p className="mt-1.5 shrink-0 text-ink3">
           {a_mod && (
             <>
-              This could be a mod, an add-on that anyone can make:{" "}
+              {say("This could be a mod, an add-on that anyone can make:")}{" "}
               <a className="underline" href={`${REPO}/mods/README.md`}>
-                how to make a mod
+                {say("how to make a mod")}
               </a>
               .{" "}
             </>
           )}
           {!prompt && (
             <>
-              {a_mod ? "Or suggest it for PM itself: " : "You can suggest it, or help build it: "}
+              {a_mod
+                ? `${say("Or suggest it for PM itself:")} `
+                : `${say("You can suggest it, or help build it:")} `}
               <a className="underline" href={`${REPO}/CONTRIBUTING.md`}>
-                how to contribute
+                {say("how to contribute")}
               </a>
               .
             </>
@@ -64,7 +68,7 @@ export function FocusOffer({ offer, compact }: { offer: PmOffer; compact: boolea
       )}
       {looked_online && (
         <p className="mt-1 shrink-0 text-xs text-ink4">
-          PM checked its public list on GitHub. Nothing you typed went there.
+          {say("PM checked its public list on GitHub. Nothing you typed went there.")}
         </p>
       )}
     </>

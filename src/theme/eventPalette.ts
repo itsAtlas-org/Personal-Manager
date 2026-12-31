@@ -19,6 +19,7 @@
 // (its Colors API returns an older, paler set), so they were matched by eye.
 
 import type { CSSProperties } from "react";
+import { say } from "../kit/lib/words";
 
 export interface EventColour {
   /** Google's name for it, as its colour picker says it. */
@@ -32,17 +33,17 @@ const DARK = "#1f1f1f";
 const WHITE = "#ffffff";
 
 const EVENT_COLOURS: Readonly<Record<string, EventColour>> = Object.freeze({
-  "1": { name: "Lavender", hex: "#7986cb", ink: DARK },
-  "2": { name: "Sage", hex: "#33b679", ink: DARK },
-  "3": { name: "Grape", hex: "#8e24aa", ink: WHITE },
-  "4": { name: "Flamingo", hex: "#e67c73", ink: DARK },
-  "5": { name: "Banana", hex: "#f6bf26", ink: DARK },
-  "6": { name: "Tangerine", hex: "#f4511e", ink: DARK },
-  "7": { name: "Peacock", hex: "#039be5", ink: DARK },
-  "8": { name: "Graphite", hex: "#616161", ink: WHITE },
-  "9": { name: "Blueberry", hex: "#3f51b5", ink: WHITE },
-  "10": { name: "Basil", hex: "#0b8043", ink: WHITE },
-  "11": { name: "Tomato", hex: "#d50000", ink: WHITE },
+  "1": { name: say("Lavender"), hex: "#7986cb", ink: DARK },
+  "2": { name: say("Sage"), hex: "#33b679", ink: DARK },
+  "3": { name: say("Grape"), hex: "#8e24aa", ink: WHITE },
+  "4": { name: say("Flamingo"), hex: "#e67c73", ink: DARK },
+  "5": { name: say("Banana"), hex: "#f6bf26", ink: DARK },
+  "6": { name: say("Tangerine"), hex: "#f4511e", ink: DARK },
+  "7": { name: say("Peacock"), hex: "#039be5", ink: DARK },
+  "8": { name: say("Graphite"), hex: "#616161", ink: WHITE },
+  "9": { name: say("Blueberry"), hex: "#3f51b5", ink: WHITE },
+  "10": { name: say("Basil"), hex: "#0b8043", ink: WHITE },
+  "11": { name: say("Tomato"), hex: "#d50000", ink: WHITE },
 });
 
 /** The eleven ids in the order Google's colour menu lists them (INFERRED from Google web; live probe

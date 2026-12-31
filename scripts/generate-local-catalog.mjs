@@ -35,7 +35,7 @@ import { dirname, join } from "node:path";
 const HF = "https://huggingface.co";
 const UA = "pm-local-catalog-generator (Personal-Manager)";
 const DEFAULT_QUANTS = ["Q3_K_M", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"];
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 // Bounded retries for transient Hugging Face failures (network drop / HTTP 5xx) before we give up.
 const MAX_ATTEMPTS = 4;
 
@@ -61,7 +61,11 @@ const ledgerPath = join(repoRoot, "src-tauri", "model_licences.json");
 // gate that imported this would pass on a dev box and die only in CI.
 function readLedger() {
   const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
-  const seed = Object.entries(ledger.models).map(([repo, row]) => ({ repo, role: row.role }));
+  const seed = Object.entries(ledger.models).map(([repo, row]) => ({
+    repo,
+    role: row.role,
+    languages: row.languages ?? [],
+  }));
   return { ledger, seed };
 }
 
@@ -106,7 +110,13 @@ export function reconcileLedger(ledger, evidenceByRepo) {
     const stamp = stampOf(evidence);
     const firstStamping = row.licence != null && row.stamp == null;
     const keep = firstStamping || row.stamp === stamp;
-    const next = { role: row.role, licence: keep ? row.licence : null, stamp, evidence };
+    const next = {
+      role: row.role,
+      languages: row.languages ?? [],
+      licence: keep ? row.licence : null,
+      stamp,
+      evidence,
+    };
     if (keep && row.note) next.note = row.note;
     if (!keep) {
       next.previous = { licence: row.licence, stamp: row.stamp ?? null };
@@ -189,7 +199,7 @@ export function parseRateLimit(headers) {
 // --- per-repo assembly -------------------------------------------------------------------------
 
 async function buildEntry(seed) {
-  const { repo, role } = seed;
+  const { repo, role, languages } = seed;
 
   // 1. Inline GGUF metadata: total params, architecture, context window.
   // `cardData` + `gated` ride along with the gguf metadata — one request, not two. They are
@@ -307,6 +317,7 @@ async function buildEntry(seed) {
     display_name: prettyName(repo),
     architecture,
     role_hint: role || null,
+    languages,
     parameters_b: round2(totalParams / 1e9),
     active_parameters_b: round2(activeParams / 1e9),
     context_length: contextLength,

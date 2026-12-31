@@ -154,14 +154,24 @@ fn title(said: &Reservation) -> String {
         Kind::Stay if said.hotel.is_empty() => return "Stay".into(),
         Kind::Stay => return said.hotel.clone(),
     };
+    let (from, to) = (stop_words(&said.start), stop_words(&said.end));
+    // Nearly every booking says both. Whole sentences, which the page can say in PM's language.
+    if let (Some(from), Some(to)) = (&from, &to) {
+        return match (said.kind, &said.number) {
+            (Kind::Train, Some(number)) => format!("Train {number} from {from} to {to}"),
+            (Kind::Train, None) => format!("Train from {from} to {to}"),
+            (_, Some(number)) => format!("Flight {number} from {from} to {to}"),
+            (_, None) => format!("Flight from {from} to {to}"),
+        };
+    }
     let mut title = word.to_string();
     if let Some(number) = &said.number {
         title.push_str(&format!(" {number}"));
     }
-    if let Some(from) = stop_words(&said.start) {
+    if let Some(from) = from {
         title.push_str(&format!(" from {from}"));
     }
-    if let Some(to) = stop_words(&said.end) {
+    if let Some(to) = to {
         title.push_str(&format!(" to {to}"));
     }
     title

@@ -8,6 +8,7 @@
 import { clip, htmlToText, plain } from "./text";
 import type { FeedStory, Source } from "./types";
 import { readEntries, type FeedEntry, type XmlField } from "./xml";
+import { say, sayCommas } from "../../../../src/kit/lib/words";
 
 /** Entries looked at in one feed. arXiv lists hundreds, most of them not new papers, so this is far
  *  above any source's `takeMost`; it only stops a feed made of nothing but tiny entries. */
@@ -101,7 +102,7 @@ function paperAuthors(written: string): string {
     else if (depth === 0) names += c;
   }
   const authors = names.split(",").map(plain).filter(Boolean);
-  return authors.length > 3 ? `${authors[0]} and others` : authors.join(", ");
+  return authors.length > 3 ? say("{x} and others", { x: authors[0] }) : sayCommas(authors);
 }
 
 /** Who wrote it, or "". A newsletter only names itself, which its line on the page says already. */
@@ -114,7 +115,7 @@ function authorOf(source: Source, entry: FeedEntry, atom: boolean): string {
   let names = read(atom ? "author/name" : "dc:creator");
   // RSS's own `author` is an email address by the format's rules, which is not ours to show.
   if (!atom && names.length === 0) names = read("author").filter((name) => !name.includes("@"));
-  const line = names.join(", ");
+  const line = sayCommas(names);
   return clip(source.kind === "paper" ? paperAuthors(line) : line, AUTHOR_MOST);
 }
 
@@ -144,7 +145,7 @@ function readStory(source: Source, entry: FeedEntry, atom: boolean, now: number)
   }
   if (source.kind === "paper") {
     const abstract = about.indexOf("Abstract:");
-    if (abstract >= 0) about = about.slice(abstract + "Abstract:".length).trim();
+    if (abstract >= 0) about = about.slice(abstract + say("Abstract:").length).trim();
   }
 
   const published = atom

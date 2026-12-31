@@ -28,6 +28,7 @@ import { Button, Input, Select, Textarea } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
 import { PhoneField } from "./PhoneField";
 import { RelationName } from "./RelationName";
+import { say, sayAs } from "../../kit/lib/words";
 
 /** The labels each kind suggests, as they are stored: the predefined ones lowercase (the words vCard
  *  and Google use), drawn capitalised by `labelWords`. */
@@ -35,8 +36,8 @@ const SUGGESTIONS: Partial<Record<PersonDetailKind, readonly string[]>> = {
   email: ["home", "work"],
   phone: ["mobile", "home", "work"],
   address: ["home", "work"],
-  web: ["Website"],
-  date: ["Anniversary"],
+  web: [say("Website")],
+  date: [say("Anniversary")],
 };
 
 const OTHER = "__other__";
@@ -49,11 +50,11 @@ export const ARROW_END =
 /** Placeholders and the word each kind's value field is known by. */
 const VALUE_WORDS: Partial<Record<PersonDetailKind, string>> = {
   email: "name@example.com",
-  web: "Link or handle",
-  nickname: "Nickname",
-  former_name: "Former name",
-  custom: "Value",
-  location: "Town, country or address",
+  web: say("Link or handle"),
+  nickname: say("Nickname"),
+  former_name: say("Former name"),
+  custom: say("Value"),
+  location: say("Town, country or address"),
 };
 
 interface Props {
@@ -155,7 +156,7 @@ export function DetailRow({
     <div className="flex items-center gap-1.5">
       <Select
         compact
-        aria-label={`${name} label`}
+        aria-label={say("{name} label", { name })}
         value={mode}
         onChange={(e) => {
           const v = e.target.value;
@@ -164,19 +165,19 @@ export function DetailRow({
           else onChange({ label: v });
         }}
       >
-        <option value="">No label</option>
+        <option value="">{say("No label")}</option>
         {suggestions.map((s) => (
           <option key={s} value={s}>
             {labelWords(s)}
           </option>
         ))}
-        <option value={OTHER}>Other label…</option>
+        <option value={OTHER}>{say("Other label…")}</option>
       </Select>
       {mode === OTHER && (
         <div className="w-32">
           <Input
-            aria-label={`${name} own label`}
-            placeholder="Your own label"
+            aria-label={say("{name} own label", { name })}
+            placeholder={say("Your own label")}
             value={row.label}
             onChange={(e) => {
               // Typing here is choosing "own label", even when the text comes to equal a suggestion
@@ -191,8 +192,12 @@ export function DetailRow({
   ) : row.kind === "relation" || row.kind === "custom" ? (
     <div className="w-36">
       <Input
-        aria-label={`${name} ${row.kind === "relation" ? "relationship" : "field name"}`}
-        placeholder={row.kind === "relation" ? "Relationship" : "Field name"}
+        aria-label={
+          row.kind === "relation"
+            ? say("{name} relationship", { name })
+            : say("{name} field name", { name })
+        }
+        placeholder={row.kind === "relation" ? say("Relationship") : say("Field name")}
         value={row.label}
         onChange={(e) => onChange({ label: e.target.value })}
       />
@@ -223,16 +228,20 @@ export function DetailRow({
         <div className="flex flex-wrap gap-2">
           <div className="min-w-40 flex-1">
             <Input
-              aria-label={`${name} ${work ? "organisation" : "school"}`}
-              placeholder={work ? "Company or organisation" : "School or university"}
+              aria-label={
+                work ? say("{name} organisation", { name }) : say("{name} school", { name })
+              }
+              placeholder={work ? say("Company or organisation") : say("School or university")}
               value={row.value}
               onChange={(e) => onChange({ value: e.target.value })}
             />
           </div>
           <div className="min-w-32 flex-1">
             <Input
-              aria-label={`${name} ${work ? "job title" : "field of study"}`}
-              placeholder={work ? "Job title" : "Field of study"}
+              aria-label={
+                work ? say("{name} job title", { name }) : say("{name} field of study", { name })
+              }
+              placeholder={work ? say("Job title") : say("Field of study")}
               value={row.title}
               onChange={(e) => onChange({ title: e.target.value })}
             />
@@ -240,8 +249,8 @@ export function DetailRow({
           {work && (
             <div className="min-w-32 flex-1">
               <Input
-                aria-label={`${name} department`}
-                placeholder="Department"
+                aria-label={say("{name} department", { name })}
+                placeholder={say("Department")}
                 value={row.department}
                 onChange={(e) => onChange({ department: e.target.value })}
               />
@@ -253,18 +262,18 @@ export function DetailRow({
         {err("department")}
         <div className="flex flex-wrap items-start gap-x-4 gap-y-2 text-xs text-ink3">
           <div className="flex flex-col gap-1">
-            <span>From</span>
+            <span>{sayAs("a day", "From")}</span>
             <PartialDateFields
-              name={`${name} from`}
+              name={say("{name} from", { name })}
               fields={row.from}
               error={at("from")}
               onChange={(from) => onChange({ from })}
             />
           </div>
           <div className="flex flex-col gap-1">
-            <span>To</span>
+            <span>{sayAs("a day", "To")}</span>
             <PartialDateFields
-              name={`${name} to`}
+              name={say("{name} to", { name })}
               fields={row.to}
               error={at("to")}
               onChange={(to) => onChange({ to })}
@@ -274,11 +283,11 @@ export function DetailRow({
             <input
               type="checkbox"
               className="accent-[var(--accent)]"
-              aria-label={`${name} is current`}
+              aria-label={say("{name} is current", { name })}
               checked={row.isCurrent}
               onChange={(e) => onChange({ isCurrent: e.target.checked })}
             />
-            Current
+            {say("Current")}
           </label>
         </div>
       </div>
@@ -290,7 +299,7 @@ export function DetailRow({
           <Textarea
             rows={3}
             aria-label={name}
-            placeholder="Street, town, postcode, country"
+            placeholder={say("Street, town, postcode, country")}
             value={row.value}
             onChange={(e) => editAddressText(e.target.value)}
           />
@@ -299,11 +308,11 @@ export function DetailRow({
         <div className="flex flex-col gap-1">
           {/* A visible name for the box, which a placeholder stops being once something is typed. */}
           <span className="text-xs text-ink3" aria-hidden="true">
-            Flat, floor or unit
+            {say("Flat, floor or unit")}
           </span>
           <Input
-            aria-label={`${name} flat, floor or unit`}
-            placeholder="Flat, floor or unit"
+            aria-label={say("{name} flat, floor or unit", { name })}
+            placeholder={say("Flat, floor or unit")}
             value={row.flat}
             onChange={(e) => changeFlat(e.target.value)}
           />
@@ -325,7 +334,7 @@ export function DetailRow({
                     size="xs"
                     onClick={() => onChange({ value: n.value, country: n.country })}
                   >
-                    {`Use ${n.value}`}
+                    {say("Use {value}", { value: n.value })}
                   </Button>
                 ))}
               </div>
@@ -336,7 +345,7 @@ export function DetailRow({
             <Input
               data-dictation="off"
               aria-label={name}
-              placeholder={network ? "Username or profile link" : "Link or handle"}
+              placeholder={network ? say("Username or profile link") : say("Link or handle")}
               value={row.value}
               onChange={(e) => onChange({ value: e.target.value })}
             />
@@ -344,14 +353,23 @@ export function DetailRow({
         )}
         {movesToLinks && (
           <p className="text-xs text-ink3">
-            Once saved, this goes under Links: PM doesn’t know it as a social network.
+            {say("Once saved, this goes under Links: PM doesn’t know it as a social network.")}
           </p>
         )}
         {!readable && network && (
           <p className="text-xs text-ink3">
-            {`PM keeps this as text: it doesn't read as ${network === "instagram" ? "an" : "a"} ${NETWORK_NAMES[network]} username or link${
-              network === "whatsapp" ? ", or a number starting with +" : ""
-            }.`}
+            {network === "instagram"
+              ? say("PM keeps this as text: it doesn't read as an {network} username or link.", {
+                  network: NETWORK_NAMES[network],
+                })
+              : network === "whatsapp"
+                ? say(
+                    "PM keeps this as text: it doesn't read as a {network} username or link, or a number starting with +.",
+                    { network: NETWORK_NAMES[network] },
+                  )
+                : say("PM keeps this as text: it doesn't read as a {network} username or link.", {
+                    network: NETWORK_NAMES[network],
+                  })}
           </p>
         )}
         {err("value")}
@@ -371,9 +389,9 @@ export function DetailRow({
             />
           </div>
           <div className="flex items-baseline gap-1.5 text-xs text-ink3">
-            <span>Since</span>
+            <span>{say("Since")}</span>
             <PartialDateFields
-              name={`${name} since`}
+              name={say("{name} since", { name })}
               fields={row.from}
               error={at("from")}
               onChange={(from) => onChange({ from })}
@@ -394,7 +412,7 @@ export function DetailRow({
           <div className="min-w-40">
             <Input
               aria-label={name}
-              placeholder={VALUE_WORDS[row.kind] ?? "Value"}
+              placeholder={VALUE_WORDS[row.kind] ?? say("Value")}
               value={row.value}
               onChange={(e) => onChange({ value: e.target.value })}
             />
@@ -414,7 +432,7 @@ export function DetailRow({
         <Button
           variant="tertiary"
           size="xs"
-          aria-label={upWords ?? `Move ${name} up`}
+          aria-label={upWords ?? say("Move {name} up", { name })}
           title={upWords}
           aria-disabled={first}
           className={ARROW_END}
@@ -427,7 +445,7 @@ export function DetailRow({
         <Button
           variant="tertiary"
           size="xs"
-          aria-label={downWords ?? `Move ${name} down`}
+          aria-label={downWords ?? say("Move {name} down", { name })}
           title={downWords}
           aria-disabled={last}
           className={ARROW_END}
@@ -437,7 +455,12 @@ export function DetailRow({
         >
           ↓
         </Button>
-        <Button variant="tertiary" size="xs" aria-label={`Remove ${name}`} onClick={onRemove}>
+        <Button
+          variant="tertiary"
+          size="xs"
+          aria-label={say("Remove {name}", { name })}
+          onClick={onRemove}
+        >
           ×
         </Button>
       </div>

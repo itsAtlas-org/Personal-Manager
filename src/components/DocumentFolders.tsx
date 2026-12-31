@@ -6,8 +6,9 @@
 // table underneath, the same one the All files view shows, so sorting and columns carry over.
 
 import type { FolderNode } from "../lib/documentFolders";
+import { say, sayCount } from "../kit/lib/words";
 
-const plural = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+const plural = (n: number) => sayCount(n, "{n} file", "{n} files");
 
 function FolderIcon() {
   return (
@@ -39,7 +40,10 @@ export function FolderCrumbs({
   onOpen: (depth: number) => void;
 }) {
   return (
-    <nav aria-label="Folder" className="mb-3 flex min-w-0 flex-wrap items-center gap-1 text-sm">
+    <nav
+      aria-label={say("Folder")}
+      className="mb-3 flex min-w-0 flex-wrap items-center gap-1 text-sm"
+    >
       {trail.map((node, depth) => {
         const last = depth === trail.length - 1;
         const label = depth === 0 ? rootLabel : node.name;

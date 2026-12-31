@@ -31,6 +31,11 @@ Travel's own history. Its version is the one in `manifest.json`, separate from P
   Hotspots there. If you kept only towns, it shows only towns.
 - It needs a PM that passes them on (mod API 1.12).
 
+## 1.1.1
+
+- In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
+  it in English, as before.
+
 ## 1.1.0
 
 - Bring in from Google: Travel reads a Google Photos export or your phone's Timeline file, on this computer,

@@ -10,6 +10,7 @@ import { countryName, KM_A_MILE } from "../places/world";
 import { daysBetween } from "../trips/days";
 import { nights } from "../trips/trip";
 import type { Day, End, Place } from "../trips/types";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 /** "14-02-2027". Always with its year: the page lists several. */
 export const dayText = (day: Day): string => formatDateFull(`${day}T12:00`);
@@ -17,21 +18,49 @@ export const dayText = (day: Day): string => formatDateFull(`${day}T12:00`);
 /** "14-02-2027 to 21-02-2027, 7 nights". */
 export function daysText(span: { from: Day; to: Day }): string {
   if (span.from === span.to) return dayText(span.from);
-  return `${dayText(span.from)} to ${dayText(span.to)}, ${countText(nights(span), "night")}`;
+  return say("{from} to {to}, {countText}", {
+    from: dayText(span.from),
+    to: dayText(span.to),
+    countText: countText(nights(span), "night"),
+  });
 }
 
 /** "1 night", "1,204 nights". */
-export const countText = (n: number, one: string): string =>
-  `${formatNumber(n)} ${one}${n === 1 ? "" : "s"}`;
+export function countText(
+  n: number,
+  of: "night" | "day" | "hour" | "town" | "photo" | "flight" | "airport" | "airline",
+): string {
+  const shown = { n: formatNumber(n) };
+  switch (of) {
+    case "night":
+      return sayCount(n, "{n} night", "{n} nights", shown);
+    case "day":
+      return sayCount(n, "{n} day", "{n} days", shown);
+    case "hour":
+      return sayCount(n, "{n} hour", "{n} hours", shown);
+    case "town":
+      return sayCount(n, "{n} town", "{n} towns", shown);
+    case "photo":
+      return sayCount(n, "{n} photo", "{n} photos", shown);
+    case "flight":
+      return sayCount(n, "{n} flight", "{n} flights", shown);
+    case "airport":
+      return sayCount(n, "{n} airport", "{n} airports", shown);
+    case "airline":
+      return sayCount(n, "{n} airline", "{n} airlines", shown);
+  }
+}
 
 /** "today", "in 12 days", or "now" for a trip that has begun. */
 export function awayText(from: Day, today: Day): string {
   const days = daysBetween(today, from);
-  if (days < 0) return "now";
-  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+  if (days < 0) return say("now");
+  if (days === 0) return say("today");
+  return days === 1 ? say("tomorrow") : say("in {days} days", { days });
 }
 
-export const placeText = ({ town, country }: Place): string => `${town}, ${countryName(country)}`;
+export const placeText = ({ town, country }: Place): string =>
+  say("{name}, {text}", { name: town, text: countryName(country) });
 
 /** "London Gatwick (LGW)", "Osaka Kansai (KIX)", or the town. */
 export function endText(end: End): string {
@@ -45,10 +74,12 @@ export function endText(end: End): string {
 export function distanceText(km: number): string {
   const locale = new Intl.NumberFormat(regionLocale()).resolvedOptions().locale;
   return locale.endsWith("-US")
-    ? `${formatNumber(Math.round(km / KM_A_MILE))} miles`
-    : `${formatNumber(Math.round(km))} km`;
+    ? say("{formatNumber} miles", { formatNumber: formatNumber(Math.round(km / KM_A_MILE)) })
+    : say("{formatNumber} km", { formatNumber: formatNumber(Math.round(km)) });
 }
 
 /** "about 43 hours": it is worked out, not known. */
 export const hoursText = (hours: number): string =>
-  hours === 0 ? "0 hours" : `about ${countText(Math.round(hours), "hour")}`;
+  hours === 0
+    ? countText(0, "hour")
+    : say("about {hours}", { hours: countText(Math.round(hours), "hour") });

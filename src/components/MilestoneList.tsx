@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type Ref } from "react";
 import type { Milestone, MilestoneStatus } from "../lib/types";
+import { milestoneName, storedMilestoneName } from "../lib/milestoneName";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { milestoneMenuItems } from "../lib/milestoneMenu";
 import { madeByText } from "../kit/lib/madeBy";
@@ -21,6 +22,7 @@ import { formatDateOnly } from "../lib/format";
 import { runMutation } from "../lib/runMutation";
 import { DateField } from "./DateField";
 import { Button, Callout, ConfirmDialog, Input, Select } from "./ui";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 interface Props {
   project: string;
@@ -80,8 +82,12 @@ export function MilestoneList({
           className="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-2 text-xs text-ink3"
         >
           {hiddenCompleted > 0
-            ? `${hiddenCompleted === 1 ? "1 completed milestone is" : `${hiddenCompleted} completed milestones are`} hidden. Tick Completed to show ${hiddenCompleted === 1 ? "it" : "them"}.`
-            : "No milestones yet. Add a deadline below."}
+            ? sayCount(
+                hiddenCompleted,
+                "1 completed milestone is hidden. Tick Completed to show it.",
+                "{n} completed milestones are hidden. Tick Completed to show them.",
+              )
+            : say("No milestones yet. Add a deadline below.")}
         </p>
       )}
       {milestones.map((m, i) => (
@@ -131,17 +137,29 @@ function MilestoneSummary({ milestones }: { milestones: Milestone[] }) {
         const status = milestoneStatus(m);
         const progress =
           m.in_progress_days != null
-            ? `In progress for ${m.in_progress_days} days`
+            ? say("In progress for {inProgressDays} days", { inProgressDays: m.in_progress_days })
             : status === "in_progress" || status === "almost_done"
               ? MILESTONE_STATUSES.find((s) => s.value === status)?.label
               : null;
         return (
           <li key={m.id} className={m.state === "met" ? "line-through opacity-60" : ""}>
-            {m.label}
-            {m.due_date ? ` · ${formatDateOnly(m.due_date.slice(0, 10))}` : ""}
-            {progress ? ` · ${progress}` : ""}
-            {m.calendar_linked ? " 📅" : ""}
-            {m.madeBy ? ` · made by ${madeByText(m.madeBy)}` : ""}
+            {m.madeBy ? (
+              say("{label}{x}{x2}{x3} · made by {madeBy}", {
+                label: milestoneName(m.label),
+                x: m.due_date ? ` · ${formatDateOnly(m.due_date.slice(0, 10))}` : "",
+                x2: progress ? ` · ${progress}` : "",
+                x3: m.calendar_linked ? " 📅" : "",
+                madeBy: madeByText(m.madeBy),
+              })
+            ) : (
+              <>
+                {milestoneName(m.label)}
+                {m.due_date ? ` · ${formatDateOnly(m.due_date.slice(0, 10))}` : ""}
+                {progress ? ` · ${progress}` : ""}
+                {m.calendar_linked ? " 📅" : ""}
+                {""}
+              </>
+            )}
           </li>
         );
       })}
@@ -168,7 +186,7 @@ function MilestoneRow({
   /** Reorder within the list. Omitted (undefined) hides the ↑/↓ arrows — see `manualOrder`. */
   onMove?: (dir: -1 | 1) => void;
 }) {
-  const [label, setLabel] = useState(m.label);
+  const [label, setLabel] = useState(milestoneName(m.label));
   const [date, setDate] = useState(m.due_date?.slice(0, 10) ?? "");
   const met = m.state === "met";
   const status = milestoneStatus(m);
@@ -230,7 +248,7 @@ function MilestoneRow({
     if (!wantsAppMenu(e)) return;
     openContextMenu(
       e,
-      `Milestone ${m.label}`,
+      say("Milestone {label}", { label: milestoneName(m.label) }),
       milestoneMenuItems(m, status, {
         setStatus: chooseStatus,
         onMove,
@@ -247,7 +265,7 @@ function MilestoneRow({
   // keyed by id, so the instance survives a refetch and would otherwise keep its MOUNT-time values
   // for ever — and `persist`'s no-op guard compares those locals against the LIVE prop, so a stale
   // local is exactly the case that fails to short-circuit and writes the outdated day back.
-  useEffect(() => setLabel(m.label), [m.label]);
+  useEffect(() => setLabel(milestoneName(m.label)), [m.label]);
   useEffect(() => setDate(m.due_date?.slice(0, 10) ?? ""), [m.due_date]);
 
   // Persist label (+ PM-native date) on blur, skipping a no-op so we don't refetch needlessly.
@@ -257,7 +275,7 @@ function MilestoneRow({
   // its field back; a no-op counts as success, or a legitimate nothing-to-do would read as a refusal.
   // The date is sent only when it was changed here: it may have been moved since this page read it.
   async function persist(dateOverride?: string): Promise<boolean> {
-    const nextLabel = label.trim() || "deadline";
+    const nextLabel = storedMilestoneName(label);
     const effectiveDate = dateOverride ?? date;
     const nextDate = m.calendar_linked ? null : effectiveDate || null;
     const curDate = m.calendar_linked ? null : (m.due_date?.slice(0, 10) ?? null);
@@ -306,7 +324,7 @@ function MilestoneRow({
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               onBlur={() => void persist()}
-              placeholder="label"
+              placeholder={say("label")}
               // A name longer than the field reads whole on hover.
               title={label}
               className={`h-7 min-w-0 flex-1 text-xs @max-[11rem]:basis-full @max-[11rem]:px-1.5 ${met ? "line-through" : ""}`}
@@ -315,8 +333,8 @@ function MilestoneRow({
               variant="tertiary"
               size="xs"
               onClick={() => setAsking("remove")}
-              title="Remove milestone"
-              aria-label={`Remove milestone ${m.label}`}
+              title={say("Remove milestone")}
+              aria-label={say("Remove milestone {label}", { label: milestoneName(m.label) })}
               className="shrink-0 hover:text-st-blocked"
             >
               ×
@@ -337,8 +355,8 @@ function MilestoneRow({
                 }`}
                 title={
                   m.event_missing
-                    ? "Linked event not found in your synced calendars"
-                    : "Synced from calendar"
+                    ? say("Linked event not found in your synced calendars")
+                    : say("Synced from calendar")
                 }
               >
                 <span className="truncate">
@@ -349,10 +367,12 @@ function MilestoneRow({
                   variant="tertiary"
                   size="xs"
                   onClick={() => setAsking("unlink")}
-                  title="Unlink from calendar — the date becomes editable, but it can't be re-linked"
+                  title={say(
+                    "Unlink from calendar — the date becomes editable, but it can't be re-linked",
+                  )}
                   className="shrink-0"
                 >
-                  Unlink
+                  {say("Unlink")}
                 </Button>
               </span>
             ) : (
@@ -368,7 +388,7 @@ function MilestoneRow({
                     if (!ok) setDate(prev);
                   });
                 }}
-                ariaLabel="Milestone deadline"
+                ariaLabel={say("Milestone deadline")}
                 // The basis is room for a whole DD-MM-YYYY (in rem, so it follows the text size):
                 // where it and the progress don't both fit, the progress wraps below.
                 wrapperClassName="min-w-0 flex-1 basis-24"
@@ -378,8 +398,8 @@ function MilestoneRow({
             <Select
               compact
               value={status}
-              aria-label="Milestone progress"
-              title="How far along this milestone is"
+              aria-label={say("Milestone progress")}
+              title={say("How far along this milestone is")}
               onChange={(e) => chooseStatus(e.target.value as MilestoneStatus)}
               className="max-w-full shrink-0 @max-[11rem]:w-full @max-[11rem]:px-1"
             >
@@ -396,7 +416,7 @@ function MilestoneRow({
                   size="xs"
                   onClick={() => onMove(-1)}
                   disabled={isFirst}
-                  title="Move up"
+                  title={say("Move up")}
                 >
                   ↑
                 </Button>
@@ -405,7 +425,7 @@ function MilestoneRow({
                   size="xs"
                   onClick={() => onMove(1)}
                   disabled={isLast}
-                  title="Move down"
+                  title={say("Move down")}
                 >
                   ↓
                 </Button>
@@ -416,17 +436,23 @@ function MilestoneRow({
           {m.in_progress_days != null && (
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-ink3">
               <span>
-                In progress for <span className="font-num">{m.in_progress_days}</span> days
+                {sayWith("In progress for <span>{inProgressDays}</span> days", {
+                  span: (c) => <span className="font-num">{c}</span>,
+                  inProgressDays: m.in_progress_days,
+                })}
               </span>
               <Button
                 variant="tertiary"
                 size="xs"
                 onClick={notNow}
-                title="Say no more about it for a week, or until its progress changes"
-                aria-label={`Not now: ${m.label} has been in progress for ${m.in_progress_days} days`}
+                title={say("Say no more about it for a week, or until its progress changes")}
+                aria-label={say("Not now: {label} has been in progress for {inProgressDays} days", {
+                  label: milestoneName(m.label),
+                  inProgressDays: m.in_progress_days,
+                })}
                 className="shrink-0"
               >
-                Not now
+                {say("Not now")}
               </Button>
             </div>
           )}
@@ -434,16 +460,24 @@ function MilestoneRow({
       </div>
       <ConfirmDialog
         open={asking !== null}
-        title={asking === "unlink" ? "Unlink from the calendar?" : "Remove this milestone?"}
-        confirmLabel={asking === "unlink" ? "Unlink" : "Remove"}
+        title={
+          asking === "unlink" ? say("Unlink from the calendar?") : say("Remove this milestone?")
+        }
+        confirmLabel={asking === "unlink" ? say("Unlink") : say("Remove")}
         danger
         busy={busy}
         onConfirm={() => void confirmAsk()}
         onClose={() => (busy ? undefined : setAsking(null))}
       >
         {asking === "unlink"
-          ? `“${m.label}” keeps its date, which becomes editable, but it can’t be linked to the calendar event again.`
-          : `“${m.label}” goes from the project and the calendar. Tasks linked to it stay, without the link.`}
+          ? say(
+              "“{label}” keeps its date, which becomes editable, but it can’t be linked to the calendar event again.",
+              { label: milestoneName(m.label) },
+            )
+          : say(
+              "“{label}” goes from the project and the calendar. Tasks linked to it stay, without the link.",
+              { label: milestoneName(m.label) },
+            )}
       </ConfirmDialog>
     </>
   );
@@ -467,7 +501,7 @@ function AddMilestone({
     if (!label.trim() && !date) return;
     setBusy(true);
     const ok = await runMutation(
-      () => addMilestone(project, label.trim() || "deadline", date || null, null),
+      () => addMilestone(project, storedMilestoneName(label), date || null, null),
       onError,
     );
     if (ok) {
@@ -486,13 +520,13 @@ function AddMilestone({
         value={label}
         onChange={(e) => setLabel(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && void add()}
-        placeholder="New milestone (e.g. pitch)"
+        placeholder={say("New milestone (e.g. pitch)")}
         className="h-7 min-w-0 flex-1 basis-28 text-xs"
       />
       <DateField
         value={date}
         onCommit={setDate}
-        ariaLabel="New milestone deadline"
+        ariaLabel={say("New milestone deadline")}
         wrapperClassName="min-w-0 flex-1 basis-28"
         className="h-7 px-1.5 text-xs"
       />
@@ -503,7 +537,7 @@ function AddMilestone({
         disabled={busy || (!label.trim() && !date)}
         className="shrink-0"
       >
-        Add
+        {say("Add")}
       </Button>
     </div>
   );

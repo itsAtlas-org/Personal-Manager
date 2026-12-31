@@ -188,7 +188,7 @@ fn render_summary_request(existing: Option<&str>, segment: &[chat::TurnPair]) ->
         None => format!("New turns to summarise (this is the start of the summary):\n{raw}"),
     };
 
-    vec![
+    crate::app_language::current().asked_for(vec![
         ChatMessage {
             role: "system".into(),
             content: system.into(),
@@ -197,7 +197,7 @@ fn render_summary_request(existing: Option<&str>, segment: &[chat::TurnPair]) ->
             &user,
             "Reply with only 2-4 \"- \" bullet points about the new turns.",
         ),
-    ]
+    ])
 }
 
 /// Trim a planned segment to what the answering server can actually read, returning the cursor it now

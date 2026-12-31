@@ -12,6 +12,7 @@ import { errorWords, foldName } from "../../lib/people";
 import { labelsToGoUnder } from "../../lib/peopleLabels";
 import type { ContactsAccount, LabelChangePreview, PersonLabel } from "../../lib/types";
 import { Button, Callout, Dialog, Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   label: PersonLabel;
@@ -64,7 +65,7 @@ export function PutUnderDialog({ label, labels, linked, onSubmit, onClose }: Pro
 
   const search = foldName(typed);
   const places: { id: number | null; words: string }[] = [
-    ...(label.parent_id === null ? [] : [{ id: null, words: "Top level" }]),
+    ...(label.parent_id === null ? [] : [{ id: null, words: say("Top level") }]),
     ...labelsToGoUnder(labels, label.id).map((l) => ({ id: l.id, words: l.name })),
   ].filter((p) => p.id === null || p.id === parentId || foldName(p.words).includes(search));
   const words = preview ? alsoRenamedWords(preview, linked) : [];
@@ -115,27 +116,27 @@ export function PutUnderDialog({ label, labels, linked, onSubmit, onClose }: Pro
       onClose={() => {
         if (!busy) onClose();
       }}
-      title={`Put ${label.name} under…`}
+      title={say("Put {name} under…", { name: label.name })}
       helpId="people-labels"
       footer={
         <>
           <Button variant="tertiary" onClick={onClose} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button
             variant="primary"
             onClick={() => void submit(parentId, preview)}
             disabled={busy || !preview}
           >
-            {parentId === null ? "Take it out" : "Put it there"}
+            {parentId === null ? say("Take it out") : say("Put it there")}
           </Button>
         </>
       }
     >
       <Input
         type="search"
-        aria-label="Search labels"
-        placeholder="Search labels"
+        aria-label={say("Search labels")}
+        placeholder={say("Search labels")}
         autoComplete="off"
         autoFocus
         className="mt-3"
@@ -146,7 +147,7 @@ export function PutUnderDialog({ label, labels, linked, onSubmit, onClose }: Pro
       <div
         ref={options}
         role="radiogroup"
-        aria-label="Where to put it"
+        aria-label={say("Where to put it")}
         className="mt-2 max-h-64 overflow-y-auto text-sm text-ink2"
         onKeyDown={onKeyDown}
       >
@@ -171,7 +172,7 @@ export function PutUnderDialog({ label, labels, linked, onSubmit, onClose }: Pro
           </label>
         ))}
         {!places.some((p) => p.id !== null) && (
-          <p className="px-2 py-1 text-xs text-ink3">No label matches.</p>
+          <p className="px-2 py-1 text-xs text-ink3">{say("No label matches.")}</p>
         )}
       </div>
       {words.length > 0 && (

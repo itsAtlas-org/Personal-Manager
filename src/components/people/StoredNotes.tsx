@@ -21,6 +21,7 @@ import {
 } from "../../lib/storedWhere";
 import type { Person, StoredAccount, StoredField, StoredWhere } from "../../lib/types";
 import type { ContactsState } from "./useContactsState";
+import { say } from "../../kit/lib/words";
 
 const Where = createContext<StoredWhere | null>(null);
 
@@ -67,7 +68,7 @@ export function StoredNote({ field, id = null }: { field: StoredField; id?: numb
 export function OwnNote({ what }: { what?: string }) {
   const note = ownNote(useContext(Where));
   if (note === null) return null;
-  return <Note>{what ? `${what}: only in PM` : note}</Note>;
+  return <Note>{what ? say("{what}: only in PM", { what }) : note}</Note>;
 }
 
 /** The notes on the name, other names, the star and the labels, under the labels. */
@@ -76,7 +77,7 @@ export function HeaderNotes({ person }: { person: Person }) {
   if (notes.length === 0) return null;
   return (
     <ul
-      aria-label="Where their name, star and labels are stored"
+      aria-label={say("Where their name, star and labels are stored")}
       className="m-0 flex list-none flex-col gap-0.5 p-0"
     >
       {notes.map((note) => (

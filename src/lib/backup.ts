@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { inEnglish } from "./said";
 import { formatDate } from "./format";
 import type {
   BackupFolderStatus,
@@ -13,6 +14,7 @@ import type {
   ProtonConnStatus,
   RetentionNote,
 } from "./types";
+import { say, sayCount, sayEither } from "../kit/lib/words";
 
 // Small, UI-free helpers for the Backup panel — pulled out of the component so the pure logic
 // (phase classification, the partial-failure banner copy) is unit-tested on its own.
@@ -79,8 +81,12 @@ export function localSaveStamp(now: Date = new Date()): string {
  */
 export function describeFailures(failed: readonly string[]): string | null {
   if (failed.length === 0) return null;
-  const noun = failed.length === 1 ? "destination" : "destinations";
-  return `Backed up, but ${failed.length} ${noun} failed — ${failed.join("; ")}. The archive did reach the destinations that succeeded.`;
+  return sayCount(
+    failed.length,
+    "Backed up, but {n} destination failed — {which}. The archive did reach the destinations that succeeded.",
+    "Backed up, but {n} destinations failed — {which}. The archive did reach the destinations that succeeded.",
+    { which: failed.join("; ") },
+  );
 }
 
 /**
@@ -110,10 +116,10 @@ export function visibleRetentionNotes(
 /** How a cadence is written wherever the panel names one. Lives here rather than in the component so
  *  the schedule readout and the Forget confirmation can't drift into two spellings of "Weekly". */
 export const BACKUP_FREQUENCY_LABEL: Record<BackupSchedule["frequency"], string> = {
-  off: "Off",
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
+  off: say("Off"),
+  daily: say("Daily"),
+  weekly: say("Weekly"),
+  monthly: say("Monthly"),
 };
 
 /** Whether this computer can use a destination. `usable` is null while PM is still finding out, or
@@ -126,7 +132,10 @@ export interface DestinationReach {
 
 const STILL_CHECKING: DestinationReach = { usable: null, note: null };
 const READY: DestinationReach = { usable: true, note: null };
-const NOT_CONNECTED: DestinationReach = { usable: false, note: "not connected on this computer" };
+const NOT_CONNECTED: DestinationReach = {
+  usable: false,
+  note: say("not connected on this computer"),
+};
 
 /** Proton Drive needs the command-line tool and a signed-in session, both of which belong to the
  *  computer rather than the vault. */
@@ -139,23 +148,28 @@ export function protonReach(
   if (!conn) return STILL_CHECKING;
   if (conn.connected) return READY;
   // A failed check (offline, say) is not a sign-out.
-  return conn.error ? { usable: null, note: "couldn’t be checked just now" } : NOT_CONNECTED;
+  return conn.error ? { usable: null, note: say("couldn’t be checked just now") } : NOT_CONNECTED;
 }
 
 /** Google Drive needs a grant in this computer's keychain, which a restore or a copied vault does
  *  not bring with it. */
 export function gdriveReach(status: GdriveBackupStatus | null): DestinationReach {
   if (!status) return STILL_CHECKING;
-  return status.has_write_scope ? READY : { usable: false, note: "no access on this computer" };
+  return status.has_write_scope
+    ? READY
+    : { usable: false, note: say("no access on this computer") };
 }
 
 /** The folder is there or it isn't. A drive that is put away is how it is meant to be used, and PM catches up
  *  when it is back, so nobody is told that their backups won't run. */
 export function folderReach(status: BackupFolderStatus | null): DestinationReach {
   if (!status) return STILL_CHECKING;
-  if (!status.folder) return { usable: false, note: "none chosen on this computer" };
+  if (!status.folder) return { usable: false, note: say("none chosen on this computer") };
   if (status.here) return READY;
-  return { usable: null, note: status.not_it ? "another folder is in its place" : "not there now" };
+  return {
+    usable: null,
+    note: status.not_it ? say("another folder is in its place") : say("not there now"),
+  };
 }
 
 /** What the card says of a folder that isn't there, or of another one in its place, as the backend does
@@ -165,12 +179,16 @@ export function folderAwayWords(status: BackupFolderStatus): { card: string; lis
   if (status.here) return null;
   return status.not_it
     ? {
-        card: "This isn’t the folder you chose, or its drive isn’t connected. If it is the right one, choose it again.",
-        list: "You’ll see them here once PM finds the folder you chose.",
+        card: say(
+          "This isn’t the folder you chose, or its drive isn’t connected. If it is the right one, choose it again.",
+        ),
+        list: say("You’ll see them here once PM finds the folder you chose."),
       }
     : {
-        card: `PM can’t find ${status.folder} now. If it’s on a drive, connect the drive.`,
-        list: "You’ll see them here once it’s back.",
+        card: say("PM can’t find {folder} now. If it’s on a drive, connect the drive.", {
+          folder: status.folder,
+        }),
+        list: say("You’ll see them here once it’s back."),
       };
 }
 
@@ -178,7 +196,7 @@ export function folderAwayWords(status: BackupFolderStatus): { card: string; lis
 export const BACKUP_PLACE_NAME = {
   proton: "Proton Drive",
   gdrive: "Google Drive",
-  folder: "your backup folder",
+  folder: say("your backup folder"),
 } as const satisfies Record<BackupPlace, string>;
 
 /** One destination of the schedule as the panel names it. */
@@ -233,37 +251,48 @@ export function scheduledDestinations(
  * banner that still shows ten. Proton Drive never reports one (`proton::apply_retention`).
  */
 export function prunedNote(place: BackupPlace, trashed: number, skipped: number): string {
-  const older = (n: number) => `${n} older backup${n === 1 ? "" : "s"}`;
-  const them = skipped === 1 ? "it" : "them";
+  const older = (n: number) => sayCount(n, "{n} older backup", "{n} older backups");
   if (trashed === 0 && skipped === 0) {
-    return "Nothing to trim — none of this vault's archives were over the limit.";
+    return say("Nothing to trim — none of this vault's archives were over the limit.");
   }
   if (place === "folder") {
-    const gone = trashed > 0 ? `Deleted ${older(trashed)}.` : "";
+    const gone = trashed > 0 ? say("Deleted {trashed}.", { trashed: older(trashed) }) : "";
     const stayed =
       skipped > 0
-        ? `PM couldn’t delete ${older(skipped)}. Another program may have ${them} open, or PM isn’t allowed to delete there. Delete ${them} yourself to free the space.`
+        ? sayCount(
+            skipped,
+            "PM couldn’t delete {n} older backup. Another program may have it open, or PM isn’t allowed to delete there. Delete it yourself to free the space.",
+            "PM couldn’t delete {n} older backups. Another program may have them open, or PM isn’t allowed to delete there. Delete them yourself to free the space.",
+          )
         : "";
     return [gone, stayed].filter(Boolean).join(" ");
   }
-  const moved = trashed > 0 ? `Moved ${older(trashed)} to the trash. ` : "";
+  const moved =
+    trashed > 0 ? `${say("Moved {trashed} to the trash.", { trashed: older(trashed) })} ` : "";
   if (skipped === 0) return moved.trim();
-  return `${moved}PM can only remove backups it uploaded with the current Google sign-in, so ${skipped} older archive${
-    skipped === 1 ? "" : "s"
-  } stayed put. Delete ${them} in Google Drive to free the space.`;
+  return sayCount(
+    skipped,
+    "{moved}PM can only remove backups it uploaded with the current Google sign-in, so {n} older archive stayed put. Delete it in Google Drive to free the space.",
+    "{moved}PM can only remove backups it uploaded with the current Google sign-in, so {n} older archives stayed put. Delete them in Google Drive to free the space.",
+    { moved },
+  );
 }
 
 const MISSED_WHY: Record<BackupMissedNote["missed"][number]["why"], string> = {
-  tool_missing: "PM can’t find the proton-drive tool on this computer",
-  signed_out: "you’re signed out of it on this computer",
-  tool_failed:
+  tool_missing: say("PM can’t find the proton-drive tool on this computer"),
+  signed_out: say("you’re signed out of it on this computer"),
+  tool_failed: say(
     "the proton-drive tool didn’t work: check your connection, and if that’s fine the tool may be out of date",
-  no_access: "PM has no permission to save there from this computer",
-  away: "PM couldn’t find it: if it’s on a drive, connect the drive, and PM backs up to it by itself",
-  not_it:
+  ),
+  no_access: say("PM has no permission to save there from this computer"),
+  away: say(
+    "PM couldn’t find it: if it’s on a drive, connect the drive, and PM backs up to it by itself",
+  ),
+  not_it: say(
     "it isn’t the folder you chose: connect its drive, or choose the folder again in Settings, under Backup",
-  no_room: "there wasn’t enough room for the backup",
-  failed: "the backup there failed",
+  ),
+  no_room: say("there wasn’t enough room for the backup"),
+  failed: say("the backup there failed"),
 };
 
 /**
@@ -272,26 +301,31 @@ const MISSED_WHY: Record<BackupMissedNote["missed"][number]["why"], string> = {
  * cancelled."), and only what names neither gets a name in front.
  */
 export function whyNot(kind: "backup" | "export", message: string): string {
-  const named = /^(the |your )?(backup|export)\b/i.test(message);
+  const named = /^(the |your )?(backup|export)\b/i.test(inEnglish(message));
   return named
     ? message.charAt(0).toUpperCase() + message.slice(1)
-    : `${kind === "export" ? "Export" : "Backup"}: ${message}`;
+    : `${kind === "export" ? say("Export") : say("Backup")}: ${message}`;
 }
 
 /** What the strip says about an automatic backup that didn't reach every ticked destination. */
 export function missedBackupWords(note: BackupMissedNote): string {
   const each = note.missed.map((m) => `${BACKUP_PLACE_NAME[m.kind]} (${MISSED_WHY[m.why]})`);
-  return `The automatic backup on ${formatDate(note.at)} didn’t reach ${each.join(" or ")}.`;
+  return say("The automatic backup on {at} didn’t reach {join}.", {
+    at: formatDate(note.at),
+    join: sayEither(each),
+  });
 }
 
 /** Why no scheduled backup can run, or null when one can (or PM can't tell yet). */
 export function noDestinationWarning(destinations: readonly ScheduledDestination[]): string | null {
   const ticked = destinations.filter((d) => d.ticked);
   if (ticked.length === 0) {
-    return "Turn on at least one destination above for scheduled backups to run.";
+    return say("Turn on at least one destination above for scheduled backups to run.");
   }
   if (ticked.some((d) => d.reach.usable !== false)) return null;
-  return "Nothing you’ve turned on can be used on this computer, so scheduled backups won’t run. Connect one above, or turn on one that’s already connected.";
+  return say(
+    "Nothing you’ve turned on can be used on this computer, so scheduled backups won’t run. Connect one above, or turn on one that’s already connected.",
+  );
 }
 
 /**
@@ -306,10 +340,8 @@ export function noDestinationWarning(destinations: readonly ScheduledDestination
  */
 export function describeForgetConsequences(frequency: BackupSchedule["frequency"]): string | null {
   if (frequency === "off") return null;
-  return (
-    `Automatic backups are ${BACKUP_FREQUENCY_LABEL[frequency]} — this switches them to Off. ` +
-    `Your destinations, how many backups to keep, and every backup file you already have are ` +
-    `untouched, but nothing new is backed up until you remember a passphrase again and turn the ` +
-    `schedule back on.`
+  return say(
+    "Automatic backups are {frequency} — this switches them to Off. Your destinations, how many backups to keep, and every backup file you already have are untouched, but nothing new is backed up until you remember a passphrase again and turn the schedule back on.",
+    { frequency: BACKUP_FREQUENCY_LABEL[frequency] },
   );
 }

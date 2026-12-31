@@ -21,10 +21,12 @@
 // its IPC calls, so this closes the blank-window class, not "all errors".
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { pageBroke } from "../../lib/ownRecord";
 import { beforeLosingText } from "../../lib/docEditor/shown";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Collapsible } from "./Collapsible";
+import { say } from "../../kit/lib/words";
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -45,11 +47,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
     return { error };
   }
 
-  componentDidCatch(_error: Error, info: ErrorInfo): void {
-    // Kept in state rather than logged. `src/` has no console calls at all, React 19 already logs
-    // the error itself, and PM is local-first — the person who has to report this bug is the person
-    // looking at the card, so the stack belongs on screen, folded away, not in a console they will
-    // never open.
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    // For PM's own record, on this computer. Kept in state too rather than logged: `src/` has no console
+    // calls at all, and the person who has to report this bug is the person looking at the card, so the
+    // stack belongs on screen, folded away, not in a console they will never open.
+    pageBroke(error);
     this.setState({ stack: info.componentStack ?? null });
   }
 
@@ -60,17 +62,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
     // div in the middle of it silently changes every view's layout.
     if (!error) return this.props.children;
 
-    const what = this.props.what ?? "This view";
+    const what = this.props.what ?? say("This view");
     const message = String(error.message || error);
     return (
       <div role="alert" className="flex h-full min-w-0 flex-1 items-center justify-center p-6">
         <Card className="max-w-md p-5 text-sm">
-          <p className="font-head text-base text-ink">{what} stopped working</p>
+          <p className="font-head text-base text-ink">{say("{what} stopped working", { what })}</p>
           <p className="mt-2 text-ink3">
-            Nothing was lost — your vault is untouched. Pick another section in the sidebar, or
-            reload PM.
+            {say(
+              "Nothing was lost — your vault is untouched. Pick another section in the sidebar, or reload PM.",
+            )}
           </p>
-          <Collapsible className="mt-3" title="Technical details" defaultOpen={false}>
+          <Collapsible className="mt-3" title={say("Technical details")} defaultOpen={false}>
             <p className="mt-2 font-mono text-xs break-words text-ink3">{message}</p>
             {stack !== null && (
               <pre className="mt-2 max-h-48 overflow-auto font-mono text-xs whitespace-pre-wrap text-ink4">
@@ -83,7 +86,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
             variant="primary"
             onClick={() => beforeLosingText("restart", () => window.location.reload())}
           >
-            Reload PM
+            {say("Reload PM")}
           </Button>
         </Card>
       </div>

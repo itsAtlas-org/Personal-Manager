@@ -140,6 +140,8 @@ import {
 } from "./modBridge";
 import { confirmationOf, type Confirmation } from "./modConfirmReply";
 import { themeSnapshot, type ModThemeAxes } from "./modTheme";
+import { said } from "../../lib/said";
+import { say } from "../../kit/lib/words";
 
 /** A mod's trust tier (spec §1.1), as the backend names it. */
 export type ModTier = "first" | "second" | "third";
@@ -171,8 +173,8 @@ export function ModFrame(props: ModFrameProps) {
 type StopReason = "navigated" | "flooded";
 
 const STOPPED: Record<StopReason, string> = {
-  navigated: "This mod reloaded itself and was stopped.",
-  flooded: "This mod sent PM too many requests at once and was stopped.",
+  navigated: say("This mod reloaded itself and was stopped."),
+  flooded: say("This mod sent PM too many requests at once and was stopped."),
 };
 
 type Phase =
@@ -219,7 +221,7 @@ function newLive(session: string, frame: () => Element | null): Live {
 /** A rejection's text, for the "couldn't start" note (PM's own backend message). */
 function reasonOf(e: unknown): string {
   return errorText(
-    typeof e === "string" ? e : e instanceof Error ? e.message : "PM refused that call.",
+    typeof e === "string" ? e : e instanceof Error ? e.message : say("PM refused that call."),
   );
 }
 
@@ -303,7 +305,7 @@ function performPageAction(
         throw new Error("ui.openTaskEditor: nothing to open the editor with");
       }
       if (!ctx.hooks.openTaskEditor(ctx.source, request)) {
-        throw new PageRefusal("rateLimited", "PM already has a task open for this mod.");
+        throw new PageRefusal("rateLimited", say("PM already has a task open for this mod."));
       }
       return { opened: true };
     }
@@ -321,7 +323,7 @@ function performPageAction(
       if (!opened) {
         throw new PageRefusal(
           "rateLimited",
-          "PM can't open the Map data window now: something else is open.",
+          say("PM can't open the Map data window now: something else is open."),
         );
       }
       return { opened: true };
@@ -341,7 +343,7 @@ function performPageAction(
       if (!ctx.hooks.openCalendarSync(ctx.source)) {
         throw new PageRefusal(
           "rateLimited",
-          "PM can't open the Google Calendar window now: something else is open.",
+          say("PM can't open the Google Calendar window now: something else is open."),
         );
       }
       return { opened: true };
@@ -355,7 +357,7 @@ function performPageAction(
       if (!ctx.hooks.pickCalendarEvents(ctx.source, session)) {
         throw new PageRefusal(
           "rateLimited",
-          "PM can't open the list of repeating events now: something else is open.",
+          say("PM can't open the list of repeating events now: something else is open."),
         );
       }
       return { opened: true };
@@ -368,7 +370,7 @@ function performPageAction(
       if (!ctx.hooks.pickBookings(ctx.source, session)) {
         throw new PageRefusal(
           "rateLimited",
-          "PM can't open the list of flights and stays now: something else is open.",
+          say("PM can't open the list of flights and stays now: something else is open."),
         );
       }
       return { opened: true };
@@ -381,7 +383,7 @@ function performPageAction(
       if (!ctx.hooks.pickDocuments(ctx.source, session, readDocumentsWanted(args))) {
         throw new PageRefusal(
           "rateLimited",
-          "PM can't open the list of your documents now: something else is open.",
+          say("PM can't open the list of your documents now: something else is open."),
         );
       }
       return { opened: true };
@@ -484,7 +486,7 @@ async function runCall(
   const call = async () => {
     const raw = await modCall(live.session, message.method, message.args);
     confirm = confirmationOf(raw);
-    return readReply(raw);
+    return readReply(raw, said);
   };
   let backend = await call();
   const permission = permissionToAsk(backend);
@@ -496,7 +498,7 @@ async function runCall(
     else if (outcome === "denied") {
       backend = {
         kind: "error",
-        error: refusal("notGranted", "That permission is off for this mod."),
+        error: refusal("notGranted", say("That permission is off for this mod.")),
       };
     }
     // "later": the backend's own MOD-2002 stands.
@@ -510,7 +512,7 @@ async function runCall(
     if (choice === "gone" || live.ended || live.over) return;
     try {
       // A second question while one is open is never drawn: its token is burnt with a no.
-      backend = readReply(await modConfirm(token, choice === "accept"));
+      backend = readReply(await modConfirm(token, choice === "accept"), said);
     } finally {
       if (choice !== "busy") prompts.closeConfirm();
     }
@@ -672,7 +674,7 @@ function SealedFrame({
       // Nothing was recorded: the question stays, with the backend's reason, and can be tried again
       // or left ("Not now").
       setDeciding(false);
-      setDecideError(failureText(e, "PM couldn't save that."));
+      setDecideError(failureText(e, say("PM couldn't save that.")));
       return;
     }
     // A no that was only about the key leaves the AI allowed: the held call runs again, and PM's
@@ -921,7 +923,7 @@ function SealedFrame({
     // page lands on the iframe element, and its nearest ancestor with one speaks for it.
     <section
       className="relative flex h-full min-h-0 flex-col"
-      aria-label={`Mod: ${name}`}
+      aria-label={say("Mod: {name}", { name })}
       data-help={MOD_TAB_HELP_ID}
     >
       <ModBand
@@ -948,7 +950,7 @@ function SealedFrame({
         // needs the engine. PM sets nothing up for a mod; the person does, where PM sets it up.
         <Callout variant="strip" size="md" className="flex flex-none items-center gap-3">
           <span className="min-w-0 flex-1">
-            This mod needs PM&apos;s document engine, which isn&apos;t set up yet.
+            {say("This mod needs PM's document engine, which isn't set up yet.")}
           </span>
           {hooks.openEngineSetup && (
             <Button
@@ -959,22 +961,23 @@ function SealedFrame({
                 hooks.openEngineSetup?.();
               }}
             >
-              Set it up
+              {say("Set it up")}
             </Button>
           )}
           <Button variant="tertiary" size="sm" onClick={() => setEngineMissing(false)}>
-            Dismiss
+            {say("Dismiss")}
           </Button>
         </Callout>
       )}
       {phase.kind === "open" && notHanded && (
         <Callout variant="strip" size="md" live className="flex flex-none items-center gap-3">
           <span className="min-w-0 flex-1">
-            PM couldn&apos;t add that event. It may have no days left to come, or be gone from the
-            calendar.
+            {say(
+              "PM couldn't add that event. It may have no days left to come, or be gone from the calendar.",
+            )}
           </span>
           <Button variant="tertiary" size="sm" onClick={() => setNotHanded(false)}>
-            Dismiss
+            {say("Dismiss")}
           </Button>
         </Callout>
       )}
@@ -1006,14 +1009,18 @@ function SealedFrame({
           onLater={() => settle(asking[0], "later")}
         />
       )}
-      {phase.kind === "opening" && <p className="px-4 py-3 text-sm text-ink3">Starting the mod…</p>}
+      {phase.kind === "opening" && (
+        <p className="px-4 py-3 text-sm text-ink3">{say("Starting the mod…")}</p>
+      )}
       {phase.kind === "stopped" && (
         <Callout tone="warning" live className="m-4">
           {STOPPED[phase.reason]}
         </Callout>
       )}
       {phase.kind === "failed" && (
-        <Callout className="m-4">PM couldn't start this mod: {phase.message}</Callout>
+        <Callout className="m-4">
+          {say("PM couldn't start this mod: {message}", { message: phase.message })}
+        </Callout>
       )}
       {aboutOpen && canAbout && (
         // Over the whole section, band included, so the iframe can't show through or take a click;
@@ -1056,14 +1063,14 @@ function ModBand({
       {/* The one thing that tells a mod's page from PM's own, whose titles look the same: a mod can be
           named "Documents" or "Settings". So it is not the faint text it was, and the tier badge
           beside it is the other half of the same sign. */}
-      <span className="flex-none font-medium text-ink2">Mod</span>
+      <span className="flex-none font-medium text-ink2">{say("Mod")}</span>
       <Name className="min-w-0 truncate font-head text-sm font-semibold text-ink" title={name}>
         {name}
       </Name>
       <TierBadge tier={tier} />
       {onAbout && (
         <Button ref={aboutRef} variant="secondary" size="sm" className="ml-auto" onClick={onAbout}>
-          About this mod
+          {say("About this mod")}
         </Button>
       )}
     </div>

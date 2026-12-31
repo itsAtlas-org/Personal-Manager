@@ -15,11 +15,12 @@ import { Button } from "./ui";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
 import { whenText } from "./calendar/parts/whenText";
+import { say } from "../kit/lib/words";
 
 /** How many upcoming meetings show before "Show all". */
 const FIRST = 3;
 
-const titleOf = (m: ProjectMeeting) => m.summary.trim() || "(no title)";
+const titleOf = (m: ProjectMeeting) => m.summary.trim() || say("(no title)");
 
 /** One meeting, as a button that opens its details. The title is text, never Markdown. */
 function Row({
@@ -42,8 +43,14 @@ function Row({
     >
       <span className="block text-sm text-ink2 [overflow-wrap:anywhere]">{titleOf(meeting)}</span>{" "}
       <span className="block font-num text-xs text-ink3">
-        {whenText(meeting)}
-        {meeting.repeats ? " · repeats" : ""}
+        {meeting.repeats ? (
+          say("{meeting} · repeats", { meeting: whenText(meeting) })
+        ) : (
+          <>
+            {whenText(meeting)}
+            {""}
+          </>
+        )}
       </span>
     </button>
   );
@@ -175,7 +182,7 @@ export function ProjectMeetingsPanel({
   return (
     <div ref={rootRef} className="px-4 pb-3 pt-3" data-help="project-meetings">
       <h2 ref={headingRef} tabIndex={-1} className="pm-h3 font-head text-sm font-semibold text-ink">
-        Meetings
+        {say("Meetings")}
       </h2>
       {shown.length > 0 && (
         <ul className="mt-2 flex flex-col gap-0.5" data-upcoming>
@@ -195,12 +202,12 @@ export function ProjectMeetingsPanel({
             setAll(true);
           }}
         >
-          Show all {meetings.upcoming.length}
+          {say("Show all {n}", { n: meetings.upcoming.length })}
         </Button>
       )}
       {meetings.suggested.length > 0 && (
         <>
-          <h3 className="mt-3 text-xs text-ink3">Might belong here</h3>
+          <h3 className="mt-3 text-xs text-ink3">{say("Might belong here")}</h3>
           <ul className="mt-1 flex flex-col gap-2" data-suggested>
             {meetings.suggested.map((m) => (
               <li key={m.id}>
@@ -210,20 +217,20 @@ export function ProjectMeetingsPanel({
                     variant="secondary"
                     size="sm"
                     data-answer
-                    aria-label={`Link ${titleOf(m)}`}
+                    aria-label={say("Link {m}", { m: titleOf(m) })}
                     aria-disabled={busy || undefined}
                     onClick={() => void answer(m, true)}
                   >
-                    Link
+                    {say("Link")}
                   </Button>
                   <Button
                     variant="tertiary"
                     size="sm"
-                    aria-label={`Not this project: ${titleOf(m)}`}
+                    aria-label={say("Not this project: {m}", { m: titleOf(m) })}
                     aria-disabled={busy || undefined}
                     onClick={() => void answer(m, false)}
                   >
-                    Not this project
+                    {say("Not this project")}
                   </Button>
                 </div>
               </li>

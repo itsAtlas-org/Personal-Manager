@@ -13,6 +13,7 @@ import { useState } from "react";
 import { resetConnectorDocuments } from "../lib/ipc";
 import type { Document } from "../lib/types";
 import { Callout, ConfirmDialog } from "./ui";
+import { say, sayCount } from "../kit/lib/words";
 
 /** How many documents the reset would remove: the index-only pointers, nothing PM holds a file for. */
 export function connectorDocumentCount(docs: Document[]): number {
@@ -33,7 +34,7 @@ export function ResetConnectorDocumentsDialog({
   const [error, setError] = useState<string | null>(null);
   const [understood, setUnderstood] = useState(false);
   const count = connectorDocumentCount(docs);
-  const files = `${count} file${count === 1 ? "" : "s"}`;
+  const files = sayCount(count, "{n} file", "{n} files");
 
   async function run() {
     if (busy) return;
@@ -53,23 +54,26 @@ export function ResetConnectorDocumentsDialog({
       open
       danger
       busy={busy}
-      title="Reset your connector files?"
-      confirmLabel="Reset and fetch again"
+      title={say("Reset your connector files?")}
+      confirmLabel={say("Reset and fetch again")}
       confirmDisabled={!understood}
       initialFocus="cancel"
       onConfirm={() => void run()}
       onClose={onClose}
     >
       <p>
-        PM removes the {files} it indexed from your connected accounts and folders, then syncs each
-        of them from scratch. They come back as new files, unsorted, to be reviewed again.
+        {say(
+          "PM removes the {files} it indexed from your connected accounts and folders, then syncs each of them from scratch. They come back as new files, unsorted, to be reviewed again.",
+          { files },
+        )}
       </p>
       <ul className="mt-2 list-disc pl-5">
-        <li>The files themselves, in Drive, OneDrive or your folders, aren&rsquo;t touched.</li>
-        <li>Files you added to the vault yourself, and your chats, aren&rsquo;t affected.</li>
+        <li>{say("The files themselves, in Drive, OneDrive or your folders, aren’t touched.")}</li>
+        <li>{say("Files you added to the vault yourself, and your chats, aren’t affected.")}</li>
         <li>
-          Fetching everything again can take a while on a big library, and uses data while it
-          downloads.
+          {say(
+            "Fetching everything again can take a while on a big library, and uses data while it downloads.",
+          )}
         </li>
       </ul>
       <label className="mt-3 flex cursor-pointer items-start gap-2 text-ink2">
@@ -81,8 +85,9 @@ export function ResetConnectorDocumentsDialog({
           disabled={busy}
         />
         <span>
-          I understand their project, linked projects, importance and tags are lost, and this
-          can&rsquo;t be undone from inside PM.
+          {say(
+            "I understand their project, linked projects, importance and tags are lost, and this can’t be undone from inside PM.",
+          )}
         </span>
       </label>
       {error && (

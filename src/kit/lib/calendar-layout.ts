@@ -9,6 +9,7 @@
 import { localFormat, pad2 } from "./format";
 import type { CalendarEvent, TimeDraft } from "../../lib/types";
 import { wallInstant } from "./wallTime";
+import { say } from "./plainWords";
 
 // --- milestone overlay -----------------------------------------------------------------------------
 
@@ -113,20 +114,20 @@ export interface DraftEvent extends CalendarEvent {
 /** What a screen reader hears before a ghost's name. Never "not saved" once anything was sent: an
  *  event PM may already have made is never described as not made. */
 const DRAFT_WORDS: Record<DraftState, string> = {
-  unsaved: "New event, not saved yet",
-  saving: "New event, saving",
-  unsure: "New event, PM may already have made it",
-  saved: "New event, saved",
+  unsaved: say("New event, not saved yet"),
+  saving: say("New event, saving"),
+  unsure: say("New event, PM may already have made it"),
+  saved: say("New event, saved"),
 };
 
 /** The same for a new task (quick create's Task side), the ghost of which sits on the Tasks
  *  calendar. A task is a local insert, so only the first two are ever said; the rest keep the table
  *  whole. */
 const TASK_DRAFT_WORDS: Record<DraftState, string> = {
-  unsaved: "New task, not saved yet",
-  saving: "New task, saving",
-  unsure: "New task, PM may already have made it",
-  saved: "New task, saved",
+  unsaved: say("New task, not saved yet"),
+  saving: say("New task, saving"),
+  unsure: say("New task, PM may already have made it"),
+  saved: say("New task, saved"),
 };
 
 /** The words that say an event is the new one and how far it has got, for the start of its
@@ -139,7 +140,7 @@ export function draftNote(ev: CalendarEvent): string | null {
 
 /** An event's accessible name, `note` (`draftNote`) first when it's the ghost. */
 export function spokenName(note: string | null, name: string): string {
-  return note ? `${note}: ${name}` : name;
+  return note ? say("{name}: {text}", { name: note, text: name }) : name;
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -165,7 +166,7 @@ export function draftEvent(
   const ghost = {
     id: DRAFT_EVENT_ID,
     calendar_id: calendarId,
-    summary: draft.summary.trim() || "(no title)",
+    summary: draft.summary.trim() || say("(no title)"),
     description: null,
     location: draft.location.trim() || null,
     html_link: null,

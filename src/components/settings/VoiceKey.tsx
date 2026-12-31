@@ -7,6 +7,7 @@ import { clearVoiceKey, saveVoiceKey, voiceKey } from "../../lib/ipc";
 import type { VoiceKeyState, VoiceStatus } from "../../lib/types";
 import { Button, Callout, Field, Input } from "../ui";
 import { DailyLimitControl } from "./DailyLimitControl";
+import { say } from "../../kit/lib/words";
 
 /** What Rust says of the key, and a way to ask again. Null until it has answered. */
 export function useVoiceKey(): [VoiceKeyState | null, () => Promise<void>] {
@@ -70,7 +71,7 @@ export function VoiceKey({
     void change(async () => {
       await saveVoiceKey(key);
       setTyped("");
-      setSaid("✓ Saved to your keychain");
+      setSaid(say("✓ Saved to your keychain"));
       onSaved();
     });
   }
@@ -80,7 +81,7 @@ export function VoiceKey({
     input.current?.focus();
     void change(async () => {
       onRemoved(await clearVoiceKey());
-      setSaid("Key removed");
+      setSaid(say("Key removed"));
     });
   }
 
@@ -89,13 +90,15 @@ export function VoiceKey({
     <div className="mt-3" data-help="settings-voice-key">
       {state?.key === "unreadable" && (
         <Callout tone="warning" body="ink" live={false} className="mb-3">
-          PM can&apos;t read your saved ElevenLabs key right now.
+          {say("PM can't read your saved ElevenLabs key right now.")}
         </Callout>
       )}
       <form onSubmit={save} noValidate>
         <Field
-          label="ElevenLabs API key"
-          description="Make one at elevenlabs.io that may use Speech to Text. PM asks ElevenLabs whether it works, which costs nothing."
+          label={say("ElevenLabs API key")}
+          description={say(
+            "Make one at elevenlabs.io that may use Speech to Text. PM asks ElevenLabs whether it works, which costs nothing.",
+          )}
           error={error}
         >
           {(cp) => (
@@ -110,7 +113,7 @@ export function VoiceKey({
                 setError(null);
                 setSaid("");
               }}
-              placeholder={has ? "•••••••• (saved, type to replace)" : "Paste your key"}
+              placeholder={has ? say("•••••••• (saved, type to replace)") : say("Paste your key")}
             />
           )}
         </Field>
@@ -120,21 +123,21 @@ export function VoiceKey({
           rel="noreferrer"
           className="mt-1 inline-block text-xs text-ink3 underline hover:text-ink2"
         >
-          Get a key at elevenlabs.io →
+          {say("Get a key at elevenlabs.io →")}
         </a>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button type="submit" variant="secondary" aria-disabled={busy ? true : undefined}>
-            {busy && typed ? "Checking…" : "Save key"}
+            {busy && typed ? say("Checking…") : say("Save key")}
           </Button>
           {(has || state?.key === "unreadable") && (
             <Button
               type="button"
               variant="tertiary"
-              aria-label="Remove ElevenLabs key"
+              aria-label={say("Remove ElevenLabs key")}
               aria-disabled={busy ? true : undefined}
               onClick={remove}
             >
-              Remove key
+              {say("Remove key")}
             </Button>
           )}
           {/* Here from the start and empty, so what is put in it is read out. */}

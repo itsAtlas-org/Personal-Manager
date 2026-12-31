@@ -38,6 +38,7 @@ import type {
 } from "./types";
 import { sameZone, wallTimeOf } from "./wallTime";
 import { cityOf } from "./zoneLabel";
+import { say, sayCount } from "../kit/lib/words";
 
 // --- the columns, and adding one within the limit -------------------------------------------------
 
@@ -392,7 +393,10 @@ export function homeOffer({
 
 /** The offer's words. */
 export function homeOfferText(next: string, home: string): string {
-  return `This computer moved to ${cityOf(next)} time. Keep ${cityOf(home)} time as an extra column?`;
+  return say("This computer moved to {next} time. Keep {home} time as an extra column?", {
+    next: cityOf(next),
+    home: cityOf(home),
+  });
 }
 
 // --- flights: where the calendar says you should be (spec 1.4) -------------------------------------
@@ -679,7 +683,7 @@ export function locationStatusText(
 ): string | null {
   if (!optedIn || state?.status === "not_opted_in") return null;
   if (!state || (state.status === "ok" && (!state.checked_at || state.reads.length === 0))) {
-    return "Not checked yet";
+    return say("Not checked yet");
   }
   if (state.status !== "ok") return LOCATION_FAULT_TEXT[state.status];
   const checked = new Date(state.checked_at ?? state.reads[0].at);
@@ -692,22 +696,23 @@ export function locationStatusText(
     : `${formatDateFull(checked.toISOString())} ${formatClock(checked)}`;
   const read = state.reads[0];
   const where = readAtSea(read)
-    ? "at sea"
+    ? say("at sea")
     : usableRead(read)
       ? cityOf(read.zones[0])
-      : "near a time zone border";
-  return `Last checked ${when}: ${where}`;
+      : say("near a time zone border");
+  return say("Last checked {when}: {where}", { when, where });
 }
 
 /** Each fault in plain words (spec 4.3). */
 export const LOCATION_FAULT_TEXT: Record<LocationFault, string> = {
-  off: "Location is off for PM in your system",
-  denied: "Your system has no location service PM may use",
-  unavailable: "Not available on this system yet",
-  not_installed: "Location needs the installed PM, not the AppImage or a development build",
-  timeout: "Your system’s location service didn’t answer",
-  no_fix:
+  off: say("Location is off for PM in your system"),
+  denied: say("Your system has no location service PM may use"),
+  unavailable: say("Not available on this system yet"),
+  not_installed: say("Location needs the installed PM, not the AppImage or a development build"),
+  timeout: say("Your system’s location service didn’t answer"),
+  no_fix: say(
     "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+  ),
 };
 
 /** Whether "Check again" is offered for a location status: after a failed read, unless a second
@@ -753,13 +758,12 @@ export function gapText(minutes: number): string {
   const days = Math.floor(total / 1440);
   const hours = Math.floor((total % 1440) / 60);
   const mins = total % 60;
-  const part = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
   const parts = [
-    days ? part(days, "day") : "",
-    hours ? part(hours, "hour") : "",
-    mins ? part(mins, "minute") : "",
+    days ? sayCount(days, "{n} day", "{n} days") : "",
+    hours ? sayCount(hours, "{n} hour", "{n} hours") : "",
+    mins ? sayCount(mins, "{n} minute", "{n} minutes") : "",
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" ") : "0 minutes";
+  return parts.length > 0 ? parts.join(" ") : sayCount(0, "{n} minute", "{n} minutes");
 }
 
 /** An instant as the date (DD-MM-YYYY) and clock time (the locale's, through `formatClock`) it reads
@@ -789,17 +793,28 @@ export function legNoun(kind: FlightLegKind): "flight" | "trip" {
   return kind === "gmail_zones" ? "trip" : "flight";
 }
 
-const FIX = "Change it in your computer’s date and time settings.";
+const FIX = say("Change it in your computer’s date and time settings.");
 
 /** "Your calendar has a flight arriving in Paris at 09:20 Paris time, today." */
 function arrivalSentence(zone: string, landed: NonNullable<TravelFinding["landed"]>): string {
   const city = cityOf(zone);
-  const lead = `Your calendar has a ${legNoun(landed.kind)} arriving in ${city}`;
+  const trip = legNoun(landed.kind) === "trip";
   const when = wallClockText(landed.at, zone);
-  if (!when) return `${lead}.`;
+  if (!when) {
+    return trip
+      ? say("Your calendar has a trip arriving in {city}.", { city })
+      : say("Your calendar has a flight arriving in {city}.", { city });
+  }
   const day =
-    landed.day === "today" ? "today" : landed.day === "yesterday" ? "yesterday" : when.date;
-  return `${lead} at ${when.time} ${city} time, ${day}.`;
+    landed.day === "today"
+      ? say("today")
+      : landed.day === "yesterday"
+        ? say("yesterday")
+        : when.date;
+  const words = { city, time: when.time, day };
+  return trip
+    ? say("Your calendar has a trip arriving in {city} at {time} {city} time, {day}.", words)
+    : say("Your calendar has a flight arriving in {city} at {time} {city} time, {day}.", words);
 }
 
 /**
@@ -815,34 +830,53 @@ export function travelNoticeText(finding: TravelFinding, device: string, now: Da
   const diff = offsetDifference(finding.zone, device, now);
   const located = finding.sources.includes("location") || !finding.landed;
   if (diff === 0) {
-    const same = `has the same time as this computer’s ${here} right now, but its clocks change on different dates.`;
-    if (located || !finding.landed) return `You seem to be in ${city}. It ${same} ${FIX}`;
-    return `${arrivalSentence(finding.zone, finding.landed)} ${city} ${same} ${FIX}`;
+    if (located || !finding.landed)
+      return say(
+        "You seem to be in {city}. It has the same time as this computer’s {here} right now, but its clocks change on different dates. {fix}",
+        { city, here, fix: FIX },
+      );
+    const same = say(
+      "{city} has the same time as this computer’s {here} right now, but its clocks change on different dates.",
+      { city, here },
+    );
+    return `${arrivalSentence(finding.zone, finding.landed)} ${same} ${FIX}`;
   }
   if (located || !finding.landed) {
     const gap =
       diff === null
         ? ""
-        : `, ${gapText(diff)} ${diff > 0 ? "ahead of" : "behind"} this computer’s ${here} time`;
-    return `You seem to be in ${city}${gap}. ${FIX}`;
+        : diff > 0
+          ? say(", {diff} ahead of this computer’s {here} time", { diff: gapText(diff), here })
+          : say(", {diff} behind this computer’s {here} time", { diff: gapText(diff), here });
+    return say("You seem to be in {city}{gap}. {fix}", { city, gap, fix: FIX });
   }
   const still =
     diff === null
-      ? `This computer is still on ${here} time.`
-      : `This computer is still on ${here} time, ${gapText(diff)} ${diff > 0 ? "behind" : "ahead of"} ${city}.`;
+      ? say("This computer is still on {here} time.", { here })
+      : diff > 0
+        ? say("This computer is still on {here} time, {diff} behind {city}.", {
+            here,
+            diff: gapText(diff),
+            city,
+          })
+        : say("This computer is still on {here} time, {diff} ahead of {city}.", {
+            here,
+            diff: gapText(diff),
+            city,
+          });
   return `${arrivalSentence(finding.zone, finding.landed)} ${still} ${FIX}`;
 }
 
 /** The line's tooltip: what told PM, since the sentence stays short. */
 export function travelSourcesText(finding: TravelFinding): string {
-  const noun = finding.landed ? legNoun(finding.landed.kind) : "flight";
-  const flight = `a ${noun} in your calendar`;
+  const noun = finding.landed ? legNoun(finding.landed.kind) : say("flight");
+  const flight = say("a {noun} in your calendar", { noun });
   if (finding.sources.includes("location")) {
     return finding.sources.includes("flight")
-      ? `Seen from: this computer’s location, and ${flight}`
-      : "Seen from: this computer’s location";
+      ? say("Seen from: this computer’s location, and {flight}", { flight })
+      : say("Seen from: this computer’s location");
   }
-  return `Seen from: ${flight}`;
+  return say("Seen from: {flight}", { flight });
 }
 
 // --- putting the travel line away (spec 2.4) -------------------------------------------------------

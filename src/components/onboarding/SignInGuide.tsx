@@ -48,6 +48,7 @@ import {
   type StepId,
 } from "./signInSteps";
 import type { SignIns } from "./useSignIns";
+import { say, sayCommas, sayCount, sayWith } from "../../kit/lib/words";
 
 const strong = "font-medium text-ink";
 
@@ -103,10 +104,12 @@ const apisOf = (service: Service) =>
 
 /** How a service of Microsoft's comes into PM with no app registered, where there is a way. */
 const MICROSOFT_WITHOUT: Partial<Record<Service, string>> = {
-  "outlook-calendar":
+  "outlook-calendar": say(
     "Publish your calendar on Outlook’s website and give PM its link: go back to the list and pick A calendar link. PM then reads that calendar only, and anyone who has the link can too.",
-  onedrive:
+  ),
+  onedrive: say(
     "Let the OneDrive app keep your files on this computer, then add that folder to PM: go back to the list and pick A folder.",
+  ),
 };
 
 /** The page that turns on the API a failed sign-in or read was missing, or null for any other error. */
@@ -120,17 +123,24 @@ const apiPage = (service: Service, message: string | null | undefined) => {
 function ApiOff({ page, after }: { page: { name: string; url: string }; after: string }) {
   return (
     <Callout size="md">
-      <p>The {page.name} isn&rsquo;t turned on in your Google project yet.</p>
+      <p>{say("The {name} isn’t turned on in your Google project yet.", { name: page.name })}</p>
       <p className="mt-1">
-        <a
-          href={page.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-accent-text underline hover:brightness-110"
-        >
-          Turn it on
-        </a>{" "}
-        with your project picked at the top, give it a minute, then {after}.
+        {sayWith(
+          "<page>Turn it on</page> with your project picked at the top, give it a minute, then {after}.",
+          {
+            after,
+            page: (c) => (
+              <a
+                href={page.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-accent-text underline hover:brightness-110"
+              >
+                {c}
+              </a>
+            ),
+          },
+        )}
       </p>
     </Callout>
   );
@@ -216,7 +226,7 @@ export function SignInGuide({
   const apis = apisOf(service);
   const whole = isWhole(service);
 
-  const did = (id: StepId, label = "Done, next") => (
+  const did = (id: StepId, label = say("Done, next")) => (
     <Button
       onClick={() => {
         tick(keyOf(id));
@@ -229,7 +239,7 @@ export function SignInGuide({
 
   const modeChoice = contacts && (
     <fieldset className="flex flex-col gap-1">
-      <legend className="text-sm text-ink3">How should PM use them?</legend>
+      <legend className="text-sm text-ink3">{say("How should PM use them?")}</legend>
       {(["once", "live"] as const).map((m) => (
         <RadioChoice
           key={m}
@@ -261,18 +271,18 @@ export function SignInGuide({
   const pasteGoogle = (
     <>
       <Labelled
-        label="Client ID"
+        label={say("Client ID")}
         value={typed.googleId}
         onChange={(googleId) => type({ googleId })}
-        placeholder="…apps.googleusercontent.com"
+        placeholder={say("…apps.googleusercontent.com")}
       />
       <Labelled
-        label="Client secret"
+        label={say("Client secret")}
         type="password"
         value={typed.googleSecret}
         onChange={(googleSecret) => type({ googleSecret })}
       />
-      <p className="text-ink3">PM keeps both in this computer&rsquo;s keychain.</p>
+      <p className="text-ink3">{say("PM keeps both in this computer’s keychain.")}</p>
       {error?.from === "google-client" && (
         <Callout as="p" size="md">
           {error.message}
@@ -286,7 +296,7 @@ export function SignInGuide({
             void signIns.saveGoogle();
           }}
         >
-          {busy === "google-client" ? "Saving…" : "Save"}
+          {busy === "google-client" ? say("Saving…") : say("Save")}
         </Button>
       </div>
     </>
@@ -297,104 +307,122 @@ export function SignInGuide({
     mail && appleId.trim() !== "" && !isIcloudAddress(appleId);
   const mailboxField = (
     <Labelled
-      label="Your iCloud Mail address"
+      label={say("Your iCloud Mail address")}
       type="email"
       value={typed.mailAddress}
       onChange={(mailAddress) => type({ mailAddress })}
-      placeholder="name@icloud.com"
+      placeholder={say("name@icloud.com")}
     />
   );
 
   const step: Record<StepId, () => { title: string; body: ReactNode }> = {
     accounts: () => ({
-      title: "How many Google accounts will you link?",
+      title: say("How many Google accounts will you link?"),
       body: (
         <>
           <p>
-            Count them for everything: calendar, contacts, mail and files. Google has a shorter way
-            for one, but it can&rsquo;t be changed later: a second account would need a project of
-            its own.
+            {say(
+              "Count them for everything: calendar, contacts, mail and files. Google has a shorter way for one, but it can’t be changed later: a second account would need a project of its own.",
+            )}
           </p>
           <div className="flex flex-wrap gap-2">
-            {howMany("one", "One")}
-            {howMany("several", "More than one")}
+            {howMany("one", say("One"))}
+            {howMany("several", say("More than one"))}
           </div>
-          <p className="text-ink3">Not sure, or a work or school account? Choose More than one.</p>
+          <p className="text-ink3">
+            {say("Not sure, or a work or school account? Choose More than one.")}
+          </p>
         </>
       ),
     }),
     personal: () => ({
-      title: "Make your own Google sign-in and paste it here",
+      title: say("Make your own Google sign-in and paste it here"),
       body: (
         <>
           <p>
-            Sign in with the Google account you want to link. Make a new project there, named
-            anything, such as PM. Check that the type is <span className={strong}>Desktop app</span>{" "}
-            and press <span className={strong}>Create</span>. It is free.
+            {sayWith(
+              "Sign in with the Google account you want to link. Make a new project there, named anything, such as PM. Check that the type is <span>Desktop app</span> and press <span2>Create</span2>. It is free.",
+              {
+                span: (c) => <span className={strong}>{c}</span>,
+                span2: (c) => <span className={strong}>{c}</span>,
+              },
+            )}
           </p>
-          <PageLink href={GOOGLE_PAGES.personal}>Open Google Cloud</PageLink>
-          <p>Copy both before you close that window: Google shows the whole secret only once.</p>
+          <PageLink href={GOOGLE_PAGES.personal}>{say("Open Google Cloud")}</PageLink>
+          <p>
+            {say(
+              "Copy both before you close that window: Google shows the whole secret only once.",
+            )}
+          </p>
           {pasteGoogle}
         </>
       ),
     }),
     project: () => ({
-      title: "Make a Google project",
+      title: say("Make a Google project"),
       body: (
         <>
           <p>
-            Sign in with any of your Google accounts. Name the project anything, such as PM, and
-            press <span className={strong}>Create</span>. It is free.
+            {sayWith(
+              "Sign in with any of your Google accounts. Name the project anything, such as PM, and press <span>Create</span>. It is free.",
+              { span: (c) => <span className={strong}>{c}</span> },
+            )}
           </p>
-          <PageLink href={GOOGLE_PAGES.project}>Open Google Cloud</PageLink>
+          <PageLink href={GOOGLE_PAGES.project}>{say("Open Google Cloud")}</PageLink>
           <div>{did("project")}</div>
         </>
       ),
     }),
     api: () => ({
       title: whole
-        ? "Turn on what PM uses at Google"
-        : `Turn on the ${listed(apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, "")))} ${apis.length === 1 ? "API" : "APIs"}`,
+        ? say("Turn on what PM uses at Google")
+        : sayCount(apis.length, "Turn on the {listed} API", "Turn on the {listed} APIs", {
+            listed: listed(apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, ""))),
+          }),
       body: (
         <>
           <p>
-            Check that your project is picked at the top, then press{" "}
-            <span className={strong}>Enable</span>.{short && " Already on? Go to the next step."}
+            {say("Check that your project is picked at the top, then press")}{" "}
+            <span className={strong}>{say("Enable")}</span>.
+            {short ? ` ${say("Already on? Go to the next step.")}` : ""}
           </p>
           {(whole || !short) && (
             <div>
               <PageLink href={GOOGLE_PAGES.allApis}>
-                {whole ? "Open all six APIs" : "Open all six APIs PM can use"}
+                {whole ? say("Open all six APIs") : say("Open all six APIs PM can use")}
               </PageLink>
               <span className="block text-ink3">
                 {whole
-                  ? "Calendar, People, Gmail, Drive, Docs and Sheets, on one page."
-                  : "One page for calendar, contacts, mail and files, so you won’t need this step again."}
+                  ? say("Calendar, People, Gmail, Drive, Docs and Sheets, on one page.")
+                  : say(
+                      "One page for calendar, contacts, mail and files, so you won’t need this step again.",
+                    )}
               </span>
             </div>
           )}
           {whole ? (
-            <SectionInfo title="Turn them on one by one">
+            <SectionInfo title={say("Turn them on one by one")}>
               {apis.map((a) => (
                 <p key={a.url}>
-                  <PageLink href={a.url}>{`Open the ${a.name}`}</PageLink>
+                  <PageLink href={a.url}>{say("Open the {name}", { name: a.name })}</PageLink>
                 </p>
               ))}
             </SectionInfo>
           ) : (
             <>
-              {!short && <p>Or only what this needs:</p>}
+              {!short && <p>{say("Or only what this needs:")}</p>}
               {apis.map((a) => (
                 <div key={a.url}>
-                  <PageLink href={a.url}>{`Open the ${a.name}`}</PageLink>
+                  <PageLink href={a.url}>{say("Open the {name}", { name: a.name })}</PageLink>
                 </div>
               ))}
             </>
           )}
           {service === "google-drive" && (
             <p>
-              Sheets lets PM read a spreadsheet&rsquo;s tabs and column headers. Docs lets you edit
-              a Google Doc in PM.
+              {say(
+                "Sheets lets PM read a spreadsheet’s tabs and column headers. Docs lets you edit a Google Doc in PM.",
+              )}
             </p>
           )}
           <div>{did("api")}</div>
@@ -402,21 +430,26 @@ export function SignInGuide({
       ),
     }),
     audience: () => ({
-      title: "Say who can use it",
+      title: say("Say who can use it"),
       body: (
         <>
           <p>
-            If Google shows <span className={strong}>Get started</span>, press it: give a name and
-            your email, and choose <span className={strong}>External</span>. Then press{" "}
-            <span className={strong}>Audience → Publish app</span>, so that all your accounts can
-            sign in and stay signed in.
+            {sayWith(
+              "If Google shows <span>Get started</span>, press it: give a name and your email, and choose <span2>External</span2>. Then press <span3>Audience → Publish app</span3>, so that all your accounts can sign in and stay signed in.",
+              {
+                span: (c) => <span className={strong}>{c}</span>,
+                span2: (c) => <span className={strong}>{c}</span>,
+                span3: (c) => <span className={strong}>{c}</span>,
+              },
+            )}
           </p>
-          <PageLink href={GOOGLE_PAGES.audience}>Open Audience</PageLink>
-          <SectionInfo title="What does publishing do?">
+          <PageLink href={GOOGLE_PAGES.audience}>{say("Open Audience")}</PageLink>
+          <SectionInfo title={say("What does publishing do?")}>
             <p>
-              It makes the consent screen public, but only your saved secret can use it. If you
-              would rather not, leave it in Testing and add each Google address under{" "}
-              <span className={strong}>Test users</span>. Google then signs PM out every 7 days.
+              {sayWith(
+                "It makes the consent screen public, but only your saved secret can use it. If you would rather not, leave it in Testing and add each Google address under <span>Test users</span>. Google then signs PM out every 7 days.",
+                { span: (c) => <span className={strong}>{c}</span> },
+              )}
             </p>
           </SectionInfo>
           <div>{did("audience")}</div>
@@ -424,72 +457,88 @@ export function SignInGuide({
       ),
     }),
     client: () => ({
-      title: "Make the sign-in and paste it here",
+      title: say("Make the sign-in and paste it here"),
       body: (
         <>
           <p>
-            Press <span className={strong}>Create client</span>, choose{" "}
-            <span className={strong}>Desktop app</span> and press{" "}
-            <span className={strong}>Create</span>. Copy both before you close that window: Google
-            shows the whole secret only once.
+            {sayWith(
+              "Press <span>Create client</span>, choose <span2>Desktop app</span2> and press <span3>Create</span3>. Copy both before you close that window: Google shows the whole secret only once.",
+              {
+                span: (c) => <span className={strong}>{c}</span>,
+                span2: (c) => <span className={strong}>{c}</span>,
+                span3: (c) => <span className={strong}>{c}</span>,
+              },
+            )}
           </p>
-          <PageLink href={GOOGLE_PAGES.clients}>Open Clients</PageLink>
+          <PageLink href={GOOGLE_PAGES.clients}>{say("Open Clients")}</PageLink>
           {pasteGoogle}
         </>
       ),
     }),
     register: () => ({
-      title: "Register an app with Microsoft",
+      title: say("Register an app with Microsoft"),
       body: (
         <>
           <p>
-            With a personal Microsoft account, make a free Azure account first: Microsoft no longer
-            lets you register an app without one. Azure asks for a phone number and a bank card to
-            check who you are. A work or school account doesn&rsquo;t need this, but its admin may
-            have to let you register apps.
+            {say(
+              "With a personal Microsoft account, make a free Azure account first: Microsoft no longer lets you register an app without one. Azure asks for a phone number and a bank card to check who you are. A work or school account doesn’t need this, but its admin may have to let you register apps.",
+            )}
           </p>
-          <PageLink href={AZURE_FREE_URL}>Open Azure free account</PageLink>
+          <PageLink href={AZURE_FREE_URL}>{say("Open Azure free account")}</PageLink>
           {MICROSOFT_WITHOUT[service] && (
-            <SectionInfo title="Rather not make an Azure account?">
+            <SectionInfo title={say("Rather not make an Azure account?")}>
               <p>{MICROSOFT_WITHOUT[service]}</p>
             </SectionInfo>
           )}
           <p>
-            On Microsoft&rsquo;s App registrations page, press{" "}
-            <span className={strong}>New registration</span> and name it anything, such as PM.
+            {sayWith(
+              "On Microsoft’s App registrations page, press <span>New registration</span> and name it anything, such as PM.",
+              { span: (c) => <span className={strong}>{c}</span> },
+            )}
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              Under <span className={strong}>Supported account types</span>, choose{" "}
+              {sayWith("Under <span>Supported account types</span>, choose", {
+                span: (c) => <span className={strong}>{c}</span>,
+              })}{" "}
               <span className={strong}>
-                Accounts in any organizational directory and personal Microsoft accounts
+                {say("Accounts in any organizational directory and personal Microsoft accounts")}
               </span>
               .
             </li>
             <li>
-              Under <span className={strong}>Redirect URI</span>, pick{" "}
-              <span className={strong}>Public client/native (mobile &amp; desktop)</span> and enter{" "}
-              <span className="font-mono text-xs text-ink">http://127.0.0.1</span>
+              {sayWith(
+                "Under <span>Redirect URI</span>, pick <span2>Public client/native (mobile & desktop)</span2> and enter",
+                {
+                  span: (c) => <span className={strong}>{c}</span>,
+                  span2: (c) => <span className={strong}>{c}</span>,
+                },
+              )}{" "}
+              <span className="font-mono text-xs text-ink">{say("http://127.0.0.1")}</span>
             </li>
           </ul>
           <p>
-            Then press <span className={strong}>Register</span>.
+            {sayWith("Then press <span>Register</span>.", {
+              span: (c) => <span className={strong}>{c}</span>,
+            })}
           </p>
-          <PageLink href={MICROSOFT_REGISTER_URL}>Open App registrations</PageLink>
+          <PageLink href={MICROSOFT_REGISTER_URL}>{say("Open App registrations")}</PageLink>
           <div>{did("register")}</div>
         </>
       ),
     }),
     "client-id": () => ({
-      title: "Paste its ID",
+      title: say("Paste its ID"),
       body: (
         <>
           <p>
-            Copy the <span className={strong}>Application (client) ID</span> from the app&rsquo;s
-            Overview page. There is no secret to make.
+            {sayWith(
+              "Copy the <span>Application (client) ID</span> from the app’s Overview page. There is no secret to make.",
+              { span: (c) => <span className={strong}>{c}</span> },
+            )}
           </p>
           <Labelled
-            label="Application (client) ID"
+            label={say("Application (client) ID")}
             value={typed.microsoftId}
             onChange={(microsoftId) => type({ microsoftId })}
           />
@@ -506,25 +555,28 @@ export function SignInGuide({
                 void signIns.saveMicrosoft();
               }}
             >
-              {busy === "microsoft-client" ? "Saving…" : "Save"}
+              {busy === "microsoft-client" ? say("Saving…") : say("Save")}
             </Button>
           </div>
         </>
       ),
     }),
     password: () => ({
-      title: "Make a password for PM",
+      title: say("Make a password for PM"),
       body: (
         <>
           <p>
-            Apple doesn&rsquo;t let other apps sign in the usual way. It makes a separate password
-            for one app, which you can delete at any time.
+            {say(
+              "Apple doesn’t let other apps sign in the usual way. It makes a separate password for one app, which you can delete at any time.",
+            )}
           </p>
           <p>
-            Go to <span className={strong}>Sign-In and Security → App-Specific Passwords</span>, add
-            one called PM, and copy it.
+            {sayWith(
+              "Go to <span>Sign-In and Security → App-Specific Passwords</span>, add one called PM, and copy it.",
+              { span: (c) => <span className={strong}>{c}</span> },
+            )}
           </p>
-          <PageLink href={APPLE_ACCOUNT_URL}>Open your Apple Account</PageLink>
+          <PageLink href={APPLE_ACCOUNT_URL}>{say("Open your Apple Account")}</PageLink>
           <div>{did("password")}</div>
         </>
       ),
@@ -532,29 +584,35 @@ export function SignInGuide({
     "sign-in": () => {
       if (provider !== "apple")
         return {
-          title: `Sign in with ${company}`,
+          title: say("Sign in with {company}", { company }),
           body: (
             <>
               {modeChoice}
               <p>
-                Your browser opens.{" "}
                 {provider !== "google"
-                  ? "Microsoft may call the app unverified. That is the one you registered, so continue past it."
+                  ? say(
+                      "Your browser opens. Microsoft may call the app unverified. That is the one you registered, so continue past it.",
+                    )
                   : googleAccounts === "one"
-                    ? "Pick the account that made the project: no other can sign in."
-                    : "Google says it hasn’t verified the app. That is your own project, so continue past it."}
+                    ? say(
+                        "Your browser opens. Pick the account that made the project: no other can sign in.",
+                      )
+                    : say(
+                        "Your browser opens. Google says it hasn’t verified the app. That is your own project, so continue past it.",
+                      )}
               </p>
               {provider === "google" && short && googleAccounts === null && (
                 <p>
-                  A Personal project only lets in the account that made it, and one in Testing only
-                  its test users. Give another account its own project in Settings → Connectors.
+                  {say(
+                    "A Personal project only lets in the account that made it, and one in Testing only its test users. Give another account its own project in Settings → Connectors.",
+                  )}
                 </p>
               )}
               {whole && (
                 <>
                   <fieldset disabled={busy !== null}>
                     <legend className="flex items-center gap-1 text-ink3">
-                      What should PM get?
+                      {say("What should PM get?")}
                       <AboutEverything company={provider === "google" ? "Google" : "Microsoft"} />
                     </legend>
                     <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1.5">
@@ -575,7 +633,7 @@ export function SignInGuide({
                       ))}
                     </div>
                   </fieldset>
-                  {provider === "google" && <p>Leave every box Google shows ticked.</p>}
+                  {provider === "google" && <p>{say("Leave every box Google shows ticked.")}</p>}
                 </>
               )}
               {mail && (
@@ -585,13 +643,13 @@ export function SignInGuide({
                   onChange={signIns.setWholeMail}
                   otherwise={
                     provider === "google"
-                      ? "PM only reads it. Leave both of Google’s boxes ticked."
-                      : "PM only reads it."
+                      ? say("PM only reads it. Leave both of Google’s boxes ticked.")
+                      : say("PM only reads it.")
                   }
                   ticked={
                     provider === "google"
-                      ? "Filing, sending and rules too. Leave every box Google shows ticked."
-                      : "Sending and rules too, asked for together."
+                      ? say("Filing, sending and rules too. Leave every box Google shows ticked.")
+                      : say("Sending and rules too, asked for together.")
                   }
                 />
               )}
@@ -605,7 +663,9 @@ export function SignInGuide({
                   }
                   onClick={() => void signIns.link(service)}
                 >
-                  {linking ? `Waiting for ${company}…` : `Sign in with ${company}`}
+                  {linking
+                    ? say("Waiting for {company}…", { company })
+                    : say("Sign in with {company}", { company })}
                 </Button>
               </div>
             </>
@@ -614,20 +674,25 @@ export function SignInGuide({
       if (held !== null)
         return {
           title: contacts
-            ? "Add your contacts"
+            ? say("Add your contacts")
             : mail
-              ? "Turn on your mail"
-              : "Turn on your calendars",
+              ? say("Turn on your mail")
+              : say("Turn on your calendars"),
           body: (
             <>
               {modeChoice}
               {asksMailbox(held) ? (
                 <>
-                  <p>PM uses the password it already has for {held}.</p>
+                  <p>{say("PM uses the password it already has for {held}.", { held })}</p>
                   {mailboxField}
                 </>
               ) : (
-                <p>PM uses the password it already has for {held}, so there is nothing to type.</p>
+                <p>
+                  {say(
+                    "PM uses the password it already has for {held}, so there is nothing to type.",
+                    { held },
+                  )}
+                </p>
               )}
               <div>
                 <Button
@@ -636,12 +701,12 @@ export function SignInGuide({
                   onClick={() => void signIns.link(service)}
                 >
                   {linking
-                    ? "Asking Apple…"
+                    ? say("Asking Apple…")
                     : contacts
-                      ? "Add contacts"
+                      ? say("Add contacts")
                       : mail
-                        ? "Turn on mail"
-                        : "Turn on calendars"}
+                        ? say("Turn on mail")
+                        : say("Turn on calendars")}
                 </Button>
               </div>
             </>
@@ -652,7 +717,7 @@ export function SignInGuide({
         typed.appleSecret.trim() !== "" &&
         (!asksMailbox(typed.appleId) || typed.mailAddress.trim() !== "");
       return {
-        title: "Link your Apple account",
+        title: say("Link your Apple account"),
         body: (
           <form
             className="space-y-3"
@@ -662,13 +727,13 @@ export function SignInGuide({
             }}
           >
             <Labelled
-              label="Apple Account email"
+              label={say("Apple Account email")}
               type="email"
               value={typed.appleId}
               onChange={(appleId) => type({ appleId })}
             />
             <Labelled
-              label="App-specific password"
+              label={say("App-specific password")}
               type="password"
               value={typed.appleSecret}
               onChange={(appleSecret) => type({ appleSecret })}
@@ -676,13 +741,12 @@ export function SignInGuide({
             {asksMailbox(typed.appleId) && mailboxField}
             {modeChoice}
             <p className="text-ink3">
-              PM keeps the password in this computer&rsquo;s keychain and sends it only to
-              Apple&rsquo;s iCloud servers. Apple can&rsquo;t limit what it opens, so it could read
-              and change your iCloud mail, calendars and contacts. PM changes none of them unless
-              you turn on sending for contacts, later, in Settings.
+              {say(
+                "PM keeps the password in this computer’s keychain and sends it only to Apple’s iCloud servers. Apple can’t limit what it opens, so it could read and change your iCloud mail, calendars and contacts. PM changes none of them unless you turn on sending for contacts, later, in Settings.",
+              )}
             </p>
             <Button type="submit" variant="primary" disabled={busy !== null || !ready}>
-              {linking ? "Asking Apple…" : "Link"}
+              {linking ? say("Asking Apple…") : say("Link")}
             </Button>
           </form>
         ),
@@ -701,8 +765,10 @@ export function SignInGuide({
       {short && (
         <p className="text-sm text-ink3">
           {provider === "apple"
-            ? "Your Apple account is already linked, so this is quick."
-            : `${company} sign-in is already set up, so this is the short version.`}
+            ? say("Your Apple account is already linked, so this is quick.")
+            : say("{company} sign-in is already set up, so this is the short version.", {
+                company,
+              })}
         </p>
       )}
       <ol className="divide-y divide-rule border-y border-rule">
@@ -726,7 +792,7 @@ export function SignInGuide({
                 </span>
                 <span className={isOpen ? "font-medium text-ink" : "text-ink2"}>
                   {title}
-                  {done && <span className="sr-only"> (done)</span>}
+                  {done && <span className="sr-only"> {say("(done)")}</span>}
                 </span>
               </button>
               {isOpen && <div className="mt-2 space-y-3 pl-8 text-sm text-ink2">{body}</div>}
@@ -735,7 +801,7 @@ export function SignInGuide({
         })}
       </ol>
       {off ? (
-        <ApiOff page={off} after="sign in again" />
+        <ApiOff page={off} after={say("sign in again")} />
       ) : (
         failed && (
           <Callout size="md">
@@ -743,14 +809,19 @@ export function SignInGuide({
             {provider === "google" && (
               <p className="mt-1">
                 {googleAccounts === "one"
-                  ? "If Google said access is blocked, sign in with the account that made the project."
-                  : "If Google said access is blocked, press Publish app under Audience, or add the address under Test users there."}
+                  ? say(
+                      "If Google said access is blocked, sign in with the account that made the project.",
+                    )
+                  : say(
+                      "If Google said access is blocked, press Publish app under Audience, or add the address under Test users there.",
+                    )}
               </p>
             )}
             {provider === "microsoft" && (
               <p className="mt-1">
-                If Microsoft asked for admin approval, a work or school has to allow it first. A
-                personal account doesn&rsquo;t need that.
+                {say(
+                  "If Microsoft asked for admin approval, a work or school has to allow it first. A personal account doesn’t need that.",
+                )}
               </p>
             )}
           </Callout>
@@ -758,8 +829,9 @@ export function SignInGuide({
       )}
       {provider === "google" && (
         <p className="text-sm text-ink3">
-          An account with Advanced Protection needs a project it owns: link that one in Settings →
-          Connectors.
+          {say(
+            "An account with Advanced Protection needs a project it owns: link that one in Settings → Connectors.",
+          )}
         </p>
       )}
     </div>
@@ -805,29 +877,32 @@ function Linked({
     <div className="space-y-5">
       <div ref={said} tabIndex={-1} role="status">
         <p className="break-words text-sm text-ink">
-          ✓ {emails.join(", ")} {emails.length === 1 ? "is" : "are"} linked.
+          {sayCount(emails.length, "✓ {join} is linked.", "✓ {join} are linked.", {
+            join: sayCommas(emails),
+          })}
         </p>
         <p className="mt-1 text-sm text-ink3">
-          {whole
-            ? again
-              ? "PM is reading it now, and your files at its next check, within 15 minutes."
-              : "PM is reading it now, and your files when you finish setup."
-            : files
+          {say("{x} The rest of its choices are in Settings → Connectors.", {
+            x: whole
               ? again
-                ? "PM starts reading it at its next check, within 15 minutes."
-                : "PM starts reading it when you finish setup."
-              : service.endsWith("-contacts")
-                ? "PM is reading your contacts now. You can go on."
-                : service.endsWith("-mail")
-                  ? "PM is copying your mail now, the newest first. You can go on."
-                  : "PM is reading your events now. You can go on."}{" "}
-          The rest of its choices are in Settings → Connectors.
+                ? say("PM is reading it now, and your files at its next check, within 15 minutes.")
+                : say("PM is reading it now, and your files when you finish setup.")
+              : files
+                ? again
+                  ? say("PM starts reading it at its next check, within 15 minutes.")
+                  : say("PM starts reading it when you finish setup.")
+                : service.endsWith("-contacts")
+                  ? say("PM is reading your contacts now. You can go on.")
+                  : service.endsWith("-mail")
+                    ? say("PM is copying your mail now, the newest first. You can go on.")
+                    : say("PM is reading your events now. You can go on."),
+          })}
         </p>
       </div>
       {came && (
         <div className="space-y-2 text-sm text-ink2">
           {outcomeWords(company, came).on && (
-            <p>Everything is on for {outcomeWords(company, came).on}.</p>
+            <p>{say("Everything is on for {on}.", { on: outcomeWords(company, came).on })}</p>
           )}
           {outcomeWords(company, came).rest.map(({ service: part, text }) => {
             const page =
@@ -835,7 +910,11 @@ function Linked({
                 ? googleApiPage(part, came.services.find((s) => s.service === part)?.says)
                 : null;
             return page ? (
-              <ApiOff key={part} page={page} after={`link ${SERVICE_NAMES[company][part]} below`} />
+              <ApiOff
+                key={part}
+                page={page}
+                after={say("link {part} below", { part: SERVICE_NAMES[company][part] })}
+              />
             ) : (
               <p key={part}>{text}</p>
             );
@@ -845,10 +924,10 @@ function Linked({
       {another && (
         <Button disabled={busy !== null} onClick={() => void signIns.link(service)}>
           {busy === service
-            ? "Waiting for Google…"
+            ? say("Waiting for Google…")
             : whole
-              ? "Link another Google account"
-              : `Link another account's ${name}`}
+              ? say("Link another Google account")
+              : say("Link another account's {name}", { name })}
         </Button>
       )}
       {off ? (
@@ -856,10 +935,10 @@ function Linked({
           page={off}
           after={
             failed
-              ? "try again"
+              ? say("try again")
               : service === "google-mail"
-                ? "press Refresh in the Mail tab"
-                : "press Sync now in Settings → Connectors"
+                ? say("press Refresh in the Mail tab")
+                : say("press Sync now in Settings → Connectors")
           }
         />
       ) : (
@@ -874,7 +953,21 @@ function Linked({
           <Collapsible
             key={email}
             defaultOpen={false}
-            title={`Choose what PM reads${emails.length > 1 ? ` of ${email}` : ""} (all of your ${service === "onedrive" ? "OneDrive" : "My Drive"} unless you do)`}
+            title={
+              service === "onedrive"
+                ? sayCount(
+                    emails.length,
+                    "Choose what PM reads (all of your OneDrive unless you do)",
+                    "Choose what PM reads of {email} (all of your OneDrive unless you do)",
+                    { email },
+                  )
+                : sayCount(
+                    emails.length,
+                    "Choose what PM reads (all of your My Drive unless you do)",
+                    "Choose what PM reads of {email} (all of your My Drive unless you do)",
+                    { email },
+                  )
+            }
           >
             <div className="pt-3">
               {service === "onedrive" ? (
@@ -887,7 +980,11 @@ function Linked({
         ))}
       {more.length > 0 && (
         <section>
-          <h2 className="pm-h2">Also from {provider === "apple" ? "iCloud" : COMPANY[provider]}</h2>
+          <h2 className="pm-h2">
+            {provider === "apple"
+              ? say("Also from iCloud")
+              : say("Also from {provider}", { provider: COMPANY[provider] })}
+          </h2>
           <ul className="mt-2 divide-y divide-rule border-y border-rule">
             {more.map((s) => (
               <li key={s} className="flex items-center justify-between gap-3 py-2">
@@ -895,8 +992,12 @@ function Linked({
                   <span className="block text-ink">{SERVICES[s].name}</span>
                   <span className="block text-ink3">{effortLine(s, state)}</span>
                 </span>
-                <Button size="sm" aria-label={`Link ${SERVICES[s].name}`} onClick={() => onOpen(s)}>
-                  Link
+                <Button
+                  size="sm"
+                  aria-label={say("Link {name}", { name: SERVICES[s].name })}
+                  onClick={() => onOpen(s)}
+                >
+                  {say("Link")}
                 </Button>
               </li>
             ))}

@@ -7,6 +7,7 @@ import { missedBackupWords } from "../lib/backup";
 import { backupMissed, dismissBackupMissed, onBackupMissed, onBackupProgress } from "../lib/ipc";
 import type { BackupMissedNote } from "../lib/types";
 import { Button, Callout } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * An automatic backup that didn't reach somewhere it is meant to go, on every tab (#1314). The run
@@ -50,7 +51,7 @@ export function BackupMissedStrip({ onOpenBackup }: { onOpenBackup: () => void }
       <span className="min-w-0 flex-1">{missedBackupWords(note)}</span>
       <span className="flex shrink-0 gap-2">
         <Button size="sm" variant="secondary" onClick={onOpenBackup}>
-          Backup settings
+          {say("Backup settings")}
         </Button>
         <Button
           size="sm"
@@ -60,7 +61,7 @@ export function BackupMissedStrip({ onOpenBackup }: { onOpenBackup: () => void }
             void dismissBackupMissed().catch(() => {});
           }}
         >
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </span>
     </Callout>

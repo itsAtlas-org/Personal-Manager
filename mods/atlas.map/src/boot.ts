@@ -24,19 +24,19 @@ export interface BootEnv {
 export async function boot(env: BootEnv): Promise<MapApp | null> {
   const { doc, win } = env;
   const mount = doc.getElementById("app") ?? doc.body;
-  const say = (text: string) => {
+  const saying = (text: string) => {
     const p = doc.createElement("p");
     p.className = "plain";
     p.textContent = text;
     mount.replaceChildren(p);
   };
 
-  say(STARTING);
+  saying(STARTING);
   let host: MapHost;
   try {
     host = await env.connect();
   } catch (error) {
-    say(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
+    saying(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
     return null;
   }
   mount.replaceChildren();
