@@ -36,6 +36,7 @@ export function AccountCard({
   onOpen,
   panelRef,
   cardRef,
+  head,
   foot,
   children,
 }: {
@@ -49,6 +50,8 @@ export function AccountCard({
   panelRef?: Ref<HTMLDivElement>;
   /** The card itself, for focus to come back to. */
   cardRef?: Ref<HTMLDivElement>;
+  /** Over the tiles. */
+  head?: ReactNode;
   /** Under the tiles, whichever is open. */
   foot?: ReactNode;
   children?: ReactNode;
@@ -67,6 +70,7 @@ export function AccountCard({
       <p id={`${id}-name`} className="conn-card-name">
         {name}
       </p>
+      {head}
       <div className="conn-tiles">
         {tiles.map((t) => {
           const phase = t.sync ? syncPhase(queue, t.sync.id) : null;

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Outlook mail in Settings, under Microsoft: link a mailbox, see when PM last read it, sign in again,
-// remove it. The mail itself is in the Mail tab. PM only reads a mailbox, so there is nothing to choose.
+// remove it. The mail itself is in the Mail tab. PM only reads a mailbox until sending or rules are turned on,
+// or everything at once.
 
 import { useCallback, useEffect, useState } from "react";
 import { linkOutlookMail, mailOverview, onMailChanged, unlinkOutlookMail } from "../lib/ipc";
@@ -26,6 +27,8 @@ import {
 import { Button, Callout, ConfirmDialog } from "./ui";
 import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
+import { EverythingTick, WholeMailRow } from "./mail/WholeMail";
+import { allowWholeMail } from "./mail/allowMail";
 
 const LINK = "text-accent-text underline hover:brightness-110";
 
@@ -45,6 +48,8 @@ export function OutlookMailConnection({
   const [readError, setReadError] = useState<string | null>(null);
   const { busy, error, run } = useBusyRun();
   const onBoard = useOnBoard();
+  // Linking asks for everything PM can do with mail, not just for reading it.
+  const [whole, setWhole] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -63,7 +68,16 @@ export function OutlookMailConnection({
   const link = (reconnect: string | null) =>
     run(`link:${reconnect ?? ""}`, async () => {
       setRemoved(null);
-      await linkOutlookMail(reconnect);
+      await (whole && reconnect === null
+        ? linkOutlookMail(null, true, true)
+        : linkOutlookMail(reconnect));
+      await refresh();
+    });
+
+  const turnOnAll = (a: MailAccount) =>
+    run(`all:${a.owner}`, async () => {
+      setRemoved(null);
+      await allowWholeMail(a);
       await refresh();
     });
 
@@ -103,38 +117,41 @@ export function OutlookMailConnection({
           ...mailTile(a),
           sync: mailSync(a),
           body: (
-            <PartBar
-              status={
-                <span className={a.needs_reconnect ? "text-st-due" : undefined}>
-                  {a.needs_reconnect
-                    ? "PM is signed out. The mail already here is kept."
-                    : mailboxState(a)}
-                </span>
-              }
-            >
-              {a.needs_reconnect && (
-                <Button
-                  size="sm"
-                  disabled={busy !== null || !configured}
-                  aria-label={`Reconnect ${a.address}`}
-                  onClick={() => void link(a.owner)}
-                >
-                  {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
-                </Button>
-              )}
-              <MailSync account={a} disabled={busy !== null} />
-              <StopSending account={a} />
-              <AssistantReads account={a} />
-              <Button
-                variant="tertiary"
-                size="sm"
-                disabled={busy !== null}
-                aria-label={`Remove the mail of ${a.address}`}
-                onClick={() => setRemoving(a.owner)}
+            <>
+              <PartBar
+                status={
+                  <span className={a.needs_reconnect ? "text-st-due" : undefined}>
+                    {a.needs_reconnect
+                      ? "PM is signed out. The mail already here is kept."
+                      : mailboxState(a)}
+                  </span>
+                }
               >
-                Remove
-              </Button>
-            </PartBar>
+                {a.needs_reconnect && (
+                  <Button
+                    size="sm"
+                    disabled={busy !== null || !configured}
+                    aria-label={`Reconnect ${a.address}`}
+                    onClick={() => void link(a.owner)}
+                  >
+                    {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
+                  </Button>
+                )}
+                <MailSync account={a} disabled={busy !== null} />
+                <StopSending account={a} />
+                <AssistantReads account={a} />
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  disabled={busy !== null}
+                  aria-label={`Remove the mail of ${a.address}`}
+                  onClick={() => setRemoving(a.owner)}
+                >
+                  Remove
+                </Button>
+              </PartBar>
+              <WholeMailRow account={a} busy={busy} onTurnOn={() => void turnOnAll(a)} />
+            </>
           ),
         }));
 
@@ -183,7 +200,13 @@ export function OutlookMailConnection({
               disabled={busy !== null}
               onAdd={() => void link(account)}
             >
-              <p className="text-xs text-ink3">Read your mail in PM. PM only reads it.</p>
+              <EverythingTick
+                checked={whole}
+                disabled={busy !== null}
+                onChange={setWhole}
+                otherwise="PM only reads it."
+                ticked="Sending and rules too, asked for together."
+              />
             </AddByBrowser>
           ) : (
             <SignInFirst company="Microsoft" to="link Outlook Mail" />

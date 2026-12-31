@@ -154,7 +154,7 @@ it("lets go of a save that waits for Google's yes", async () => {
   await page();
   const shown = editorShown();
   if (shown.state !== "open") throw new Error(shown.state);
-  let refuse = (_: string) => {};
+  let refuse: (why: string) => void = () => {};
   ipc.allowConnectedEditing.mockReturnValue(new Promise((_, no) => (refuse = no)));
   act(() => void shown.session.allowAndSave());
   act(() => signInOpened(googlesPage));

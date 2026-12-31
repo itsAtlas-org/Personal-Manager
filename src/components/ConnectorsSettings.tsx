@@ -27,6 +27,7 @@ import { ServerMailConnection } from "./ServerMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import { AccountBoard, type BoardService } from "./connectors/AccountBoard";
+import { EverythingHere } from "./connectors/Everything";
 import { KindBoard } from "./connectors/KindBoard";
 import { SignInContext } from "./connectors/ServiceParts";
 import { SyncAllButton, SyncProgressLine } from "./connectors/SyncAll";
@@ -411,7 +412,7 @@ function ByKind({ said }: { said: Said }) {
                 title="Google and Microsoft sign-in"
                 foldName="Kind: sign-ins"
                 id={CONNECTOR_ANCHORS.signIns}
-                brings="The app each one lets PM in through"
+                brings="Set up once, and link everything at once"
                 icon={<KeyGlyph />}
                 state={{ names: signIns, attention: "", syncing: false, syncs: [], lastSync: null }}
               >
@@ -420,7 +421,16 @@ function ByKind({ said }: { said: Said }) {
                     configured={google.configured}
                     onChange={google.onClientChange}
                   />
-                  {google.configured && <GoogleMultiAccountHelp />}
+                  {google.configured && (
+                    <>
+                      <EverythingHere
+                        company="Google"
+                        signal={google.signal}
+                        onLinked={google.onClientChange}
+                      />
+                      <GoogleMultiAccountHelp />
+                    </>
+                  )}
                 </div>
                 <Divider />
                 <div id={CONNECTOR_ANCHORS.microsoft}>
@@ -428,6 +438,13 @@ function ByKind({ said }: { said: Said }) {
                     configured={microsoft.configured}
                     onChange={microsoft.onClientChange}
                   />
+                  {microsoft.configured && (
+                    <EverythingHere
+                      company="Microsoft"
+                      signal={microsoft.signal}
+                      onLinked={microsoft.onClientChange}
+                    />
+                  )}
                 </div>
                 <Divider />
                 <p id={CONNECTOR_ANCHORS.apple} className="text-xs text-ink3">
@@ -655,7 +672,12 @@ function GoogleProvider({ state }: { state: RowState }) {
       state={state}
     >
       {!configured && <GoogleCredentialBlock configured={false} onChange={onClientChange} />}
-      <AccountBoard company="Google" services={GOOGLE_SERVICES}>
+      <AccountBoard
+        company="Google"
+        services={GOOGLE_SERVICES}
+        configured={configured}
+        onLinked={onClientChange}
+      >
         <CalendarConnection
           provider="google"
           refreshSignal={signal}
@@ -708,7 +730,12 @@ function MicrosoftProvider({ state }: { state: RowState }) {
       state={state}
     >
       {!configured && <MicrosoftCredentialBlock configured={false} onChange={onClientChange} />}
-      <AccountBoard company="Microsoft" services={MICROSOFT_SERVICES}>
+      <AccountBoard
+        company="Microsoft"
+        services={MICROSOFT_SERVICES}
+        configured={configured}
+        onLinked={onClientChange}
+      >
         <CalendarConnection provider="microsoft" refreshSignal={signal} />
         <OutlookContactsConnection configured={configured} refreshSignal={signal} />
         <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
