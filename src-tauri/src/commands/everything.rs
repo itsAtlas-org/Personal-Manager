@@ -193,7 +193,7 @@ async fn google_part(
     };
     match service {
         Service::Calendar => {
-            calendars::do_connect_google_calendar(app, own, None, false, part).await?;
+            calendars::do_connect_google_calendar(app, own, None, None, false, part).await?;
         }
         Service::Contacts => {
             let done =
@@ -203,7 +203,7 @@ async fn google_part(
             }
         }
         Service::Files => {
-            connectors::do_connect_drive(app, own, None, false, part).await?;
+            connectors::do_connect_drive(app, own, None, None, false, part).await?;
         }
         Service::Mail => {
             mail_google::link_part(app, own, google::part_for(whole, service)).await?;
@@ -264,13 +264,13 @@ async fn microsoft_part(
     let part = microsoft::part_for(whole, service);
     match service {
         Service::Calendar => {
-            calendars::do_connect_outlook_calendar(app, false, Some(part)).await?;
+            calendars::do_connect_outlook_calendar(app, None, false, Some(part)).await?;
         }
         Service::Contacts => {
             contacts_microsoft::link_account(app, None, SyncMode::Live, false, Some(part)).await?;
         }
         Service::Files => {
-            connectors::do_connect_onedrive(app, false, Some(part)).await?;
+            connectors::do_connect_onedrive(app, None, false, Some(part)).await?;
         }
         Service::Mail => {
             mail_outlook::link_part(app, part).await?;

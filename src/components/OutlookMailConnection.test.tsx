@@ -63,7 +63,7 @@ describe("Outlook Mail in Settings", () => {
     await show([]);
     ipc.mailOverview.mockResolvedValue([account()]);
     await press("Link Outlook Mail");
-    expect(ipc.linkOutlookMail).toHaveBeenCalledWith(null);
+    expect(ipc.linkOutlookMail).toHaveBeenCalledWith(null, false, false, true);
     expect(screen.getByText(SAM)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Link another Outlook account" })).toBeTruthy();
     expect(report).toHaveBeenLastCalledWith(

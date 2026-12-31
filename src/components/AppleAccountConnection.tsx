@@ -438,8 +438,19 @@ export function AppleAccountConnection({
     );
   };
 
-  const submit = (appleId: string, secret: string, wanted: Wanted) =>
-    run(`link:${appleId}`, async () => {
+  const submit = (appleId: string, secret: string, wanted: Wanted) => {
+    // Linking contacts again turns off sending them, so another account can't be one that has them.
+    const known = apples.find((a) => a.apple_id.toLowerCase() === appleId.toLowerCase());
+    if (step?.kind === "new" && wanted.mode !== null && known?.contacts) {
+      setNote(null);
+      setError(
+        say("{account} is already linked, so nothing changed. Type another Apple account.", {
+          account: known.apple_id,
+        }),
+      );
+      return;
+    }
+    return run(`link:${appleId}`, async () => {
       const reconnecting = step?.kind === "reconnect";
       const out = reconnecting
         ? await relinkIcloudAccount(appleId, secret)
@@ -475,6 +486,7 @@ export function AppleAccountConnection({
         void picks.syncInBackground();
       }
     });
+  };
 
   /** The password PM holds won't do: open the step that asks for one. */
   const askPassword = (next: Step, refused: boolean, from: HTMLElement | null) => {

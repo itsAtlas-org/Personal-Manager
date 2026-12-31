@@ -86,7 +86,10 @@ interface CloudDriveMeta {
   addHint: string;
   needsFirstSync: ReactNode;
   status: () => Promise<DriveStatus | OneDriveStatus>;
-  connect: () => Promise<unknown>;
+  /** Add an account: one that is linked already is refused. */
+  add: () => Promise<unknown>;
+  /** Sign a linked account in again. */
+  reconnect: (email: string) => Promise<unknown>;
   /** Google names the features that kept its access alive; Microsoft has nothing to report. */
   disconnect: (email: string) => Promise<GoogleDisconnect | void>;
   sync: (target: string | null) => Promise<unknown>;
@@ -139,7 +142,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
       </>
     ),
     status: driveStatus,
-    connect: connectDrive,
+    add: () => connectDrive(undefined, undefined, undefined, true),
+    reconnect: (email) => connectDrive(undefined, undefined, undefined, undefined, email),
     disconnect: disconnectDrive,
     sync: syncDrive,
     reindex: reindexDrive,
@@ -185,7 +189,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
       </>
     ),
     status: oneDriveStatus,
-    connect: connectOneDrive,
+    add: () => connectOneDrive(true),
+    reconnect: (email) => connectOneDrive(undefined, email),
     disconnect: disconnectOneDrive,
     sync: syncOneDrive,
     reindex: reindexOneDrive,
@@ -285,10 +290,16 @@ export function CloudDriveConnection({
 
   const connect = () =>
     runAction("connect", async () => {
-      await meta.connect();
+      await meta.add();
       await refresh();
       // No auto-sync: the account lands "not synced yet" so you can choose its scope first and then
       // start indexing yourself with "Sync now". The post-connect banner below points at that step.
+    });
+
+  const reconnect = (email: string) =>
+    runAction(`reconnect:${email}`, async () => {
+      await meta.reconnect(email);
+      await refresh();
     });
 
   const disconnect = (email: string) =>
@@ -434,6 +445,22 @@ export function CloudDriveConnection({
                     ? say("Available once the current sync finishes.")
                     : say("Available once the current action finishes.")
                 }
+                lead={
+                  configured &&
+                  a.state !== "ok" && (
+                    <Button
+                      size="sm"
+                      variant="tertiary"
+                      disabled={busy != null}
+                      aria-label={say("Reconnect {address}", { address: a.email })}
+                      onClick={() => void reconnect(a.email)}
+                    >
+                      {busy === `reconnect:${a.email}`
+                        ? say("Waiting for {company}…", { company: meta.signInName })
+                        : say("Reconnect")}
+                    </Button>
+                  )
+                }
                 actionLabel={say("Disconnect")}
                 actionDisabled={anyBusy}
                 onAction={() => setConfirmEmail(a.email)}
@@ -460,11 +487,11 @@ export function CloudDriveConnection({
                       </p>
                     </div>
                     {/* Reconnect re-runs consent, which requests the Sheets scope and unions it onto
-                        the existing Drive grant (prompt=select_account → pick this email). */}
+                        the existing Drive grant. Signing in as another account is refused. */}
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={connect}
+                      onClick={() => void reconnect(a.email)}
                       disabled={anyBusy}
                       className="shrink-0"
                     >
@@ -525,6 +552,7 @@ export function CloudDriveConnection({
               {meta.ownProject && (
                 <GoogleOwnProjectConnect
                   service="drive"
+                  working={accounts.flatMap((a) => (a.state === "ok" ? a.email : []))}
                   disabled={busy != null}
                   onConnected={() => {
                     onGrantOutcome?.(null);

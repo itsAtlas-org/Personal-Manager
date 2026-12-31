@@ -58,7 +58,10 @@ const PROVIDER_META: Record<
     label: string;
     /** The provider name used in the "set up sign-in above" hint. */
     blurb: string;
-    connect: () => Promise<CalendarAccount>;
+    /** Add an account: one that is linked already is refused. */
+    add: () => Promise<CalendarAccount>;
+    /** Sign a linked account in again, for reading only. */
+    reconnect: (email: string) => Promise<CalendarAccount>;
     /** Google names the features that kept its access alive; Microsoft has nothing to report. */
     disconnect: (email: string) => Promise<GoogleDisconnect | void>;
     /** What the disconnect confirmation says happens to the sign-in. */
@@ -78,7 +81,9 @@ const PROVIDER_META: Record<
     blurb: say(
       "Shows your calendars in PM, using your own Google sign-in. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
     ),
-    connect: connectGoogleCalendarAccount,
+    add: () => connectGoogleCalendarAccount(undefined, undefined, undefined, true),
+    reconnect: (email) =>
+      connectGoogleCalendarAccount(undefined, undefined, undefined, undefined, email),
     disconnect: disconnectGoogleCalendarAccount,
     disconnectNote: say(
       "If Google Drive or backups still use this account, PM keeps Google's permission for them (and the account's own sign-in client, if it has one) and tells you so; if you turned on editing, that permission still covers changing this calendar's events. Otherwise PM also asks Google to remove its access.",
@@ -98,7 +103,8 @@ const PROVIDER_META: Record<
     blurb: say(
       "Shows your Microsoft 365 or Outlook calendars in PM. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
     ),
-    connect: connectOutlookCalendar,
+    add: () => connectOutlookCalendar(true),
+    reconnect: (email) => connectOutlookCalendar(undefined, email),
     disconnect: disconnectOutlookCalendar,
     disconnectNote: say(
       "Your saved credentials are kept, so you can reconnect without re-entering them.",
@@ -208,8 +214,24 @@ export function CalendarConnection({
 
   const connect = () =>
     run("connect", async () => {
-      await meta.connect();
+      await meta.add();
       await afterConnect();
+    });
+
+  // An account that could change events is asked for that again too, or it would come back read-only.
+  const reconnect = (email: string, editing: EditingStatus) =>
+    run(`reconnect:${email}`, async () => {
+      if (editing === "off") {
+        await meta.reconnect(email);
+        await afterConnect();
+        return;
+      }
+      const allowed = (await meta.enable(email)) === "on";
+      if (allowed && editing === "paused") await meta.pause(email, true);
+      // Microsoft's answer without that permission isn't kept: ask for reading alone.
+      if (!allowed && provider === "microsoft") await meta.reconnect(email);
+      await afterConnect();
+      if (!allowed) setNote(meta.declined(email));
     });
 
   const disconnect = (email: string) =>
@@ -296,6 +318,7 @@ export function CalendarConnection({
         },
   );
 
+  const company = provider === "google" ? "Google" : "Microsoft";
   const editingOf = (a: CalendarAccount) => overview?.editing[a.id] ?? "off";
   /** How an account stands, in the few words its tile has room for. */
   const tile = (a: CalendarAccount): { status: string; tone: TileTone } =>
@@ -329,6 +352,9 @@ export function CalendarConnection({
               busy={busy != null}
               syncing={syncing}
               sync={syncOf(a)}
+              company={company}
+              reconnecting={busy === `reconnect:${a.email}`}
+              onReconnect={(email) => void reconnect(email, editingOf(a))}
               onToggle={toggle}
               onToggleQuiet={toggleQuiet}
               onSetKind={setKind}
@@ -348,8 +374,6 @@ export function CalendarConnection({
             </AccountBlock>
           ),
         }));
-
-  const company = provider === "google" ? "Google" : "Microsoft";
 
   return (
     <div data-help={`settings-calendar-${provider}`}>
@@ -409,6 +433,7 @@ export function CalendarConnection({
               {provider === "google" && (
                 <GoogleOwnProjectConnect
                   service="calendar"
+                  working={accounts.flatMap((a) => (a.state !== "unreachable" && a.email) || [])}
                   disabled={busy != null}
                   onConnected={afterConnect}
                 />
@@ -533,6 +558,9 @@ function AccountBlock({
   onToggleQuiet,
   onSetKind,
   sync,
+  company,
+  reconnecting,
+  onReconnect,
   onDisconnect,
   children,
 }: {
@@ -546,6 +574,10 @@ function AccountBlock({
   onToggleQuiet: (cal: Calendar, on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
   sync: SyncItem | undefined;
+  /** Google or Microsoft, whose page signs the account in again. */
+  company: string;
+  reconnecting: boolean;
+  onReconnect: (email: string) => void;
   onDisconnect: () => void;
   children?: ReactNode;
 }) {
@@ -554,6 +586,7 @@ function AccountBlock({
   // so the shared "unreachable" wording would be an outright lie — mirrors CloudDriveConnection.
   const partial = account.state === "error";
   const unreachable = account.state !== "ok";
+  const { email } = account;
   return (
     <>
       <PartBar
@@ -566,6 +599,16 @@ function AccountBlock({
             : say("Not synced yet"))
         }
       >
+        {configured && account.state === "unreachable" && email != null && (
+          <Button
+            size="sm"
+            disabled={busy}
+            aria-label={say("Reconnect {address}", { address: email })}
+            onClick={() => onReconnect(email)}
+          >
+            {reconnecting ? say("Waiting for {company}…", { company }) : say("Reconnect")}
+          </Button>
+        )}
         {sync && <SyncButton item={sync} syncing={syncing} disabled={busy} />}
         <Button
           variant="tertiary"

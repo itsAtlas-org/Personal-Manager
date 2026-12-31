@@ -27,6 +27,7 @@ export function ConnectorItemRow({
   actionLabel,
   actionDisabled,
   onAction,
+  lead,
   children,
 }: {
   /** Left out where the card around the row names it already. */
@@ -52,6 +53,8 @@ export function ConnectorItemRow({
   actionLabel: string;
   actionDisabled: boolean;
   onAction: () => void;
+  /** A button before "Sync now": what has to come first ("Reconnect"). */
+  lead?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -78,6 +81,7 @@ export function ConnectorItemRow({
           <p className="mt-0.5 truncate text-xs text-ink4">{meta}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {lead}
           {/* A split control, not two peer buttons: "Sync now" is the everyday action — one request
               that usually returns an empty page — while re-indexing costs a full listing of the
               account. Keeping the cheap one a single click and folding the expensive one behind a

@@ -79,7 +79,7 @@ describe("Gmail in Settings", () => {
     await show([]);
     ipc.mailOverview.mockResolvedValue([account()]);
     await press("Link Gmail");
-    expect(ipc.linkGoogleMail).toHaveBeenCalledWith({ reconnect: undefined });
+    expect(ipc.linkGoogleMail).toHaveBeenCalledWith({ adding: true });
     expect(screen.getByText(SAM)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Link another Gmail account" })).toBeTruthy();
     expect(report).toHaveBeenLastCalledWith(
@@ -128,7 +128,7 @@ describe("Gmail in Settings", () => {
     ipc.mailOverview.mockResolvedValue([account({ can_file: true })]);
     await press("Link Gmail");
     const all = { filing: true, sending: true, rules: true };
-    expect(ipc.linkGoogleMail).toHaveBeenLastCalledWith(all);
+    expect(ipc.linkGoogleMail).toHaveBeenLastCalledWith({ ...all, adding: true });
     expect(screen.getByText(/Not yet: sending and rules\./)).toBeTruthy();
     ipc.mailOverview.mockResolvedValue([
       account({ can_file: true, can_send: true, can_rule: true }),

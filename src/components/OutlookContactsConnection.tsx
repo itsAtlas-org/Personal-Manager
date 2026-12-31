@@ -74,7 +74,9 @@ export function OutlookContactsConnection({
   const link = (mode: ContactsMode, email?: string) => {
     setLinkingMode(mode);
     return run(`link:${email ?? "new"}`, async () => {
-      const account = await linkOutlookContacts(mode, email);
+      const account = await (email === undefined
+        ? linkOutlookContacts(mode, undefined, true)
+        : linkOutlookContacts(mode, email));
       setNote(say("Linked {email}. PM is reading its contacts now.", { email: account.email }));
       contacts.reloadSettling();
     });

@@ -29,7 +29,9 @@ use crate::people::{self, sources::ForgottenLinks, PROVIDER_MICROSOFT};
 use crate::{microsoft, oauth_loopback, secrets, AppState};
 
 use super::contacts_google::read_sync_status;
-use super::shared::{only_new, require_people_main_window, store_unchanged, NewSignIn};
+use super::shared::{
+    only_new, require_people_main_window, store_unchanged, wrong_microsoft_account, NewSignIn,
+};
 use super::vaults::require_vault_owner;
 
 fn outlook(email: &str) -> Acct<'_> {
@@ -94,10 +96,7 @@ pub(super) async fn link_account(
     let (signed_in_as, _) = microsoft::me(&token).await?;
     let email = contacts_accounts::key_of(&signed_in_as);
     if let Some(expected) = expected.filter(|e| *e != email) {
-        return Err(Error::Other(format!(
-            "You chose {expected} but signed in as {email}. Pick the same account on Microsoft's \
-             page. PM didn't keep the {email} sign-in."
-        )));
+        return Err(wrong_microsoft_account(&expected, &email));
     }
     // Before any keychain write: no token is kept for a store that is gone.
     store_unchanged(&state, epoch, "Microsoft")?;

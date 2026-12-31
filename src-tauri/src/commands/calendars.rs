@@ -41,7 +41,8 @@ use super::shared::resolve_zone;
 use super::shared::{
     caller_may_write, forget_write_grants, google_account_emails, google_grant_token_keys,
     google_grant_users, only_new, pin_existing_grants, release_plan, require_calendar_window,
-    saved_project_account, store_unchanged, wrong_account, GoogleDisconnect, GoogleUse, NewSignIn,
+    saved_project_account, store_unchanged, wrong_account, wrong_microsoft_account,
+    GoogleDisconnect, GoogleUse, NewSignIn,
 };
 use super::vaults::require_vault_owner;
 
@@ -380,12 +381,14 @@ pub fn set_calendar_quiet(
 /// store the token under that account's key, and register the account + its calendars (all selected
 /// by default). The sign-in uses `own` (a project pasted for this account), else the client already
 /// saved for `saved_account` (an Advanced-Protection account connected to another Google service),
-/// else the shared client. `part` is this service's part of a page that asked for everything
+/// else the client `reconnect`, an account linked here, signed in through before, else the shared
+/// client. `part` is this service's part of a page that asked for everything
 /// (`commands::everything`): nobody is asked again, and editing is on if it holds the permission.
 pub(super) async fn do_connect_google_calendar(
     app: &AppHandle,
     own: Option<(String, String)>,
     saved_account: Option<String>,
+    reconnect: Option<String>,
     adding: bool,
     part: Option<google::Token>,
 ) -> Result<calendar::CalendarAccount> {
@@ -416,9 +419,20 @@ pub(super) async fn do_connect_google_calendar(
             )
             .await?
         }
-        (None, None, None) => {
-            google::run_consent(app, google::CALENDAR_SCOPE, "Google Calendar").await?
-        }
+        (None, None, None) => match &reconnect {
+            Some(email) => {
+                let key = google_calendar_token_key(email);
+                google::run_consent_for_key(
+                    app,
+                    &key,
+                    email,
+                    google::CALENDAR_SCOPE,
+                    "Google Calendar",
+                )
+                .await?
+            }
+            None => google::run_consent(app, google::CALENDAR_SCOPE, "Google Calendar").await?,
+        },
     };
     let raw = calendar::fetch_calendar_list_with_token(&token).await?;
     let email = raw
@@ -431,7 +445,7 @@ pub(super) async fn do_connect_google_calendar(
     // Normalise the account identity (trim + lowercase) so a reconnect that returns a
     // differently-cased address updates the same source/token instead of duplicating it.
     let email = email.trim().to_lowercase();
-    if let Some(expected) = &saved_account {
+    if let Some(expected) = saved_account.as_ref().or(reconnect.as_ref()) {
         if !expected.eq_ignore_ascii_case(&email) {
             return Err(wrong_account(expected, &email));
         }
@@ -505,13 +519,14 @@ fn calendar_linked(conn: &rusqlite::Connection, provider: &str, account: &str) -
 /// Connect a Google Calendar account (multi-account). Optionally signs in with the account's OWN
 /// Cloud project (`client_id`/`client_secret`) — the Advanced-Protection path, mirroring `connect_drive`
 /// — or with the project already saved for `account` (from [`google_saved_projects`]). `adding` refuses an
-/// account that is linked already.
+/// account that is linked already; `reconnect` signs a linked one in again, and no other.
 #[tauri::command]
 pub async fn connect_google_calendar_account(
     app: AppHandle,
     client_id: Option<String>,
     client_secret: Option<String>,
     account: Option<String>,
+    reconnect: Option<String>,
     adding: Option<bool>,
 ) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
@@ -520,6 +535,7 @@ pub async fn connect_google_calendar_account(
         &app,
         own,
         saved_project_account(account),
+        saved_project_account(reconnect),
         adding == Some(true),
         None,
     )
@@ -761,15 +777,18 @@ async fn migrate_legacy_google_calendar(app: &AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn connect_outlook_calendar(
     app: AppHandle,
+    reconnect: Option<String>,
     adding: Option<bool>,
 ) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
-    do_connect_outlook_calendar(&app, adding == Some(true), None).await
+    let reconnect = saved_project_account(reconnect);
+    do_connect_outlook_calendar(&app, reconnect, adding == Some(true), None).await
 }
 
 /// `part` as for Google ([`do_connect_google_calendar`]).
 pub(super) async fn do_connect_outlook_calendar(
     app: &AppHandle,
+    reconnect: Option<String>,
     adding: bool,
     part: Option<microsoft::Token>,
 ) -> Result<calendar::CalendarAccount> {
@@ -784,6 +803,9 @@ pub(super) async fn do_connect_outlook_calendar(
         None => microsoft::run_consent(app, microsoft::CALENDAR_SCOPE, "Outlook Calendar").await?,
     };
     let (email, name) = outlook_calendar::me_account(&token).await?;
+    if let Some(expected) = reconnect.filter(|e| !e.eq_ignore_ascii_case(email.trim())) {
+        return Err(wrong_microsoft_account(&expected, &email));
+    }
     // Normalise the account identity so a differently-cased reconnect doesn't duplicate the account
     // (Graph's `mail`/`userPrincipalName` casing can vary); keep `name` for the human-readable label.
     let email = email.trim().to_lowercase();

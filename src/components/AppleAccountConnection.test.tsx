@@ -219,6 +219,19 @@ describe("linking an Apple account", () => {
     ).toBeTruthy();
   });
 
+  it("refuses an account whose contacts are linked, which would turn off sending them", async () => {
+    await show([apple()], [account({ sending: "on" })]);
+    await press("Link another Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mail" }));
+    type("Apple Account email", ID.toUpperCase());
+    type("App-specific password", PASSWORD);
+    await press("Link");
+    expect(ipc.linkIcloudAccount).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(`${ID} is already linked, so nothing changed. Type another Apple account.`),
+    ).toBeTruthy();
+  });
+
   it("keeps the step open with Apple's refusal, without the password", async () => {
     ipc.linkIcloudAccount.mockRejectedValue("Apple didn't accept that password.");
     await show([], []);
