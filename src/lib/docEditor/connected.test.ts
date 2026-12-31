@@ -25,7 +25,7 @@ vi.mock("../ipc", () => ipc);
 
 import type { EditBlock } from "./connectedTypes";
 import type { DocumentSession } from "./session";
-import { allowEditing, closeEditor, editDocument, editorShown } from "./shown";
+import { allowEditing, closeEditor, dropAllText, editDocument, editorShown } from "./shown";
 
 const row = (over: Partial<Document> = {}) =>
   ({
@@ -85,7 +85,7 @@ function type(session: DocumentSession, words: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  closeEditor();
+  dropAllText();
 });
 
 describe("the first Edit in an account", () => {

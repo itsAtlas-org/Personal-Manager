@@ -28,6 +28,7 @@ import {
   answerUnsavedAsk,
   beforeLosingText,
   closeEditor,
+  dropAllText,
   editDocument,
   editorShown,
   newDocument,
@@ -66,7 +67,7 @@ function held<T>() {
 beforeEach(() => {
   vi.clearAllMocks();
   ipc.sidecarStatus.mockResolvedValue({ state: "ready" });
-  closeEditor();
+  dropAllText();
 });
 
 /** A page with a comment the person took the end off, which hides the rest of the document. */

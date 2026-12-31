@@ -631,7 +631,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor-save": {
     title: "Save and Save as",
-    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project goes to Review as Unsorted. You can close the document while it saves. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
   },
   "documents-review-banner": {
     title: "Documents to review",

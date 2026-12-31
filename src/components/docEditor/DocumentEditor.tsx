@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { apiOff } from "../../lib/docEditor/apiOff";
 import {
   closeLinkPanel,
   COMMANDS,
@@ -72,13 +73,20 @@ import { EditorToolbar, type ToolbarHandle, type ToolbarKey } from "./EditorTool
 import { FindPanel } from "./FindPanel";
 import { IntoView } from "./IntoView";
 import { type PlainDocHandle, PlainDocEditor } from "./PlainDocEditor";
+import { Refusal } from "./Refusal";
 import { type RichDocHandle, RichDocEditor } from "./RichDocEditor";
 import { SaveAsDialog } from "./SaveAsDialog";
 import { openToolbarMenu } from "./toolbarMenus";
 
 const TOO_LONG =
   "This is over 2 MB of text, which is the most PM can save in one document. Take some out, or move part of it to another document.";
-const STILL_SAVING = "PM is still saving this. Try again in a moment.";
+
+/** What a save on its way has goes on without the window (`closeEditor`). */
+function leave(session: DocumentSession): void {
+  // Nothing is being written yet: the wait for the provider ends, and the text is asked about.
+  if (session.permitting) stopSignInsFor(editingSignIn(session.permitting));
+  beforeLosingText("close", closeEditor);
+}
 
 const ARIA_MOD = IS_MAC ? "Meta" : "Control";
 
@@ -122,7 +130,6 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   const [reloading, setReloading] = useState(false);
   /** "Discard changes?" is up (UnsavedQuestion). */
   const leaving = useUnsavedAsk() != null;
-  const [wait, setWait] = useState(false);
 
   const { rich, notice, saving } = session;
   const link = rich && linkTarget(rich.state);
@@ -152,28 +159,12 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   const title = session.shownTitle;
   const busy = saving != null || session.reloading;
 
-  useEffect(() => {
-    if (!busy) setWait(false);
-  }, [busy]);
-
-  const leave = useCallback(
-    (then: () => void) => {
-      if (session.permitting) {
-        // Nothing is being written yet: the wait for the provider ends, and the text is asked about.
-        stopSignInsFor(editingSignIn(session.permitting));
-        beforeLosingText("close", then);
-      } else if (session.saving != null) setWait(true);
-      else beforeLosingText("close", then);
-    },
-    [session],
-  );
-
   useLayoutEffect(() => {
-    closeRef.current = () => leave(closeEditor);
+    closeRef.current = () => leave(session);
     return () => {
       closeRef.current = null;
     };
-  }, [closeRef, leave]);
+  }, [closeRef, session]);
 
   // A reload of the page itself, where the engine asks for us.
   useEffect(() => {
@@ -367,7 +358,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         ? "Reloading…"
         : session.tooLong
           ? TOO_LONG
-          : (notice?.text ?? session.plainOnly ?? "");
+          : notice
+            ? (apiOff(notice.text)?.words ?? notice.text)
+            : (session.plainOnly ?? "");
   // "Saved" alone is said at the top.
   const told = notice?.kind === "saved" && notice.text !== "Saved" ? notice : null;
   // The engine's own note says this one, and has the way out of it.
@@ -406,7 +399,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             label="Close"
             variant="subtle"
             className="ml-2"
-            onClick={() => leave(closeEditor)}
+            onClick={() => leave(session)}
           >
             ✕
           </IconButton>
@@ -486,7 +479,9 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                   live={false}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <span className="min-w-0 flex-1 basis-64">{warning.text}</span>
+                  <span className="min-w-0 flex-1 basis-64">
+                    <Refusal text={warning.text} />
+                  </span>
                   {warning.kind === "refused" &&
                     ["stale", "gone", "not_editable"].includes(warning.because) && (
                       <Button variant="secondary" size="xs" onClick={() => setSavingAs(true)}>
@@ -527,7 +522,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       </div>
 
       <VisuallyHidden role="status" aria-live="polite">
-        {wait ? STILL_SAVING : status}
+        {status}
       </VisuallyHidden>
       <VisuallyHidden aria-live="polite">
         <span key={said.n}>{said.text}</span>
@@ -579,12 +574,12 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         />
       )}
 
-      {(wait || told) && (
+      {told && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2 text-sm text-ink3">
           <span aria-hidden="true" className="min-w-0">
-            {wait ? STILL_SAVING : told!.text}
+            {told.text}
           </span>
-          {told?.original && (
+          {told.original && (
             <Button
               variant="tertiary"
               size="xs"
@@ -592,7 +587,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
               title={told.original.title}
               onClick={() => {
                 const { id } = told.original!;
-                leave(() => {
+                beforeLosingText("close", () => {
                   closeEditor();
                   onRead(id);
                 });
@@ -618,7 +613,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2" data-help="document-editor-save">
-          <Button variant="tertiary" onClick={() => leave(closeEditor)}>
+          <Button variant="tertiary" onClick={() => leave(session)}>
             Close
           </Button>
           {!isNew && !session.elsewhere && (

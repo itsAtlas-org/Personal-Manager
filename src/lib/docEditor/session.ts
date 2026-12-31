@@ -159,7 +159,11 @@ function cannotSay(block: PMNode): string {
   return `PM hasn't saved this: Markdown can't say ${part} the way it looks here, so it would look different the next time you open it.`;
 }
 
+let sessions = 0;
+
 export class DocumentSession {
+  /** Tells one session from another on screen: a new document has no id. */
+  readonly key = ++sessions;
   /** The document in PM, or null for a new one that hasn't been saved. */
   id: number | null = null;
   title = "";
@@ -179,6 +183,9 @@ export class DocumentSession {
   /** Whose page is open in the browser, asking to let PM change files (`allowAndSave`). It can take
    *  minutes, so the window says so and offers the way out. */
   permitting: DocumentElsewhere["home"] | null = null;
+  /** The last save did all it was asked to. Not the same as a "saved" notice, which other things say too,
+   *  nor as `!dirty()`, which also goes by what was typed after it. */
+  landed = false;
   reloading = false;
   notice: EditorNotice | null = null;
   tooLong = false;
@@ -202,6 +209,9 @@ export class DocumentSession {
   private warned: PMNode | null = null;
   /** The page as it was last written out: a long one takes a moment. */
   private wrote: (Page & { written: Written }) | null = null;
+  /** What the save on its way took, once it has taken it. */
+  private sent: { page: PMNode | string; text: string; title: string; project: string } | null =
+    null;
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -368,9 +378,35 @@ export class DocumentSession {
     return !!page?.source && page.doc !== this.wrote?.doc && hasHeavyBlock(page.doc);
   }
 
+  /** A save has begun. Without `text` it hasn't taken anything yet: it takes what is there by then. */
+  private begin(saving: "save" | "create", text?: string): void {
+    this.saving = saving;
+    this.landed = false;
+    this.sent =
+      text == null
+        ? null
+        : { page: this.onPage(), text, title: this.typedTitle, project: this.project };
+  }
+
+  private onPage(): PMNode | string {
+    return this.rich?.state.doc ?? this.plain;
+  }
+
+  /** Something was typed that the save on its way doesn't have. */
+  get typedSince(): boolean {
+    const { sent } = this;
+    if (!this.saving || !sent) return false;
+    if (this.typedTitle !== sent.title || this.project !== sent.project) return true;
+    const now = this.onPage();
+    if (typeof now === "string" && typeof sent.page === "string") return now !== sent.page;
+    if (typeof now !== "string" && typeof sent.page !== "string") return !now.eq(sent.page);
+    // The Markdown switch was pressed meanwhile.
+    return this.text() !== sent.text;
+  }
+
   /** So the window says that it is saving before it stops. */
   private async sayFirst(saving: "save" | "create"): Promise<void> {
-    this.saving = saving;
+    this.begin(saving);
     this.changed();
     await new Promise((shown) => setTimeout(shown, 50));
     this.saving = null;
@@ -525,7 +561,7 @@ export class DocumentSession {
     const page = this.page();
     const { renamed, refiled } = this;
     let said = "Saved";
-    this.saving = "save";
+    this.begin("save", text);
     this.notice = null;
     this.changed();
     try {
@@ -552,6 +588,7 @@ export class DocumentSession {
         if (!refiled) this.project = this.project === project ? this.filed : this.project;
       } else this.row = await getDocument(id);
       const failed = refiled ? await this.fileIn(project) : null;
+      this.landed = !failed;
       this.notice = failed ?? { kind: "saved", text: said };
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
@@ -564,7 +601,7 @@ export class DocumentSession {
     const { project, refiled } = this;
     let said = "Saved";
     const page = this.rich!.state.doc;
-    this.saving = "save";
+    this.begin("save", "");
     this.notice = null;
     this.changed();
     try {
@@ -583,6 +620,7 @@ export class DocumentSession {
         } else failed = { kind: "refused", because: done.because, text: done.message };
       }
       if (!failed && refiled) failed = await this.fileIn(project);
+      this.landed = !failed;
       this.notice = failed ?? { kind: "saved", text: said };
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
@@ -595,7 +633,7 @@ export class DocumentSession {
    *  `needs_permission`. */
   async allowAndSave(): Promise<void> {
     if (this.id == null || this.saving || this.reloading) return;
-    this.saving = "save";
+    this.begin("save");
     this.permitting = this.policy.elsewhere?.home ?? null;
     this.notice = null;
     this.changed();
@@ -603,7 +641,7 @@ export class DocumentSession {
       this.policy = await allowConnectedEditing(this.id);
       this.saving = null;
       this.permitting = null;
-      return await this.save();
+      await this.save();
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
@@ -649,12 +687,13 @@ export class DocumentSession {
     const from = this.id == null ? null : { id: this.id, title: this.title };
     const page = this.page();
     const typed = { title: this.typedTitle, project: this.project };
-    this.saving = "create";
+    this.begin("create", text);
     this.changed();
     let refused: EditorNotice | null = null;
     try {
       const done = await createDocument(title, project, text, from?.id ?? null);
       if (done.status === "saved") {
+        this.landed = true;
         this.id = done.document.id;
         this.policy = NEW_POLICY;
         // From here on it is a document of PM's own, whose text is Markdown.

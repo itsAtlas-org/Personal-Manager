@@ -31,7 +31,7 @@ vi.mock("../../lib/ipc", () => {
 });
 
 import { CapabilityProvider } from "../../lib/capabilities";
-import { closeEditor, editDocument, editorShown } from "../../lib/docEditor/shown";
+import { dropAllText, editDocument, editorShown } from "../../lib/docEditor/shown";
 import { ReaderProvider } from "../../lib/reader";
 import { signInClosed, signInOpened } from "../../lib/signInPages";
 import { ThemeProvider } from "../../theme";
@@ -96,7 +96,7 @@ beforeAll(() => {
 });
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
-  act(closeEditor);
+  act(dropAllText);
   cleanup();
 });
 
@@ -142,7 +142,7 @@ it("can be closed while the document is opening", async () => {
   await open(GOOGLE_DOC, false);
   ipc.openConnectedDocument.mockReturnValue(new Promise(() => {}));
   ipc.documentEditPolicy.mockReturnValue(new Promise(() => {}));
-  act(closeEditor);
+  act(dropAllText);
   act(() => void editDocument(row));
   fireEvent.click(button("Close"));
   expect(editorShown().state).toBe("closed");

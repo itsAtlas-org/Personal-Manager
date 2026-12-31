@@ -17,6 +17,7 @@ import {
 import { useReader } from "../../lib/reader";
 import { SignInWait } from "../SignInWait";
 import { Button, Callout, IconButton, Modal } from "../ui";
+import { Refusal } from "./Refusal";
 
 const DocumentEditor = lazy(() =>
   import("./DocumentEditor").then((m) => ({ default: m.DocumentEditor })),
@@ -103,7 +104,7 @@ export function DocumentEditorHost() {
             {shown.title}
           </h1>
           <Callout className="mt-3" body="ink">
-            {shown.message}
+            <Refusal text={shown.message} />
           </Callout>
           <div className="mt-5 flex justify-end">
             <Button variant="tertiary" onClick={closeEditor}>
@@ -114,6 +115,7 @@ export function DocumentEditorHost() {
       ) : (
         <Suspense fallback={waiting(shown.session.title || "New document")}>
           <DocumentEditor
+            key={shown.session.key}
             session={shown.session}
             titleId={titleId}
             closeRef={close}
