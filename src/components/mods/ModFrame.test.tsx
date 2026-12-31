@@ -464,6 +464,29 @@ describe("ModFrame", () => {
     });
   });
 
+  it("opens PM's list of documents with what they are wanted for, and one of them by its key", async () => {
+    const pickDocuments = vi.fn(() => true);
+    const wanted = { sure: ["QX7RTZ"], words: ["Lisbon"] };
+    modCall.mockResolvedValue({ kind: "page", action: "ui.pickDocuments", args: wanted });
+    render(
+      <ModPageHooksContext.Provider value={{ pickDocuments }}>
+        <ModFrame modId="atlas.travel" name="Travel" tier="first" />
+      </ModPageHooksContext.Provider>,
+    );
+    const { port } = connect(await theFrame());
+    const list = { id: 1, method: "ui.pickDocuments", args: wanted };
+    expect(await ask(port, list)).toEqual({ id: 1, ok: true, result: { opened: true } });
+    const travel = { modId: "atlas.travel", name: "Travel", tier: "first" };
+    expect(pickDocuments).toHaveBeenCalledWith(travel, expect.any(String), wanted);
+    pickDocuments.mockReturnValue(false);
+    expect(await ask(port, { ...list, id: 2 })).toMatchObject({ id: 2, ok: false });
+    // PM's backend finds the document and says which row it is; the frame named it by its key.
+    modCall.mockResolvedValue({ kind: "page", action: "ui.openDocument", args: { id: 12 } });
+    const open = { id: 3, method: "ui.openPickedDocument", args: { key: "0f".repeat(16) } };
+    expect(await ask(port, open)).toEqual({ id: 3, ok: true, result: null });
+    expect(openReaderById).toHaveBeenCalledWith(12);
+  });
+
   describe("ui.openTaskEditor", () => {
     const mountWith = (hooks: ModPageHooks) =>
       render(

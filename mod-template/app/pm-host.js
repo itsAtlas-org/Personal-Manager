@@ -49,7 +49,8 @@ var PmHost = (function(exports) {
 		"ui.openCalendarSync",
 		"voice.start",
 		"voice.stop",
-		"ui.pickBookings"
+		"ui.pickBookings",
+		"ui.pickDocuments"
 	];
 	/** The events PM tells a frame (`api::events::EVENTS`; a test in events.rs pins this list to the
 	*  backend's). The backend sends only these, and only to a mod that may hear them. */
@@ -73,7 +74,8 @@ var PmHost = (function(exports) {
 		"voice.heard",
 		"voice.changed",
 		"lifecycle.suspend",
-		"bookings.picked"
+		"bookings.picked",
+		"documents.picked"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its
 	*  dispatch table; this only keeps junk off the IPC channel. */

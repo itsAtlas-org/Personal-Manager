@@ -63,10 +63,19 @@ export interface TripDraft {
   note: string;
 }
 
+/** A document of the person's that goes with a trip. */
+export interface Paper {
+  /** What PM opens it by. */
+  key: string;
+  /** What it was called when it was ticked. */
+  title: string;
+}
+
 export interface Trip extends TripDraft {
   id: string;
   stays: readonly Stay[];
   journeys: readonly Journey[];
+  papers: readonly Paper[];
 }
 
 /** A trip somebody's photos say they made. */
@@ -125,6 +134,14 @@ export interface TravelStore {
   bringIn(some: { picked: readonly Picked[]; last: boolean }): void;
   /** They have looked through it: keep these, each in the trip it belongs to. */
   addTickets(tickets: readonly Ticket[]): void;
+  /** Open PM's list of the person's documents, for this trip. */
+  askForPapers(trip: string): void;
+  /** What they ticked there. */
+  takePapers(papers: readonly Paper[]): void;
+  /** Take one off the trip. The document itself stays in PM. */
+  removePaper(trip: string, key: string): void;
+  /** Show one in PM's own reader. */
+  openPaper(key: string): void;
   /** Keep the towns of the days, and no exact spot any more. */
   forgetSpots(): void;
   /** Delete all the days. The trips stay. */

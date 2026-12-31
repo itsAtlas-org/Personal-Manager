@@ -40,6 +40,7 @@ const named = ({ from, to, stays, journeys }: FoundTrip): string =>
     to,
     stays: stays.map((s) => ({ id: "", ...s })),
     journeys: journeys.map((j) => ({ id: "", ...j })),
+    papers: [],
   });
 
 export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: () => void }) {

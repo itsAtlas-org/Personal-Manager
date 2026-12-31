@@ -9,7 +9,7 @@
 //! directions. The first sixteen are API 1.0's. Then two, `map.tiles` and `people.places`, are
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
-//! and `map.layers`, and 1.13's `bookings.pick`.
+//! and `map.layers`, and 1.13's `bookings.pick` and `documents.pick`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -224,7 +224,8 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 /// held to town level as by `people.places` (`layer_calls`).
 ///
 /// **`bookings.pick` is first party's alone** and otherwise as `calendar.pick`: it gives nothing by itself. PM lists
-/// the flights, trains and stays it finds, and the mod gets the ones the person ticks (`booking_calls`).
+/// the flights, trains and stays it finds, and the mod gets the ones the person ticks (`booking_calls`). **`documents.pick`** is the same for documents
+/// (`document_calls`), and beside it a mod needs none of the `documents.*` that read them all.
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -256,6 +257,7 @@ pub const POLICIES: &[Policy] = &[
     row("map.share", Local, Install, Never, Never),
     row("map.layers", Read, Install, Never, Never),
     row("bookings.pick", Read, Install, Never, Never),
+    row("documents.pick", Read, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -427,6 +429,7 @@ mod tests {
         assert_eq!(cell("calendar.pick"), (Read, Install, Install, AskEach));
         assert_eq!(cell("calendar.sync"), (Write, Install, Never, Never));
         assert_eq!(cell("bookings.pick"), (Read, Install, Never, Never));
+        assert_eq!(cell("documents.pick"), (Read, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {

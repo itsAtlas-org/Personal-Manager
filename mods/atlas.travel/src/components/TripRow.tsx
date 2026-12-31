@@ -7,7 +7,7 @@ import { Button } from "../../../../src/kit";
 import { formatHM } from "../../../../src/kit/lib/format";
 import { journeyName } from "../trips/calendar";
 import { parts, towns, tripName } from "../trips/trip";
-import type { Day, Journey, Stay, Trip } from "../trips/types";
+import type { Day, Journey, Paper, Stay, TravelStore, Trip } from "../trips/types";
 import { awayText, dayText, daysText, endText, placeText } from "./words";
 
 /** What a press on the trip opens. */
@@ -21,10 +21,12 @@ const joined = (parts: readonly string[]): string => parts.filter((p) => p !== "
 export function TripRow({
   trip,
   today,
+  store,
   onOpen,
 }: {
   trip: Trip;
   today: Day;
+  store: TravelStore;
   onOpen: (opened: Opened) => void;
 }) {
   const name = tripName(trip);
@@ -39,7 +41,7 @@ export function TripRow({
           {places !== "" && <p className="break-words">{places}</p>}
           {trip.note !== "" && <p className="break-words">{trip.note}</p>}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-col sm:items-end">
+        <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 sm:shrink-0 sm:flex-col sm:items-end">
           {ahead && <p className="font-num text-sm text-ink2">{awayText(trip.from, today)}</p>}
           <div className="flex flex-wrap gap-1">
             <Button
@@ -55,6 +57,14 @@ export function TripRow({
               onClick={() => onOpen({ form: "stay", trip, stay: null })}
             >
               Add a place
+            </Button>
+            <Button
+              size="sm"
+              data-help="travel-documents"
+              aria-label={`Add a document to ${name}`}
+              onClick={() => store.askForPapers(trip.id)}
+            >
+              Add a document
             </Button>
             <Button
               size="sm"
@@ -100,6 +110,50 @@ export function TripRow({
           })}
         </ul>
       )}
+      {trip.papers.length > 0 && (
+        <ul aria-label={`Documents of ${name}`} className="space-y-1">
+          {trip.papers.map((paper) => (
+            <PaperLine
+              key={paper.key}
+              paper={paper}
+              onOpen={() => store.openPaper(paper.key)}
+              onRemove={() => store.removePaper(trip.id, paper.key)}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function PaperLine({
+  paper: { title },
+  onOpen,
+  onRemove,
+}: {
+  paper: Paper;
+  onOpen: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <li className="flex items-center justify-between gap-4 border-l-2 border-rule pl-3">
+      <button
+        type="button"
+        aria-label={`Open ${title}`}
+        className="min-w-0 break-words text-left text-sm text-ink2 underline decoration-rule underline-offset-4 hover:text-ink hover:decoration-current"
+        onClick={onOpen}
+      >
+        {title}
+      </button>
+      <Button
+        size="sm"
+        variant="tertiary"
+        className="shrink-0"
+        aria-label={`Remove ${title} from the trip`}
+        onClick={onRemove}
+      >
+        Remove
+      </Button>
     </li>
   );
 }

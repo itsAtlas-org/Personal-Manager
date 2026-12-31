@@ -138,8 +138,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
 /// 1.4 one event more, 1.5 `focus.panel.set`, 1.6 a call and an event for a pick from the calendar and
 /// five rows for a list kept in one, 1.9 three calls and two events for spoken words, 1.10 `ai.kept`, 1.12
-/// three calls for what one mod puts on the map of another, and 1.13 a call and an event for a pick of bookings,
-/// all experimental.
+/// three calls for what one mod puts on the map of another, and 1.13 a call and an event for a pick of bookings
+/// and two calls and an event for one of documents, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -365,6 +365,25 @@ pub const ROWS: &[Row] = &[
             Family::General,
         ),
     ),
+    // The same for documents, and PM's own reader on one that was ticked.
+    since(
+        (1, 13),
+        experimental_call(
+            "ui.pickDocuments",
+            "documents.pick",
+            Class::Read,
+            Family::General,
+        ),
+    ),
+    since(
+        (1, 13),
+        experimental_call(
+            "ui.openPickedDocument",
+            "documents.pick",
+            Class::Read,
+            Family::General,
+        ),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -433,6 +452,11 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 13),
         experimental_event("bookings.picked", Some("bookings.pick"), Class::Read),
+    ),
+    // The documents the person ticked, likewise.
+    since(
+        (1, 13),
+        experimental_event("documents.picked", Some("documents.pick"), Class::Read),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -679,7 +703,7 @@ mod tests {
     /// The only experimental rows the live table may ever carry are PR B's four calls and `ai.kept`, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
-    /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, and the call and the event of a pick of bookings, each under the family its limits are written for; every other row is
+    /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, the call and the event of a pick of bookings, and the two calls and the event of one of documents, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -712,15 +736,18 @@ mod tests {
                     | "ui.openCalendarSync" => (Family::General, Kind::Call),
                     "voice.status" | "voice.start" | "voice.stop" => (Family::General, Kind::Call),
                     "voice.heard" | "voice.changed" => (Family::General, Kind::Event),
-                    "map.layer.set" | "map.layers" | "map.layersDone" | "ui.pickBookings" => {
-                        (Family::General, Kind::Call)
-                    }
-                    "bookings.picked" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the thirty-five"),
+                    "map.layer.set"
+                    | "map.layers"
+                    | "map.layersDone"
+                    | "ui.pickBookings"
+                    | "ui.pickDocuments"
+                    | "ui.openPickedDocument" => (Family::General, Kind::Call),
+                    "bookings.picked" | "documents.picked" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the thirty-eight"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
-                // `ai.kept` with 1.10, a map's layers with 1.12 and a pick of bookings with 1.13; the others were there from the first.
+                // `ai.kept` with 1.10, a map's layers with 1.12 and the picks of bookings and documents with 1.13; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
@@ -730,7 +757,7 @@ mod tests {
                     (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
                     (_, Some("voice.words")) => (1, 9),
                     (_, Some("map.share" | "map.layers")) => (1, 12),
-                    (_, Some("bookings.pick")) => (1, 13),
+                    (_, Some("bookings.pick" | "documents.pick")) => (1, 13),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -745,7 +772,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these thirty-five, in table order (the Developer tab lists them so).
+        // Exactly these thirty-eight, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -774,6 +801,8 @@ mod tests {
                 "map.layers",
                 "map.layersDone",
                 "ui.pickBookings",
+                "ui.pickDocuments",
+                "ui.openPickedDocument",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -783,7 +812,8 @@ mod tests {
                 "calendar.syncChanged",
                 "voice.heard",
                 "voice.changed",
-                "bookings.picked"
+                "bookings.picked",
+                "documents.picked"
             ]
         );
     }

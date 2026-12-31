@@ -7,7 +7,11 @@ import { describe, expect, it } from "vitest";
 import { flight, stay, trip } from "../testing";
 import { readSettings, readTrips, writeSettings, writeTrips } from "./stored";
 
-const full = trip({ name: "Spring", note: "Bring a hat", stays: [stay()], journeys: [flight()] });
+const pass = { key: "0f".repeat(16), title: "Boarding pass" };
+const full = {
+  ...trip({ name: "Spring", note: "Bring a hat", stays: [stay()], journeys: [flight()] }),
+  papers: [pass],
+};
 const again = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 
 it("reads back what it wrote", () => {
@@ -18,6 +22,14 @@ it("reads back what it wrote", () => {
     value: { home: "GB" },
   });
   expect(readSettings(null)).toEqual({ kind: "none" });
+});
+
+it("reads a trip from before trips had documents", () => {
+  const old = again({ ...full, papers: undefined });
+  expect(readTrips({ v: 1, items: [old] })).toEqual({
+    kind: "ok",
+    value: [{ ...full, papers: [] }],
+  });
 });
 
 describe("leaves alone", () => {
@@ -32,6 +44,8 @@ describe("leaves alone", () => {
       "a way to travel it doesn't know",
       { v: 1, items: [{ ...full, journeys: [{ ...flight(), by: "sledge" }] }] },
     ],
+    ["a document without a key", { v: 1, items: [{ ...full, papers: [{ title: "Pass" }] }] }],
+    ["one document twice", { v: 1, items: [{ ...full, papers: [pass, pass] }] }],
     ["a trip without its places", { v: 1, items: [{ ...full, stays: undefined }] }],
   ];
   it.each(wrong)("%s", (_, value) => {

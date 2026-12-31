@@ -434,6 +434,8 @@ mod tests {
                 "map.layers",
                 "map.layersDone",
                 "ui.pickBookings",
+                "ui.pickDocuments",
+                "ui.openPickedDocument",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -443,7 +445,8 @@ mod tests {
                 "calendar.syncChanged",
                 "voice.heard",
                 "voice.changed",
-                "bookings.picked"
+                "bookings.picked",
+                "documents.picked"
             ]
         );
         let l = &info.limits;

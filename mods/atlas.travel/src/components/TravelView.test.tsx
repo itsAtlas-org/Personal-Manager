@@ -40,6 +40,7 @@ async function show(items: readonly Trip[] = []) {
     void store.start();
     await pm.quiet();
   });
+  return pm;
 }
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) =>
@@ -188,4 +189,21 @@ describe("changing", () => {
     expect(store.get().trips).toHaveLength(0);
     expect(screen.getByText("No trips yet")).toBeTruthy();
   });
+});
+
+it("puts a document with a trip, opens it and takes it off again", async () => {
+  const pm = await show([trip({ from: "2027-01-03", to: "2027-01-10", stays: [stay()] })]);
+  await act(async () => {
+    press("Add a document to Lisbon");
+    await pm.quiet();
+  });
+  act(() => store.takePapers([{ key: "0f".repeat(16), title: "Boarding pass" }]));
+  const list = within(screen.getByRole("list", { name: "Documents of Lisbon" }));
+  await act(async () => {
+    fireEvent.click(list.getByRole("button", { name: "Open Boarding pass" }));
+    await pm.quiet();
+  });
+  expect(pm.of("ui.openPickedDocument").map((c) => c.args)).toEqual([{ key: "0f".repeat(16) }]);
+  press("Remove Boarding pass from the trip");
+  expect(screen.queryByRole("list", { name: "Documents of Lisbon" })).toBeNull();
 });

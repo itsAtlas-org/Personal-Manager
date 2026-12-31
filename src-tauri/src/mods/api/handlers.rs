@@ -13,10 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{
-    ai, booking_calls, calendar_calls, doc_storage, documents, embeddings, focus_calls,
-    layer_calls, limits, link_calls, map_calls, milestone_calls, net_fetch, note_calls,
-    overlay_calls, pick_calls, place_calls, project_calls, search_calls, storage, surface,
-    sync_calls, task_calls, voice_calls, Authorised, Host, ModError, PageAction, Reply,
+    ai, booking_calls, calendar_calls, doc_storage, document_calls, documents, embeddings,
+    focus_calls, layer_calls, limits, link_calls, map_calls, milestone_calls, net_fetch,
+    note_calls, overlay_calls, pick_calls, place_calls, project_calls, search_calls, storage,
+    surface, sync_calls, task_calls, voice_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,8 +81,10 @@ pub enum Method {
     MapLayerSet,
     MapLayers,
     MapLayersDone,
-    // The person's own pick of their flights, trains and stays, API 1.13.
+    // The person's own pick of their flights, trains and stays, and of documents, API 1.13.
     UiPickBookings,
+    UiPickDocuments,
+    UiOpenPickedDocument,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -90,7 +92,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 53] = [
+    pub const ALL: [Method; 55] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -144,6 +146,8 @@ impl Method {
         Self::MapLayers,
         Self::MapLayersDone,
         Self::UiPickBookings,
+        Self::UiPickDocuments,
+        Self::UiOpenPickedDocument,
     ];
 
     pub fn name(self) -> &'static str {
@@ -201,6 +205,8 @@ impl Method {
             Self::MapLayers => "map.layers",
             Self::MapLayersDone => "map.layersDone",
             Self::UiPickBookings => "ui.pickBookings",
+            Self::UiPickDocuments => "ui.pickDocuments",
+            Self::UiOpenPickedDocument => "ui.openPickedDocument",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -283,6 +289,8 @@ pub(super) async fn run<H: Host>(
         // One mark for people and for layers: the page says it when it shows neither.
         Method::MapLayersDone => place_calls::done(host, auth, args).await,
         Method::UiPickBookings => booking_calls::pick(args),
+        Method::UiPickDocuments => document_calls::pick(args),
+        Method::UiOpenPickedDocument => document_calls::open(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

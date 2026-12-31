@@ -64,13 +64,14 @@ const namedEvents = named(eventRows.keys());
 // ---- what the page does ---------------------------------------------------------------------------
 
 /** Every call of a run through the page: it opens on a trip, and the person says where they live, changes the
- *  trip and asks for PM's list of tickets. */
+ *  trip, asks for PM's lists of tickets and of documents, and opens one. */
 let run: MemoryPm;
+const pass = { key: "0f".repeat(16), title: "Boarding pass" };
 
 beforeAll(async () => {
   document.body.innerHTML = '<div id="root"></div>';
   run = await memoryPm({
-    seed: { trips: { v: 1, items: [trip({ stays: [stay()] })] } },
+    seed: { trips: { v: 1, items: [trip({ stays: [stay()], papers: [pass] })] } },
     answers: { "theme.get": { vars: {}, mode: "dark" } },
   });
   await act(async () => {
@@ -85,6 +86,8 @@ beforeAll(async () => {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(screen.getByRole("button", { name: "Bring in tickets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a document to Lisbon" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -100,16 +103,18 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these six", () => {
+  it("the calls the source names are the calls a run makes, and these eight", () => {
     expect(namedCalls).toEqual([
       ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
-      "ui.pickBookings",
+      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
 
   it("the events the source names are what was ticked, PM's word before it goes, and a new theme", () => {
-    expect(namedEvents).toEqual(["bookings.picked", "lifecycle.suspend", "theme.changed"]);
+    expect(namedEvents).toEqual([
+      ...["bookings.picked", "documents.picked", "lifecycle.suspend", "theme.changed"],
+    ]);
     // PM waits for the last save only when the manifest says that the page answers.
     expect(manifest.answersSuspend).toBe(true);
   });

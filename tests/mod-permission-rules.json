@@ -7,7 +7,8 @@
     "voice.words",
     "map.share",
     "map.layers",
-    "bookings.pick"
+    "bookings.pick",
+    "documents.pick"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
