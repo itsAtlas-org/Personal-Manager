@@ -166,6 +166,25 @@ pub struct Found {
     /// The parts that were looked in because of the message, beyond the standing picture.
     looked: Vec<Kind>,
     asks_for_files: bool,
+    /// Everything the days asked for hold, where the message asks after those days and nothing narrower.
+    pub then: Vec<Then>,
+}
+
+/// One thing on a day that was asked for.
+#[derive(Clone)]
+pub struct Then {
+    /// "event", "task" or "milestone", as PM counts them.
+    pub what: &'static str,
+    pub target: Target,
+    /// What goes behind its title: "due", or its hours. PM's own words.
+    pub how: String,
+}
+
+/// What PM counts for the days asked for: "2 tasks due".
+struct Counted {
+    what: &'static str,
+    how: &'static str,
+    each: Vec<(Span, Then)>,
 }
 
 impl Found {
@@ -284,8 +303,8 @@ struct Picker<'a> {
     /// It names a project and asks after no part of it: "how is Atlas going?".
     open: bool,
     looked: Vec<Kind>,
-    /// The first and the last day of each event in the days asked for.
-    events_then: Vec<Span>,
+    /// Each event in the days asked for, with its first and its last day.
+    events_then: Vec<(Span, Then)>,
     /// How many more there were in those days, which are over and not meant.
     over_then: usize,
 }
@@ -338,23 +357,35 @@ impl Picker<'_> {
         if self.may(Area::Mail) && self.ask.scope.is_none() {
             sections.push(self.mail(&known)?);
         }
+        let counted = self.those_days(&all_tasks);
+        let bare = self.question.words.is_empty() && !self.question.everything;
+        let then = match self.question.span {
+            Some(span) if bare => counted
+                .iter()
+                .flat_map(|c| &c.each)
+                .filter(|(days, _)| days.meets(span))
+                .map(|(_, then)| then.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
         let most = match (self.question.everything, self.looked.is_empty()) {
             (true, _) => EVERYTHING_TOKENS,
             (false, true) => STANDING_TOKENS,
             (false, false) => ASKED_TOKENS,
         };
         Ok(Found {
-            opening: self.opening(&all_tasks)?,
+            opening: self.opening(&all_tasks, &counted)?,
             sections: sections.into_iter().flatten().collect(),
             most,
             asks_for_files: self.question.asks(Kind::Documents) || self.question.asks(Kind::Chats),
             looked: self.looked,
+            then,
         })
     }
 
     /// PM's own words above the data: the time, how much there is to look in, what this chat isn't allowed
     /// to see, and what PM doesn't have.
-    fn opening(&self, all_tasks: &[Task]) -> Result<String> {
+    fn opening(&self, all_tasks: &[Task], counted: &[Counted]) -> Result<String> {
         let mut text = self.reading.opening();
         let holds = self.holds(all_tasks)?;
         if !holds.is_empty() {
@@ -386,7 +417,7 @@ impl Picker<'_> {
             "\nPM can't read at all: passwords, photo libraries, other apps and devices, or anything \
              else that isn't named here.",
         );
-        if let Some(then) = self.on_those_days(all_tasks) {
+        if let Some(then) = self.on_those_days(counted) {
             text.push_str(&format!("\n{then}"));
         }
         if !holds.is_empty() {
@@ -420,26 +451,38 @@ impl Picker<'_> {
         })
     }
 
-    /// What the days asked for hold, in numbers alone: nobody's words. No line says that a day is empty, and
-    /// a model that sees none for Thursday says that it didn't find Thursday.
-    fn on_those_days(&self, all_tasks: &[Task]) -> Option<String> {
+    /// The events, tasks and milestones the days asked for may hold, each with its own days.
+    fn those_days(&self, all_tasks: &[Task]) -> Vec<Counted> {
         // "Whose birthday is in May?" names a time, and is about neither the calendar nor what is due.
-        let span = self
+        let Some(span) = self
             .question
             .span
-            .filter(|_| self.question.listing.is_none())?;
+            .filter(|_| self.question.listing.is_none())
+        else {
+            return Vec::new();
+        };
         let on = |day: Option<&str>| {
             briefing::day_of(day).and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
         };
-        let mut kinds: Vec<(&str, &str, Vec<Span>)> = Vec::new();
+        // With one day asked for, the answer has said which.
+        let when = |how: &str, days: Span| match (span.days(), days.days()) {
+            (_, 2..) => format!("{how} from {} to {}", days.from, days.to),
+            (1, _) => how.to_owned(),
+            _ => format!("{how} {}", days.from),
+        };
+        let mut kinds: Vec<Counted> = Vec::new();
         if self.may(Area::Calendar) {
-            let of = match (self.ask.scope, self.drops_what_is_over()) {
+            let how = match (self.ask.scope, self.drops_what_is_over()) {
                 (Some(_), true) => " still to come in the calendar, linked to this project",
                 (Some(_), false) => " in the calendar, linked to this project",
                 (None, true) => " still to come in the calendar",
                 (None, false) => " in the calendar",
             };
-            kinds.push(("event", of, self.events_then.clone()));
+            kinds.push(Counted {
+                what: "event",
+                how,
+                each: self.events_then.clone(),
+            });
         }
         // What was finished then has no number here, and what is due then would pass for it.
         if self.may(Area::Work) && !self.question.finished {
@@ -449,29 +492,60 @@ impl Picker<'_> {
                 .filter(|t| t.status != tasks::STATUS_DONE)
                 .filter(|t| self.ask.scope.is_some() || !t.project_archived)
             {
+                let then = |how: &str, days: Span| {
+                    let then = Then {
+                        what: "task",
+                        target: Target::Task { id: t.id },
+                        how: when(how, days),
+                    };
+                    (days, then)
+                };
                 let deadline = on(t.effective_deadline.as_deref());
-                due.extend(deadline.map(Span::day));
+                due.extend(deadline.map(|day| then("due", Span::day(day))));
                 let start = on(t.do_start.as_deref()).filter(|day| Some(*day) != deadline);
-                planned.extend(start.map(|from| Span {
-                    from,
-                    to: on(t.do_end.as_deref()).unwrap_or(from).max(from),
+                planned.extend(start.map(|from| {
+                    let to = on(t.do_end.as_deref()).unwrap_or(from).max(from);
+                    then("planned", Span { from, to })
                 }));
             }
-            let milestones = self
-                .overviews
-                .iter()
-                .flat_map(|p| &p.milestones)
-                .filter(|m| m.state.as_deref() != Some("met"))
-                .filter_map(|m| on(m.due_date.as_deref()))
-                .map(Span::day);
-            kinds.push(("task", " due", due));
-            kinds.push(("task", " planned", planned));
-            kinds.push(("milestone", " due", milestones.collect()));
+            let milestones = self.overviews.iter().flat_map(|p| {
+                let open = p
+                    .milestones
+                    .iter()
+                    .filter(|m| m.state.as_deref() != Some("met"));
+                open.filter_map(|m| {
+                    let days = Span::day(on(m.due_date.as_deref())?);
+                    let target = Target::Milestone {
+                        id: m.id,
+                        project: p.name.clone(),
+                    };
+                    let how = when("due", days);
+                    let what = "milestone";
+                    Some((days, Then { what, target, how }))
+                })
+            });
+            for (what, how, each) in [
+                ("task", " due", due),
+                ("task", " planned", planned),
+                ("milestone", " due", milestones.collect()),
+            ] {
+                kinds.push(Counted { what, how, each });
+            }
         }
+        kinds
+    }
+
+    /// What the days asked for hold, in numbers alone: nobody's words. No line says that a day is empty, and
+    /// a model that sees none for Thursday says that it didn't find Thursday.
+    fn on_those_days(&self, kinds: &[Counted]) -> Option<String> {
+        let span = self.question.span?;
         if kinds.is_empty() {
             return None;
         }
-        let within = |of: &[Span], days: Span| of.iter().filter(|s| s.meets(days)).count();
+        let within = |of: &Counted, days: Span| {
+            let there = of.each.iter().filter(|(on, _)| on.meets(days));
+            i64::try_from(there.count()).unwrap_or(i64::MAX)
+        };
         let over = match self.over_then {
             0 => String::new(),
             n => format!(
@@ -483,14 +557,12 @@ impl Picker<'_> {
         };
         // With "none" too, "3 tasks due, no events"; without, only what there is.
         let told = |days: Span, none: bool| -> Vec<String> {
-            let numbers = kinds
-                .iter()
-                .map(|(what, how, of)| (what, how, within(of, days)));
+            let numbers = kinds.iter().map(|of| (of.what, of.how, within(of, days)));
             numbers
                 .filter(|(_, _, n)| none || *n > 0)
                 .map(|(what, how, n)| match n {
                     0 => format!("no {what}s{how}"),
-                    n => format!("{}{how}", count(i64::try_from(n).unwrap_or(i64::MAX), what)),
+                    n => format!("{}{how}", count(n, what)),
                 })
                 .collect()
         };
@@ -791,10 +863,19 @@ impl Picker<'_> {
             .filter_map(|(a, _, _)| {
                 let began = clock::zone_date_of(&a.event.start, self.reading.zone);
                 let to = day(&self.reading.last_day(&a.event, &began))?;
-                Some(Span {
-                    from: day(&began)?,
-                    to,
-                })
+                let from = day(&began)?;
+                let hours = briefing::times_on(&a.event, &began, self.reading.zone);
+                let one_day = self.question.span.is_some_and(|s| s.days() == 1);
+                let how = match (from == to, one_day) {
+                    (false, _) => format!("from {from} to {to}"),
+                    (true, true) => hours,
+                    (true, false) => format!("{from} {hours}"),
+                };
+                let target = Target::Event {
+                    id: a.event.id.clone(),
+                };
+                let what = "event";
+                Some((Span { from, to }, Then { what, target, how }))
             })
             .collect();
         let wants_guests = self.question.asks(Kind::People);
@@ -1220,6 +1301,8 @@ question isn't about.\n\
 Work it out before you write: the user reads only a finished answer, never a correction of a line above it. What \
 PM looked up is picked anew for each message, so something you told of earlier that isn't in it now was not wrong: \
 don't take it back and don't mention it.\n\
+Asked what a day or a week holds, name each thing with its time or why it is there, and never answer with PM's \
+numbers alone.\n\
 PM picked what seemed to fit, so it is not all there is. \"3 more left out\" means that there are three \
 more. If what the user wants isn't there but its kind is on the \"PM can look in\" line, say that you \
 didn't find it, and ask them to name the project, person or day. If the user hasn't let this chat see its \

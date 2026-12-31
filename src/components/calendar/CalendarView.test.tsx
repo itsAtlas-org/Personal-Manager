@@ -1091,6 +1091,23 @@ describe("CalendarView: a new event", () => {
     expect(within(editor).getByRole("button", { name: "Save" })).toBeTruthy();
   });
 
+  // Atlas, 30-12-2026: with the mouse over nothing, an hour from the next quarter.
+  it("Shift+C with the mouse off the grid starts an hour at the next quarter", async () => {
+    await mount();
+    const from = Date.now();
+    press("C", true);
+    const quarter = 15 * 60_000;
+    const starts = [from, Date.now()].map((t) => (Math.floor(t / quarter) + 1) * quarter);
+    const hhmm = (t: number) => {
+      const d = new Date(t);
+      return [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
+    };
+    const shown = ["Start time", "End time"].map(
+      (name) => within(quick()).getByLabelText<HTMLSelectElement>(name).value,
+    );
+    expect(starts.map((t) => [hhmm(t), hhmm(t + 60 * 60_000)])).toContainEqual(shown);
+  });
+
   // In the Agenda the add button makes a task, so an event is behind its arrow; both its ways of
   // making one do what the keys do, and the box still opens under the button.
   it("New event and Quick event or task in the add menu are c and Shift+C", async () => {
@@ -2747,6 +2764,37 @@ describe("CalendarView: the paging keys", () => {
     expect(label()).toContain(monthName(1));
     press("ArrowLeft");
     expect(label()).toContain(monthName(0));
+  });
+
+  // Atlas, 30-12-2026: the arrow keys abide by how far a side scroll goes. ‹ and › page the screen.
+  it("steps Week and Day with ← and → by the days Options sets, and ‹ › by the whole view", async () => {
+    localStorage.setItem("pm.calendar.dayCount", "3");
+    for (const view of ["week", "day"]) {
+      localStorage.removeItem("pm.calendar.swipeDays");
+      const { unmount } = await mountIn(view);
+      const cursor = () => {
+        const [y, m, d] = localStorage.getItem("pm.calendar.cursor")!.split("-").map(Number);
+        return Date.UTC(y, m - 1, d) / 86_400_000;
+      };
+      // The day is written down from the first move on.
+      press("ArrowRight");
+      press("ArrowLeft");
+      const start = cursor();
+      press("ArrowRight");
+      expect(cursor() - start, view).toBe(1);
+      press("ArrowLeft");
+      expect(cursor() - start, view).toBe(0);
+      // Read at the press, so a change made in Options or Settings needs no telling.
+      localStorage.setItem("pm.calendar.swipeDays", "2");
+      press("ArrowRight");
+      expect(cursor() - start, view).toBe(2);
+      localStorage.setItem("pm.calendar.swipeDays", "view");
+      press("ArrowLeft");
+      expect(cursor() - start, view).toBe(2 - (view === "week" ? 7 : 3));
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(cursor() - start, view).toBe(2);
+      unmount();
+    }
   });
 
   // The paging keys take the press for themselves: left alone, ↑ ↓ would also nudge a focused Month or

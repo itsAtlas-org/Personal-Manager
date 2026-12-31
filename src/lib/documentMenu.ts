@@ -26,6 +26,8 @@ export interface DocumentMenuHandlers {
   /** Open the row's inline editor for its project and importance (the Documents tab's Edit button,
    *  which only shows with the learning tools on). Absent where the row has no such editor. */
   edit?: () => void;
+  /** Say yes to a file that waits to be reviewed. Absent where the row has no Approve. */
+  approve?: () => void;
   /** Import a Google Sheet fully. Absent while an import runs, as the row's button is disabled. */
   importFully?: () => void;
   /** Watch it for additions, or stop (`watchItem`). Absent where it can't be watched. */
@@ -99,6 +101,7 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
         ]
       : []),
     { kind: "separator" },
+    ...(h.approve ? [{ label: "Approve", onSelect: h.approve } satisfies MenuItem] : []),
     ...(edit ? [{ label: "Change project or importance", onSelect: edit } satisfies MenuItem] : []),
     ...(canImportFully(doc) && h.importFully
       ? [{ label: "Import fully", onSelect: h.importFully } satisfies MenuItem]

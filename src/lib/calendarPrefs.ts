@@ -627,14 +627,14 @@ export function writeOpenOn(mode: CalendarOpenOn): void {
   }
 }
 
-// --- how far a sideways swipe moves --------------------------------------------------------------
+// --- how far a sideways swipe, and ← →, move -----------------------------------------------------
 
 const SWIPE_DAYS_KEY = "pm.calendar.swipeDays";
 
-/** How far one sideways swipe moves a day grid: a number of days, or `"view"` for as many days as
+/** How far one sideways swipe, or a press of ← or →, moves a day grid: a number of days, or `"view"` for as many days as
  *  are on screen (a week in Week view, the day count in Day view, the Focus tab's Upcoming days).
  *  Bobby, 17-10-2026: "can we add something in settings for choosing how many days side scroll
- *  should scroll at once". */
+ *  should scroll at once"; Atlas, 30-12-2026: in Options as well, and the arrow keys abide by it. */
 export type SwipeDays = number | "view";
 
 export const SWIPE_DAYS_MIN = 1;

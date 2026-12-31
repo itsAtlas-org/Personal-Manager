@@ -3,9 +3,8 @@
 
 // @vitest-environment jsdom
 //
-// The briefing's Refresh button is named by the word it shows (WCAG 2.5.3 Label in Name: a speech
-// user says "click Refresh"). It was named "Regenerate today's briefing", which hid the visible word
-// from its own name. What it does stays reachable as its description.
+// The briefing's Refresh button is the sign alone, named "Refresh" as in the Calendar and Mail: a speech
+// user says "click Refresh", and the hover text starts with that word.
 //
 // It also tells the user what happened: a failed Refresh says why under the briefing, in every
 // variant, and the "Updated" stamp carries the time so a same-day success can be seen.
@@ -57,12 +56,12 @@ afterEach(() => {
 });
 
 describe("Briefing's Refresh", () => {
-  it("is named by its visible word, with what it does as the hover text", () => {
+  it("is the sign alone, with its name and what it does as the hover text", () => {
     render(<Briefing variant="panel" />);
     const button = screen.getByRole("button", { name: "Refresh" });
-    expect(button.getAttribute("aria-label")).toBeNull();
+    expect(button.textContent).toBe("");
     expect(button.getAttribute("title")).toBe(
-      "Regenerate today's briefing from your current tasks, projects and calendar",
+      "Refresh: write today's briefing from your current tasks, projects and calendar",
     );
     fireEvent.click(button);
     // The click is the user asking, so it goes through the call that shows a failure, not the
@@ -71,10 +70,11 @@ describe("Briefing's Refresh", () => {
     expect(state.refresh).not.toHaveBeenCalled();
   });
 
-  it("is named by the word it shows while it works too", () => {
+  it("keeps its name while it works", () => {
     state.busy = true;
     render(<Briefing variant="card" />);
-    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    expect(button.getAttribute("aria-busy")).toBe("true");
   });
 });
 

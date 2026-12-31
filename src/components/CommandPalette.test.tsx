@@ -142,12 +142,30 @@ describe("CommandPalette's Go to", () => {
       "Mail",
       "People",
       "Documents",
-      "Review",
       "Teach",
       "Mods",
       "Settings",
       "Assistant",
     ]);
+  });
+
+  it("opens the files to review, where the Review tab went", async () => {
+    const onOpenReview = vi.fn();
+    const { findByRole, getByRole } = render(
+      <CommandPalette
+        onClose={noop}
+        onOpenProject={noop}
+        onOpenConversation={noop}
+        onOpenEvent={noop}
+        onOpenPerson={noop}
+        onNavigate={noop}
+        onOpenSettings={noop}
+        onOpenReview={onOpenReview}
+      />,
+    );
+    fireEvent.change(getByRole("combobox"), { target: { value: "review" } });
+    fireEvent.click(await findByRole("option", { name: /To review/ }));
+    expect(onOpenReview).toHaveBeenCalledOnce();
   });
 
   it("opens the assistant's page in Settings, where its tab went", async () => {
@@ -241,7 +259,6 @@ describe("CommandPalette's Go to", () => {
       "Chats",
       "Mail",
       "People",
-      "Review",
       "Teach",
       "Mods",
       "Calendar",
@@ -260,7 +277,6 @@ describe("CommandPalette's Go to", () => {
       "Mail",
       "People",
       "Documents",
-      "Review",
       "Teach",
       "Settings",
       "Assistant",

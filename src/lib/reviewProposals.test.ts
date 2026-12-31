@@ -120,7 +120,7 @@ describe("withProposalRun", () => {
   });
 
   it("reports both edges of a run, and never drops the flag between a run and its joiner", async () => {
-    // The Review tab holds this in state, so a false observed BETWEEN two chained runs is a window
+    // The To review view holds this in state, so a false observed BETWEEN two chained runs is a window
     // in which Approve goes live and files a row whose suggestion is still coming.
     await vi.waitFor(() => expect(proposalsPending()).toBe(false));
     const seen: boolean[] = [];
@@ -253,7 +253,7 @@ describe("proposeOnArrival", () => {
 
   it("abandons the drain when a batch fails rather than retrying it per batch", async () => {
     // A model that is down would otherwise mean one failed round-trip per five files for the whole
-    // sync. The post-sync sweep and the Review tab re-derive what is still unproposed.
+    // sync. The post-sync sweep and the To review view re-derive what is still unproposed.
     proposeMetadata.mockRejectedValueOnce(new Error("no credits"));
     proposeOnArrival(Array.from({ length: 12 }, (_, i) => landed(i + 1)));
     await vi.waitFor(() => expect(proposeMetadata).toHaveBeenCalledTimes(1));
@@ -305,7 +305,7 @@ describe("proposeOnArrival", () => {
     expect(proposalCache.get(7)).toBe(proposal);
   });
 
-  // What the Review tab reads to decide whether Approve may fire. Getting it STUCK TRUE would
+  // What the To review view reads to decide whether Approve may fire. Getting it STUCK TRUE would
   // disable Approve for the rest of the session, so every case here is also a fail-open check.
   describe("proposalsPending", () => {
     it("is true from the moment an arrival is queued, not from when the batch goes", async () => {

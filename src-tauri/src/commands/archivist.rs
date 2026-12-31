@@ -1158,7 +1158,7 @@ pub async fn create_document(
             copy_of,
         )?;
         if let DocumentWrite::Saved { document, .. } = &done {
-            // As an import announces what it landed: the Documents list and the Review queue insert it.
+            // As an import announces what it landed: the Documents list and the review queue insert it.
             if !document.reviewed {
                 let _ = app.emit(ingest::DOCUMENT_LANDED, document);
             }

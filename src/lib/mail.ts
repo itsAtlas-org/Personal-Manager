@@ -5,6 +5,7 @@
 // sender's: they are only ever split into plain strings here, never turned into markup.
 
 import { formatClockIso, formatDate, formatWhen } from "./format";
+import { folderEnd } from "./mailFolders";
 import type { MailAccount, MailFiled, MailFolder, MailGuess, MailParty, MailRow } from "./types";
 
 /** Who a mail is from, for a list: their name, else their address. */
@@ -197,11 +198,18 @@ export function guessWords(guess: MailGuess): string {
 
 const mails = (n: number) => `${n} ${n === 1 ? "mail" : "mails"}`;
 
-/** What a press did, in a line. `folder` is where to, when it was one folder. */
-export function filedWords(done: MailFiled, folder: string | null, archived = false): string {
+/** What a press did, in a line. `folder` is where to, when it was one folder: by the end of its name, or
+ *  `whole`. */
+export function filedWords(
+  done: MailFiled,
+  to: string | null,
+  archived = false,
+  whole = false,
+): string {
+  const folder = to === null || whole ? to : folderEnd(to);
   const said: string[] = [];
   const moved = done.moved.length;
-  if (moved > 0 && archived) said.push("Archived.");
+  if (moved > 0 && archived) said.push(moved === 1 ? "Archived." : `Archived ${mails(moved)}.`);
   else if (moved > 0)
     said.push(
       folder && moved === 1

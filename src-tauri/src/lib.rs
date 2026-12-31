@@ -2852,6 +2852,7 @@ pub fn run() {
             commands::cached_proposals,
             commands::propose_metadata,
             commands::commit_review,
+            commands::undo_review,
             commands::set_document_metadata,
             commands::list_entities,
             commands::add_entity_alias,

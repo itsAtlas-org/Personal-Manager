@@ -100,7 +100,7 @@ async function view() {
     <ThemeProvider>
       <CapabilityProvider>
         <ReaderProvider view="documents" onOpenProject={onOpenProject}>
-          <DocumentsView onReviewClick={() => {}} />
+          <DocumentsView />
         </ReaderProvider>
       </CapabilityProvider>
       <ContextMenuHost />
@@ -265,14 +265,10 @@ describe("what the tab tints red", () => {
   // The recipes' words clear 4.5:1 on their own tint (theme/contrast.test.ts); the bare token doesn't.
   const due = toneSurface("danger");
 
-  it("tints the source badge and the warning from the recipes, and not the review nudge", async () => {
+  it("tints the source badge and the warning from the recipes", async () => {
     data.docs = [doc({ reviewed: false, source_type: "index_only", source_state: "unreachable" })];
     ipc.sidecarStatus.mockResolvedValue({ state: "error", kind: "packaging_bug", message: "No." });
     await view();
-
-    const review = document.querySelector<HTMLElement>('[data-help="documents-review-banner"]')!;
-    // Documents waiting for a look is no fault, so the row that says so is the look's own card.
-    expect(review.getAttribute("style")).toBeNull();
 
     const badge = screen.getByText("Source unreachable");
     expect(badge.style.color).toBe(tintedBadge("--st-due").color);

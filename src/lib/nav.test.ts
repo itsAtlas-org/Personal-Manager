@@ -82,17 +82,7 @@ const shown = (p: NavPlacement, ctx: NavContext = STANDARD) =>
 
 // The hand-written sidebar this replaced, in its order, with its gates, then the Mods tab (spec
 // §1.13), which sits after Teach and before Dev.
-const BEFORE = [
-  "focus",
-  "chat",
-  "calendar",
-  "people",
-  "documents",
-  "review",
-  "teach",
-  SPARE,
-  "mods",
-];
+const BEFORE = ["focus", "chat", "calendar", "people", "documents", "teach", SPARE, "mods"];
 
 describe("resolveNav: the default", () => {
   it("is the sidebar as it was, for Standard and Power", () => {
@@ -103,7 +93,7 @@ describe("resolveNav: the default", () => {
   it("leaves the learning tools and the Map out on Minimal, as teachVisible/mapVisible did", () => {
     const r = resolveNav(WITH_SPARE, NONE, MINIMAL);
     expect(ids(r.shown)).toEqual(["focus", "chat", "calendar", "people", "documents", "mods"]);
-    expect(ids(r.dormant)).toEqual(["review", "teach", SPARE]);
+    expect(ids(r.dormant)).toEqual(["teach", SPARE]);
     expect(r.hidden).toEqual([]);
   });
 
@@ -158,7 +148,6 @@ describe("resolveNav: placement", () => {
       "focus",
       "chat",
       "people",
-      "review",
       "teach",
       SPARE,
       "mods",
@@ -167,15 +156,7 @@ describe("resolveNav: placement", () => {
 
   it("drops hidden entries from the sidebar but keeps them to offer", () => {
     const r = resolveNav(WITH_SPARE, { hidden: [SPARE, "chat"], pinned: [] }, STANDARD);
-    expect(ids(r.shown)).toEqual([
-      "focus",
-      "calendar",
-      "people",
-      "documents",
-      "review",
-      "teach",
-      "mods",
-    ]);
+    expect(ids(r.shown)).toEqual(["focus", "calendar", "people", "documents", "teach", "mods"]);
     expect(ids(r.hidden)).toEqual(["chat", SPARE]);
   });
 
@@ -234,14 +215,13 @@ describe("resolveNav: the user's order", () => {
       "chat",
       "people",
       "documents",
-      "review",
       "teach",
       SPARE,
     ]);
   });
 
   it("puts a tab it doesn't list after the ones it does: a mod installed since, Dev turned on", () => {
-    const order = ["mods", "focus", "chat", "calendar", "people", "documents", "review", "teach"];
+    const order = ["mods", "focus", "chat", "calendar", "people", "documents", "teach"];
     const r = resolveNav(
       [...WITH_SPARE, ...mods],
       { hidden: [], pinned: [], order },
@@ -265,43 +245,40 @@ describe("resolveNav: the user's order", () => {
   });
 
   it("keeps a hidden or dormant tab's slot, so it comes back where it was", () => {
-    const order = ["review", "teach", "documents", "focus", "chat", "calendar", "people"];
+    const order = ["teach", "documents", "focus", "chat", "calendar", "people"];
     const hidden = { hidden: ["documents"], pinned: [], order };
-    expect(shown(hidden)).toEqual([
-      "review",
-      "teach",
-      "focus",
-      "chat",
-      "calendar",
-      "people",
-      SPARE,
-      "mods",
-    ]);
+    expect(shown(hidden)).toEqual(["teach", "focus", "chat", "calendar", "people", SPARE, "mods"]);
     expect(ids(resolveNav(WITH_SPARE, hidden, STANDARD).hidden)).toEqual(["documents"]);
     const back = showEntry(hidden, "documents", WITH_SPARE, STANDARD);
-    expect(shown(back).slice(0, 3)).toEqual(["review", "teach", "documents"]);
+    expect(shown(back).slice(0, 2)).toEqual(["teach", "documents"]);
     // Glance leaves the learning tools out, and the rest keep their order around the gap.
     expect(shown(back, MINIMAL).slice(0, 2)).toEqual(["documents", "focus"]);
   });
 });
 
 describe("the learning tools", () => {
-  it("pin, hide and show as one", () => {
-    const pinned = pinEntry(NONE, "teach", WITH_SPARE);
-    expect(pinned.pinned).toEqual(["review", "teach"]);
-    const hidden = hideEntry(pinned, "review", WITH_SPARE);
-    expect(hidden).toEqual({ hidden: ["review", "teach"], pinned: [] });
-    expect(showEntry(hidden, "teach", WITH_SPARE, STANDARD)).toEqual(NONE);
-    expect(unpinEntry(pinned, "review", WITH_SPARE)).toEqual(NONE);
-  });
-
   it("keep teachVisible's meaning: shown at Standard, gone when hidden or on Minimal", () => {
     expect(learningToolsShown(resolveNav(WITH_SPARE, NONE, STANDARD))).toBe(true);
     expect(learningToolsShown(resolveNav(WITH_SPARE, NONE, MINIMAL))).toBe(false);
     const hidden = hideEntry(NONE, "teach", WITH_SPARE);
     expect(learningToolsShown(resolveNav(WITH_SPARE, hidden, STANDARD))).toBe(false);
-    const shownOnMinimal = showEntry(NONE, "review", WITH_SPARE, MINIMAL);
+    const shownOnMinimal = showEntry(NONE, "teach", WITH_SPARE, MINIMAL);
     expect(learningToolsShown(resolveNav(WITH_SPARE, shownOnMinimal, MINIMAL))).toBe(true);
+  });
+});
+
+// Review was a tab until its files became a view of Documents. It and Teach were pinned, hidden and
+// moved as one, so what somebody chose for the pair is still there for Teach.
+describe("Review, which became a view of Documents", () => {
+  it("is no tab any more, also for somebody who had pinned, hidden or moved it", () => {
+    expect(ids(CORE_NAV)).not.toContain("review");
+    const pinned = parsePlacement(
+      '{"hidden":[],"pinned":["review","teach"],"order":["review","teach","mods"]}',
+    );
+    expect(shown(pinned).slice(0, 3)).toEqual(["teach", "mods", "focus"]);
+    expect(shown(parsePlacement('{"hidden":["review","teach"],"pinned":[]}'))).toEqual(
+      BEFORE.filter((id) => id !== "teach"),
+    );
   });
 });
 
@@ -370,7 +347,6 @@ describe("moveEntry", () => {
       "chat",
       "calendar",
       "people",
-      "review",
       "teach",
       SPARE,
       "mods",
@@ -379,18 +355,7 @@ describe("moveEntry", () => {
       hidden: [],
       pinned: [],
       // Dev too, though developer mode is off: it keeps a slot for when it comes back.
-      order: [
-        "focus",
-        "documents",
-        "chat",
-        "calendar",
-        "people",
-        "review",
-        "teach",
-        SPARE,
-        "mods",
-        "dev",
-      ],
+      order: ["focus", "documents", "chat", "calendar", "people", "teach", SPARE, "mods", "dev"],
     });
   });
 
@@ -406,77 +371,6 @@ describe("moveEntry", () => {
     expect(move(NONE, "calendar", rest(2))).toBe(NONE);
     // Past the end is the end.
     expect(shown(move(NONE, "calendar", rest(99))).slice(-1)).toEqual(["calendar"]);
-  });
-
-  it("moves Review and Teach as one, with no slot between them", () => {
-    expect(shown(move(NONE, "teach", rest(0))).slice(0, 3)).toEqual(["review", "teach", "focus"]);
-    // Without the pair: Focus, Chats, Calendar, People, Documents, Spare… so 5 is where they are.
-    expect(move(NONE, "review", rest(5))).toBe(NONE);
-    expect(move(NONE, "teach", rest(5))).toBe(NONE);
-  });
-
-  it("never puts another tab between Review and Teach: it goes past the pair, away from where it was", () => {
-    // Without Chats: Focus, Calendar, People, Documents, Review, Teach… so 5 is between the two.
-    // From above, it lands below them.
-    expect(shown(move(NONE, "chat", rest(5))).slice(3, 8)).toEqual([
-      "documents",
-      "review",
-      "teach",
-      "chat",
-      SPARE,
-    ]);
-    // From below (Mods, without which Review and Teach are 5 and 6), above them.
-    expect(shown(move(NONE, "mods", rest(6))).slice(3, 8)).toEqual([
-      "people",
-      "documents",
-      "mods",
-      "review",
-      "teach",
-    ]);
-    // The same in the pinned group.
-    const p = { hidden: [], pinned: ["review", "teach", "calendar"] };
-    expect(move(p, "calendar", pin(1)).pinned).toEqual(["calendar", "review", "teach"]);
-    expect(move(p, "documents", pin(1)).pinned).toEqual([
-      "documents",
-      "review",
-      "teach",
-      "calendar",
-    ]);
-  });
-
-  it("puts back a tab already between Review and Teach when it is dropped where it is", () => {
-    // Glance: the stand-in shows only because it is pinned, so a drop below the line puts it back.
-    // It was left between the pinned pair before that was refused; the put-back must not move it.
-    const p = { hidden: [], pinned: ["review", SPARE, "teach"] };
-    expect(move(p, SPARE, rest(0), MINIMAL)).toBe(p);
-    expect(move(p, SPARE, pin(1), MINIMAL)).toBe(p);
-  });
-
-  it("joins Review and Teach when another tab had parted them, even dropped where they are", () => {
-    // A placement from before a tab couldn't land between them.
-    const split = {
-      hidden: [],
-      pinned: [],
-      order: ["focus", "chat", "calendar", "people", "documents", "review", SPARE, "teach", "mods"],
-    };
-    // Review where it is (five tabs above it): the pair lands there, above the stand-in.
-    expect(shown(move(split, "review", rest(5))).slice(4)).toEqual([
-      "documents",
-      "review",
-      "teach",
-      SPARE,
-      "mods",
-    ]);
-    // Teach where it is (six above it, the stand-in counted): the pair lands below the stand-in.
-    expect(shown(move(split, "teach", rest(6))).slice(4)).toEqual([
-      "documents",
-      SPARE,
-      "review",
-      "teach",
-      "mods",
-    ]);
-    // Together already, the same drop is still no move.
-    expect(move(NONE, "review", rest(5))).toBe(NONE);
   });
 
   it("pins a tab dropped among the pinned ones, at that place", () => {
@@ -513,11 +407,11 @@ describe("moveEntry", () => {
     // Glance leaves the learning tools out; "Show" pinned them back. A drop that misses the pinned
     // group is no move at all: it neither unpins them (they'd vanish) nor sends them to its end.
     const p = pinEntry(showEntry(NONE, "teach", WITH_SPARE, MINIMAL), "calendar", WITH_SPARE);
-    expect(p.pinned).toEqual(["review", "teach", "calendar"]);
-    expect(move(p, "review", rest(2), MINIMAL)).toBe(p);
+    expect(p.pinned).toEqual(["teach", "calendar"]);
+    expect(move(p, "teach", rest(2), MINIMAL)).toBe(p);
     expect(shown(p, MINIMAL)).toContain("teach");
     // Inside the group it still moves.
-    expect(move(p, "review", pin(1), MINIMAL).pinned).toEqual(["calendar", "review", "teach"]);
+    expect(move(p, "teach", pin(1), MINIMAL).pinned).toEqual(["calendar", "teach"]);
   });
 
   it("leaves the tabs it can't see where they are in the order", () => {
@@ -537,7 +431,6 @@ describe("moveEntry", () => {
       "focus",
       "chat",
       "people",
-      "review",
       "teach",
       SPARE,
     ]);
@@ -552,7 +445,7 @@ describe("moveEntry", () => {
 
   it("drops the order once every tab is back where it started", () => {
     const p = move(NONE, "documents", rest(0));
-    // Without Documents: Focus, Chats, Calendar, People, Review… so 4 is its own place.
+    // Without Documents: Focus, Chats, Calendar, People, Teach… so 4 is its own place.
     const back = move(p, "documents", rest(4));
     expect(back).toEqual(NONE);
     expect(back).not.toHaveProperty("order");
@@ -596,13 +489,12 @@ describe("dropSlot and navSlotAt: where a drop lands", () => {
       "people",
     )!;
     expect(frame.from).toEqual({ pinned: false, index: 2 });
-    // Marks: Calendar, Documents, the line, Focus, Chats, Review, Teach, Spare, Mods.
+    // Marks: Calendar, Documents, the line, Focus, Chats, Teach, Spare, Mods.
     expect(navSlotAt(frame, 0)).toEqual({ pinned: true, index: 0 });
     expect(navSlotAt(frame, 2)).toEqual({ pinned: true, index: 2 });
     expect(navSlotAt(frame, 3)).toEqual({ pinned: false, index: 0 });
-    expect(navSlotAt(frame, 9)).toEqual({ pinned: false, index: 6 });
-    // Between Review and Teach is no slot: People came from above, so past them.
-    expect(navSlotAt(frame, 6)).toEqual({ pinned: false, index: 4 });
+    expect(navSlotAt(frame, 6)).toEqual({ pinned: false, index: 3 });
+    expect(navSlotAt(frame, 8)).toEqual({ pinned: false, index: 5 });
   });
 
   it("has no line while nothing is pinned, and one while only the moved tab is", () => {
@@ -621,10 +513,10 @@ describe("dropSlot and navSlotAt: where a drop lands", () => {
   });
 
   it("holds a tab that shows only because it's pinned above the line", () => {
-    const p = { hidden: [], pinned: ["review", "teach", "calendar"] };
+    const p = { hidden: [], pinned: ["teach", "calendar"] };
     const frame = navMoveFrame(WITH_SPARE, p, MINIMAL, "teach")!;
     expect(frame.canUnpin).toBe(false);
-    expect(frame.name).toBe("Review and Teach");
+    expect(frame.name).toBe("Teach");
     // Below the line it is put back where it is (the head of the group), not sent to its end.
     expect(navSlotAt(frame, 5)).toEqual({ pinned: true, index: 0 });
     expect(navSlotAt(frame, 5)).toEqual(frame.from);
@@ -632,7 +524,7 @@ describe("dropSlot and navSlotAt: where a drop lands", () => {
 
   it("has no frame for a tab the sidebar doesn't show", () => {
     expect(navMoveFrame(WITH_SPARE, NONE, STANDARD, "dev")).toBeNull();
-    expect(navMoveFrame(WITH_SPARE, NONE, MINIMAL, "review")).toBeNull();
+    expect(navMoveFrame(WITH_SPARE, NONE, MINIMAL, "teach")).toBeNull();
   });
 });
 
@@ -926,44 +818,28 @@ describe("navMenuItems", () => {
       "x Calendar",
       "x People",
       "x Documents",
-      "x Review and Teach",
+      "x Teach",
       "- Spare",
       "x Mods (fixed)",
     ]);
   });
 
   it("quotes and marks a mod's tab, so a name like PM's own can't pass for it", () => {
-    // A mod may call its tab "Settings" or "Review"; the item then acts on the mod's tab, not PM's.
+    // A mod may call its tab "Settings" or "Teach"; the item then acts on the mod's tab, not PM's.
     const entries = [
       ...WITH_SPARE,
-      ...modNavEntries([{ id: "acme.tool", name: "x", navTab: "Review" }]),
+      ...modNavEntries([{ id: "acme.tool", name: "x", navTab: "Teach" }]),
     ];
     // Pin and Hide act on the tab under the pointer and name nothing; Show names what comes back.
     const items = navMenuItems("mod:acme.tool", entries, NONE, STANDARD, () => {});
     expect(own(items)).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
     const hidden = { hidden: ["mod:acme.tool"], pinned: [] };
     expect(ticks(navMenuItems(null, entries, hidden, STANDARD, () => {}))).toContain(
-      "- “Review” (mod)",
+      "- “Teach” (mod)",
     );
     // PM's own tabs are named as they always were.
-    expect(own(navMenuItems("review", entries, NONE, STANDARD, () => {}))).toEqual([
-      "Pin Review and Teach to the top",
-      "Move Review and Teach up",
-      "Move Review and Teach down",
-      "Hide Review and Teach",
-    ]);
-  });
-
-  it("names both learning tools, and offers them back as one line", () => {
-    expect(own(navMenuItems("review", WITH_SPARE, NONE, STANDARD, () => {}))).toEqual([
-      "Pin Review and Teach to the top",
-      "Move Review and Teach up",
-      "Move Review and Teach down",
-      "Hide Review and Teach",
-    ]);
-    expect(ticks(navMenuItems("focus", WITH_SPARE, NONE, MINIMAL, () => {}))).toEqual(
-      expect.arrayContaining(["- Review and Teach", "- Spare"]),
-    );
+    expect(own(navMenuItems(null, entries, NONE, STANDARD, () => {}))).toEqual([]);
+    expect(ticks(navMenuItems(null, entries, NONE, STANDARD, () => {}))).toContain("x Teach");
   });
 
   it("offers Unpin on a pinned tab, and no Hide where it can't hide", () => {
@@ -1031,15 +907,6 @@ describe("navMenuItems", () => {
     expect(labels(navMenuItems("chat", WITH_SPARE, p, STANDARD, () => {}))).not.toContain(why);
   });
 
-  it("steps over Review and Teach as one, never into the middle of the pair", () => {
-    const applied: NavPlacement[] = [];
-    const apply = (next: NavPlacement) => void applied.push(next);
-    pick(navMenuItems("documents", WITH_SPARE, NONE, STANDARD, apply), "Move down").onSelect();
-    expect(shown(applied[0]).slice(4, 8)).toEqual(["review", "teach", "documents", SPARE]);
-    pick(navMenuItems(SPARE, WITH_SPARE, NONE, STANDARD, apply), "Move up").onSelect();
-    expect(shown(applied[1]).slice(4, 8)).toEqual(["documents", SPARE, "review", "teach"]);
-  });
-
   it("words the wait for the mods one way when they're loading and another when the read failed", () => {
     expect(navMovesBlocked(true, false)).toBeNull();
     expect(navMovesBlocked(true, true)).toBeNull();
@@ -1053,11 +920,8 @@ describe("navMenuItems", () => {
     pick(navMenuItems("calendar", WITH_SPARE, NONE, STANDARD, apply), "Move up").onSelect();
     expect(shown(applied[0][0]).slice(0, 3)).toEqual(["focus", "calendar", "chat"]);
     expect(applied[0][1]).toBe("calendar");
-    pick(
-      navMenuItems("teach", WITH_SPARE, applied[0][0], STANDARD, apply),
-      "Move Review and Teach down",
-    ).onSelect();
-    expect(shown(applied[1][0]).slice(-4)).toEqual([SPARE, "review", "teach", "mods"]);
+    pick(navMenuItems("teach", WITH_SPARE, applied[0][0], STANDARD, apply), "Move down").onSelect();
+    expect(shown(applied[1][0]).slice(-3)).toEqual([SPARE, "teach", "mods"]);
     expect(applied[1][1]).toBe("teach");
     // Pin and Hide name no tab: nothing to give focus back to.
     pick(navMenuItems("calendar", WITH_SPARE, NONE, STANDARD, apply), "Hide").onSelect();
@@ -1075,31 +939,29 @@ describe("stored placement", () => {
   beforeEach(() => localStorage.clear());
 
   it("reads defensively: anything malformed is nothing chosen", () => {
-    for (const raw of [null, "", "{", "[]", "null", '"x"', '{"hidden":"review"}']) {
+    for (const raw of [null, "", "{", "[]", "null", '"x"', '{"hidden":"teach"}']) {
       expect(parsePlacement(raw), String(raw)).toEqual(NONE);
     }
     expect(
-      parsePlacement(
-        '{"hidden":["review",3,"project","nope","review"],"pinned":["mod:atlas.map"]}',
-      ),
-    ).toEqual({ hidden: ["review"], pinned: ["mod:atlas.map"] });
+      parsePlacement('{"hidden":["teach",3,"project","nope","teach"],"pinned":["mod:atlas.map"]}'),
+    ).toEqual({ hidden: ["teach"], pinned: ["mod:atlas.map"] });
   });
 
   it("forgets an uninstalled mod's tab, and nothing else", () => {
     writeNavPlacement({
-      hidden: ["review", "mod:acme.tool"],
+      hidden: ["teach", "mod:acme.tool"],
       pinned: ["mod:acme.tool", "mod:acme.other", "documents"],
     });
     forgetNavTab("mod:acme.tool");
     expect(readNavPlacement("standard")).toEqual({
-      hidden: ["review"],
+      hidden: ["teach"],
       pinned: ["mod:acme.other", "documents"],
     });
     // Nothing stored, or nothing about it: nothing is written.
     localStorage.clear();
     forgetNavTab("mod:acme.tool");
     expect(localStorage.getItem(NAV_PLACEMENT_KEY)).toBeNull();
-    writeNavPlacement({ hidden: ["review"], pinned: [] });
+    writeNavPlacement({ hidden: ["teach"], pinned: [] });
     const before = localStorage.getItem(NAV_PLACEMENT_KEY);
     forgetNavTab("mod:acme.tool");
     expect(localStorage.getItem(NAV_PLACEMENT_KEY)).toBe(before);
@@ -1143,8 +1005,8 @@ describe("stored placement", () => {
     expect(localStorage.getItem(NAV_PLACEMENT_KEY)).toBeNull();
     expect(navPlacementIsDefault(readNavPlacement("standard"))).toBe(true);
     // A placement nobody reordered is stored exactly as it always was.
-    writeNavPlacement({ hidden: ["review"], pinned: [], order: [] });
-    expect(localStorage.getItem(NAV_PLACEMENT_KEY)).toBe('{"hidden":["review"],"pinned":[]}');
+    writeNavPlacement({ hidden: ["teach"], pinned: [], order: [] });
+    expect(localStorage.getItem(NAV_PLACEMENT_KEY)).toBe('{"hidden":["teach"],"pinned":[]}');
   });
 
   it("forgets an uninstalled mod's tab in the order too", () => {
@@ -1159,9 +1021,9 @@ describe("stored placement", () => {
 
   it("writes, reads back and resets", () => {
     expect(navPlacementIsDefault(readNavPlacement("standard"))).toBe(true);
-    writeNavPlacement({ hidden: ["review"], pinned: ["documents"] });
+    writeNavPlacement({ hidden: ["teach"], pinned: ["documents"] });
     const read = readNavPlacement("standard");
-    expect(read).toEqual({ hidden: ["review"], pinned: ["documents"] });
+    expect(read).toEqual({ hidden: ["teach"], pinned: ["documents"] });
     // The same object while nothing changes: useSyncExternalStore loops on a fresh one.
     expect(readNavPlacement("standard")).toBe(read);
     resetNavPlacement();
@@ -1173,7 +1035,7 @@ describe("stored placement", () => {
     let heard = 0;
     const listen = () => heard++;
     window.addEventListener("pm:settings-changed", listen);
-    writeNavPlacement({ hidden: ["review"], pinned: [] });
+    writeNavPlacement({ hidden: ["teach"], pinned: [] });
     resetNavPlacement();
     window.removeEventListener("pm:settings-changed", listen);
     expect(heard).toBe(2);
@@ -1185,17 +1047,17 @@ describe("adopting the old Settings switches", () => {
 
   it("turns a hide into hidden, whatever the Depth", () => {
     expect(adoptLegacy("hide", "hide", "standard")).toEqual({
-      hidden: ["review", "teach", "mod:atlas.map"],
+      hidden: ["teach", "mod:atlas.map"],
       pinned: [],
     });
-    expect(adoptLegacy("hide", null, "min").hidden).toEqual(["review", "teach"]);
+    expect(adoptLegacy("hide", null, "min").hidden).toEqual(["teach"]);
   });
 
   it("pins a show only where the Depth would leave the tab out", () => {
     expect(adoptLegacy("show", "show", "standard")).toEqual(NONE);
     expect(adoptLegacy("show", "show", "min")).toEqual({
       hidden: [],
-      pinned: ["review", "teach", "mod:atlas.map"],
+      pinned: ["teach", "mod:atlas.map"],
     });
   });
 
@@ -1208,13 +1070,13 @@ describe("adopting the old Settings switches", () => {
     localStorage.setItem(LEGACY_TEACH_KEY, "hide");
     localStorage.setItem(LEGACY_MAP_KEY, "show");
     expect(readNavPlacement("min")).toEqual({
-      hidden: ["review", "teach"],
+      hidden: ["teach"],
       pinned: ["mod:atlas.map"],
     });
     expect(localStorage.getItem(LEGACY_TEACH_KEY)).toBeNull();
     expect(localStorage.getItem(LEGACY_MAP_KEY)).toBeNull();
     expect(parsePlacement(localStorage.getItem(NAV_PLACEMENT_KEY))).toEqual({
-      hidden: ["review", "teach"],
+      hidden: ["teach"],
       pinned: ["mod:atlas.map"],
     });
     resetNavPlacement();

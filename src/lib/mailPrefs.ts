@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the Mail tab remembers. Whether mails show as words alone, and what its first column shows: whether the separate inboxes are folded away under "All
+// What the Mail tab remembers. Whether mails show as words alone, whether a conversation is one row, and what its first column shows: whether the separate inboxes are folded away under "All
 // inboxes", whose folders are folded away, and which entries the user hid. The entries are named by mail address and folder
 // name, so this lives in the encrypted store under `mail_ui` (see storedPrefs.ts), never in the
 // webview's localStorage. An entry is hidden by name and not by row, so it stays hidden when an account
@@ -57,6 +57,8 @@ export interface MailPrefs {
   hidden: ReadonlySet<string>;
   /** Mails are shown as words alone. */
   wordsOnly: boolean;
+  /** The list has one row for a conversation. */
+  stacked: boolean;
 }
 
 const names = (stored: unknown): Set<string> =>
@@ -70,6 +72,7 @@ export function readMailPrefs(): MailPrefs {
     foldersOpen: names(blob.foldersOpen),
     hidden: names(blob.hidden),
     wordsOnly: blob.wordsOnly === true,
+    stacked: blob.stacked === true,
   };
 }
 
@@ -88,6 +91,10 @@ export function useMailPrefs() {
   const setWordsOnly = useCallback((wordsOnly: boolean) => {
     writeStored(PREF_KEY, { wordsOnly });
     setPrefs((p) => ({ ...p, wordsOnly }));
+  }, []);
+  const setStacked = useCallback((stacked: boolean) => {
+    writeStored(PREF_KEY, { stacked });
+    setPrefs((p) => ({ ...p, stacked }));
   }, []);
   const put = useCallback(
     (list: "hidden" | "foldersClosed" | "foldersOpen", entry: string, on: boolean) => {
@@ -119,5 +126,6 @@ export function useMailPrefs() {
     setFolderOpen,
     setShown,
     setWordsOnly,
+    setStacked,
   };
 }

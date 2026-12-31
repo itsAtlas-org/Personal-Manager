@@ -3,7 +3,7 @@
 
 // A small "this came from a conversation" marker for documents with source_type === "chat" (epic 7).
 // A chat reads differently from a filed file, so it's labelled wherever documents are listed — the
-// Review queue and a project's Files. `compact` renders just the glyph (for tight list rows); the
+// Documents tab's To review and a project's Files. `compact` renders just the glyph (for tight list rows); the
 // default renders a pill, matching the SourceBadge idiom in DocumentsView.
 
 const TITLE = "This is a conversation — it flows into sorting like any other source";
