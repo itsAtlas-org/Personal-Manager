@@ -11,6 +11,7 @@ const ipc = vi.hoisted(() => ({
   getOpenAnywhere: vi.fn(),
   setOpenAnywhere: vi.fn(),
   changeOpenAnywhereKey: vi.fn(async () => {}),
+  setCopilotKey: vi.fn(),
   onOpenAnywhereStatus: vi.fn(),
   getPref: vi.fn(async () => null),
   setPref: vi.fn(async () => {}),
@@ -75,7 +76,7 @@ it("turns on, says it waits for the desktop, and shows the key the desktop kept"
   await show({});
   expect(screen.queryByTestId("open-key")).toBeNull();
   await act(async () =>
-    fireEvent.click(screen.getByRole("switch", { name: "Open PM with a key" })),
+    fireEvent.click(screen.getByRole("switch", { name: "Open PM with a keyboard shortcut" })),
   );
   expect(ipc.setOpenAnywhere).toHaveBeenCalledWith({
     enabled: true,
@@ -89,7 +90,9 @@ it("turns on, says it waits for the desktop, and shows the key the desktop kept"
   now = { ...now, state: "ready", key_label: "Meta+Shift+P", can_change: true };
   await act(async () => changed());
   expect(screen.getByTestId("open-key").textContent).toBe("Meta+Shift+P");
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change the key" })));
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Change the shortcut" })),
+  );
   expect(ipc.changeOpenAnywhereKey).toHaveBeenCalledOnce();
 });
 
@@ -169,4 +172,40 @@ it("records a key on Windows, keeps Escape to itself, and says why one is refuse
     expect.objectContaining({ accelerator: "Shift+Super+F23" }),
   );
   window.removeEventListener("keydown", outside);
+});
+
+it("has KDE know the Copilot key, says what is left to do, and calls the key by its name", async () => {
+  await show({
+    enabled: true,
+    state: "ready",
+    key_label: "Meta+Shift",
+    copilot: { on: false, after_login: false },
+  });
+  expect(screen.getByText(/takes the Copilot key for Meta\+Shift/)).toBeTruthy();
+  ipc.setCopilotKey.mockImplementation(
+    async (on: boolean) => (now = { ...now, copilot: { on, after_login: true } }),
+  );
+  const name = "Let KDE use the Copilot key";
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name })));
+  expect(ipc.setCopilotKey).toHaveBeenCalledWith(true);
+  expect(screen.getByText(/^Log out of your computer/)).toBeTruthy();
+  now = { ...now, copilot: { on: true, after_login: false } };
+  await act(async () => changed());
+  expect(screen.getByText(/choose it as the shortcut above/)).toBeTruthy();
+  now = { ...now, key_label: "Meta+Umschalt+F23" };
+  await act(async () => changed());
+  expect(screen.getByTestId("open-key").textContent).toBe("Copilot key");
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name })));
+  expect(ipc.setCopilotKey).toHaveBeenLastCalledWith(false);
+  expect(screen.getByText(/^Off from the next time/)).toBeTruthy();
+});
+
+it("says why the Copilot key's switch couldn't be turned on, and has none where it isn't needed", async () => {
+  await show({ copilot: { on: false, after_login: false } });
+  ipc.setCopilotKey.mockRejectedValue("You already have keyboard rules of your own.");
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name: /Copilot/ })));
+  expect(screen.getByRole("alert").textContent).toMatch(/rules of your own/);
+  now = { ...now, copilot: null };
+  await act(async () => changed());
+  expect(screen.queryByRole("switch", { name: /Copilot/ })).toBeNull();
 });

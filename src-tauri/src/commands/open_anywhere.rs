@@ -27,6 +27,13 @@ pub fn change_open_anywhere_key(app: AppHandle) -> Result<()> {
     open_anywhere::change_key(&app)
 }
 
+/// Have KDE know the Copilot key, or no longer: two small files in the account's own keyboard settings, which
+/// count from the next login. Refused where somebody else's files are in the way.
+#[tauri::command]
+pub async fn set_copilot_key(app: AppHandle, on: bool) -> Result<OpenAnywhereStatus> {
+    open_anywhere::set_copilot_key(&app, on).await
+}
+
 /// What the page should open now, as a word (`open_anywhere::Target`), once: the page asks when it is past
 /// every lock, and whenever it is told something is waiting after that.
 ///

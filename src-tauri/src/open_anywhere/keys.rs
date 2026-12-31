@@ -44,16 +44,17 @@ fn register_here(app: &AppHandle, accelerator: Option<&str>) -> std::result::Res
         eprintln!("open from anywhere: {e}");
         match e {
             KeyError::AlreadyRegistered(_) => {
-                "Another app, or the system, already uses that key. Try another one.".to_string()
+                "Another app, or the system, already uses that shortcut. Try another one."
+                    .to_string()
             }
-            _ => "The system didn't let PM have that key. Try another one.".to_string(),
+            _ => "The system didn't let PM have that shortcut. Try another one.".to_string(),
         }
     };
     KEYS.with_borrow_mut(|keys| {
         let wanted: Option<HotKey> = accelerator
             .map(|a| a.parse())
             .transpose()
-            .map_err(|_| "PM can't use that key. Try another one.".to_string())?;
+            .map_err(|_| "PM can't use that shortcut. Try another one.".to_string())?;
         if keys.is_none() {
             if wanted.is_none() {
                 return Ok(());
