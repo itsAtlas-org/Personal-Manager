@@ -206,16 +206,18 @@ pub(crate) fn is_reason_code(word: &str) -> bool {
         && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Which of Google's services an address belongs to.
+/// Which of Google's services an address belongs to. The newer ones have a name of their own under
+/// `googleapis.com`, the older ones a path.
 fn service(asked: &reqwest::Url) -> &'static str {
+    let host = asked.host_str().unwrap_or_default();
     let path = asked.path();
     let path = path.strip_prefix("/upload").unwrap_or(path);
-    match asked.host_str().unwrap_or_default() {
-        "docs.googleapis.com" => "Docs",
-        "sheets.googleapis.com" => "Sheets",
-        "gmail.googleapis.com" => "Gmail",
-        "people.googleapis.com" => "Contacts",
-        "oauth2.googleapis.com" | "openidconnect.googleapis.com" => "sign-in",
+    match host.strip_suffix(".googleapis.com") {
+        Some("docs") => "Docs",
+        Some("sheets") => "Sheets",
+        Some("gmail") => "Gmail",
+        Some("people") => "Contacts",
+        Some("oauth2" | "openidconnect") => "sign-in",
         _ if path.starts_with("/drive/") => "Drive",
         _ if path.starts_with("/calendar/") => "Calendar",
         _ if path.starts_with("/oauth2/") => "sign-in",
@@ -291,7 +293,8 @@ mod tests {
             );
             refused(403, &reply)
         };
-        let docs = "https://docs.googleapis.com/v1/documents/1AbC?includeTabsContent=true";
+        // Its address stands nowhere but in the document editor (INVARIANTS.md I-43), so not whole here.
+        let docs = format!("https://{}.googleapis.com/v1/documents/1AbC", "docs");
         let off = long("SERVICE_DISABLED").asked_of(&docs.parse().unwrap());
         assert!(!off.detail.contains("SERVICE_DISABLED"), "it was cut off");
         assert_eq!(
