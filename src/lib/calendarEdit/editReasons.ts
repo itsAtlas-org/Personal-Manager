@@ -5,6 +5,7 @@
 // reason and outcome the backend can return has a line here, and the switches are exhaustive, so a
 // new backend value is a `tsc` failure until it has words. The backend decides; this only explains.
 
+import { inEnglish } from "../said";
 import type { Tone as CalloutTone } from "../../components/ui/tone";
 import { formatDateOnly } from "../format";
 import type {
@@ -28,55 +29,71 @@ import type { DraftProblem, EditorField } from "./eventDraft";
 import { rsvpLabel } from "./rsvp";
 import { isEditableProvider, sayFor } from "./serviceWords";
 import { placedForThisWindow, settingsPlace } from "./settingsPlace";
+import { say, sayQuoted, sayCommas, sayList } from "../../kit/lib/words";
 
 function unreachable(value: never): never {
   throw new Error(`unhandled calendar edit value: ${JSON.stringify(value)}`);
 }
 
-const NOT_ORGANISER = "Someone else organises this event.";
+const NOT_ORGANISER = say("Someone else organises this event.");
 
 /** A new event is there, and PM couldn't keep its people or reminder beside it. */
 export const notKeptText = (title: string) =>
-  `PM couldn't keep the people and reminder of “${title.trim() || "(no title)"}”. Open the event to add them again.`;
+  say("PM couldn't keep the people and reminder of “{x}”. Open the event to add them again.", {
+    x: title.trim() || say("(no title)"),
+  });
 
 /** A change the Focus box asked for stands, and the assistant's list couldn't be told of it (#1447). */
 export const notListedText = (title: string) =>
-  `The calendar is as you see it, but PM couldn't update the assistant's list of changes${title.trim() ? ` for “${title.trim()}”` : ""}.`;
+  title.trim()
+    ? say(
+        "The calendar is as you see it, but PM couldn't update the assistant's list of changes for “{title}”.",
+        { title: title.trim() },
+      )
+    : say("The calendar is as you see it, but PM couldn't update the assistant's list of changes.");
 
 /** What stays the organiser's on an event they haven't let guests change (C14c), its video call
  *  (C18) and its calendar (C18d) among it. */
-const THEIRS =
-  "Someone else organises this event, so only they can change its title, time, place, description, visibility, guests, video call and calendar.";
+const THEIRS = say(
+  "Someone else organises this event, so only they can change its title, time, place, description, visibility, guests, video call and calendar.",
+);
 
 /** What the user may change on someone else's event: their reply only where its calendar is on the
  *  guest list (C14 critique C2-L1). */
 const ownSettings = (canReply: boolean) =>
   canReply
-    ? "Your reply, notifications, colour and busy or free are yours to change."
-    : "Your notifications, colour and busy or free are yours to change.";
+    ? say("Your reply, notifications, colour and busy or free are yours to change.")
+    : say("Your notifications, colour and busy or free are yours to change.");
 
 /** Under an event someone else organises who lets guests change it (A11): a paraphrase of Google's
  *  developer guide ("only reflected on their own copy and might be lost if the organizer makes a
  *  change"). Live test L-I3 records whether Google keeps a guest's change on their copy alone, as
  *  the guide says, or shows it to everyone, as Workspace help reads; the wording follows it (C14
  *  critiques C1-L10, C2-M5). */
-export const A11_NOTE =
-  "The organiser lets guests change this event. Your changes show on your copy, and may be lost if the organiser changes the event.";
+export const A11_NOTE = say(
+  "The organiser lets guests change this event. Your changes show on your copy, and may be lost if the organiser changes the event.",
+);
 
 /** Why PM won't change an event, or a part of it. */
 export function reasonText(reason: ReadOnlyReason): string {
   switch (reason) {
     case "not_google":
-      return "This event comes from a calendar subscription, which PM can only read.";
+      return say("This event comes from a calendar subscription, which PM can only read.");
     case "editing_off":
       // The backend says this sentence too, and a Rust test looks for it here as one literal.
       return placedForThisWindow(
-        "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.",
+        say(
+          "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.",
+        ),
       );
     case "calendar_read_only":
-      return "This calendar is shared with you to view only, so its events can't be changed here.";
+      return say(
+        "This calendar is shared with you to view only, so its events can't be changed here.",
+      );
     case "private_event":
-      return "This is a private event on a calendar shared with you, and you can't change private events there.";
+      return say(
+        "This is a private event on a calendar shared with you, and you can't change private events there.",
+      );
     // Never promises a reply: the calendar may not be on the guest list (C14 critiques C1-L10,
     // C2-L1). Where PM knows it is, `notOrganizerText` says so.
     case "not_organizer":
@@ -84,47 +101,73 @@ export function reasonText(reason: ReadOnlyReason): string {
     // Group invitations list the group, not the user, so there's no entry of theirs to answer from
     // (C14 critique C2-M8).
     case "not_invited":
-      return "PM can only reply where this calendar is on the guest list itself (not through a group).";
+      return say(
+        "PM can only reply where this calendar is on the guest list itself (not through a group).",
+      );
     // The video call too, whatever the organiser lets guests change (C18).
     case "organizer_only_guests":
-      return "In PM, only the organiser can change who's invited and the video call.";
+      return say("In PM, only the organiser can change who's invited and the video call.");
     case "became_repeating":
-      return "This became a repeating event in Google. Refresh, then open one of its occurrences.";
+      return say(
+        "This became a repeating event in Google. Refresh, then open one of its occurrences.",
+      );
     case "special_type":
-      return "PM can't change focus time, out of office, working locations or other special Google events.";
+      return say(
+        "PM can't change focus time, out of office, working locations or other special Google events.",
+      );
     // Google's `birthday` type holds anniversaries and other dates too (C20 critique C2-L5).
     case "special_date_fields":
-      return "On a birthday or other special date, Google lets PM change only its name, notifications and colour, and its date if it was added in Google Calendar.";
+      return say(
+        "On a birthday or other special date, Google lets PM change only its name, notifications and colour, and its date if it was added in Google Calendar.",
+      );
     case "date_from_contacts":
-      return "This date comes from Google Contacts, so change it there.";
+      return say("This date comes from Google Contacts, so change it there.");
     // On someone else's calendar that you can change, the birthday is theirs (C20 critique C2-L4).
     case "date_from_profile":
-      return "This birthday comes from the calendar owner's Google Account, so change its date there.";
+      return say(
+        "This birthday comes from the calendar owner's Google Account, so change its date there.",
+      );
     case "from_gmail_fields":
-      return "Gmail added this event, so Google lets PM change only its busy or free, visibility, notifications and colour, and your reply if you're invited.";
+      return say(
+        "Gmail added this event, so Google lets PM change only its busy or free, visibility, notifications and colour, and your reply if you're invited.",
+      );
     // And its calendar, which Google doesn't say a locked copy may change (C18d).
     case "locked":
-      return "Google has locked this event's title, time, place and description, so PM also keeps it on its calendar.";
+      return say(
+        "Google has locked this event's title, time, place and description, so PM also keeps it on its calendar.",
+      );
     // Not "as Google shows it": PM draws only the formatting its own editor writes (C19 critique
     // C2-M1). The backend's `read_only_message` says these very words.
     case "unsupported_formatting":
-      return "This description has formatting PM can't edit. PM shows what it can of it here; Google Calendar shows all of it.";
+      return say(
+        "This description has formatting PM can't edit. PM shows what it can of it here; Google Calendar shows all of it.",
+      );
     case "label_read_only":
-      return "This event has a Google Calendar label, which sets its colour. Change it in Google Calendar.";
+      return say(
+        "This event has a Google Calendar label, which sets its colour. Change it in Google Calendar.",
+      );
     case "reminders_unreadable":
-      return "PM can't read one of this event's notifications, so it leaves them as they are.";
+      return say("PM can't read one of this event's notifications, so it leaves them as they are.");
     // Another service's, Google's old Hangouts, or a bare link (C18 critique C2-L2).
     case "other_call":
-      return "This event's video call is a kind PM can't change, so PM leaves it as it is. Change it in Google Calendar.";
+      return say(
+        "This event's video call is a kind PM can't change, so PM leaves it as it is. Change it in Google Calendar.",
+      );
     // What only Google Calendar has. The editor hides those fields, so it never shows this there.
     case "not_on_outlook":
-      return "PM can't change an Outlook event's colour, video call or calendar.";
+      return say("PM can't change an Outlook event's colour, video call or calendar.");
     case "not_on_icloud":
-      return "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.";
+      return say(
+        "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.",
+      );
     case "guests_on_icloud":
-      return "PM doesn't change iCloud events that have guests yet, because Apple may email them. Change it in Apple's Calendar.";
+      return say(
+        "PM doesn't change iCloud events that have guests yet, because Apple may email them. Change it in Apple's Calendar.",
+      );
     case "meeting_text":
-      return "Outlook keeps this online meeting's joining details in its description, so PM leaves it as it is.";
+      return say(
+        "Outlook keeps this online meeting's joining details in its description, so PM leaves it as it is.",
+      );
     default:
       return unreachable(reason);
   }
@@ -136,8 +179,13 @@ export function reasonText(reason: ReadOnlyReason): string {
  *  included. Where the organiser lets guests change the event, `A11_NOTE` says it instead. */
 export function notOrganizerText(canReply: boolean, editingOn: boolean): string {
   if (!editingOn) {
-    const what = canReply ? "reply and change your own settings" : "change your own settings";
-    return `${NOT_ORGANISER} Turn on editing for this account to ${what} from PM.`;
+    const what = canReply
+      ? say("reply and change your own settings")
+      : say("change your own settings");
+    return say("{notorganiser} Turn on editing for this account to {what} from PM.", {
+      notorganiser: NOT_ORGANISER,
+      what,
+    });
   }
   return `${THEIRS} ${ownSettings(canReply)}`;
 }
@@ -160,13 +208,13 @@ export interface EventRights {
  *  drag (C16a), so none offers what the others refuse; the backend checks again on Google's copy at
  *  every write. */
 export function eventRights(ev: CalendarEvent, overview: CalendarOverview | null): EventRights {
-  const say = sayFor(ev.calendar_id);
+  const worded = sayFor(ev.calendar_id);
   const none = (reason: string | null): EventRights => ({
     canEdit: false,
     canDelete: false,
     removes: false,
     canRetime: false,
-    reason: reason && say(reason),
+    reason: reason && worded(reason),
   });
   const cal = overview?.calendars.find((c) => c.id === ev.calendar_id);
   const editable = isEditableProvider(cal?.provider);
@@ -212,7 +260,7 @@ export function eventRights(ev: CalendarEvent, overview: CalendarOverview | null
     canDelete,
     removes: canDelete && removesCopy(ev),
     canRetime: ev.can_retime === true,
-    reason: reason && say(reason),
+    reason: reason && worded(reason),
   };
 }
 
@@ -236,9 +284,12 @@ export function removeText(
   const every = !repeating
     ? ""
     : split
-      ? " This removes every occurrence of this part."
-      : " This removes every occurrence, as Google Calendar does.";
-  return `Google Calendar tells the organiser ${calendar ?? "you"} declined.${every} You can undo it for a few seconds.`;
+      ? ` ${say("This removes every occurrence of this part.")}`
+      : ` ${say("This removes every occurrence, as Google Calendar does.")}`;
+  return say(
+    "Google Calendar tells the organiser {x} declined.{every} You can undo it for a few seconds.",
+    { x: calendar ?? say("you"), every },
+  );
 }
 
 /** Which of Google's special kinds an event is, read as the backend's `kind_of` reads `event_type`
@@ -260,8 +311,9 @@ export function specialKind(eventType: string | null | undefined): SpecialKind |
 /** By the pointer when a birthday is pressed to drag (C20 critiques C2-M4, C1-L12). Not its
  *  details' line, whose "its date if it was added in Google Calendar" would read as a drag on
  *  offer: the calendar can't tell who owns a birthday's date, so none is dragged. */
-export const SPECIAL_DATE_DRAG =
-  "Birthdays can't be dragged in PM. Open Edit to change what Google allows.";
+export const SPECIAL_DATE_DRAG = say(
+  "Birthdays can't be dragged in PM. Open Edit to change what Google allows.",
+);
 
 /** What a drag of `ev` that its `rights` refuse says by the pointer (LD14): the row's own line, but
  *  a birthday's own words. */
@@ -276,13 +328,14 @@ export function dragReason(
 
 /** What deleting a birthday or other special date adds (C20 §14.3): Google's own help says the
  *  same of deleting one from Calendar. */
-export const SPECIAL_DATE_DELETE =
-  "Deleting it here doesn't change Google Contacts or your Google Account.";
+export const SPECIAL_DATE_DELETE = say(
+  "Deleting it here doesn't change Google Contacts or your Google Account.",
+);
 
 /** The permission an owner gives in Google Calendar's sharing settings for someone to change a
  *  calendar's events, by Google's name for it (Help 37082; live probe G-A2 checks the label). The
  *  email PM opens asks for it by the same name (`calendar_ask.rs`). */
-const EDIT_PERMISSION = "“Make changes and see event details”";
+const EDIT_PERMISSION = say("“Make changes and see event details”");
 
 /** Whom a row's reason line may ask for edit access (C20b, plan Q10): only a row the list marked
  *  view-only, on a calendar the overview names an owner for. */
@@ -293,13 +346,16 @@ export function askOwnerFor(ev: CalendarEvent, overview: CalendarOverview | null
 
 /** The ask's button. */
 export function askLabel(owner: string): string {
-  return `Ask ${owner} for edit access`;
+  return say("Ask {owner} for edit access", { owner });
 }
 
 /** Instead of the button when the owner is one of the user's own Google accounts in PM: an email to
  *  themselves would ask nobody. `own` is the address of the account this copy is on, when known. */
 export function askConnectedText(owner: string, own: string | null): string {
-  return `${owner} is connected to PM too: open Google Calendar as ${owner} and share this calendar with ${own ?? "this account"}, choosing ${EDIT_PERMISSION}.`;
+  return say(
+    "{owner} is connected to PM too: open Google Calendar as {owner} and share this calendar with {x}, choosing {editpermission}.",
+    { owner, x: own ?? say("this account"), editpermission: EDIT_PERMISSION },
+  );
 }
 
 /** What asking came to, or why it couldn't start. */
@@ -311,13 +367,21 @@ export type AskResult = AccessAsk | { outcome: "failed"; message: string };
 export function askText(result: AskResult, calendar: string): string {
   switch (result.outcome) {
     case "opened":
-      return `PM asked your system to open an email to ${result.owner} in your mail app. If nothing opened, write to ${result.owner} and ask for ${EDIT_PERMISSION}.`;
+      return say(
+        "PM asked your system to open an email to {owner} in your mail app. If nothing opened, write to {owner} and ask for {editpermission}.",
+        { owner: result.owner, editpermission: EDIT_PERMISSION },
+      );
     case "no_mail_app":
-      return `PM couldn't open your mail app. Write to ${result.owner} and ask for ${EDIT_PERMISSION} on “${calendar}”.`;
+      return say(
+        "PM couldn't open your mail app. Write to {owner} and ask for {editpermission} on “{calendar}”.",
+        { owner: result.owner, editpermission: EDIT_PERMISSION, calendar },
+      );
     case "no_owner":
-      return "PM can't tell who to ask for this calendar now. If its sharing just changed, refresh the calendar.";
+      return say(
+        "PM can't tell who to ask for this calendar now. If its sharing just changed, refresh the calendar.",
+      );
     case "failed":
-      return `PM couldn't open the email: ${result.message}`;
+      return say("PM couldn't open the email: {message}", { message: result.message });
     default:
       return unreachable(result);
   }
@@ -356,39 +420,39 @@ export function copyRank(rights: EventRights, ev: CalendarEvent): number {
  *  they let guests change (C14 critiques C1-H2, C2-H2; the backend's `InvitationRule`). */
 export function repeatTheirsText(repeating: boolean): string {
   return repeating
-    ? "Someone else organises this repeating event, so only they can change how it repeats."
-    : "Someone else organises this event, so only they can make it repeat.";
+    ? say("Someone else organises this repeating event, so only they can change how it repeats.")
+    : say("Someone else organises this event, so only they can make it repeat.");
 }
 
 /** A field's name in a sentence. */
 export function fieldLabel(field: EditorField): string {
   switch (field) {
     case "summary":
-      return "title";
+      return say("title");
     case "time":
-      return "time";
+      return say("time");
     // Google's word for it.
     case "recurrence":
-      return "repeat";
+      return say("repeat");
     case "guests":
-      return "guests";
+      return say("guests");
     case "guest_perms":
-      return "guest permissions";
+      return say("guest permissions");
     case "meet":
-      return "video call";
+      return say("video call");
     case "location":
-      return "location";
+      return say("location");
     // Google's word for them, never "reminders".
     case "reminders":
-      return "notifications";
+      return say("notifications");
     case "colour":
-      return "colour";
+      return say("colour");
     case "description":
-      return "description";
+      return say("description");
     case "show_as":
-      return "busy or free";
+      return say("busy or free");
     case "visibility":
-      return "visibility";
+      return say("visibility");
     default:
       return unreachable(field);
   }
@@ -427,7 +491,7 @@ export function conflictFields(keys: readonly string[]): EditorField[] {
 /** "a", "a and b", "a, b and c". */
 function listWords(words: readonly string[]): string {
   if (words.length <= 1) return words.join("");
-  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+  return sayList(words);
 }
 
 /** "title", "title and time", "title, time and location". */
@@ -445,17 +509,28 @@ export function rebasedText(
 ): string {
   const fields = lostGuests.length > 0 ? overwritten.filter((f) => f !== "guests") : overwritten;
   const said: string[] = [];
-  if (fields.length > 0) said.push(`Google's version of the ${listFields(fields)} is shown now`);
+  if (fields.length > 0)
+    said.push(say("Google's version of the {fields} is shown now", { fields: listFields(fields) }));
   if (lostGuests.length > 0) {
     const one = lostGuests.length === 1;
     said.push(
-      `Google changed ${listWords(lostGuests)} on the guest list too, so ${
-        one ? "your change to that guest wasn't kept" : "your changes to those guests weren't kept"
-      }`,
+      one
+        ? say(
+            "Google changed {lostGuests} on the guest list too, so your change to that guest wasn't kept",
+            { lostGuests: listWords(lostGuests) },
+          )
+        : say(
+            "Google changed {lostGuests} on the guest list too, so your changes to those guests weren't kept",
+            { lostGuests: listWords(lostGuests) },
+          ),
     );
   }
-  if (said.length === 0) return `${head} Your changes are still here; save again to apply them.`;
-  return `${head} ${said.join(". ")}; your other changes are still here.`;
+  if (said.length === 0)
+    return say("{head} Your changes are still here; save again to apply them.", { head });
+  return say("{head} {said}; your other changes are still here.", {
+    head,
+    said: said.join(say(". ")),
+  });
 }
 
 export type Tone = "ok" | "warn" | "error";
@@ -473,17 +548,21 @@ export type ChoiceKind = "save" | "delete";
 
 /** A function, not a constant: the place it names depends on which window is asking. */
 const reauth = (): string =>
-  `Google needs you to sign in again. Reconnect the account in ${settingsPlace("Connectors")}, then try again.`;
+  say(
+    "Google needs you to sign in again. Reconnect the account in {settingsPlace}, then try again.",
+    { settingsPlace: settingsPlace(say("Connectors")) },
+  );
 // A 404 doesn't say which: the event was deleted, or the calendar stopped being visible to the account.
-const GONE =
-  "This event is no longer in Google: it was deleted there, or this account can't see it any more.";
+const GONE = say(
+  "This event is no longer in Google: it was deleted there, or this account can't see it any more.",
+);
 
 /** The days of occurrences a change left behind, as a parenthesis to put in its sentence: up to
  *  five, then how many more. Empty when there are none. */
 export function leftBehindText(days?: readonly string[]): string {
   if (!days || days.length === 0) return "";
-  const shown = days.slice(0, 5).map(formatDateOnly).join(", ");
-  const more = days.length > 5 ? ` and ${days.length - 5} more` : "";
+  const shown = sayCommas(days.slice(0, 5).map(formatDateOnly));
+  const more = days.length > 5 ? ` ${say("and {x} more", { x: days.length - 5 })}` : "";
   return ` (${shown}${more})`;
 }
 
@@ -499,36 +578,51 @@ export function writeWarningText(
   switch (warning) {
     case "mirror_refresh_pending":
       return kind === "save"
-        ? "PM's calendar will show it after the next refresh."
-        : "PM's calendar will catch up after the next refresh.";
+        ? say("PM's calendar will show it after the next refresh.")
+        : say("PM's calendar will catch up after the next refresh.");
     case "left_on_old_series": {
       const days = leftBehindText(leftBehind);
       return kind === "save"
-        ? `Some occurrences you changed on their own may still be on the earlier part, or hidden by Google${days}; check them in Google Calendar.`
-        : `Some occurrences changed on their own may still show${days}; check them in Google Calendar.`;
+        ? say(
+            "Some occurrences you changed on their own may still be on the earlier part, or hidden by Google{days}; check them in Google Calendar.",
+            { days },
+          )
+        : say(
+            "Some occurrences changed on their own may still show{days}; check them in Google Calendar.",
+            { days },
+          );
     }
     // A notice per milestone names each one (`milestoneStayedText`); this is the short form.
     case "milestone_not_offered":
-      return "PM couldn't find the new part in Google, so a linked milestone stays on the earlier part.";
+      return say(
+        "PM couldn't find the new part in Google, so a linked milestone stays on the earlier part.",
+      );
     // Google applied a one-event save without keeping all of it (C13 review round 1): never
     // "nothing changed", and never a plain "Saved".
     case "partly_applied":
-      return "Google didn't keep all of your changes, so check the event.";
+      return say("Google didn't keep all of your changes, so check the event.");
     // Only a reply for every occurrence comes back with it (C14): the days are its `leftBehind`.
     case "kept_own_reply":
       return keptReplyText(leftBehind?.length ?? 0);
     // A save that asked for a Meet call (C18). The link can wait for a later sync: PM keeps the
     // saved copy until Google's own is newer (critique C1-L11).
     case "call_pending":
-      return "Google is still making the video call; its link shows after a later refresh.";
+      return say("Google is still making the video call; its link shows after a later refresh.");
     case "call_failed":
-      return "Google didn't make the video call. Add it again from Edit, or in Google Calendar.";
+      return say(
+        "Google didn't make the video call. Add it again from Edit, or in Google Calendar.",
+      );
     // Raised only when something was linked to the old event (critique C2-L15).
     case "links_left_behind":
-      return `On ${calendar || "its new calendar"} it became a new event in Google, so the milestone or reminder to prepare linked to it stays with the old one.`;
+      return say(
+        "On {x} it became a new event in Google, so the milestone or reminder to prepare linked to it stays with the old one.",
+        { x: calendar || say("its new calendar") },
+      );
     // Raised only when the event was in a project (#1333); the earlier part still is.
     case "project_link_not_carried":
-      return "PM couldn't bring the event's project, people or reminder to its new part. Open it to add them.";
+      return say(
+        "PM couldn't bring the event's project, people or reminder to its new part. Open it to add them.",
+      );
     default:
       return unreachable(warning);
   }
@@ -537,9 +631,10 @@ export function writeWarningText(
 /** Occurrences answered on their own that kept their answer when the user replied for every
  *  occurrence (C14 critiques C1-M3, C2-H1). */
 function keptReplyText(count: number): string {
-  if (count === 1) return "1 occurrence you answered on its own kept its answer.";
-  if (count > 1) return `${count} occurrences you answered on their own kept their answer.`;
-  return "Occurrences you answered on their own kept their answer.";
+  if (count === 1) return say("1 occurrence you answered on its own kept its answer.");
+  if (count > 1)
+    return say("{count} occurrences you answered on their own kept their answer.", { count });
+  return say("Occurrences you answered on their own kept their answer.");
 }
 
 /** What settling a change that went with Send would email guests, before a button is pressed
@@ -551,10 +646,10 @@ function settleEmailsText(
 ): string {
   const lines: string[] = [];
   if (offers.includes("remove") && emails.includes("remove")) {
-    lines.push("If you remove the new part, guests will get a cancellation email.");
+    lines.push(say("If you remove the new part, guests will get a cancellation email."));
   }
   if (offers.includes("finish") && emails.includes("finish")) {
-    lines.push("If you finish it, guests will get the rest of the update emails.");
+    lines.push(say("If you finish it, guests will get the rest of the update emails."));
   }
   return lines.join(" ");
 }
@@ -585,20 +680,32 @@ export function partialText(
   const said = (text: string) => withSettleEmails(text, offers, emails);
   if (finish && remove) {
     return said(
-      `PM couldn't finish this change: it may show twice from ${day}. Finish the change, or remove the new part.`,
+      say(
+        "PM couldn't finish this change: it may show twice from {day}. Finish the change, or remove the new part.",
+        { day },
+      ),
     );
   }
   if (finish) {
     return said(
-      `Saved from ${day}, but PM couldn't finish moving the occurrences you changed on their own. Press Finish.`,
+      say(
+        "Saved from {day}, but PM couldn't finish moving the occurrences you changed on their own. Press Finish.",
+        { day },
+      ),
     );
   }
   if (remove) {
     return said(
-      `PM couldn't finish this change: it may show twice from ${day}. Remove the new part, or check again.`,
+      say(
+        "PM couldn't finish this change: it may show twice from {day}. Remove the new part, or check again.",
+        { day },
+      ),
     );
   }
-  return `PM couldn't finish this change from ${day}. Check again; if it still can't, look at that day in Google Calendar: only if it shows twice, delete the newer one.`;
+  return say(
+    "PM couldn't finish this change from {day}. Check again; if it still can't, look at that day in Google Calendar: only if it shows twice, delete the newer one.",
+    { day },
+  );
 }
 
 /** An earlier change PM couldn't finish blocks this one: what it is and what to press first,
@@ -609,14 +716,19 @@ export function earlierChangeText(
   from: string,
   emails?: readonly SplitAction[],
 ): string {
-  const head = `PM is still finishing an earlier change to it from ${formatDateOnly(from)}.`;
+  const head = say("PM is still finishing an earlier change to it from {from}.", {
+    from: formatDateOnly(from),
+  });
   const finish = offers.includes("finish");
   const remove = offers.includes("remove");
   const said = (text: string) => withSettleEmails(text, offers, emails);
-  if (finish && remove) return said(`${head} Finish it or remove the new part first.`);
-  if (finish) return said(`${head} Finish it first.`);
-  if (remove) return said(`${head} Remove the new part, or check again.`);
-  return `${head} Check again; if it still can't, look at that day in Google Calendar.`;
+  if (finish && remove)
+    return said(say("{head} Finish it or remove the new part first.", { head }));
+  if (finish) return said(say("{head} Finish it first.", { head }));
+  if (remove) return said(say("{head} Remove the new part, or check again.", { head }));
+  return say("{head} Check again; if it still can't, look at that day in Google Calendar.", {
+    head,
+  });
 }
 
 /** What a save came to, and how it should look. A conflict names the fields Google changed; it
@@ -629,7 +741,9 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
       if (outcome.warnings.includes("left_on_old_series")) {
         return {
           tone: "warn",
-          text: `Saved from that day on. ${writeWarningText("left_on_old_series", "save", outcome.left_behind)}`,
+          text: say("Saved from that day on. {leftBehind}", {
+            leftBehind: writeWarningText("left_on_old_series", "save", outcome.left_behind),
+          }),
         };
       }
       // Google didn't keep all of it (C13 review round 1): saved, and worth a look.
@@ -639,49 +753,63 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
           : "";
         return {
           tone: "warn",
-          text: `Saved to Google. ${writeWarningText("partly_applied", "save")}${pending}`,
+          text: say("Saved to Google. {writeWarningText}{pending}", {
+            writeWarningText: writeWarningText("partly_applied", "save"),
+            pending,
+          }),
         };
       }
       return {
         tone: "ok",
         text: outcome.warnings.includes("mirror_refresh_pending")
-          ? `Saved to Google. ${writeWarningText("mirror_refresh_pending", "save")}`
-          : "Saved.",
+          ? say("Saved to Google. {writeWarningText}", {
+              writeWarningText: writeWarningText("mirror_refresh_pending", "save"),
+            })
+          : say("Saved."),
       };
     case "no_change":
-      return { tone: "ok", text: "Nothing to save: Google already has this." };
+      return { tone: "ok", text: say("Nothing to save: Google already has this.") };
     case "needs_choice":
       // Whether Google emails the guests (C12): never answered here by choosing occurrences.
       if (outcome.guests && !outcome.scope) {
         return {
           tone: "warn",
-          text: "Choose whether Google emails the guests. Nothing was saved.",
+          text: say("Choose whether Google emails the guests. Nothing was saved."),
         };
       }
       return {
         tone: "warn",
-        text: "This repeating event changed since you chose which occurrences to change. Choose again; nothing was saved.",
+        text: say(
+          "This repeating event changed since you chose which occurrences to change. Choose again; nothing was saved.",
+        ),
       };
     case "ignored_by_google":
       return {
         tone: "warn",
         text: outcome.split
-          ? "Google answered as if it saved this, but kept the event as it was, so PM removed the new part it had made. Nothing changed."
-          : "Google answered as if it saved this, but kept the event as it was. Nothing changed.",
+          ? say(
+              "Google answered as if it saved this, but kept the event as it was, so PM removed the new part it had made. Nothing changed.",
+            )
+          : say(
+              "Google answered as if it saved this, but kept the event as it was. Nothing changed.",
+            ),
       };
     case "partial_split":
       return { tone: "warn", text: partialText(outcome.offers, outcome.from, outcome.emails) };
     case "split_removed":
       return {
         tone: "ok",
-        text: "PM removed the new part it had made. The repeating event is as it was.",
+        text: say("PM removed the new part it had made. The repeating event is as it was."),
       };
     case "conflict": {
       const fields = conflictFields(outcome.fields);
-      const what = fields.length ? ` (the ${listFields(fields)})` : "";
+      const what = fields.length ? ` ${say("(the {fields})", { fields: listFields(fields) })}` : "";
       return {
         tone: "warn",
-        text: `This event changed in Google while you were editing${what}. Nothing was saved over it.`,
+        text: say(
+          "This event changed in Google while you were editing{what}. Nothing was saved over it.",
+          { what },
+        ),
       };
     }
     case "gone":
@@ -691,20 +819,24 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
     case "busy":
       return {
         tone: "warn",
-        text: "Google is busy right now. Try again in a moment; your changes are still here.",
+        text: say("Google is busy right now. Try again in a moment; your changes are still here."),
       };
     case "reauth":
       return { tone: "error", text: reauth() };
     case "unconfirmed":
       return {
         tone: "warn",
-        text: "PM lost touch with Google before it could confirm this save. Refresh the calendar to see whether it went through.",
+        text: say(
+          "PM lost touch with Google before it could confirm this save. Refresh the calendar to see whether it went through.",
+        ),
       };
     // Only creating an event answers this; its token is kept so Check again can look first.
     case "ambiguous":
       return {
         tone: "warn",
-        text: "PM lost touch with Google while creating this event, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.",
+        text: say(
+          "PM lost touch with Google while creating this event, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.",
+        ),
       };
     case "failed":
       return { tone: "error", text: placedForThisWindow(outcome.message) };
@@ -720,21 +852,21 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
 /** Under the editor's Calendar row while its Repeat row is changed, and the other way round (C18
  *  critique C2-H1): Google web takes both in one Save, PM one at a time, as its backend refuses the
  *  two together in the same words. */
-export const CALENDAR_ALONE = "Change the calendar on its own, then how it repeats.";
+export const CALENDAR_ALONE = say("Change the calendar on its own, then how it repeats.");
 
 /** Under the Calendar row of a repeating event with another calendar chosen (C18e): it goes whole,
  *  "All events" the only row offered (C18 Q2). Not "every occurrence moves": what Google does with
  *  an occurrence changed on its own is live probe L-T5's (critique C2-L13). */
-export const CALENDAR_WHOLE = "Changing the calendar is for the whole repeating event.";
+export const CALENDAR_WHOLE = say("Changing the calendar is for the whole repeating event.");
 
 /** The line under the editor's Calendar row (C18d): only the calendars the user owns on the event's
  *  own account are listed (critique C1-M5: Google's help puts an event on "a calendar you own"),
  *  and, where another account can take events (critique C2-L8), Duplicate is the way there. */
 export function calendarRowText(account: string, otherAccounts: boolean): string {
   const other = otherAccounts
-    ? " To put it on another account's calendar, duplicate it there, then delete this one."
+    ? ` ${say("To put it on another account's calendar, duplicate it there, then delete this one.")}`
     : "";
-  return `Only calendars you own on ${account} are listed.${other}`;
+  return say("Only calendars you own on {account} are listed.{other}", { account, other });
 }
 
 /** A save whose other changes landed and whose calendar change didn't (C18d), `calendar` being the
@@ -748,9 +880,15 @@ export function notMovedText(
   calendar: string | null,
   warnings: readonly WriteWarning[] = [],
 ): string {
-  const still = calendar ? `it's still on ${calendar}` : "its calendar didn't change";
+  const still = calendar
+    ? say("it's still on {calendar}", { calendar })
+    : say("its calendar didn't change");
   const said = warningWords(warnings).words;
-  return [`Your other changes are saved, but ${still}.`, placedForThisWindow(message), ...said]
+  return [
+    say("Your other changes are saved, but {still}.", { still }),
+    placedForThisWindow(message),
+    ...said,
+  ]
     .filter((sentence) => sentence !== "")
     .join(" ");
 }
@@ -758,8 +896,13 @@ export function notMovedText(
 /** A calendar change PM lost the answer to had landed, found by a Save with more to send
  *  (`moved_earlier`): where the event is, and what the landing has to say. */
 function movedEarlierHead(calendar: string | null, warnings: readonly WriteWarning[]): string[] {
-  const on = calendar ? `It's already on ${calendar}` : "It's already on the calendar you chose";
-  return [`${on}: the calendar change landed earlier.`, ...warningWords(warnings).words];
+  const on = calendar
+    ? say("It's already on {calendar}", { calendar })
+    : say("It's already on the calendar you chose");
+  return [
+    say("{on}: the calendar change landed earlier.", { on }),
+    ...warningWords(warnings).words,
+  ];
 }
 
 /** `moved_earlier`, the event read again there: the user's changes are still in the editor, and go
@@ -770,7 +913,7 @@ export function movedEarlierText(
 ): string {
   return [
     ...movedEarlierHead(calendar, warnings),
-    "Your other changes aren't saved yet: press Save to send them.",
+    say("Your other changes aren't saved yet: press Save to send them."),
   ].join(" ");
 }
 
@@ -790,14 +933,17 @@ export function movedEarlierUnreadText(
 ): string {
   return [
     ...movedEarlierHead(calendar, warnings),
-    "PM couldn't read it there, so your other changes aren't saved. Close this and open the event again to make them.",
+    say(
+      "PM couldn't read it there, so your other changes aren't saved. Close this and open the event again to make them.",
+    ),
   ].join(" ");
 }
 
 /** After a save whose calendar change alone didn't land (C18d), PM couldn't read the event again:
  *  said after what the save came to, never the read's own words, which can say nothing changed. */
-export const NOT_MOVED_UNREAD =
-  "PM couldn't read the event again afterwards, so close it and open it again before changing anything more.";
+export const NOT_MOVED_UNREAD = say(
+  "PM couldn't read the event again afterwards, so close it and open it again before changing anything more.",
+);
 
 /** A sentence of a `not_moved` message that offers another go at the Save. A test in Rust holds the
  *  backend to this: each such sentence it can send opens with these words, with a row of its own in
@@ -818,11 +964,13 @@ export function notMovedUnreadText(
 }
 
 /** Join on a video call when the browser didn't open: the link can still be copied beside it. */
-export const JOIN_FAILED = "PM couldn't open the call in your browser. Use Copy link instead.";
+export const JOIN_FAILED = say("PM couldn't open the call in your browser. Use Copy link instead.");
 
 /** The details' "Open in Google Calendar" (or Outlook, or the calendar's own) when the browser
  *  didn't open: the event's link can still be copied beside it, as Join's can. */
-export const OPEN_FAILED = "PM couldn't open this event in your browser. Use Copy link instead.";
+export const OPEN_FAILED = say(
+  "PM couldn't open this event in your browser. Use Copy link instead.",
+);
 
 /** The editor's Everything-level line: the fields changed, and the calendar when another is chosen
  *  (C18d), which isn't a field. */
@@ -837,13 +985,14 @@ export function deleteText(
   outcome: WriteOutcome,
   title: string,
   removal = false,
-  place = "your calendar",
+  place = say("your calendar"),
 ): { tone: Tone; text: string } {
-  const t = `“${title.trim() || "(no title)"}”`;
-  const done = removal ? "removed" : "deleted";
+  const t = sayQuoted(title.trim() || say("(no title)"));
   const notDeleted = (why: string, tone: Tone = "error") => ({
     tone,
-    text: `${t} wasn't ${done}. ${why}`,
+    text: removal
+      ? say("{t} wasn't removed. {why}", { t, why })
+      : say("{t} wasn't deleted. {why}", { t, why }),
   });
   switch (outcome.outcome) {
     case "saved":
@@ -851,28 +1000,40 @@ export function deleteText(
       if (outcome.warnings.includes("left_on_old_series")) {
         return {
           tone: "warn",
-          text: `Deleted ${t} from that day on. ${writeWarningText("left_on_old_series", "delete", outcome.left_behind)}`,
+          text: say("Deleted {t} from that day on. {leftBehind}", {
+            t,
+            leftBehind: writeWarningText("left_on_old_series", "delete", outcome.left_behind),
+          }),
         };
       }
       if (removal) {
         const pending = outcome.warnings.includes("mirror_refresh_pending")
           ? ` ${writeWarningText("mirror_refresh_pending", "delete")}`
           : "";
-        return { tone: "ok", text: `Removed ${t} from ${place}.${pending}` };
+        return {
+          tone: "ok",
+          text: say("Removed {t} from {place}.{pending}", { t, place, pending }),
+        };
       }
       return {
         tone: "ok",
         text: outcome.warnings.includes("mirror_refresh_pending")
-          ? `Deleted ${t} from Google. ${writeWarningText("mirror_refresh_pending", "delete")}`
-          : `Deleted ${t}.`,
+          ? say("Deleted {t} from Google. {writeWarningText}", {
+              t,
+              writeWarningText: writeWarningText("mirror_refresh_pending", "delete"),
+            })
+          : say("Deleted {t}.", { t }),
       };
     case "gone":
       return {
         tone: "ok",
-        text: `${t} is no longer in Google: it was deleted there, or this account can't see it any more.`,
+        text: say(
+          "{t} is no longer in Google: it was deleted there, or this account can't see it any more.",
+          { t },
+        ),
       };
     case "no_change":
-      return notDeleted("Google had nothing to change.", "warn");
+      return notDeleted(say("Google had nothing to change."), "warn");
     case "needs_choice":
       // Whether Google emails the guests (C12): never answered here by choosing occurrences. Said
       // when the dialog can't ask again: guests nobody had answered about, or numbers that changed
@@ -882,8 +1043,12 @@ export function deleteText(
       if (outcome.guests && !outcome.scope) {
         return notDeleted(
           outcome.again
-            ? "Who Google would email has changed since you chose. Delete it again to choose whether Google emails the guests."
-            : "PM found guests who would be told. Delete it again to choose whether Google emails them.",
+            ? say(
+                "Who Google would email has changed since you chose. Delete it again to choose whether Google emails the guests.",
+              )
+            : say(
+                "PM found guests who would be told. Delete it again to choose whether Google emails them.",
+              ),
           "warn",
         );
       }
@@ -892,37 +1057,58 @@ export function deleteText(
       // no occurrences to choose from, only the question to answer again.
       return notDeleted(
         removal
-          ? "PM needs to ask you again first. Remove it again."
-          : "PM needs to ask which occurrences first. Delete it again to choose.",
+          ? say("PM needs to ask you again first. Remove it again.")
+          : say("PM needs to ask which occurrences first. Delete it again to choose."),
         "warn",
       );
     case "ignored_by_google":
-      return notDeleted(`Google answered as if it ${done} it, but kept it.`, "warn");
+      return notDeleted(
+        removal
+          ? say("Google answered as if it removed it, but kept it.")
+          : say("Google answered as if it deleted it, but kept it."),
+        "warn",
+      );
     case "partial_split":
       return notDeleted(earlierChangeText(outcome.offers, outcome.from, outcome.emails), "warn");
     case "split_removed":
-      return notDeleted("PM removed the new part of an earlier change instead.", "warn");
+      return notDeleted(say("PM removed the new part of an earlier change instead."), "warn");
     case "conflict": {
       const fields = conflictFields(outcome.fields);
-      const what = fields.length ? ` (the ${listFields(fields)})` : "";
-      return notDeleted(`It changed in Google since you opened it${what}.`, "warn");
+      const what = fields.length ? ` ${say("(the {fields})", { fields: listFields(fields) })}` : "";
+      return notDeleted(say("It changed in Google since you opened it{what}.", { what }), "warn");
     }
     case "read_only":
       return notDeleted(reasonText(outcome.reason));
     case "busy":
-      return notDeleted("Google is busy right now; try again in a moment.", "warn");
+      return notDeleted(say("Google is busy right now; try again in a moment."), "warn");
     case "reauth":
       return notDeleted(reauth());
     case "unconfirmed":
       return {
         tone: "warn",
-        text: `PM lost touch with Google before it could confirm whether ${t} was ${done}. Refresh the calendar to see.`,
+        text: removal
+          ? say(
+              "PM lost touch with Google before it could confirm whether {t} was removed. Refresh the calendar to see.",
+              { t },
+            )
+          : say(
+              "PM lost touch with Google before it could confirm whether {t} was deleted. Refresh the calendar to see.",
+              { t },
+            ),
       };
     // Only creating an event answers this; a delete never does, so it says only what's known.
     case "ambiguous":
       return {
         tone: "warn",
-        text: `PM lost touch with Google, so it can't tell whether ${t} was ${done}. Refresh the calendar to see.`,
+        text: removal
+          ? say(
+              "PM lost touch with Google, so it can't tell whether {t} was removed. Refresh the calendar to see.",
+              { t },
+            )
+          : say(
+              "PM lost touch with Google, so it can't tell whether {t} was deleted. Refresh the calendar to see.",
+              { t },
+            ),
       };
     case "failed":
       return notDeleted(placedForThisWindow(outcome.message));
@@ -946,37 +1132,47 @@ export function replyText(
 ): { tone: Tone; text: string } {
   switch (outcome.outcome) {
     case "saved": {
-      const all = scope === "all" ? " for all events" : "";
-      return savedReplyText(outcome, `You replied ${rsvpLabel(reply)}${all}.`);
+      const said = { reply: rsvpLabel(reply) };
+      return savedReplyText(
+        outcome,
+        scope === "all"
+          ? say("You replied {reply} for all events.", said)
+          : say("You replied {reply}.", said),
+      );
     }
     case "no_change":
-      return { tone: "ok", text: "That's already your reply." };
+      return { tone: "ok", text: say("That's already your reply.") };
     case "conflict":
       return {
         tone: "warn",
-        text: "This event kept changing in Google while PM sent your reply. Try again.",
+        text: say("This event kept changing in Google while PM sent your reply. Try again."),
       };
     case "needs_choice":
-      return { tone: "warn", text: "Choose this occurrence or all of them, then reply again." };
+      return {
+        tone: "warn",
+        text: say("Choose this occurrence or all of them, then reply again."),
+      };
     // Google answered as if it took the reply, and its copy doesn't hold it (C14 critiques C1-M2,
     // C2-M2).
     case "ignored_by_google":
       return {
         tone: "warn",
-        text: "Google didn't take the reply. Try again, or reply in Google Calendar.",
+        text: say("Google didn't take the reply. Try again, or reply in Google Calendar."),
       };
     case "gone":
       return { tone: "error", text: GONE };
     case "read_only":
       return { tone: "error", text: reasonText(outcome.reason) };
     case "busy":
-      return { tone: "warn", text: "Google is busy right now. Reply again in a moment." };
+      return { tone: "warn", text: say("Google is busy right now. Reply again in a moment.") };
     case "reauth":
       return { tone: "error", text: reauth() };
     case "unconfirmed":
       return {
         tone: "warn",
-        text: "PM lost touch with Google before it could confirm your reply. Refresh the calendar to see whether it went through.",
+        text: say(
+          "PM lost touch with Google before it could confirm your reply. Refresh the calendar to see whether it went through.",
+        ),
       };
     case "failed":
       return { tone: "error", text: placedForThisWindow(outcome.message) };
@@ -986,7 +1182,7 @@ export function replyText(
     case "ambiguous":
     case "not_moved":
     case "moved_earlier":
-      return { tone: "error", text: "Your reply wasn't sent." };
+      return { tone: "error", text: say("Your reply wasn't sent.") };
     default:
       return unreachable(outcome);
   }
@@ -1017,14 +1213,27 @@ export function replyNoticeText(
   title: string,
 ): { tone: Tone; text: string } {
   if (outcome.outcome === "saved") {
-    const all = scope === "all" ? "all events of " : "";
-    return savedReplyText(outcome, `You replied ${rsvpLabel(reply)} to ${all}${quote(title)}.`);
+    const all = scope === "all" ? `${say("all events of")} ` : "";
+    return savedReplyText(
+      outcome,
+      say("You replied {reply} to {all}{title}.", {
+        reply: rsvpLabel(reply),
+        all,
+        title: quote(title),
+      }),
+    );
   }
   if (outcome.outcome === "no_change") {
-    return { tone: "ok", text: `That's already your reply to ${quote(title)}.` };
+    return {
+      tone: "ok",
+      text: say("That's already your reply to {title}.", { title: quote(title) }),
+    };
   }
   const said = replyText(outcome, reply, scope);
-  return { tone: said.tone, text: `Your reply to ${quote(title)}: ${said.text}` };
+  return {
+    tone: said.tone,
+    text: say("Your reply to {title}: {text}", { title: quote(title), text: said.text }),
+  };
 }
 
 /** A delete of chosen occurrences that the plan changed under again, after the dialog reopened
@@ -1034,15 +1243,21 @@ export function deleteChangedText(title: string, removal = false): { tone: Tone;
   return {
     tone: "warn",
     text: removal
-      ? `${quote(title)} wasn't removed. ${REMOVE_CHANGED} Remove it again.`
-      : `${quote(title)} wasn't deleted. This repeating event changed since you chose which occurrences to delete. Delete it again to choose.`,
+      ? say("{title} wasn't removed. {removechanged} Remove it again.", {
+          title: quote(title),
+          removechanged: REMOVE_CHANGED,
+        })
+      : say(
+          "{title} wasn't deleted. This repeating event changed since you chose which occurrences to delete. Delete it again to choose.",
+          { title: quote(title) },
+        ),
   };
 }
 
 /** A removal of a repeating event whose plan changed between the question and the send (C14d). */
-export const REMOVE_CHANGED = "This repeating event changed since you asked to remove it.";
+export const REMOVE_CHANGED = say("This repeating event changed since you asked to remove it.");
 
-const quote = (title: string) => `“${title.trim() || "(no title)"}”`;
+const quote = (title: string) => sayQuoted(title.trim() || say("(no title)"));
 
 /** The buttons for a change PM couldn't finish, always in this order, filtered by what's offered. */
 export const SPLIT_ORDER: readonly SplitAction[] = ["finish", "remove", "check"];
@@ -1051,11 +1266,11 @@ export const SPLIT_ORDER: readonly SplitAction[] = ["finish", "remove", "check"]
 export function splitActionLabel(action: SplitAction): string {
   switch (action) {
     case "finish":
-      return "Finish";
+      return say("Finish");
     case "remove":
-      return "Remove the new part";
+      return say("Remove the new part");
     case "check":
-      return "Check again";
+      return say("Check again");
     default:
       return unreachable(action);
   }
@@ -1070,22 +1285,23 @@ export function settleText(result: WriteOutcome, title: string): { tone: Tone; t
       const said = savedWarnings(result);
       return {
         tone: said.warn ? "warn" : "ok",
-        text: [`Finished the change to ${t}.`, ...said.words].join(" "),
+        text: [say("Finished the change to {t}.", { t }), ...said.words].join(" "),
       };
     }
     case "split_removed":
       return {
         tone: "ok",
-        text: `Removed the new part of ${t}. The repeating event is as it was.`,
+        text: say("Removed the new part of {t}. The repeating event is as it was.", { t }),
       };
     case "partial_split":
       return {
         tone: "warn",
-        text: `${t}: ${
-          result.note
+        text: say("{name}: {text}", {
+          name: t,
+          text: result.note
             ? withSettleEmails(placedForThisWindow(result.note), result.offers, result.emails)
-            : partialText(result.offers, result.from, result.emails)
-        }`,
+            : partialText(result.offers, result.from, result.emails),
+        }),
       };
     // PM's own claim on the repeating event comes back as `partial_split` with a note, the change still
     // held. A plain busy means Google refused Finish's next step and PM took its new part back, the
@@ -1093,7 +1309,10 @@ export function settleText(result: WriteOutcome, title: string): { tone: Tone; t
     case "busy":
       return {
         tone: "warn",
-        text: `${t}: Google is busy right now, so PM put the repeating event back as it was. Make the change again in a moment.`,
+        text: say(
+          "{t}: Google is busy right now, so PM put the repeating event back as it was. Make the change again in a moment.",
+          { t },
+        ),
       };
     // `ambiguous`, `not_moved` and `moved_earlier` are listed for completeness: only creating an
     // event, or an editor's save, answers them; a settle never does.
@@ -1110,7 +1329,7 @@ export function settleText(result: WriteOutcome, title: string): { tone: Tone; t
     case "moved_earlier":
     case "failed": {
       const said = outcomeText(result);
-      return { tone: said.tone, text: `${t}: ${said.text}` };
+      return { tone: said.tone, text: say("{name}: {text}", { name: t, text: said.text }) };
     }
     default:
       return unreachable(result);
@@ -1150,10 +1369,10 @@ export function savedNotice(
     const said = savedWarnings(outcome, moved.to);
     const parts = [
       scope === null
-        ? `${t} is now on ${moved.to}.`
-        : `Every occurrence of ${t} is now on ${moved.to}.`,
+        ? say("{t} is now on {to}.", { t, to: moved.to })
+        : say("Every occurrence of {t} is now on {to}.", { t, to: moved.to }),
       ...said.words,
-      `To put it back, open it and choose ${moved.from}.`,
+      say("To put it back, open it and choose {from}.", { from: moved.from }),
     ];
     return { tone: said.warn ? "warn" : "ok", text: parts.join(" ") };
   }
@@ -1166,31 +1385,39 @@ export function savedNotice(
   let back: string | null;
   switch (saved) {
     case null:
-      first = pending ? `Saved ${t} to Google.` : `Saved ${t}.`;
+      first = pending ? say("Saved {t} to Google.", { t }) : say("Saved {t}.", { t });
       back = null;
       break;
     case "this":
-      first = `Saved ${t} for this occurrence.`;
-      back = undoing ? null : "To change it back, edit it again.";
+      first = say("Saved {t} for this occurrence.", { t });
+      back = undoing ? null : say("To change it back, edit it again.");
       break;
     case "following": {
       // Like the choices' own line: a separate event from the part before it.
-      const since = day ?? "this occurrence";
+      const since = day ?? say("this occurrence");
       first = stops
-        ? `Saved ${t} from ${since} on, as a separate event that doesn't repeat.`
-        : `Saved ${t} from ${since} on, as a repeating event of its own.`;
-      back = `There's no Undo: editing it again changes that ${stops ? "event" : "part"}, but won't join it back to the earlier one.`;
+        ? say("Saved {t} from {since} on, as a separate event that doesn't repeat.", { t, since })
+        : say("Saved {t} from {since} on, as a repeating event of its own.", { t, since });
+      back = stops
+        ? say(
+            "There's no Undo: editing it again changes that event, but won't join it back to the earlier one.",
+          )
+        : say(
+            "There's no Undo: editing it again changes that part, but won't join it back to the earlier one.",
+          );
       break;
     }
     case "all":
       // A stop keeps one event: from the first occurrence, the one opened, where the draft put it;
       // from any other, the first occurrence still there, which `from` isn't.
       first = stops
-        ? `Saved ${t} as one event that doesn't repeat${asAll && day ? `, on ${day}` : ""}.`
-        : `Saved ${t} for every occurrence.`;
+        ? asAll && day
+          ? say("Saved {t} as one event that doesn't repeat, on {day}.", { t, day })
+          : say("Saved {t} as one event that doesn't repeat.", { t })
+        : say("Saved {t} for every occurrence.", { t });
       back = stops
-        ? "There's no Undo: to make it repeat again, edit it and pick a repeat."
-        : "To change it back, edit it again.";
+        ? say("There's no Undo: to make it repeat again, edit it and pick a repeat.")
+        : say("To change it back, edit it again.");
       break;
     default:
       return unreachable(saved);
@@ -1200,7 +1427,7 @@ export function savedNotice(
   // With occurrences left on the earlier part, changing it back isn't the whole story.
   if (back && !outcome.warnings.includes("left_on_old_series")) parts.push(back);
   if (undoing && emailsGuests(undo?.sent ?? null)) {
-    parts.push("Guests will get a second email if you undo.");
+    parts.push(say("Guests will get a second email if you undo."));
   }
   return { tone: said.warn ? "warn" : "ok", text: parts.join(" ") };
 }
@@ -1208,7 +1435,9 @@ export function savedNotice(
 /** The Undo button's name after an editor's save (C16d): what it undoes, and that the guests get a
  *  second email where the save emailed them. */
 export function undoSaveLabel(title: string, sent: Notify | null): string {
-  return `Undo saving ${quote(title)}${emailsGuests(sent) ? " (guests get a second email)" : ""}`;
+  return emailsGuests(sent)
+    ? say("Undo saving {title} (guests get a second email)", { title: quote(title) })
+    : say("Undo saving {title}", { title: quote(title) });
 }
 
 /** What undoing an editor's save of the event called `title` came to (C16d): `moveBackText`'s
@@ -1217,24 +1446,30 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
   const t = quote(title);
   const notBack = (why: string, tone: Tone = "error") => ({
     tone,
-    text: `Couldn't undo the save of ${t}. ${why}`,
+    text: say("Couldn't undo the save of {t}. {why}", { t, why }),
   });
   switch (outcome.outcome) {
     case "saved":
       return {
         tone: "ok",
         text: outcome.warnings.includes("mirror_refresh_pending")
-          ? `Put ${t} back in Google. ${writeWarningText("mirror_refresh_pending", "save")}`
-          : `Put ${t} back as it was.`,
+          ? say("Put {t} back in Google. {writeWarningText}", {
+              t,
+              writeWarningText: writeWarningText("mirror_refresh_pending", "save"),
+            })
+          : say("Put {t} back as it was.", { t }),
       };
     case "no_change":
-      return { tone: "ok", text: `${t} is already as it was.` };
+      return { tone: "ok", text: say("{t} is already as it was.", { t }) };
     case "conflict":
-      return { tone: "warn", text: `${t} changed in Google since, so PM didn't undo the save.` };
+      return {
+        tone: "warn",
+        text: say("{t} changed in Google since, so PM didn't undo the save.", { t }),
+      };
     case "gone":
-      return { tone: "warn", text: `${t} isn't in Google any more.` };
+      return { tone: "warn", text: say("{t} isn't in Google any more.", { t }) };
     case "busy":
-      return notBack("PM is still changing it. Wait a moment, then press Undo again.", "warn");
+      return notBack(say("PM is still changing it. Wait a moment, then press Undo again."), "warn");
     case "read_only":
       return notBack(reasonText(outcome.reason));
     case "reauth":
@@ -1243,17 +1478,20 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "ambiguous":
       return {
         tone: "warn",
-        text: `PM lost touch with Google and can't tell whether ${t} was put back. It will show Google's version after the next refresh.`,
+        text: say(
+          "PM lost touch with Google and can't tell whether {t} was put back. It will show Google's version after the next refresh.",
+          { t },
+        ),
       };
     case "ignored_by_google":
-      return notBack("Google answered as if it did, but kept it as it was.", "warn");
+      return notBack(say("Google answered as if it did, but kept it as it was."), "warn");
     // Never an Undo's answer: it names the very event it changed, and refuses a change of guests.
     case "needs_choice":
     case "partial_split":
     case "split_removed":
     case "not_moved":
     case "moved_earlier":
-      return notBack("Edit it again instead.", "warn");
+      return notBack(say("Edit it again instead."), "warn");
     case "failed":
       return notBack(placedForThisWindow(outcome.message));
     default:
@@ -1315,7 +1553,8 @@ export function emailsGuests(sent: Notify | null): boolean {
 }
 
 /** `whenText`'s line mid-sentence: "all day" in lower case (C16 critique C2-L18). */
-const midSentence = (when: string) => when.replace(/^All day/, "all day");
+const midSentence = (when: string) =>
+  when.startsWith(say("All day")) ? say("all day") + when.slice(say("All day").length) : when;
 
 /** What a move of the event called `title` came to, as a notice: `when` is where it is now
  *  (`whenText` of the moved row) and `sent` the Send / Don't send it went with, so the words say
@@ -1331,11 +1570,14 @@ export function moveText(
   const t = quote(title);
   const notMoved = (why: string, tone: Tone = "error") => ({
     tone,
-    text: `${t} wasn't moved. ${why}`,
+    text: say("{t} wasn't moved. {why}", { t, why }),
   });
   const lost = {
     tone: "warn" as Tone,
-    text: `PM lost touch with Google and can't tell whether ${t} moved. It will show Google's version after the next refresh.`,
+    text: say(
+      "PM lost touch with Google and can't tell whether {t} moved. It will show Google's version after the next refresh.",
+      { t },
+    ),
   };
   switch (outcome.outcome) {
     case "saved": {
@@ -1343,35 +1585,51 @@ export function moveText(
       if (outcome.warnings.includes("partly_applied")) {
         return {
           tone: "warn",
-          text: `Moved ${t} in Google. ${writeWarningText("partly_applied", "save")}`,
+          text: say("Moved {t} in Google. {writeWarningText}", {
+            t,
+            writeWarningText: writeWarningText("partly_applied", "save"),
+          }),
         };
       }
       if (outcome.warnings.includes("mirror_refresh_pending")) {
         return {
           tone: "ok",
-          text: `Moved ${t} in Google. ${writeWarningText("mirror_refresh_pending", "save")}`,
+          text: say("Moved {t} in Google. {writeWarningText}", {
+            t,
+            writeWarningText: writeWarningText("mirror_refresh_pending", "save"),
+          }),
         };
       }
       const again =
-        outcome.undo && emailsGuests(sent) ? " Guests will get a second email if you undo." : "";
-      return { tone: "ok", text: `${t} is now ${midSentence(when)}.${again}` };
+        outcome.undo && emailsGuests(sent)
+          ? ` ${say("Guests will get a second email if you undo.")}`
+          : "";
+      return {
+        tone: "ok",
+        text: say("{t} is now {when}.{again}", { t, when: midSentence(when), again }),
+      };
     }
     case "no_change":
-      return { tone: "ok", text: `${t} is already there.` };
+      return { tone: "ok", text: say("{t} is already there.", { t }) };
     case "needs_choice":
-      return notMoved("PM needs to ask about it first. Drag it again.", "warn");
+      return notMoved(say("PM needs to ask about it first. Drag it again."), "warn");
     case "conflict":
       return {
         tone: "warn",
-        text: `${t} changed in Google since PM last showed it, so it wasn't moved. PM now shows Google's version.`,
+        text: say(
+          "{t} changed in Google since PM last showed it, so it wasn't moved. PM now shows Google's version.",
+          { t },
+        ),
       };
     case "gone":
-      return { tone: "warn", text: `${t} isn't in Google any more.` };
+      return { tone: "warn", text: say("{t} isn't in Google any more.", { t }) };
     // PM's own write to it on its way, or Google rate-limiting: either way, a moment.
     case "busy":
       return {
         tone: "warn",
-        text: `PM is already changing ${t}, or Google is busy. Wait a moment, then try again.`,
+        text: say("PM is already changing {t}, or Google is busy. Wait a moment, then try again.", {
+          t,
+        }),
       };
     case "read_only":
       return notMoved(reasonText(outcome.reason));
@@ -1381,11 +1639,11 @@ export function moveText(
     case "ambiguous":
       return lost;
     case "ignored_by_google":
-      return notMoved("Google answered as if it moved it, but kept it where it was.", "warn");
+      return notMoved(say("Google answered as if it moved it, but kept it where it was."), "warn");
     case "partial_split":
       return { tone: "warn", text: partialText(outcome.offers, outcome.from, outcome.emails) };
     case "split_removed":
-      return notMoved("PM removed the new part of an earlier change instead.", "warn");
+      return notMoved(say("PM removed the new part of an earlier change instead."), "warn");
     case "failed":
       return notMoved(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a drag never does, so it says what it carries.
@@ -1401,7 +1659,9 @@ export function moveText(
 /** The Undo button's name after a move: what it undoes, and that the guests get a second email
  *  where the move emailed them. */
 export function undoMoveLabel(title: string, sent: Notify | null): string {
-  return `Undo moving ${quote(title)}${emailsGuests(sent) ? " (guests get a second email)" : ""}`;
+  return emailsGuests(sent)
+    ? say("Undo moving {title} (guests get a second email)", { title: quote(title) })
+    : say("Undo moving {title}", { title: quote(title) });
 }
 
 /** What putting a move of the event called `title` back came to. */
@@ -1409,24 +1669,30 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
   const t = quote(title);
   const notBack = (why: string, tone: Tone = "error") => ({
     tone,
-    text: `Couldn't move ${t} back. ${why}`,
+    text: say("Couldn't move {t} back. {why}", { t, why }),
   });
   switch (outcome.outcome) {
     case "saved":
       return {
         tone: "ok",
         text: outcome.warnings.includes("mirror_refresh_pending")
-          ? `Moved ${t} back in Google. ${writeWarningText("mirror_refresh_pending", "save")}`
-          : `Moved ${t} back.`,
+          ? say("Moved {t} back in Google. {writeWarningText}", {
+              t,
+              writeWarningText: writeWarningText("mirror_refresh_pending", "save"),
+            })
+          : say("Moved {t} back.", { t }),
       };
     case "no_change":
-      return { tone: "ok", text: `${t} is already back where it was.` };
+      return { tone: "ok", text: say("{t} is already back where it was.", { t }) };
     case "conflict":
-      return { tone: "warn", text: `${t} changed in Google since, so it wasn't moved back.` };
+      return {
+        tone: "warn",
+        text: say("{t} changed in Google since, so it wasn't moved back.", { t }),
+      };
     case "gone":
-      return { tone: "warn", text: `${t} isn't in Google any more.` };
+      return { tone: "warn", text: say("{t} isn't in Google any more.", { t }) };
     case "busy":
-      return notBack("PM is still changing it. Wait a moment, then press Undo again.", "warn");
+      return notBack(say("PM is still changing it. Wait a moment, then press Undo again."), "warn");
     case "read_only":
       return notBack(reasonText(outcome.reason));
     case "reauth":
@@ -1435,17 +1701,20 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "ambiguous":
       return {
         tone: "warn",
-        text: `PM lost touch with Google and can't tell whether ${t} moved back. It will show Google's version after the next refresh.`,
+        text: say(
+          "PM lost touch with Google and can't tell whether {t} moved back. It will show Google's version after the next refresh.",
+          { t },
+        ),
       };
     case "ignored_by_google":
-      return notBack("Google answered as if it did, but kept it where it was.", "warn");
+      return notBack(say("Google answered as if it did, but kept it where it was."), "warn");
     // Never an Undo's answer: it names the very event it moved, and refuses a change of guests.
     case "needs_choice":
     case "partial_split":
     case "split_removed":
     case "not_moved":
     case "moved_earlier":
-      return notBack("Drag it back, or change it in Edit.", "warn");
+      return notBack(say("Drag it back, or change it in Edit."), "warn");
     case "failed":
       return notBack(placedForThisWindow(outcome.message));
     default:
@@ -1459,19 +1728,24 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
 export function moveChangedText(title: string): { tone: Tone; text: string } {
   return {
     tone: "warn",
-    text: `${quote(title)} changed in Google while you were choosing, so it wasn't moved. Drag it again.`,
+    text: say(
+      "{title} changed in Google while you were choosing, so it wasn't moved. Drag it again.",
+      { title: quote(title) },
+    ),
   };
 }
 
 /** Above the email question after a drop, when Google's copy has guests PM's calendar didn't show:
  *  the drag asked nothing, since the event looked as if it had none (C16b). */
-export const MOVE_NEW_GUESTS =
-  "This event has guests in Google that PM's calendar didn't show yet.";
+export const MOVE_NEW_GUESTS = say(
+  "This event has guests in Google that PM's calendar didn't show yet.",
+);
 
 /** Above the email question after a drop, asked again because Google's numbers differ from those
  *  the user answered: the editor's line, for a move. */
-export const MOVE_CHECKED =
-  "PM checked with Google before moving it, and these are the numbers it found.";
+export const MOVE_CHECKED = say(
+  "PM checked with Google before moving it, and these are the numbers it found.",
+);
 
 // --- creating an event (C10) ---
 
@@ -1491,7 +1765,7 @@ export function endsRetry(outcome: WriteOutcome): boolean {
   if (outcome.outcome === "saved" || outcome.outcome === "gone") return true;
   return (
     outcome.outcome === "failed" &&
-    (outcome.message === CREATE_LOST || outcome.message === CREATE_CHANGED)
+    [CREATE_LOST, CREATE_CHANGED].includes(inEnglish(outcome.message))
   );
 }
 
@@ -1513,9 +1787,9 @@ export interface CreatedWhere {
 export function createReasonText(reason: ReadOnlyReason): string {
   switch (reason) {
     case "private_event":
-      return "This calendar's sharing doesn't let you make private events on it.";
+      return say("This calendar's sharing doesn't let you make private events on it.");
     case "calendar_read_only":
-      return "This calendar doesn't let you add events. Choose another.";
+      return say("This calendar doesn't let you add events. Choose another.");
     default:
       return reasonText(reason);
   }
@@ -1550,15 +1824,21 @@ function createdWords(
 ): { tone: Tone; text: string } {
   const t = quote(title);
   if (where.hidden) {
-    return { tone: "warn", text: `Created ${t} in ${where.name}, which is hidden here.` };
+    return {
+      tone: "warn",
+      text: say("Created {t} in {name}, which is hidden here.", { t, name: where.name }),
+    };
   }
   if (outcome.warnings.includes("mirror_refresh_pending")) {
     return {
       tone: "ok",
-      text: `Created ${t} in Google. ${writeWarningText("mirror_refresh_pending", "save")}`,
+      text: say("Created {t} in Google. {writeWarningText}", {
+        t,
+        writeWarningText: writeWarningText("mirror_refresh_pending", "save"),
+      }),
     };
   }
-  return { tone: "ok", text: `Created ${t}.` };
+  return { tone: "ok", text: say("Created {t}.", { t }) };
 }
 
 /** What creating `title` came to when it wasn't saved, in the editor's banner or a notice that
@@ -1572,29 +1852,41 @@ export function createText(
   const t = quote(title);
   const notMade = (why: string, tone: Tone = "error") =>
     held
-      ? { tone: "warn" as const, text: `${t}: ${why}` }
-      : { tone, text: `${t} wasn't created: ${why}` };
+      ? { tone: "warn" as const, text: say("{name}: {text}", { name: t, text: why }) }
+      : { tone, text: say("{t} wasn't created: {why}", { t, why }) };
   switch (outcome.outcome) {
     case "saved":
-      return { tone: "ok", text: `Created ${t}.` };
+      return { tone: "ok", text: say("Created {t}.", { t }) };
     case "ambiguous":
       return {
         tone: "warn",
-        text: `PM lost touch with Google while creating ${t}, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.`,
+        text: say(
+          "PM lost touch with Google while creating {t}, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.",
+          { t },
+        ),
       };
     case "gone":
-      return { tone: "warn", text: `PM made ${t}, but it has since been deleted in Google.` };
+      return {
+        tone: "warn",
+        text: say("PM made {t}, but it has since been deleted in Google.", { t }),
+      };
     case "failed":
-      if (outcome.message === CREATE_LOST) {
+      if (inEnglish(outcome.message) === CREATE_LOST) {
         return {
           tone: "warn",
-          text: `PM lost touch with Google and can't tell whether ${t} was made. Look for it in Google Calendar before creating it again, so it isn't made twice.`,
+          text: say(
+            "PM lost touch with Google and can't tell whether {t} was made. Look for it in Google Calendar before creating it again, so it isn't made twice.",
+            { t },
+          ),
         };
       }
-      if (outcome.message === CREATE_CHANGED) {
+      if (inEnglish(outcome.message) === CREATE_CHANGED) {
         return {
           tone: "warn",
-          text: `${t} wasn't sent again: it differs from the event PM was creating when it lost touch with Google. Look for it in Google Calendar before creating it again, so it isn't made twice.`,
+          text: say(
+            "{t} wasn't sent again: it differs from the event PM was creating when it lost touch with Google. Look for it in Google Calendar before creating it again, so it isn't made twice.",
+            { t },
+          ),
         };
       }
       return notMade(placedForThisWindow(outcome.message));
@@ -1604,28 +1896,39 @@ export function createText(
       return held
         ? {
             tone: "warn",
-            text: `${t} wasn't sent again: ${reasonText(outcome.reason)} PM may already have made it: look for it in Google Calendar before creating it again, so it isn't made twice.`,
+            text: say(
+              "{t} wasn't sent again: {reason} PM may already have made it: look for it in Google Calendar before creating it again, so it isn't made twice.",
+              { t, reason: reasonText(outcome.reason) },
+            ),
           }
         : notMade(createReasonText(outcome.reason));
     case "reauth":
       return held
         ? {
             tone: "warn",
-            text: `${t}: Google needs you to sign in again. Reconnect the account in ${settingsPlace("Connectors")}, then check again.`,
+            text: say(
+              "{t}: Google needs you to sign in again. Reconnect the account in {settingsPlace}, then check again.",
+              { t, settingsPlace: settingsPlace(say("Connectors")) },
+            ),
           }
         : notMade(reauth());
     case "busy":
       return held
-        ? { tone: "warn", text: `${t}: Google is busy right now. Check again in a moment.` }
-        : notMade("Google is busy right now. Try again in a moment.", "warn");
+        ? {
+            tone: "warn",
+            text: say("{t}: Google is busy right now. Check again in a moment.", { t }),
+          }
+        : notMade(say("Google is busy right now. Try again in a moment."), "warn");
     // Whether Google sends the invitations (C12d): said only where the question can't be asked
     // again (a second ask in one save, or an answer after the editor has gone). Nothing was sent.
     case "needs_choice":
       if (outcome.guests && !outcome.scope) {
         return notMade(
           outcome.again
-            ? "PM's count of who Google would invite differs from the one you answered. Save it again to choose whether Google sends the invitations."
-            : "Choose whether Google sends the invitations, then save it again.",
+            ? say(
+                "PM's count of who Google would invite differs from the one you answered. Save it again to choose whether Google sends the invitations.",
+              )
+            : say("Choose whether Google sends the invitations, then save it again."),
           "warn",
         );
       }
@@ -1651,7 +1954,10 @@ export function createText(
 export function heldCreateText(title: string): { tone: Tone; text: string } {
   return {
     tone: "warn",
-    text: `PM may already have made ${quote(title)}. Check again: PM looks for it in Google first and sends it again only if it isn't there.`,
+    text: say(
+      "PM may already have made {title}. Check again: PM looks for it in Google first and sends it again only if it isn't there.",
+      { title: quote(title) },
+    ),
   };
 }
 
@@ -1662,58 +1968,87 @@ export function heldCreateText(title: string): { tone: Tone; text: string } {
  *  review round 3, R3-F3). With no last day PM can say, just that it ended. */
 const staysThere = (m: MilestoneMove) => {
   const day = m.earlierLastDay;
-  if (!day) return "which has ended, and shows as overdue";
+  if (!day) return say("which has ended, and shows as overdue");
   return day < m.today
-    ? `which ended on ${formatDateOnly(day)}, and shows as overdue`
-    : `whose last day is ${formatDateOnly(day)}, and shows as overdue after that`;
+    ? say("which ended on {day}, and shows as overdue", { day: formatDateOnly(day) })
+    : say("whose last day is {day}, and shows as overdue after that", { day: formatDateOnly(day) });
 };
 
 /** The question after a "this and following" change landed (DECISIONS 17-10 #2): the new part by
  *  its title and first day, and what saying no costs (C9b-2 critique C2-H1). */
 export function moveOfferText(m: MilestoneMove): string {
-  const starts = m.toDate ? `, which starts on ${formatDateOnly(m.toDate)}` : "";
-  return `Move the “${m.label}” milestone in ${m.project} to the new part of ${quote(m.newTitle)}${starts}? If you don't, it stays on the earlier part, ${staysThere(m)}.`;
+  const starts = m.toDate
+    ? say(", which starts on {toDate}", { toDate: formatDateOnly(m.toDate) })
+    : "";
+  return say(
+    "Move the “{label}” milestone in {project} to the new part of {newTitle}{starts}? If you don't, it stays on the earlier part, {m}.",
+    { label: m.label, project: m.project, newTitle: quote(m.newTitle), starts, m: staysThere(m) },
+  );
 }
 
 /** The Move button's accessible name. Each move button's name starts with the words it shows, so
  *  saying "click Move back" or "click Keep it there" finds it (WCAG 2.5.3). */
 export function moveLabel(m: MilestoneMove): string {
-  return `Move “${m.label}” to the new part of ${quote(m.newTitle)}`;
+  return say("Move “{label}” to the new part of {newTitle}", {
+    label: m.label,
+    newTitle: quote(m.newTitle),
+  });
 }
 
 /** The Keep it there button's accessible name. */
 export function keepLabel(m: MilestoneMove): string {
-  return `Keep it there: “${m.label}” stays on the earlier part of ${quote(m.earlierTitle)}`;
+  return say("Keep it there: “{label}” stays on the earlier part of {earlierTitle}", {
+    label: m.label,
+    earlierTitle: quote(m.earlierTitle),
+  });
 }
 
 /** A move that landed; a new part PM's calendar doesn't show yet says when it will. */
 export function movedText(m: MilestoneMove): string {
-  const later = m.pending ? " PM's calendar will show its new date after the next refresh." : "";
-  return `Moved “${m.label}” to the new part of ${quote(m.newTitle)}.${later}`;
+  const later = m.pending
+    ? ` ${say("PM's calendar will show its new date after the next refresh.")}`
+    : "";
+  return say("Moved “{label}” to the new part of {newTitle}.{later}", {
+    label: m.label,
+    newTitle: quote(m.newTitle),
+    later,
+  });
 }
 
 /** The Move back button's accessible name. */
 export function moveBackLabel(m: MilestoneMove): string {
-  return `Move back “${m.label}” to the earlier part of ${quote(m.earlierTitle)}`;
+  return say("Move back “{label}” to the earlier part of {earlierTitle}", {
+    label: m.label,
+    earlierTitle: quote(m.earlierTitle),
+  });
 }
 
 export function movedBackText(m: MilestoneMove): string {
-  return `“${m.label}” is back on the earlier part of ${quote(m.earlierTitle)}.`;
+  return say("“{label}” is back on the earlier part of {earlierTitle}.", {
+    label: m.label,
+    earlierTitle: quote(m.earlierTitle),
+  });
 }
 
 /** `why`: what the move threw ("That milestone no longer exists."). */
 export function moveFailedText(m: MilestoneMove, why: string): string {
-  return `Couldn't move “${m.label}”. ${why}`;
+  return say("Couldn't move “{label}”. {why}", { label: m.label, why });
 }
 
 export function moveBackFailedText(m: MilestoneMove, why: string): string {
-  return `Couldn't move “${m.label}” back. ${why} Unlink it in ${m.project} if it shouldn't follow the new part.`;
+  return say(
+    "Couldn't move “{label}” back. {why} Unlink it in {project} if it shouldn't follow the new part.",
+    { label: m.label, why, project: m.project },
+  );
 }
 
 /** A milestone PM couldn't offer to move, because it couldn't find the new part (C9b-2 critique
  *  C2-M1): where it stays, what that costs, and the way out. */
 export function milestoneStayedText(m: MilestoneMove): string {
-  return `PM couldn't find the new part of ${quote(m.newTitle)} in Google, so “${m.label}” in ${m.project} stays on the earlier part, ${staysThere(m)}. Unlink it in ${m.project} to set its date yourself.`;
+  return say(
+    "PM couldn't find the new part of {newTitle} in Google, so “{label}” in {project} stays on the earlier part, {m}. Unlink it in {project} to set its date yourself.",
+    { newTitle: quote(m.newTitle), label: m.label, project: m.project, m: staysThere(m) },
+  );
 }
 
 /** Why the editor couldn't open. */
@@ -1734,17 +2069,28 @@ export function loadText(load: Exclude<EditLoad, { outcome: "ready" }>): string 
 export function problemText(problem: DraftProblem): string {
   switch (problem.kind) {
     case "end_before_start":
-      return "The event has to end after it starts.";
+      return say("The event has to end after it starts.");
     case "gap":
-      return `${problem.time} doesn't happen in ${problem.zone} that night: the clocks skip it. Pick a time outside that hour.`;
+      return say(
+        "{time} doesn't happen in {zone} that night: the clocks skip it. Pick a time outside that hour.",
+        { time: problem.time, zone: problem.zone },
+      );
     case "unreadable": {
-      const half = problem.half === "start" ? "start" : "end";
-      return problem.what === "zone"
-        ? `The ${half} time zone isn't one PM knows.`
-        : `The ${half} ${problem.what} isn't one PM can read.`;
+      const starts = problem.half === "start";
+      if (problem.what === "zone")
+        return starts
+          ? say("The start time zone isn't one PM knows.")
+          : say("The end time zone isn't one PM knows.");
+      if (problem.what === "date")
+        return starts
+          ? say("The start date isn't one PM can read.")
+          : say("The end date isn't one PM can read.");
+      return starts
+        ? say("The start time isn't one PM can read.")
+        : say("The end time isn't one PM can read.");
     }
     case "bad_guest":
-      return `“${problem.email}” isn't an email address.`;
+      return say("“{email}” isn't an email address.", { email: problem.email });
     default:
       return unreachable(problem);
   }
@@ -1752,12 +2098,17 @@ export function problemText(problem: DraftProblem): string {
 
 /** The note for a time the clocks pass twice: which of the two the save means. */
 export function ambiguousText(half: "start" | "end"): string {
-  return `The ${half} time happens twice that night, as the clocks go back. PM saves the first.`;
+  return half === "start"
+    ? say("The start time happens twice that night, as the clocks go back. PM saves the first.")
+    : say("The end time happens twice that night, as the clocks go back. PM saves the first.");
 }
 
 /** The line for typed `text` the date field named `field` ("End date", "Last day") couldn't read.
  *  It names the field, since only a date typed or picked there ends the refusal (`BadDates`), even
  *  the one it shows already. */
 export function badDateText(field: string, text: string): string {
-  return `${field}: “${text}” isn't a date PM can read. Type the ${field.toLowerCase()} again as dd-mm-yyyy, or pick it from the calendar.`;
+  return say(
+    "{field}: “{text}” isn't a date PM can read. Type the {field2} again as dd-mm-yyyy, or pick it from the calendar.",
+    { field, text, field2: field.toLowerCase() },
+  );
 }

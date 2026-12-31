@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { inOllamaCloud, OLLAMA_CLOUD, YOUR_CLOUD_MODEL } from "../lib/ollamaCloud";
+import { inOllamaCloud, OLLAMA_CLOUD } from "../lib/ollamaCloud";
 import type { ChatFallback, FallbackStep } from "../lib/types";
 import { shortModel } from "../lib/format";
 import { Callout, IconButton } from "./ui";
+import { say, sayCommas, sayCount, sayList } from "../kit/lib/words";
 
 /**
  * Map the backend fallback slug (`ChatEvent::Fallback.reason`, e.g. `hard_failure:timeout` /
@@ -17,8 +18,39 @@ export function fallbackCopy(reason: string, model?: string): string {
 
 /** A model in Ollama's cloud is never called local, when it failed too. Only a Local AI row's reason
  *  has these words to replace. */
+const CLOUD_COPY: Record<string, string> = {
+  [say("your local model was resting after repeated errors")]: say(
+    "your model in {cloud} was resting after repeated errors",
+    { cloud: OLLAMA_CLOUD },
+  ),
+  [say("your local model timed out")]: say("your model in {cloud} timed out", {
+    cloud: OLLAMA_CLOUD,
+  }),
+  [say("your local model wasn't reachable")]: say("your model in {cloud} wasn't reachable", {
+    cloud: OLLAMA_CLOUD,
+  }),
+  [say("your local model was still loading")]: say("your model in {cloud} was still loading", {
+    cloud: OLLAMA_CLOUD,
+  }),
+  [say("your local model's reply was unusable")]: say(
+    "the reply of your model in {cloud} was unusable",
+    { cloud: OLLAMA_CLOUD },
+  ),
+  [say("your local model's reply was too large")]: say(
+    "the reply of your model in {cloud} was too large",
+    { cloud: OLLAMA_CLOUD },
+  ),
+  [say("your local model thought without answering")]: say(
+    "your model in {cloud} thought without answering",
+    { cloud: OLLAMA_CLOUD },
+  ),
+  [say("your local model couldn't answer")]: say("your model in {cloud} couldn't answer", {
+    cloud: OLLAMA_CLOUD,
+  }),
+};
+
 function saidOf(why: string, model?: string): string {
-  return inOllamaCloud(model) ? why.replace("your local model", YOUR_CLOUD_MODEL) : why;
+  return inOllamaCloud(model) ? (CLOUD_COPY[why] ?? why) : why;
 }
 
 /** Who got a Local AI row's text. Rust reads only the model's tag, so a copy under another name is
@@ -29,34 +61,36 @@ function companyOf(company: string, model: string): string {
 }
 
 function reasonCopy(reason: string): string {
-  if (reason === "cooldown") return "your local model was resting after repeated errors";
-  if (reason === "power_policy") return "PM switched to the cloud to save power";
+  if (reason === "cooldown") return say("your local model was resting after repeated errors");
+  if (reason === "power_policy") return say("PM switched to the cloud to save power");
   // Not a failure: the endpoint's address now resolves to a public host over http, so PM refused to
   // send the chat in the clear. Distinct copy so it doesn't read as "your server is broken".
   if (reason === "endpoint_refused")
-    return "your local endpoint's address now points somewhere PM won't send chats in the clear";
+    return say(
+      "your local endpoint's address now points somewhere PM won't send chats in the clear",
+    );
   if (reason.startsWith("hard_failure:")) {
     switch (reason.slice("hard_failure:".length)) {
       case "timeout":
-        return "your local model timed out";
+        return say("your local model timed out");
       case "refused":
-        return "your local model wasn't reachable";
+        return say("your local model wasn't reachable");
       case "model_loading":
-        return "your local model was still loading";
+        return say("your local model was still loading");
       case "malformed_stream":
       case "degenerate_stream":
-        return "your local model's reply was unusable";
+        return say("your local model's reply was unusable");
       case "reply_too_large":
-        return "your local model's reply was too large";
+        return say("your local model's reply was too large");
       // Thinking that ran past its time, size or loop bound, or ended with no answer. Only an answer
       // token rules the cloud out, so a turn can think locally and still fall back.
       case "unfinished_thought":
-        return "your local model thought without answering";
+        return say("your local model thought without answering");
       default:
-        return "your local model couldn't answer";
+        return say("your local model couldn't answer");
     }
   }
-  return "your local model couldn't answer";
+  return say("your local model couldn't answer");
 }
 
 /** A row's part in the sentence. The first reads in full, a later one is shortened ("Gemini couldn't
@@ -67,18 +101,20 @@ function stepCopy(step: FallbackStep, first: boolean): string {
   const why = saidOf(step.why, step.label);
   switch (step.how) {
     case "failed":
-      return first ? `${label} couldn't answer (${why})` : `${label} couldn't (${why})`;
+      return first
+        ? say("{label} couldn't answer ({why})", { label, why })
+        : say("{label} couldn't ({why})", { label, why });
     case "paused":
-      return `${label} is ${why}`;
+      return say("{label} is {why}", { label, why });
     case "skipped":
-      return `${label} was skipped (${why})`;
+      return say("{label} was skipped ({why})", { label, why });
   }
 }
 
 /** "a", "a and b", "a, b and c". */
 function joinParts(parts: string[]): string {
   if (parts.length <= 1) return parts.join("");
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return sayList(parts);
 }
 
 /**
@@ -91,10 +127,14 @@ function joinParts(parts: string[]): string {
  */
 export function listFallbackCopy(fallback: ChatFallback): string {
   const { steps, answered } = fallback;
-  if (!answered || steps.length === 0) return "A later model in your list answered this reply.";
+  if (!answered || steps.length === 0)
+    return say("A later model in your list answered this reply.");
   const said = joinParts(steps.map((s, i) => stepCopy(s, i === 0)));
-  const verb = steps[steps.length - 1].how === "failed" ? "did" : "answered";
-  const head = `${said}, so ${shortModel(answered.label)} ${verb}.`;
+  const label = shortModel(answered.label);
+  const head =
+    steps[steps.length - 1].how === "failed"
+      ? say("{said}, so {label} did.", { said, label })
+      : say("{said}, so {label} answered.", { said, label });
   // Every company the list passed over, not only the first row's: with [Claude, Gemini, OpenRouter]
   // and the last answering, the person is told the reply went to OpenRouter, not Anthropic or Google.
   const via = companyOf(answered.via, answered.label);
@@ -103,7 +143,7 @@ export function listFallbackCopy(fallback: ChatFallback): string {
   );
   const moved =
     others.length > 0
-      ? ` This reply went to ${via}, not ${others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others[others.length - 1]}` : others[0]}.`
+      ? ` ${sayCount(others.length, "This reply went to {via}, not {x2}.", "This reply went to {via}, not {join} or {x}.", { via, join: sayCommas(others.slice(0, -1)), x: others[others.length - 1], x2: others[0] })}`
       : "";
   return head.charAt(0).toUpperCase() + head.slice(1) + moved;
 }
@@ -128,12 +168,18 @@ export function FallbackStrip({
           listFallbackCopy(fallback)
         ) : (
           <>
-            This reply came from the cloud — {fallbackCopy(fallback.reason, fallback.from_model)}
-            {fallback.to_model ? ` (via ${shortModel(fallback.to_model)})` : ""}.
+            {fallback.to_model
+              ? say("This reply came from the cloud — {reason} (via {toModel}).", {
+                  reason: fallbackCopy(fallback.reason, fallback.from_model),
+                  toModel: shortModel(fallback.to_model),
+                })
+              : say("This reply came from the cloud — {reason}.", {
+                  reason: fallbackCopy(fallback.reason, fallback.from_model),
+                })}
           </>
         )}
       </span>
-      <IconButton label="Dismiss" variant="subtle" onClick={onDismiss} className="shrink-0">
+      <IconButton label={say("Dismiss")} variant="subtle" onClick={onDismiss} className="shrink-0">
         ✕
       </IconButton>
     </Callout>

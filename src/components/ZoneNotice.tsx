@@ -33,6 +33,7 @@ import { zonesAgree } from "../lib/wallTime";
 import { cityOf } from "../lib/zoneLabel";
 import { useOptionalUserTime } from "../theme";
 import { Button, Callout, IconButton, Popover } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** What the strip needs to offer a time-zone column: the Calendar tab and the pop-out pass it (they
  *  own the saved zones and draw the columns); Focus doesn't, so it never offers one. */
@@ -178,12 +179,12 @@ export function ZoneNotice({
           <span className="flex shrink-0 items-center gap-1">
             {warning.kind !== "restart" && onOpenSettings && (
               <Button variant="tertiary" size="sm" onClick={onOpenSettings}>
-                Time zone settings
+                {say("Time zone settings")}
               </Button>
             )}
             {key && (
               <IconButton
-                label="Dismiss"
+                label={say("Dismiss")}
                 variant="subtle"
                 onClick={() => {
                   writeMismatchDismissed(key);
@@ -251,11 +252,11 @@ function HomeOffer({
         <AddZoneControl
           zone={home}
           plan={plan}
-          label={`Keep ${cityOf(home)} time`}
+          label={say("Keep {home} time", { home: cityOf(home) })}
           onAdd={onKeep}
         />
         <Button variant="tertiary" size="sm" onClick={onNoThanks}>
-          No thanks
+          {say("No thanks")}
         </Button>
       </span>
     </Callout>
@@ -286,7 +287,7 @@ function TravelLine({
     extraZones && zonesAgree(zone, device, now) !== null
       ? addZonePlan(zone, extraZones.saved, extraZones.local, now)
       : null;
-  const noun = finding.landed ? legNoun(finding.landed.kind) : "flight";
+  const noun = finding.landed ? legNoun(finding.landed.kind) : say("flight");
   return (
     <Callout
       tone="info"
@@ -307,7 +308,7 @@ function TravelLine({
           <AddZoneControl
             zone={zone}
             plan={plan}
-            label={`Show ${cityOf(zone)} time too`}
+            label={say("Show {zone} time too", { zone: cityOf(zone) })}
             onAdd={(replace) => {
               extraZones.onAnswered?.();
               extraZones.onAdd(zone, replace);
@@ -316,10 +317,14 @@ function TravelLine({
         )}
         {onNotThere && (
           <Button variant="tertiary" size="sm" onClick={(e) => onNotThere(e.currentTarget)}>
-            Not on this {noun}
+            {say("Not on this {noun}", { noun })}
           </Button>
         )}
-        <IconButton label="Not now" variant="subtle" onClick={(e) => onNotNow(e.currentTarget)}>
+        <IconButton
+          label={say("Not now")}
+          variant="subtle"
+          onClick={(e) => onNotNow(e.currentTarget)}
+        >
           ✕
         </IconButton>
       </span>
@@ -343,7 +348,7 @@ function AddZoneControl({
   onAdd: (replace?: string) => void;
 }) {
   if (plan.kind === "replace") {
-    const replaceWith = `Replace an extra zone with ${cityOf(zone)}`;
+    const replaceWith = say("Replace an extra zone with {zone}", { zone: cityOf(zone) });
     return (
       <Popover
         align="right"
@@ -418,7 +423,7 @@ function ReplaceList({ choices, onPick }: { choices: string[]; onPick: (zone: st
             title={z}
             onClick={() => onPick(z)}
           >
-            Replace {cityOf(z)}
+            {say("Replace {z}", { z: cityOf(z) })}
           </Button>
         </li>
       ))}

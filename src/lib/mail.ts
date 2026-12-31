@@ -4,18 +4,20 @@
 // What the Mail tab says and how it cuts up what it shows, as pure functions. A mail's words are its
 // sender's: they are only ever split into plain strings here, never turned into markup.
 
-import { formatClockIso, formatDate, formatWhen, formatNumber } from "./format";
+import { inEnglish } from "./said";
+import { formatClockIso, formatDate, formatNumber, formatWhen } from "./format";
 import { folderEnd } from "./mailFolders";
 import type { MailAccount, MailFiled, MailFolder, MailGuess, MailParty, MailRow } from "./types";
+import { say, sayCount } from "../kit/lib/words";
 
 /** Who a mail is from, for a list: their name, else their address. */
-export const partyName = (p: MailParty) => p.name || p.address || "Unknown sender";
+export const partyName = (p: MailParty) => p.name || p.address || say("Unknown sender");
 
 /** Everybody a mail went to, by name and address. */
 export const partyWords = (p: MailParty) =>
   p.name && p.address ? `${p.name} <${p.address}>` : p.name || p.address;
 
-export const subjectWords = (subject: string) => subject || "(no subject)";
+export const subjectWords = (subject: string) => subject || say("(no subject)");
 
 const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
@@ -25,8 +27,8 @@ export function dayHeading(iso: string, now: Date): string {
   if (Number.isNaN(at.getTime())) return "";
   const days = Math.round((dayOf(now) - dayOf(at)) / 86_400_000);
   // A clock that is off can put a mail in tomorrow: it is the newest there is, so it is today's.
-  if (days <= 0) return "Today";
-  return days === 1 ? "Yesterday" : formatDate(iso);
+  if (days <= 0) return say("Today");
+  return days === 1 ? say("Yesterday") : formatDate(iso);
 }
 
 export const mailTime = (iso: string) => formatClockIso(iso);
@@ -60,17 +62,18 @@ export const MAIL_PROVIDER: Record<MailAccount["provider"], string> = {
   icloud: "iCloud Mail",
   gmail: "Gmail",
   outlook: "Outlook",
-  server: "your mailbox",
+  server: say("your mailbox"),
 };
 
 /** Whether a read failed because the user's Google project hasn't the Gmail API on (`gmail::API_OFF`). */
 export const gmailApiOff = (error: string | null | undefined) =>
-  /Gmail API isn.t turned on/i.test(error ?? "");
+  /Gmail API isn.t turned on/i.test(inEnglish(error ?? ""));
 
 /** `about 25 minutes`, `about 2 hours`. */
 function roughly(minutes: number): string {
-  if (minutes < 90) return minutes <= 1 ? "about a minute" : `about ${minutes} minutes`;
-  return `about ${Math.round(minutes / 60)} hours`;
+  if (minutes < 90)
+    return minutes <= 1 ? say("about a minute") : say("about {minutes} minutes", { minutes });
+  return say("about {round} hours", { round: Math.round(minutes / 60) });
 }
 
 /** How far the first copy of the mailboxes is, all together. Null when nothing is being copied. */
@@ -84,19 +87,25 @@ export function copyingNow(
   // They are copied side by side: the slowest says when it is done.
   const left = now.map((c) => (c.have >= c.of ? 0 : c.minutes_left));
   const minutes = left.some((m) => m === null) ? null : Math.max(...left.map((m) => m ?? 0));
-  const time = minutes === null ? "" : `, ${roughly(minutes)} left`;
+  const time = minutes === null ? "" : say(", {minutes} left", { minutes: roughly(minutes) });
   return {
     part: have / of,
-    words: `${formatNumber(have)} of ${formatNumber(of)} mails copied${time}`,
+    words: say("{have} of {of} mails copied{time}", {
+      have: formatNumber(have),
+      of: formatNumber(of),
+      time,
+    }),
   };
 }
 
 /** One mailbox's state on its row in Settings. */
 export const mailboxState = (m: Pick<MailAccount, "live" | "last_synced_at">): string =>
   m.live.reading && (m.live.more || copyingNow([m]))
-    ? (copyingNow([m])?.words ?? "Copying your mail…")
+    ? (copyingNow([m])?.words ?? say("Copying your mail…"))
     : (m.live.error ??
-      (m.last_synced_at ? `Last read ${formatWhen(m.last_synced_at)}` : "Not read yet"));
+      (m.last_synced_at
+        ? say("Last read {lastSyncedAt}", { lastSyncedAt: formatWhen(m.last_synced_at) })
+        : say("Not read yet")));
 
 /** The labels a row still has to name: not the one that is open, nor the folder it names already. */
 export const labelsToShow = (
@@ -111,12 +120,12 @@ export function statusLine(accounts: readonly MailAccount[]): string {
   if (live.length === 0) return "";
   if (live.some((a) => a.live.reading))
     return live.some((a) => a.live.reading && a.live.more) || copyingNow(live)
-      ? "Copying your mail…"
-      : "Checking for new mail…";
-  if (live.some((a) => a.live.offline)) return "Offline";
-  if (live.some((a) => a.live.error)) return "The last check didn’t finish";
+      ? say("Copying your mail…")
+      : say("Checking for new mail…");
+  if (live.some((a) => a.live.offline)) return say("Offline");
+  if (live.some((a) => a.live.error)) return say("The last check didn’t finish");
   const last = lastChecked(live);
-  return last === null ? "Not read yet" : `Checked ${formatWhen(last)}`;
+  return last === null ? say("Not read yet") : say("Checked {last}", { last: formatWhen(last) });
 }
 
 /** When PM last looked for new mail: of the account that waits longest, which says how old what is on
@@ -131,9 +140,12 @@ export function lastChecked(accounts: readonly MailAccount[]): string | null {
 export function leftOutWords(account: MailAccount): string | null {
   const left = account.live.left_out;
   if (!left) return null;
-  const [mails, still] =
-    left.mails === 1 ? ["1 mail", "It is"] : [`${left.mails} mails`, "They are"];
-  return `PM couldn’t read ${mails} (code ${left.code}). ${still} still in Gmail.`;
+  return sayCount(
+    left.mails,
+    "PM couldn’t read {n} mail (code {code}). It is still in Gmail.",
+    "PM couldn’t read {n} mails (code {code}). They are still in Gmail.",
+    { code: left.code },
+  );
 }
 
 /** Which inbox a mail came to: always said where more than one account is listed. The folder is said
@@ -190,14 +202,14 @@ export function foldersFor(
 export function guessWords(guess: MailGuess): string {
   if (guess.own)
     return guess.like === "subject"
-      ? "You put mail like this there before."
-      : "You put mail from this sender there before.";
+      ? say("You put mail like this there before.")
+      : say("You put mail from this sender there before.");
   return guess.like === "company"
-    ? "Other mail from this company is there."
-    : "Other mail from this sender is there.";
+    ? say("Other mail from this company is there.")
+    : say("Other mail from this sender is there.");
 }
 
-const mails = (n: number) => `${n} ${n === 1 ? "mail" : "mails"}`;
+const mails = (n: number) => sayCount(n, "{n} mail", "{n} mails");
 
 /** What a press did, in a line. `folder` is where to, when it was one folder: by the end of its name, or
  *  `whole`. */
@@ -210,14 +222,20 @@ export function filedWords(
   const folder = to === null || whole ? to : folderEnd(to);
   const said: string[] = [];
   const moved = done.moved.length;
-  if (moved > 0 && archived) said.push(moved === 1 ? "Archived." : `Archived ${mails(moved)}.`);
+  if (moved > 0 && archived)
+    said.push(moved === 1 ? say("Archived.") : say("Archived {moved}.", { moved: mails(moved) }));
   else if (moved > 0)
     said.push(
       folder && moved === 1
-        ? `Moved to ${folder}.`
-        : `Moved ${mails(moved)}${folder ? ` to ${folder}` : ""}.`,
+        ? say("Moved to {folder}.", { folder })
+        : folder
+          ? say("Moved {moved} to {folder}.", { moved: mails(moved), folder })
+          : say("Moved {moved}.", { moved: mails(moved) }),
     );
-  if (done.missing > 0) said.push(`${mails(done.missing)} had already been moved somewhere else.`);
+  if (done.missing > 0)
+    said.push(
+      say("{missing} had already been moved somewhere else.", { missing: mails(done.missing) }),
+    );
   if (done.stopped) said.push(done.stopped);
-  return said.join(" ") || "Nothing to move.";
+  return said.join(" ") || say("Nothing to move.");
 }

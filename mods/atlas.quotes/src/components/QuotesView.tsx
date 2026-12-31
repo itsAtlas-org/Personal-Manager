@@ -7,6 +7,7 @@ import { useId, useRef, useState, useSyncExternalStore, type FormEvent } from "r
 import { Button, Input } from "../../../../src/kit";
 import type { Quote } from "../quotes/read";
 import type { QuotesStore } from "../quotes/store";
+import { say, sayWith } from "../../../../src/kit/lib/words";
 
 const LABEL = "mb-1 block text-xs font-medium text-ink2";
 
@@ -20,7 +21,7 @@ function AddBox({ store }: { store: QuotesStore }) {
   return (
     <form data-help="quotes-add" onSubmit={add}>
       <label htmlFor={id} className={LABEL}>
-        Add quotes
+        {say("Add quotes")}
       </label>
       <textarea
         id={id}
@@ -32,10 +33,10 @@ function AddBox({ store }: { store: QuotesStore }) {
       />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p id={`${id}-hint`} className="text-xs text-ink3">
-          One on each line, with the author after a dash.
+          {say("One on each line, with the author after a dash.")}
         </p>
         <Button type="submit" variant="primary" disabled={text.trim() === ""}>
-          Add
+          {say("Add")}
         </Button>
       </div>
     </form>
@@ -71,13 +72,13 @@ function EditRow({
     >
       <div>
         <label htmlFor={id} className={LABEL}>
-          Quote
+          {say("Quote")}
         </label>
         <Input id={id} autoFocus value={text} onChange={(e) => setText(e.target.value)} />
       </div>
       <div>
         <label htmlFor={`${id}-by`} className={LABEL}>
-          Author
+          {say("Author")}
         </label>
         <Input id={`${id}-by`} value={author} onChange={(e) => setAuthor(e.target.value)} />
       </div>
@@ -88,10 +89,10 @@ function EditRow({
       )}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" size="sm">
-          Save
+          {say("Save")}
         </Button>
         <Button variant="tertiary" size="sm" onClick={onDone}>
-          Cancel
+          {say("Cancel")}
         </Button>
       </div>
     </form>
@@ -102,25 +103,28 @@ export function QuotesView({ store }: { store: QuotesStore }) {
   const { ready, locked, quotes } = useSyncExternalStore(store.subscribe, store.get);
   const [editing, setEditing] = useState<string | null>(null);
   const pane = useRef<HTMLElement>(null);
-  if (!ready) return <main className="flex-1" aria-busy="true" aria-label="Daily quote" />;
+  if (!ready) return <main className="flex-1" aria-busy="true" aria-label={say("Daily quote")} />;
   return (
     <main
       ref={pane}
       tabIndex={-1}
-      aria-label="Daily quote"
+      aria-label={say("Daily quote")}
       className="pm-scrollbars min-h-0 flex-1 overflow-y-auto"
     >
       <div className="mx-auto max-w-[46rem] space-y-6 px-4 py-4">
         {!locked && <AddBox store={store} />}
         {!locked && quotes.length === 0 && (
           <p className="text-sm text-ink3">
-            No quotes yet. Add some, and PM shows one a day at the top of Focus.
+            {say("No quotes yet. Add some, and PM shows one a day at the top of Focus.")}
           </p>
         )}
         {quotes.length > 0 && (
           <section data-help="quotes-day" aria-labelledby="quotes">
             <h2 id="quotes" className="font-head text-lg font-semibold text-ink">
-              Your quotes <span className="font-num text-sm text-ink3">{quotes.length}</span>
+              {sayWith("Your quotes <span>{n}</span>", {
+                span: (c) => <span className="font-num text-sm text-ink3">{c}</span>,
+                n: quotes.length,
+              })}
             </h2>
             <ul className="mt-1 divide-y divide-rule">
               {[...quotes].reverse().map((quote) => (
@@ -139,22 +143,22 @@ export function QuotesView({ store }: { store: QuotesStore }) {
                         <Button
                           variant="tertiary"
                           size="xs"
-                          aria-label={`Edit: ${quote.text}`}
+                          aria-label={say("Edit: {text}", { text: quote.text })}
                           onClick={() => setEditing(quote.id)}
                         >
-                          Edit
+                          {say("Edit")}
                         </Button>
                         <Button
                           variant="tertiary"
                           size="xs"
-                          aria-label={`Remove: ${quote.text}`}
+                          aria-label={say("Remove: {text}", { text: quote.text })}
                           onClick={() => {
                             store.remove(quote.id);
                             // The button goes with its row, and the keyboard's place with it.
                             pane.current?.focus();
                           }}
                         >
-                          Remove
+                          {say("Remove")}
                         </Button>
                       </div>
                     </div>

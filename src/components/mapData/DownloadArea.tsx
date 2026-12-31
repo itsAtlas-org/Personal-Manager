@@ -16,11 +16,15 @@ import { Button, Callout, Field, Input, RadioChoice, SectionLabel } from "../ui"
 import { areaPlace, sizeWords } from "./areaWords";
 import { FocusHeir } from "./FocusHeir";
 import { useHold } from "./useHold";
+import { say } from "../../kit/lib/words";
 
 /** The most characters a name has (Rust `areas::NAME_MAX_CHARS`). */
 const NAME_MAX = 60;
 
-const DETAIL: Record<MapAreaZoom, string> = { 14: "Streets and buildings", 13: "Streets" };
+const DETAIL: Record<MapAreaZoom, string> = {
+  14: say("Streets and buildings"),
+  13: say("Streets"),
+};
 
 export function DownloadArea({
   area,
@@ -72,33 +76,37 @@ export function DownloadArea({
 
   return (
     <section>
-      <SectionLabel as="h3">Download this area</SectionLabel>
+      <SectionLabel as="h3">{say("Download this area")}</SectionLabel>
       <p className="mt-2 text-sm text-ink2">
         {chosen === null
-          ? "A download keeps a part of the map on this computer, so you can look at it without the internet."
-          : "This keeps the part of the map you were looking at on this computer, so you can look at it without the internet. Nothing is downloaded until you press Download."}
+          ? say(
+              "A download keeps a part of the map on this computer, so you can look at it without the internet.",
+            )
+          : say(
+              "This keeps the part of the map you were looking at on this computer, so you can look at it without the internet. Nothing is downloaded until you press Download.",
+            )}
       </p>
       <p className="mt-2 text-sm text-ink2">{areaPlace(area.bounds)}</p>
       {chosen === null ? (
         <p className="mt-1 text-sm text-ink3">
-          That&apos;s too large for one download. Zoom in on the map, and ask again there.
+          {say("That's too large for one download. Zoom in on the map, and ask again there.")}
         </p>
       ) : (
         <div className="mt-3 space-y-4">
-          <Field label="Name">
+          <Field label={say("Name")}>
             {(a11y) => (
               <Input
                 {...a11y}
                 value={name}
                 maxLength={NAME_MAX}
-                placeholder="Map area"
+                placeholder={say("Map area")}
                 onChange={(e) => setName(e.target.value)}
               />
             )}
           </Field>
 
           <fieldset>
-            <legend className="text-sm text-ink2">How close you can look</legend>
+            <legend className="text-sm text-ink2">{say("How close you can look")}</legend>
             {sizes.map((size) => (
               <RadioChoice
                 key={size.maxZoom}
@@ -112,19 +120,19 @@ export function DownloadArea({
               />
             ))}
             <p className="mt-1 px-2 text-xs text-ink3">
-              The size is a guess: more in a dense city, less in open country.
+              {say("The size is a guess: more in a dense city, less in open country.")}
             </p>
           </fieldset>
 
           <div>
-            <p className="text-sm text-ink2">Where to keep it</p>
+            <p className="text-sm text-ink2">{say("Where to keep it")}</p>
             {/* A status, so that choosing a folder and undoing that are both said. */}
             <p
               role="status"
               className="mt-0.5 break-words text-xs text-ink3"
               data-testid="map-area-folder"
             >
-              {folder ?? "In PM's own folder on this computer."}
+              {folder ?? say("In PM's own folder on this computer.")}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button
@@ -135,19 +143,20 @@ export function DownloadArea({
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => void choose()}
               >
-                Keep it in…
+                {say("Keep it in…")}
               </Button>
               {folder !== null && (
                 <FocusHeir heir={chooseButton}>
                   <Button size="sm" variant="tertiary" onClick={() => setFolder(null)}>
-                    Use PM&apos;s own folder
+                    {say("Use PM's own folder")}
                   </Button>
                 </FocusHeir>
               )}
             </div>
             <p className="mt-2 text-xs text-ink3">
-              Anyone who can open a folder you choose can read the area there, and see which place
-              interested you. PM moves it there once all of it is here.
+              {say(
+                "Anyone who can open a folder you choose can read the area there, and see which place interested you. PM moves it there once all of it is here.",
+              )}
             </p>
             {folderError && (
               <Callout size="md" className="mt-2">
@@ -158,15 +167,15 @@ export function DownloadArea({
 
           <div>
             <p className="text-xs text-ink3">
-              PM asks OpenFreeMap for every square of this area. OpenFreeMap, and Cloudflare, which
-              carries its traffic, can see your internet address and which area you ask for. With
-              streaming off, looking at it afterwards asks nobody. With streaming on, PM still asks
-              for what the area doesn&apos;t have.
+              {say(
+                "PM asks OpenFreeMap for every square of this area. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which area you ask for. With streaming off, looking at it afterwards asks nobody. With streaming on, PM still asks for what the area doesn't have.",
+              )}
             </p>
             {nearPeople && (
               <p className="mt-2 text-xs text-ink3">
-                An area drawn closely round somebody&apos;s home tells OpenFreeMap roughly where
-                that is. A whole town doesn&apos;t.
+                {say(
+                  "An area drawn closely round somebody's home tells OpenFreeMap roughly where that is. A whole town doesn't.",
+                )}
               </p>
             )}
             <div className="mt-2 flex items-center gap-3">
@@ -178,17 +187,18 @@ export function DownloadArea({
                   if (!cantStart) onDownload(name, chosen, folder !== null);
                 }}
               >
-                Download
+                {say("Download")}
               </Button>
               {downloading && (
                 <span className="text-xs text-ink3">
-                  PM downloads one area at a time, so this one waits its turn.
+                  {say("PM downloads one area at a time, so this one waits its turn.")}
                 </span>
               )}
             </div>
             <p className="mt-2 text-xs text-ink3">
-              After you press Download, you can close this window. The download goes on while PM is
-              open.
+              {say(
+                "After you press Download, you can close this window. The download goes on while PM is open.",
+              )}
             </p>
             {wentWrong}
           </div>

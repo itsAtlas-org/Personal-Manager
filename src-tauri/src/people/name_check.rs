@@ -54,7 +54,7 @@ pub(super) fn is_in(name: &str, text: &str, said: &[&str]) -> bool {
 
 /// The words of a folded text: "ramit's" is "ramit" and "s".
 pub(super) fn split(text: &str) -> Vec<&str> {
-    text.split(|c: char| !c.is_alphanumeric())
+    text.split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| !w.is_empty())
         .collect()
 }

@@ -10,6 +10,7 @@ import { Skeleton } from "../ui";
 import { AccountCard, type ServiceTile } from "./AccountCard";
 import { BoardContext, sameAccount, type Board, type PartState } from "./board";
 import { useLocated, useWaited } from "./located";
+import { say } from "../../kit/lib/words";
 
 export interface KindSource {
   /** Whose it is: "Google". */
@@ -140,7 +141,7 @@ export function KindBoard({
       { company: s.company, account: null },
       {
         name: s.name,
-        status: read(s) || waited ? "Add an account" : "…",
+        status: read(s) || waited ? say("Add an account") : "…",
         tone: "none",
         helpId: s.helpId,
         id: anchorOf(s, null),
@@ -168,7 +169,7 @@ export function KindBoard({
           <Skeleton className="h-24 w-full" />
         ) : (
           <AccountCard
-            name={accounts.length > 0 ? "Accounts" : "Where should PM get it from?"}
+            name={accounts.length > 0 ? say("Accounts") : say("Where should PM get it from?")}
             tiles={[...accounts, ...adds]}
             open={open ? keyOf(open) : null}
             onOpen={(key) => {

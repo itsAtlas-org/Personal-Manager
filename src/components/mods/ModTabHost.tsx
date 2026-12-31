@@ -30,6 +30,7 @@ import type { HeldPress } from "../../lib/heldPress";
 import type { SettingsTab } from "../settings/registry";
 import { ErrorBoundary } from "../ui";
 import { ModTab } from "./ModTab";
+import { say } from "../../kit/lib/words";
 
 const MOD_PREFIX = "mod:";
 
@@ -109,7 +110,7 @@ function ModSlot({
       style={active ? undefined : { display: "none" }}
       data-mod-tab={modId}
     >
-      <ErrorBoundary what="This mod">
+      <ErrorBoundary what={say("This mod")}>
         <ModTab
           modId={modId}
           onOpenMods={onOpenMods}

@@ -5,6 +5,7 @@ import { directInfo, directNames, orList } from "../../lib/directProviders";
 import type { UseDirectProviders } from "../../lib/useDirectProviders";
 import { Callout, SectionLabel } from "../ui";
 import { DirectProviderCard } from "./DirectProviderCard";
+import { say } from "../../kit/lib/words";
 
 /**
  * "Your own keys" on the AI & Models tab: one card per provider PM can reach with the person's own
@@ -29,15 +30,16 @@ export function DirectProviders({
       data-help="settings-direct-keys"
       className="mt-5 border-t border-border pt-4"
     >
-      <SectionLabel>Your own keys</SectionLabel>
+      <SectionLabel>{say("Your own keys")}</SectionLabel>
       <p className="mt-1 text-xs text-ink3">
-        Use your own key from {orList(directNames())} instead of OpenRouter. It's off until you turn
-        it on. Requests to your own key are not zero data retention, and a free Google key lets
-        Google train on what you send.
+        {say(
+          "Use your own key from {orList} instead of OpenRouter. It's off until you turn it on. Requests to your own key are not zero data retention, and a free Google key lets Google train on what you send.",
+          { orList: orList(directNames()) },
+        )}
       </p>
       {dp.error && !dp.state && (
         <Callout className="mt-3" live={false}>
-          PM couldn't read your own-key settings. {dp.error}
+          {say("PM couldn't read your own-key settings. {error}", { error: dp.error })}
         </Callout>
       )}
       <div className="mt-3 border-b border-rule">

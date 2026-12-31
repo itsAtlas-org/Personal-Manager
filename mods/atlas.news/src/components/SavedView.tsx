@@ -10,6 +10,7 @@ import { isSourceId } from "../news/sources";
 import type { NewsState, NewsStore } from "../news/types";
 import { Credits } from "./Credits";
 import { StoryRow } from "./StoryRow";
+import { say } from "../../../../src/kit/lib/words";
 
 export function SavedView({
   store,
@@ -29,8 +30,9 @@ export function SavedView({
   if (locked.saved) {
     return (
       <Callout tone="warning" size="md">
-        News couldn't read your saved stories, so it has left them as they are. Nothing new can be
-        saved for now. Open this tab again, or update News, to try again.
+        {say(
+          "News couldn't read your saved stories, so it has left them as they are. Nothing new can be saved for now. Open this tab again, or update News, to try again.",
+        )}
       </Callout>
     );
   }
@@ -40,9 +42,9 @@ export function SavedView({
   if (rows.length === 0) {
     return (
       <div className="space-y-1 py-6">
-        <p className="font-head text-lg font-semibold text-ink">Nothing saved yet.</p>
+        <p className="font-head text-lg font-semibold text-ink">{say("Nothing saved yet.")}</p>
         <p className="text-sm leading-relaxed text-ink3">
-          Press Save beside a story to keep it here after its week is over.
+          {say("Press Save beside a story to keep it here after its week is over.")}
         </p>
       </div>
     );
@@ -57,7 +59,7 @@ export function SavedView({
       <ul className="pm-stories divide-y divide-rule">
         {rows.map((story) => {
           const removed = !kept.has(story.id);
-          const word = removed ? "Undo" : "Remove";
+          const word = removed ? say("Undo") : say("Remove");
           return (
             <StoryRow
               key={story.id}
@@ -70,11 +72,13 @@ export function SavedView({
                   variant={removed ? "secondary" : "tertiary"}
                   size="xs"
                   className={removed ? undefined : "-mr-1.5"}
-                  aria-label={`${word}: ${story.title}`}
+                  aria-label={say("{name}: {text}", { name: word, text: story.title })}
                   onClick={() => {
                     if (removed) store.save(story);
                     else store.unsave(story.id);
-                    const text = removed ? "Saved again." : "Removed. Press again to undo.";
+                    const text = removed
+                      ? say("Saved again.")
+                      : say("Removed. Press again to undo.");
                     setSaid({ text, n: said.n + 1 });
                   }}
                 >

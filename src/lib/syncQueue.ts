@@ -28,6 +28,7 @@ import {
 } from "./ipc";
 import { onTeardown } from "./teardown";
 import type { ContactsSyncStatus } from "./types";
+import { say } from "../kit/lib/words";
 
 export type SyncService =
   | "calendar"
@@ -110,7 +111,10 @@ async function syncCalendars(targets: string[]): Promise<Outcome> {
     const bad = targets.filter((t) => accounts?.find((a) => a.id === t)?.state !== "ok");
     const blamed = bad.length > 0 ? bad : targets;
     return Object.fromEntries(
-      blamed.map((t) => [t, blamed.length === 1 ? said : `PM couldn't read them all. ${said}`]),
+      blamed.map((t) => [
+        t,
+        blamed.length === 1 ? said : say("PM couldn't read them all. {said}", { said }),
+      ]),
     );
   }
 }
@@ -125,8 +129,8 @@ async function syncContacts(
     (s) => s.provider === provider && s.account.toLowerCase() === account.toLowerCase(),
   );
   const why = now?.signed_out
-    ? "PM is signed out of it."
-    : (now?.error ?? (now?.offline ? "PM couldn't reach it." : null));
+    ? say("PM is signed out of it.")
+    : (now?.error ?? (now?.offline ? say("PM couldn't reach it.") : null));
   return why ? { [account]: why } : {};
 }
 
@@ -134,8 +138,8 @@ async function syncMail(sourceId: string): Promise<Outcome> {
   await syncMailbox(sourceId);
   const account = (await mailOverview()).find((a) => a.source_id === sourceId);
   const why = account?.needs_reconnect
-    ? "PM is signed out of it."
-    : (account?.live.error ?? (account?.live.offline ? "PM couldn't reach it." : null));
+    ? say("PM is signed out of it.")
+    : (account?.live.error ?? (account?.live.offline ? say("PM couldn't reach it.") : null));
   return why ? { [sourceId]: why } : {};
 }
 

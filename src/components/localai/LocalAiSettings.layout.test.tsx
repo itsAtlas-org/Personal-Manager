@@ -162,6 +162,7 @@ const qwenRec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation =
   display_name: "Qwen2.5 7B Instruct",
   architecture: "qwen2",
   role_hint: "chat",
+  languages: [],
   parameters_b: 7.62,
   active_parameters_b: 7.62,
   context_length: 32768,

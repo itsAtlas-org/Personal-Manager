@@ -16,6 +16,7 @@ import { useModRows } from "../../lib/modRows";
 import { ModSecretFields } from "../mods/ModSecretFields";
 import { modText } from "../mods/modText";
 import { SectionInfo } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function TestKeys() {
   const { rows, loaded, refresh } = useModRows();
@@ -24,15 +25,16 @@ export function TestKeys() {
   return (
     <>
       <p className="text-sm text-ink2">
-        Type the keys a test mod needs here. A key goes to PM, not to the mod, and PM adds it to the
-        mod&apos;s request itself.
+        {say(
+          "Type the keys a test mod needs here. A key goes to PM, not to the mod, and PM adds it to the mod's request itself.",
+        )}
       </p>
-      {!loaded && <p className="text-xs text-ink3">Reading…</p>}
+      {!loaded && <p className="text-xs text-ink3">{say("Reading…")}</p>}
       {loaded && tests.length === 0 && (
-        <p className="text-xs text-ink3">No test mods are loaded.</p>
+        <p className="text-xs text-ink3">{say("No test mods are loaded.")}</p>
       )}
       {tests.length > 0 && (
-        <ul aria-label="Test mod keys" className="space-y-2">
+        <ul aria-label={say("Test mod keys")} className="space-y-2">
           {tests.map((t) => (
             <li
               key={t.id}
@@ -43,7 +45,7 @@ export function TestKeys() {
                 <span className="font-mono text-xs text-ink4">{modText(t.id)}</span>
               </p>
               {t.secrets.length === 0 ? (
-                <p className="text-xs text-ink3">It doesn&apos;t declare any keys.</p>
+                <p className="text-xs text-ink3">{say("It doesn't declare any keys.")}</p>
               ) : (
                 <ModSecretFields modId={t.id} slots={t.secrets} onChanged={() => void refresh()} />
               )}
@@ -51,13 +53,11 @@ export function TestKeys() {
           ))}
         </ul>
       )}
-      <SectionInfo title="How are test keys kept?">
+      <SectionInfo title={say("How are test keys kept?")}>
         <p>
-          A test mod&apos;s key is kept like any mod&apos;s: in PM&apos;s encrypted store on this
-          computer, tied to the one site and header its manifest names, and never shown to the mod
-          or to this page again. It goes when the test mod is unloaded, when PM restarts or when
-          developer mode is turned off, with everything else the test mod saved. A key is left out
-          of backups.
+          {say(
+            "A test mod's key is kept like any mod's: in PM's encrypted store on this computer, tied to the one site and header its manifest names, and never shown to the mod or to this page again. It goes when the test mod is unloaded, when PM restarts or when developer mode is turned off, with everything else the test mod saved. A key is left out of backups.",
+          )}
         </p>
       </SectionInfo>
     </>

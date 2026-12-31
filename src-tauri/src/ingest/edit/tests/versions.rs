@@ -51,7 +51,6 @@ impl World {
                 k: 6,
                 filters: Filters::default(),
                 strategy: Strategy::HybridRrf,
-                multilingual: false,
             },
         )
         .unwrap()

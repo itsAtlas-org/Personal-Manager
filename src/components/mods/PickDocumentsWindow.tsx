@@ -19,6 +19,7 @@ import { useHold } from "../mapData/useHold";
 import { Button, Callout, Dialog, Input } from "../ui";
 import { DOCUMENTS_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
+import { say } from "../../kit/lib/words";
 
 /** From how many on the list can be searched. */
 const SEARCH_FROM = 10;
@@ -30,10 +31,10 @@ function about({ day, source_type, source_id, folder, has }: ModDocument): strin
   const from = sourceLabel({ source_id });
   return [
     formatDateOnly(day),
-    ...(source_type === "photo" ? ["Photo"] : []),
+    ...(source_type === "photo" ? [say("Photo")] : []),
     ...(from === null ? [] : [from]),
     ...(folder ? [folder] : []),
-    ...(has === null ? [] : [`Has “${modText(has)}”`]),
+    ...(has === null ? [] : [say("Has “{has}”", { has: modText(has) })]),
   ].join(" · ");
 }
 
@@ -80,8 +81,8 @@ export function PickDocumentsWindow({
   const fits = shown.filter((d) => d.has !== null);
   const others = shown.slice(fits.length);
   const groups: [string, ModDocument[]][] = [
-    ["These may be the ones", fits.slice(0, most)],
-    [fits.length > 0 ? "Your other documents" : "Your documents", others.slice(0, most)],
+    [say("These may be the ones"), fits.slice(0, most)],
+    [fits.length > 0 ? say("Your other documents") : say("Your documents"), others.slice(0, most)],
   ];
 
   const held = useHold(all !== null);
@@ -103,7 +104,8 @@ export function PickDocumentsWindow({
         onClose();
         return;
       }
-      if (alive.current) setWrong(`${name} isn't open any more. Open its tab and ask again.`);
+      if (alive.current)
+        setWrong(say("{name} isn't open any more. Open its tab and ask again.", { name }));
     } catch (e) {
       if (alive.current) setWrong(String(e));
     }
@@ -115,8 +117,8 @@ export function PickDocumentsWindow({
       open
       chrome="bar"
       widthClassName="max-w-lg"
-      title="Choose documents"
-      closeLabel="Cancel"
+      title={say("Choose documents")}
+      closeLabel={say("Cancel")}
       onClose={onClose}
       footer={
         <Button
@@ -124,13 +126,17 @@ export function PickDocumentsWindow({
           disabled={held || handing || ticked.size === 0 || tooMany}
           onClick={() => void hand()}
         >
-          {ticked.size === 0 ? "Hand over" : `Hand over ${formatNumber(ticked.size)}`}
+          {ticked.size === 0
+            ? say("Hand over")
+            : say("Hand over {n}", { n: formatNumber(ticked.size) })}
         </Button>
       }
     >
       <p className="text-sm text-ink2">
-        {name} gets only the titles of the ones you tick here, and can open them in PM for you. It
-        can't read what is in them.
+        {say(
+          "{name} gets only the titles of the ones you tick here, and can open them in PM for you. It can't read what is in them.",
+          { name },
+        )}
       </p>
       {wrong && (
         <Callout tone="danger" className="mt-3">
@@ -139,20 +145,21 @@ export function PickDocumentsWindow({
       )}
       {all === null && !wrong && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          Looking through your documents…
+          {say("Looking through your documents…")}
         </p>
       )}
       {all?.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          You have no documents in PM yet. Add a file in Documents, or connect Google Drive in
-          Settings, under Connectors.
+          {say(
+            "You have no documents in PM yet. Add a file in Documents, or connect Google Drive in Settings, under Connectors.",
+          )}
         </p>
       )}
       {all !== null && all.length >= SEARCH_FROM && (
         <Input
           type="search"
-          aria-label="Search by title or folder"
-          placeholder="Search by title or folder"
+          aria-label={say("Search by title or folder")}
+          placeholder={say("Search by title or folder")}
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -163,7 +170,7 @@ export function PickDocumentsWindow({
       )}
       {all !== null && all.length > 0 && shown.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          None of them has those words.
+          {say("None of them has those words.")}
         </p>
       )}
       {groups.map(
@@ -199,12 +206,15 @@ export function PickDocumentsWindow({
           className="mt-3"
           onClick={() => setMost((was) => was + PAGE)}
         >
-          Show more
+          {say("Show more")}
         </Button>
       )}
       {tooMany && (
         <p role="status" className="mt-3 text-sm text-ink3">
-          That is more than {DOCUMENTS_MAX} in one go. Untick some, and ask again for the rest.
+          {say(
+            "That is more than {documentsmax} in one go. Untick some, and ask again for the rest.",
+            { documentsmax: DOCUMENTS_MAX },
+          )}
         </p>
       )}
     </Dialog>

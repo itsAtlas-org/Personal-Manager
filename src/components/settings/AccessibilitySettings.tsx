@@ -20,28 +20,29 @@ import {
   writeCharacterShortcuts,
 } from "../../lib/keyboardPrefs";
 import { ResetLink, TabResetSection } from "./ResetControls";
+import { say, sayAs } from "../../kit/lib/words";
 
 // The Text-size steps. Kept here (and mirrored in LookSettings) rather
 // than exported, so this component file exports only its component (react-refresh hygiene).
 const FONT_SIZE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; title: string }> = [
-  { value: "small", label: "Small", title: "90%" },
-  { value: "default", label: "Default", title: "100%" },
-  { value: "large", label: "Large", title: "115%" },
-  { value: "xlarge", label: "XL", title: "130%" },
+  { value: "small", label: say("Small"), title: "90%" },
+  { value: "default", label: say("Default"), title: "100%" },
+  { value: "large", label: say("Large"), title: "115%" },
+  { value: "xlarge", label: say("XL"), title: "130%" },
 ];
 
 const DENSITY_OPTIONS: ReadonlyArray<{ value: Density; label: string; title: string }> = [
-  { value: "standard", label: "Standard", title: "24px touch targets (WCAG 2.5.8)" },
+  { value: "standard", label: say("Standard"), title: say("24px touch targets (WCAG 2.5.8)") },
   {
     value: "comfortable",
-    label: "Comfortable",
-    title: "Larger, 44px targets for lower precision",
+    label: sayAs("target size", "Comfortable"),
+    title: say("Larger, 44px targets for lower precision"),
   },
 ];
 
 const CONTRAST_OPTIONS: ReadonlyArray<{ value: Contrast; label: string; title: string }> = [
-  { value: "aa", label: "AA", title: "Meets WCAG 1.4.3 (4.5:1 body text)" },
-  { value: "high", label: "High", title: "AAA — 7:1 body text, firmer borders" },
+  { value: "aa", label: say("AA"), title: say("Meets WCAG 1.4.3 (4.5:1 body text)") },
+  { value: "high", label: say("High"), title: say("AAA — 7:1 body text, firmer borders") },
 ];
 
 export function AccessibilitySettings() {
@@ -70,20 +71,21 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-text" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="What does text size change?" helpId="settings-a11y-text">
+            <Explain title={say("What does text size change?")} helpId="settings-a11y-text">
               <p>
-                All of PM’s text and spacing together, like a browser’s zoom. It is the same setting
-                as on the Look page.
+                {say(
+                  "All of PM’s text and spacing together, like a browser’s zoom. It is the same setting as on the Look page.",
+                )}
               </p>
-              <p>At very large sizes a few places may not yet fit neatly.</p>
+              <p>{say("At very large sizes a few places may not yet fit neatly.")}</p>
             </Explain>
           }
 
           action={fontScale !== "default" && <ResetLink onReset={() => setFontScale("default")} />}
         >
-          Text size
+          {say("Text size")}
         </SectionLabel>
-        <SettingRow label="Size">
+        <SettingRow label={say("Size")}>
           {(a11y) => (
             <SegmentedControl
               {...a11y}
@@ -98,19 +100,20 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-contrast" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="What does High contrast do?" helpId="settings-a11y-contrast">
-              <p>AA is the standard: body text stands out at least 4.5 to 1.</p>
+            <Explain title={say("What does High contrast do?")} helpId="settings-a11y-contrast">
+              <p>{say("AA is the standard: body text stands out at least 4.5 to 1.")}</p>
               <p>
-                High goes to 7 to 1 and firms up the faintest text and the edges. Good in a bright
-                room or on a dim screen.
+                {say(
+                  "High goes to 7 to 1 and firms up the faintest text and the edges. Good in a bright room or on a dim screen.",
+                )}
               </p>
             </Explain>
           }
           action={contrast !== "aa" && <ResetLink onReset={() => setContrast("aa")} />}
         >
-          Contrast
+          {say("Contrast")}
         </SectionLabel>
-        <SettingRow label="Text & edge contrast">
+        <SettingRow label={say("Text & edge contrast")}>
           {(a11y) => (
             <SegmentedControl
               {...a11y}
@@ -125,20 +128,21 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-density" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="What is density?" helpId="settings-a11y-density">
-              <p>How big buttons and other targets are.</p>
+            <Explain title={say("What is density?")} helpId="settings-a11y-density">
+              <p>{say("How big buttons and other targets are.")}</p>
               <p>
-                Standard meets the recommended 24px minimum. Comfortable makes them 44px, which
-                helps if precise clicking is hard, or on a touchscreen.
+                {say(
+                  "Standard meets the recommended 24px minimum. Comfortable makes them 44px, which helps if precise clicking is hard, or on a touchscreen.",
+                )}
               </p>
             </Explain>
           }
 
           action={density !== "standard" && <ResetLink onReset={() => setDensity("standard")} />}
         >
-          Controls &amp; touch targets
+          {say("Controls & touch targets")}
         </SectionLabel>
-        <SettingRow label="Density">
+        <SettingRow label={say("Density")}>
           {(a11y) => (
             <SegmentedControl
               {...a11y}
@@ -153,31 +157,33 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-motion" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="What do the motion choices do?" helpId="settings-a11y-motion">
+            <Explain title={say("What do the motion choices do?")} helpId="settings-a11y-motion">
               <p>
-                Full includes each look’s own small flourishes. Calm keeps only movement that says
-                something happened. Off stops it all.
+                {say(
+                  "Full includes each look’s own small flourishes. Calm keeps only movement that says something happened. Off stops it all.",
+                )}
               </p>
               <p>
-                If your computer asks for less motion, PM always listens. It is the same setting as
-                on the Look page.
+                {say(
+                  "If your computer asks for less motion, PM always listens. It is the same setting as on the Look page.",
+                )}
               </p>
             </Explain>
           }
           action={motion !== "full" && <ResetLink onReset={() => setMotion("full")} />}
         >
-          Motion
+          {say("Motion")}
         </SectionLabel>
-        <SettingRow label="Animations">
+        <SettingRow label={say("Animations")}>
           {(a11y) => (
             <SegmentedControl
               {...a11y}
               value={motion}
               onChange={setMotion}
               options={[
-                { value: "full", label: "Full" },
-                { value: "calm", label: "Calm" },
-                { value: "off", label: "Off" },
+                { value: "full", label: say("Full") },
+                { value: "calm", label: say("Calm") },
+                { value: "off", label: say("Off") },
               ]}
             />
           )}
@@ -187,16 +193,22 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-font" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="What is Atkinson Hyperlegible?" helpId="settings-a11y-font">
-              <p>A typeface drawn to be easy to read, with letters that are easy to tell apart.</p>
-              <p>It replaces PM’s text and heading fonts. Code keeps its fixed-width font.</p>
+            <Explain title={say("What is Atkinson Hyperlegible?")} helpId="settings-a11y-font">
+              <p>
+                {say(
+                  "A typeface drawn to be easy to read, with letters that are easy to tell apart.",
+                )}
+              </p>
+              <p>
+                {say("It replaces PM’s text and heading fonts. Code keeps its fixed-width font.")}
+              </p>
             </Explain>
           }
           action={legibleFont && <ResetLink onReset={() => setLegibleFont(false)} />}
         >
-          Legible font
+          {say("Legible font")}
         </SectionLabel>
-        <SettingRow label="Use Atkinson Hyperlegible">
+        <SettingRow label={say("Use Atkinson Hyperlegible")}>
           {(a11y) => <Toggle {...a11y} checked={legibleFont} onChange={setLegibleFont} />}
         </SettingRow>
       </div>
@@ -205,25 +217,26 @@ export function AccessibilitySettings() {
         <SectionLabel
           explain={
             <Explain
-              title="What does the colour-blind palette change?"
+              title={say("What does the colour-blind palette change?")}
               helpId="settings-a11y-color"
             >
               <p>
-                The colours that tell things apart: status badges, Map nodes and the calendar
-                colours. They switch to the Okabe–Ito set, chosen to stay distinct with common kinds
-                of colour vision.
+                {say(
+                  "The colours that tell things apart: status badges, Map nodes and the calendar colours. They switch to the Okabe–Ito set, chosen to stay distinct with common kinds of colour vision.",
+                )}
               </p>
               <p>
-                Your look, colour scheme and light or dark stay as you chose them. Words and icons
-                stay too, so nothing relies on colour alone.
+                {say(
+                  "Your look, colour scheme and light or dark stay as you chose them. Words and icons stay too, so nothing relies on colour alone.",
+                )}
               </p>
             </Explain>
           }
           action={colorblind && <ResetLink onReset={() => setColorblind(false)} />}
         >
-          Colour
+          {say("Colour")}
         </SectionLabel>
-        <SettingRow label="Colour-blind-safe palette">
+        <SettingRow label={say("Colour-blind-safe palette")}>
           {(a11y) => <Toggle {...a11y} checked={colorblind} onChange={setColorblind} />}
         </SettingRow>
       </div>
@@ -231,17 +244,24 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-keys" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="Which keys are single-key shortcuts?" helpId="settings-a11y-keys">
+            <Explain
+              title={say("Which keys are single-key shortcuts?")}
+              helpId="settings-a11y-keys"
+            >
               <p>
-                On the Calendar, t jumps to today, c starts a new event and Shift+C a quick one.
+                {say(
+                  "On the Calendar, t jumps to today, c starts a new event and Shift+C a quick one.",
+                )}
               </p>
               <p>
-                A word spoken to speech input, or a key pressed by accident, can set one off.
-                Turning this off removes them (WCAG 2.2, 2.1.4).
+                {say(
+                  "A word spoken to speech input, or a key pressed by accident, can set one off. Turning this off removes them (WCAG 2.2, 2.1.4).",
+                )}
               </p>
               <p>
-                The arrow keys, shortcuts with Ctrl or Cmd, and keys that only work inside a field
-                you are typing in still work.
+                {say(
+                  "The arrow keys, shortcuts with Ctrl or Cmd, and keys that only work inside a field you are typing in still work.",
+                )}
               </p>
             </Explain>
           }
@@ -250,11 +270,13 @@ export function AccessibilitySettings() {
             !characterShortcuts && <ResetLink onReset={() => writeCharacterShortcuts(true)} />
           }
         >
-          Keyboard
+          {say("Keyboard")}
         </SectionLabel>
         <SettingRow
-          label="Single-key shortcuts"
-          description="Turns off the Calendar's t, c and Shift+C, which speech input can set off. The arrow keys and every button still work."
+          label={say("Single-key shortcuts")}
+          description={say(
+            "Turns off the Calendar's t, c and Shift+C, which speech input can set off. The arrow keys and every button still work.",
+          )}
         >
           {(a11y) => (
             <Toggle {...a11y} checked={characterShortcuts} onChange={writeCharacterShortcuts} />
@@ -263,7 +285,7 @@ export function AccessibilitySettings() {
       </div>
 
       <TabResetSection
-        tabName="Accessibility"
+        tabName={say("Accessibility")}
         isDefault={accessibilityIsDefault && characterShortcuts}
         onReset={() => {
           resetAccessibility();
@@ -271,9 +293,9 @@ export function AccessibilitySettings() {
         }}
         confirmBody={
           <p>
-            This sets text size, contrast, density, motion, the legible font and the colour-blind
-            palette to their defaults. The Calendar's single-key shortcuts are turned back on. Your
-            look, colours and light or dark aren't affected.
+            {say(
+              "This sets text size, contrast, density, motion, the legible font and the colour-blind palette to their defaults. The Calendar's single-key shortcuts are turned back on. Your look, colours and light or dark aren't affected.",
+            )}
           </p>
         }
       />

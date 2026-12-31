@@ -44,6 +44,7 @@ import {
   requestCalendarAccess,
   syncCalendar,
 } from "../../lib/ipc";
+import { milestoneName } from "../../lib/milestoneName";
 import type {
   CalendarEvent,
   CalendarOverview,
@@ -258,6 +259,7 @@ import { YearView } from "./views/YearView";
 import { TerminalChrome } from "./terminal/TerminalChrome";
 import { TerminalAgenda, TerminalDays } from "./terminal/TerminalAgenda";
 import { useRegionLocale } from "../../kit/lib/region";
+import { say, sayCount } from "../../kit/lib/words";
 
 // The view switcher's order + the default for a fresh install. readView() clamps a persisted value to
 // this set, so a value from a newer/older build never lands on a missing view.
@@ -799,13 +801,13 @@ export function CalendarView({
     setError(null);
     // The button is an icon that only spins, so say it in the live region (WCAG 4.1.3): the start
     // here, the finish below. A failure is said by the alert strip, which shows `error`.
-    announce("Refreshing your calendars…");
+    announce(say("Refreshing your calendars…"));
     // The months after the live band are read again too: a sync only fetches the live band.
     forgetLater();
     try {
       await syncCalendar();
       await Promise.all([loadEvents(), loadOverview(), loadMilestones(), loadTasks()]);
-      if (aliveRef.current) announce("Calendars refreshed");
+      if (aliveRef.current) announce(say("Calendars refreshed"));
     } catch (e) {
       if (aliveRef.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1184,7 +1186,7 @@ export function CalendarView({
   const onTimedSaved = useCallback(
     (timed: boolean) => {
       if (timed && kindsActiveRef.current) {
-        announce("Saved. Timed events are hidden while All-day is on.");
+        announce(say("Saved. Timed events are hidden while All-day is on."));
       }
     },
     [announce],
@@ -1258,7 +1260,7 @@ export function CalendarView({
     if (action === "keep") {
       if (!keptSaid.current) {
         keptSaid.current = true;
-        announce("Your unsent event draft is kept until a calendar can take events.");
+        announce(say("Your unsent event draft is kept until a calendar can take events."));
       }
       return;
     }
@@ -1622,7 +1624,7 @@ export function CalendarView({
     if (!overview || !targets || !target) {
       if (overview && targets) {
         writes.noteSeriesNotice(
-          createReasonFor(overview, targets) ?? "None of your calendars can take new events.",
+          createReasonFor(overview, targets) ?? say("None of your calendars can take new events."),
         );
       }
       return;
@@ -1637,7 +1639,9 @@ export function CalendarView({
       anchor: null,
       copy: {
         title: copy.fields.summary,
-        notes: linked ? [...copy.notes, copyMilestoneNote(linked.label)] : copy.notes,
+        notes: linked
+          ? [...copy.notes, copyMilestoneNote(milestoneName(linked.label))]
+          : copy.notes,
         callNote: copy.callNote,
         from: row.id,
       },
@@ -1971,26 +1975,30 @@ export function CalendarView({
   useEffect(() => {
     if (!askedOf) return;
     const { event } = askedOf;
-    const say = (text: string) => {
+    const worded = (text: string) => {
       setAskedOf(null);
       noteSeriesNotice(text);
     };
     const row = events.find((e) => e.id === event.id);
     if (!row || !overviewRead) {
       const wait = window.setTimeout(
-        () => say("PM couldn't find that event in your calendar, so nothing was changed."),
+        () => worded(say("PM couldn't find that event in your calendar, so nothing was changed.")),
         ASKED_MOVE_WAIT_MS,
       );
       return () => window.clearTimeout(wait);
     }
     if (row.start !== event.start || row.end !== event.end) {
-      say(`"${row.summary}" has another time by now, so nothing was changed. Ask again.`);
+      worded(
+        say('"{summary}" has another time by now, so nothing was changed. Ask again.', {
+          summary: row.summary,
+        }),
+      );
       return;
     }
     if (askedOf.kind === "remove") {
       const may = rights(row);
       if (!may.canDelete) {
-        say(may.reason ?? "PM can't delete this event.");
+        worded(may.reason ?? say("PM can't delete this event."));
         return;
       }
       setAskedOf(null);
@@ -2002,7 +2010,7 @@ export function CalendarView({
     const from = timingOf(row);
     const to = askedOf.kind === "move" ? movedTo(row, askedOf.at) : backTo(row, askedOf.to);
     if (!can.move || !from || !to) {
-      say(can.reason ?? "PM can't move this event.");
+      worded(can.reason ?? say("PM can't move this event."));
       return;
     }
     setAskedOf(null);
@@ -2051,7 +2059,12 @@ export function CalendarView({
       const m = milestoneOf(e.row);
       if (!m || e.from.kind !== "all_day" || e.to.kind !== "all_day") return;
       focusEvent(e.row.id);
-      void dropMilestone({ id: m.id, label: m.label, from: e.from.first, to: e.to.first });
+      void dropMilestone({
+        id: m.id,
+        label: milestoneName(m.label),
+        from: e.from.first,
+        to: e.to.first,
+      });
     },
     // Quick create beside the slot, or under the add button when the slot isn't on screen; the
     // draft it draws takes over from the drag's outline in the same render.
@@ -2129,9 +2142,11 @@ export function CalendarView({
       : list.hidden;
   const listEmptyText =
     list.hidden > 0
-      ? `Nothing left in view — ${list.hidden} done hidden. Tick Show done in Options to see them.`
+      ? say("Nothing left in view — {hidden} done hidden. Tick Show done in Options to see them.", {
+          hidden: list.hidden,
+        })
       : kindsActive
-        ? "No all-day events in view. Change Event kinds in Options to see the rest."
+        ? say("No all-day events in view. Change Event kinds in Options to see the rest.")
         : undefined;
   // Show done ticked or unticked is said in the live region, with how many it took off the screen.
   const hideDoneSaid = useRef(hideDone);
@@ -2141,8 +2156,8 @@ export function CalendarView({
     if (view !== "agenda") return;
     announce(
       hideDone
-        ? `${hiddenDoneCount} done ${hiddenDoneCount === 1 ? "item" : "items"} hidden`
-        : "Done items shown",
+        ? sayCount(hiddenDoneCount, "{n} done item hidden", "{n} done items hidden")
+        : say("Done items shown"),
     );
   }, [hideDone, hiddenDoneCount, view, announce]);
 
@@ -2415,7 +2430,10 @@ export function CalendarView({
           onNewZone: zoneColumnsDrawn ? openZoneMenu : undefined,
           zoneReason:
             zones.length >= MAX_EXTRA_ZONES
-              ? `Up to ${MAX_EXTRA_ZONES} extra time zones. Click their codes over the hours to remove one.`
+              ? say(
+                  "Up to {maxextrazones} extra time zones. Click their codes over the hours to remove one.",
+                  { maxextrazones: MAX_EXTRA_ZONES },
+                )
               : null,
           createRef: createButtonRef,
         }}
@@ -2440,7 +2458,7 @@ export function CalendarView({
           view={view}
           flag={runwayShown ? "runway" : undefined}
           filters={[...(hideDoneActive ? ["hide-done"] : []), ...(kindsActive ? ["all-day"] : [])]}
-          label={runwayShown ? "from today" : label}
+          label={runwayShown ? say("from today") : label}
           count={chromeCount}
           noun={runwayShown ? "task" : "event"}
         />
@@ -2464,7 +2482,7 @@ export function CalendarView({
 
       {eventsFailed && !error && (
         <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-num text-xs text-ink3">
-          Couldn't load events — try Refresh.
+          {say("Couldn't load events — try Refresh.")}
         </div>
       )}
 
@@ -2478,7 +2496,9 @@ export function CalendarView({
           the connect-a-calendar nudge demotes to a hint strip rather than replacing the body. */}
       {!hasCalendars && hasOverlay && !runwayShown && (
         <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-num text-xs text-ink3">
-          No calendars connected — showing only your milestones, tasks and the dates your mods add.
+          {say(
+            "No calendars connected — showing only your milestones, tasks and the dates your mods add.",
+          )}
         </div>
       )}
 
@@ -2486,10 +2506,12 @@ export function CalendarView({
           so the first one can be added there. */}
       {!hasCalendars && !hasOverlay && !runwayShown ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-          <p className="text-sm text-ink2">No calendars connected yet.</p>
+          <p className="text-sm text-ink2">{say("No calendars connected yet.")}</p>
           <p className="max-w-sm text-xs text-ink3">
-            Connect a Google, Outlook, iCloud or iCal calendar in {settingsPlace("Connectors", "→")}
-            , then it appears here.
+            {say(
+              "Connect a Google, Outlook, iCloud or iCal calendar in {settingsPlace}, then it appears here.",
+              { settingsPlace: settingsPlace(say("Connectors"), "→") },
+            )}
           </p>
         </div>
       ) : (
@@ -2715,7 +2737,7 @@ export function CalendarView({
           void writes.checkCreate(id, (calendarId) =>
             overview
               ? createdWhere(overview, hidden, calendarId)
-              : { name: "that calendar", hidden: false },
+              : { name: say("that calendar"), hidden: false },
           )
         }
         // A move writes no calendar row, so no write-outcome follows: the milestones are read

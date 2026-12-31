@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::{address, refusal, unasked, Answer, Ask, Client, Graph, DIDNT_UNDERSTAND};
+use crate::app_language::{say, say_with};
 use crate::mail::imap::MailError;
 use crate::mail::provider_rules::{Spec, Theirs, NOT_ALLOWED};
 use crate::microsoft::{self, GraphReply, RuleChange};
@@ -119,14 +120,16 @@ impl Listed {
         let mut other = false;
         let mut which = Vec::new();
         for (name, terms) in set(&self.conditions) {
-            let terms = terms.join(" or ");
+            let terms = terms.join(&say(" or "));
             which.push(match name.as_str() {
-                "senderContains" | "fromAddresses" => format!("from {terms}"),
-                "recipientContains" | "sentToAddresses" => format!("to {terms}"),
-                "subjectContains" => format!("with {terms} in the subject"),
-                "bodyContains" | "bodyOrSubjectContains" => format!("with {terms} in it"),
-                "hasAttachments" => "with files".into(),
-                "sentToMe" => "to you".into(),
+                "senderContains" | "fromAddresses" => say_with("from {who}", &[("who", &terms)]),
+                "recipientContains" | "sentToAddresses" => say_with("to {who}", &[("who", &terms)]),
+                "subjectContains" => say_with("with {words} in the subject", &[("words", &terms)]),
+                "bodyContains" | "bodyOrSubjectContains" => {
+                    say_with("with {words} in it", &[("words", &terms)])
+                }
+                "hasAttachments" => say("with files"),
+                "sentToMe" => say("to you"),
                 _ => {
                     other = true;
                     continue;
@@ -134,27 +137,32 @@ impl Listed {
             });
         }
         if other {
-            which.push("with something more that Outlook looks at".into());
+            which.push(say("with something more that Outlook looks at"));
         }
         let mut what = Vec::new();
         for (name, terms) in set(&self.actions) {
             what.push(match name.as_str() {
                 "moveToFolder" | "copyToFolder" => {
-                    let folder = terms.first().and_then(|id| called(id));
-                    let does = if name.starts_with("move") {
-                        "goes"
+                    let folder = terms
+                        .first()
+                        .and_then(|id| called(id))
+                        .unwrap_or_else(|| say("a folder"));
+                    let folder = [("folder", folder.as_str())];
+                    if name.starts_with("move") {
+                        say_with("goes to {folder}", &folder)
                     } else {
-                        "copied"
-                    };
-                    format!("{does} to {}", folder.as_deref().unwrap_or("a folder"))
+                        say_with("copied to {folder}", &folder)
+                    }
                 }
-                "markAsRead" => "marked as read".into(),
-                "delete" | "permanentDelete" => "deleted".into(),
+                "markAsRead" => say("marked as read"),
+                "delete" | "permanentDelete" => say("deleted"),
                 "forwardTo" | "forwardAsAttachmentTo" | "redirectTo" => {
-                    format!("forwarded to {}", terms.join(", "))
+                    say_with("forwarded to {who}", &[("who", &terms.join(", "))])
                 }
-                "markImportance" => "given an importance".into(),
-                "assignCategories" => format!("in the category {}", terms.join(", ")),
+                "markImportance" => say("given an importance"),
+                "assignCategories" => {
+                    say_with("in the category {name}", &[("name", &terms.join(", "))])
+                }
                 _ => continue,
             });
         }

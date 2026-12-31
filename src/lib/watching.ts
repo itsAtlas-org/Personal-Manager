@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import type { MenuItem } from "../kit/lib/contextMenu";
 import { onAssistantChanged, onWatchChanged, watchList } from "./ipc";
 import type { Document, Watch, Watching } from "./types";
+import { say } from "../kit/lib/words";
 
 /** What a press is about: something to watch, or a watch to end. */
 export type WatchAsk =
@@ -43,11 +44,11 @@ export function watchItem(
 ): MenuItem | null {
   if (!watching || !["vault", "index_only"].includes(doc.source_type)) return null;
   const own = watching.watches.find((w) => w.document === doc.id);
-  if (own) return { label: "Stop watching…", onSelect: () => ask({ stop: own }) };
+  if (own) return { label: say("Stop watching…"), onSelect: () => ask({ stop: own }) };
   const folder = doc.source_parent_folder_id;
   if (folder && watching.watches.some((w) => w.folder === folder)) return null;
   return {
-    label: "Watch for additions…",
+    label: say("Watch for additions…"),
     onSelect: () => ask({ begin: "document", document: doc.id, name: doc.title }),
   };
 }

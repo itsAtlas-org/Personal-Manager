@@ -7,6 +7,7 @@
 // dialog only asks: whoever opens it does the delete, and says what went wrong.
 
 import { ConfirmDialog } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function DeleteTaskDialog({
   open,
@@ -25,14 +26,17 @@ export function DeleteTaskDialog({
   return (
     <ConfirmDialog
       open={open}
-      title="Delete this task?"
-      confirmLabel="Delete"
+      title={say("Delete this task?")}
+      confirmLabel={say("Delete")}
       danger
       busy={busy}
       onConfirm={onConfirm}
       onClose={onClose}
     >
-      “{title}” goes from every list it shows on. Its project, milestone and event stay as they are.
+      {say(
+        "“{title}” goes from every list it shows on. Its project, milestone and event stay as they are.",
+        { title },
+      )}
     </ConfirmDialog>
   );
 }

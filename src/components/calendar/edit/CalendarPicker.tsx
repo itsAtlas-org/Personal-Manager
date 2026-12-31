@@ -16,6 +16,7 @@ import { settingsPlace } from "../../../lib/calendarEdit/settingsPlace";
 import { useDepth } from "../../../theme";
 import { Button, Callout, Popover, cn } from "../../ui";
 import { SourceDot } from "../parts/SourceDot";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   targets: CreateTargets;
@@ -38,14 +39,22 @@ interface Props {
 /** Why an account's calendars aren't on offer, as one line. */
 function offText(account: CalendarAccount, status: EditingStatus): string {
   const who = account.email || account.label;
-  const place = settingsPlace("Connectors");
+  const place = settingsPlace(say("Connectors"));
   switch (status) {
     case "paused":
-      return `Editing is paused for ${who}. Turn it back on in ${place}.`;
+      return say("Editing is paused for {who}. Turn it back on in {place}.", { who, place });
     case "needs_consent":
-      return `Editing for ${who} needs ${account.provider === "microsoft" ? "Microsoft" : "Google"}'s permission again. Ask for it in ${place}.`;
+      return account.provider === "microsoft"
+        ? say("Editing for {who} needs Microsoft's permission again. Ask for it in {place}.", {
+            who,
+            place,
+          })
+        : say("Editing for {who} needs Google's permission again. Ask for it in {place}.", {
+            who,
+            place,
+          });
     default:
-      return `Editing is off for ${who}. Turn it on in ${place}.`;
+      return say("Editing is off for {who}. Turn it on in {place}.", { who, place });
   }
 }
 
@@ -59,7 +68,7 @@ export function CalendarPicker({
   shapeOf,
   disabled = false,
   compact = false,
-  listName = "Calendars that can take a new event",
+  listName = say("Calendars that can take a new event"),
 }: Props) {
   const { showMeta } = useDepth();
   const [open, setOpen] = useState(false);
@@ -71,7 +80,7 @@ export function CalendarPicker({
   const pointer = useRef(false);
   const name = useId();
   const picked = targetById(targets, value);
-  const label = picked?.calendar.name ?? "Choose a calendar";
+  const label = picked?.calendar.name ?? say("Choose a calendar");
   const account = picked ? picked.account.email || picked.account.label : null;
   const shown = open && !disabled;
 
@@ -113,7 +122,7 @@ export function CalendarPicker({
           ref={triggerRef}
           variant="secondary"
           size={compact ? "xs" : "sm"}
-          aria-label={`Calendar: ${label}`}
+          aria-label={say("Calendar: {label}", { label })}
           aria-expanded={expanded}
           disabled={disabled}
           onClick={() => {
@@ -193,12 +202,12 @@ export function CalendarPicker({
                       them apart from the calendar's own. */}
                   {hidden.has(id) && (
                     <span className="ml-auto text-xs text-ink3">
-                      <span className="sr-only">,</span> hidden
+                      <span className="sr-only">,</span> {say("hidden")}
                     </span>
                   )}
                   {noPrivate && (
                     <span className="ml-auto shrink-0 text-xs text-ink3">
-                      <span className="sr-only">,</span> Can't hold private events
+                      <span className="sr-only">,</span> {say("Can't hold private events")}
                     </span>
                   )}
                 </label>

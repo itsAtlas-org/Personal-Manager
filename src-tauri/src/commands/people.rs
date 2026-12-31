@@ -711,7 +711,7 @@ pub async fn pick_vcard_and_preview(
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app2.dialog()
             .file()
-            .set_title("Choose a contacts file")
+            .set_title(crate::app_language::say("Choose a contacts file"))
             .add_filter("vCard", &["vcf", "vcard"])
             .blocking_pick_file()
     })
@@ -833,7 +833,7 @@ pub async fn export_people(
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app2.dialog()
             .file()
-            .set_title("Export people")
+            .set_title(crate::app_language::say("Export people"))
             .set_file_name("people.vcf")
             .add_filter("vCard", &["vcf"])
             .blocking_save_file()

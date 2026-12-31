@@ -3,7 +3,20 @@
 
 import { describe, expect, it } from "vitest";
 
-import { cleanName, guessNames, quoteOf, renameSpeakers, speakersIn, turnsOf } from "./speakers";
+import de from "../locales/de/system.json";
+import hi from "../locales/hi/system.json";
+import zh from "../locales/zh-Hans/system.json";
+import {
+  cleanName,
+  guessNames,
+  OTHERS_WORDS,
+  quoteOf,
+  renameSpeakers,
+  SPEAKER_WORDS,
+  speakersIn,
+  turnsOf,
+  YOU_WORDS,
+} from "./speakers";
 import type { Attended } from "./types";
 
 const MEETING = [
@@ -132,6 +145,33 @@ describe("the speakers of a meeting", () => {
     );
   });
 
+  it("are known in every language PM writes the document in", () => {
+    const all = [de, hi, zh] as Record<string, string>[];
+    expect(YOU_WORDS).toEqual(["You", ...all.map((words) => words.You)]);
+    expect(OTHERS_WORDS).toEqual(["Others", ...all.map((words) => words.Others)]);
+    expect(SPEAKER_WORDS.map((word) => `${word} {n}`)).toEqual([
+      "Speaker {n}",
+      ...all.map((words) => words["Speaker {n}"]),
+    ]);
+
+    const line =
+      "Recorded on {day}, {start} to {end}. A speech model wrote this down, so check names and figures.";
+    for (const [i, words] of all.entries()) {
+      const [you, who] = [YOU_WORDS[i + 1], `${SPEAKER_WORDS[i + 1]} 1`];
+      const first = words[line]
+        .replace("{day}", "01-07-2026")
+        .replace("{start}", "10:02")
+        .replace("{end}", "11:04");
+      const text = `${first}\n\n## ${words.Summary}\n\n${who}: ${you}.\n\n**${you}** (0:00) A\n\n**${who}** (0:02) ${who}\n`;
+      expect(renamed(text, { [you]: "Mara", [who]: "Sam Lee" })).toBe(
+        `${first}\n\n## ${words.Summary}\n\nSam Lee: ${you}.\n\n**Mara** (0:00) A\n\n**Sam Lee** (0:02) ${who}\n`,
+      );
+      expect(
+        guessNames(turnsOf(text), [person("Sam Lee"), { ...person("Mara"), you: true }]),
+      ).toEqual(new Map([[who, { name: "Sam Lee", why: { kind: "left" }, known: true }]]));
+    }
+  });
+
   it("are shown with something they said", () => {
     const turns = talk("1 Hi.", "1 Shall we talk about the roof of the shed today?", "2 Yes.");
     expect(quoteOf(turns, "Speaker 1")).toBe("Shall we talk about the roof of the shed today?");
@@ -230,6 +270,53 @@ describe("a name is guessed", () => {
     expect(guessed(talk("1 I'm Kim.", "2 Hello."), kims)).toEqual({});
     const both = talk("1 I'm Sam.", "2 I'm Sam.", "3 Hi.");
     expect(guessed(both, [SAM, NOOR])).toEqual({});
+  });
+
+  it("in German, Hindi and Chinese", () => {
+    const [li, zhang] = [person("李娜", "小娜"), person("张和平", "和平")];
+    const [asha, ravi] = [person("आशा वर्मा"), person("रवि जोशी")];
+    const lines: [string[], Attended[], string][] = [
+      [["1 Hier spricht Sam.", "2 Gut.", "3 Ja."], [SAM, NOOR, LEE], "Sam Okafor"],
+      [["2 Was meinst du Sam?", "1 Ja.", "3 Gut."], [SAM, NOOR, LEE], "Sam Okafor"],
+      [["1 大家好，我是李娜。", "2 好。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["1 我叫小娜，来自北京。", "2 好。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["1 数字在表里。", "2 谢谢李娜。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["2 小娜你觉得呢？", "1 可以。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["2 这个怎么办，李娜？", "1 可以。", "3 嗯。"], [li, zhang, SAM], "李娜"],
+      [["1 नमस्ते, मैं आशा बोल रही हूं।", "2 जी।", "3 हां।"], [asha, ravi, SAM], "आशा वर्मा"],
+      [["1 काम हो गया।", "2 धन्यवाद आशा।", "3 हां।"], [asha, ravi, SAM], "आशा वर्मा"],
+      [["2 ठीक है, आशा जी, आप बताइए।", "1 जी।", "3 हां।"], [asha, ravi, SAM], "आशा वर्मा"],
+    ];
+    for (const [said, people, name] of lines) {
+      expect(guessed(talk(...said), people), said.join(" ")).toEqual({ "Speaker 1": name });
+    }
+  });
+
+  it("not from a name that says something else", () => {
+    const [li, zhang] = [person("李娜"), person("张和平")];
+    for (const said of [
+      "我是李娜的同事。",
+      "这是李娜，她不在。",
+      "谢谢李娜的帮助。",
+      "李娜，张和平，还有我。",
+    ]) {
+      expect(guessed(talk(`1 ${said}`, "2 好。", "3 嗯。"), [li, zhang, SAM]), said).toEqual({});
+    }
+    // A vowel is a mark in Hindi, and makes another name.
+    const [ram, rama] = [person("राम"), person("रमा")];
+    expect(guessed(talk("1 मैं रमा हूं।", "2 जी।", "3 हां।"), [ram, rama, SAM])).toEqual({
+      "Speaker 1": "रमा",
+    });
+  });
+
+  it("without the calendar, in the other languages of PM", () => {
+    const of = (words: string) => guessNames(talk(`1 ${words}`), []).get("Speaker 1")?.name;
+    expect(of("Hallo, ich heiße Ada Byron.")).toBe("Ada Byron");
+    expect(of("नमस्ते, मेरा नाम आशा वर्मा है।")).toBe("आशा वर्मा");
+    expect(of("大家好，我叫张和平，来自北京。")).toBe("张和平");
+    expect(of("Ich bin Entwickler.")).toBeUndefined();
+    expect(of("我叫外卖。")).toBeUndefined();
+    expect(of("大家好，我是主持人。")).toBeUndefined();
   });
 
   it("without the calendar only as a word that may be a name", () => {

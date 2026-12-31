@@ -23,6 +23,7 @@ import { searchPeople } from "../../../lib/ipc";
 import { secondaryLine } from "../../../lib/people";
 import type { PersonRow } from "../../../lib/types";
 import { Input } from "../../ui";
+import { say } from "../../../kit/lib/words";
 
 const ROWS_MOST = 6;
 const PAUSE_MS = 120;
@@ -176,7 +177,7 @@ export function MentionInput({
       <ul
         role="listbox"
         id={listId}
-        aria-label="People"
+        aria-label={say("People")}
         hidden={!showing}
         className="m-0 mt-1 list-none rounded-[var(--radius-sm)] border border-ink4 p-0 py-1"
       >

@@ -8,6 +8,7 @@ import { moneyText } from "./amount";
 import { tidyLine } from "./line";
 import { addDays, addMonths, chargesBetween } from "./recur";
 import type { Day, Subscription } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface Entry {
   id: string;
@@ -32,13 +33,13 @@ export function calendarEntries(subs: readonly Subscription[], today: Day): Entr
     if (sub.stopped !== null) continue;
     const { id, name, amount, currency, cancelDays } = sub;
     for (const date of chargesBetween(sub, first, last)) {
-      const label = `${name}: ${moneyText(amount, currency)}`;
+      const label = say("{name}: {text}", { name, text: moneyText(amount, currency) });
       found.push({ id: `${id}:${date}`, date, label, rank: 1 });
     }
     if (cancelDays === null) continue;
     for (const charge of chargesBetween(sub, addDays(first, cancelDays), last)) {
       const date = addDays(charge, -cancelDays);
-      const label = `Last day to cancel ${name}`;
+      const label = say("Last day to cancel {name}", { name });
       found.push({ id: `${id}:cancel:${date}`, date, label, rank: 0 });
     }
   }

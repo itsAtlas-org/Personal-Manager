@@ -180,3 +180,30 @@ fn what_is_plainly_for_the_calendar() {
     assert!(!plainly_calendar("the meeting notes are done"));
     assert!(!plainly_calendar("add a task to plan the event"));
 }
+
+#[test]
+fn an_event_moves_in_german_hindi_or_chinese() {
+    let (_d, conn) = store();
+    conn.execute_batch(
+        "UPDATE calendar_events SET summary = 'Zahnarzt / दंत चिकित्सक / 牙医' WHERE id = 'e1'",
+    )
+    .unwrap();
+    for typed in [
+        "Verschiebe den Zahnarzt auf Freitag um 10",
+        "दंत चिकित्सक को शुक्रवार 10 बजे कर दो",
+        "把牙医改到周五10点",
+    ] {
+        let line = asked(&conn, typed);
+        assert_eq!(line.refs.len(), 1, "{typed}");
+        let about = line.refs[0].id.clone();
+        let (events, to) = moved(
+            &line,
+            json!({"kind": "move", "about": [about], "day": "2027-01-02", "start": "10:00", "end": ""}),
+        );
+        assert_eq!(
+            (events, to),
+            (vec!["e1".to_owned()], at("2027-01-01", "10:00", "")),
+            "{typed}"
+        );
+    }
+}

@@ -48,6 +48,7 @@ import {
   type ConnectorSummary,
   type RowState,
 } from "./connectorSummary";
+import { say, sayWith } from "../kit/lib/words";
 
 /**
  * The **Connectors** hub (Stage 3, §8.1) — where external accounts are connected so the Archivist
@@ -83,31 +84,34 @@ export function ConnectorsSettings({
       {/* The page's heading is Settings' own. */}
       <div className="conn-top">
         <div className="flex items-center gap-1">
-          <p className="text-sm text-ink3">What PM can find and use.</p>
-          <Explain title="What are connectors?">
+          <p className="text-sm text-ink3">{say("What PM can find and use.")}</p>
+          <Explain title={say("What are connectors?")}>
             <p>
-              Connect your accounts and folders so PM can find and use what’s in them. You set up a
-              provider’s sign-in once and all its services share it.
+              {say(
+                "Connect your accounts and folders so PM can find and use what’s in them. You set up a provider’s sign-in once and all its services share it.",
+              )}
             </p>
             <p>
-              Each connection is made and removed on its own. A calendar account starts with all its
-              calendars ticked; untick any you don’t want.
+              {say(
+                "Each connection is made and removed on its own. A calendar account starts with all its calendars ticked; untick any you don’t want.",
+              )}
             </p>
             <p>
-              PM keeps everything up to date by itself. Sync everything does it now: calendars,
-              contacts, email and files at the same time, and one account after another in each.
+              {say(
+                "PM keeps everything up to date by itself. Sync everything does it now: calendars, contacts, email and files at the same time, and one account after another in each.",
+              )}
             </p>
-            <p>Passwords and sign-in tokens are kept only in your keychain.</p>
+            <p>{say("Passwords and sign-in tokens are kept only in your keychain.")}</p>
           </Explain>
         </div>
         <div className="conn-top-actions">
           <SegmentedControl
-            ariaLabel="Sort connectors"
+            ariaLabel={say("Sort connectors")}
             value={by}
             onChange={writeConnectorGrouping}
             options={[
-              { value: "company", label: "By company" },
-              { value: "kind", label: "By kind" },
+              { value: "company", label: say("By company") },
+              { value: "kind", label: say("By kind") },
             ]}
           />
           <SyncAllButton items={Object.values(parts).flatMap((p) => p.syncs ?? [])} />
@@ -194,10 +198,10 @@ function ByKind({ said }: { said: Said }) {
             parts: ["google-calendar", "microsoft-calendar", "apple-calendar", "links"],
             draw: (state) => (
               <ConnectorRow
-                title="Calendar"
-                foldName="Kind: calendar"
+                title={say("Calendar")}
+                foldName={say("Kind: calendar")}
                 id={CONNECTOR_ANCHORS.calendars}
-                brings="Google, Outlook, iCloud and calendar links"
+                brings={say("Google, Outlook, iCloud and calendar links")}
                 icon={<CalendarGlyph />}
                 state={state}
               >
@@ -219,7 +223,7 @@ function ByKind({ said }: { said: Said }) {
                     },
                     {
                       company: "Microsoft",
-                      name: "Outlook Calendar",
+                      name: say("Outlook Calendar"),
                       helpId: "settings-calendar-microsoft",
                       block: (
                         <CalendarConnection provider="microsoft" refreshSignal={microsoft.signal} />
@@ -227,7 +231,7 @@ function ByKind({ said }: { said: Said }) {
                     },
                     {
                       company: "Apple",
-                      name: "iCloud Calendar",
+                      name: say("iCloud Calendar"),
                       helpId: "settings-apple-calendar",
                       block: <AppleAccountConnection only="calendar" />,
                     },
@@ -245,10 +249,10 @@ function ByKind({ said }: { said: Said }) {
             parts: ["google-contacts", "microsoft-contacts", "apple-contacts"],
             draw: (state) => (
               <ConnectorRow
-                title="Contacts"
-                foldName="Kind: contacts"
+                title={say("Contacts")}
+                foldName={say("Kind: contacts")}
                 id={CONNECTOR_ANCHORS.people}
-                brings="Google, Outlook and iCloud"
+                brings={say("Google, Outlook and iCloud")}
                 icon={<PeopleGlyph />}
                 state={state}
               >
@@ -271,7 +275,7 @@ function ByKind({ said }: { said: Said }) {
                     },
                     {
                       company: "Microsoft",
-                      name: "Outlook Contacts",
+                      name: say("Outlook Contacts"),
                       helpId: "settings-outlook-contacts",
                       anchor: CONNECTOR_ANCHORS.outlookContacts,
                       block: (
@@ -283,7 +287,7 @@ function ByKind({ said }: { said: Said }) {
                     },
                     {
                       company: "Apple",
-                      name: "iCloud Contacts",
+                      name: say("iCloud Contacts"),
                       helpId: "settings-apple-contacts",
                       anchor: CONNECTOR_ANCHORS.appleContacts,
                       block: <AppleAccountConnection only="contacts" />,
@@ -299,10 +303,10 @@ function ByKind({ said }: { said: Said }) {
             parts: ["google-drive", "microsoft-drive", "folders"],
             draw: (state) => (
               <ConnectorRow
-                title="Files and cloud storage"
-                foldName="Kind: files"
+                title={say("Files and cloud storage")}
+                foldName={say("Kind: files")}
                 id={CONNECTOR_ANCHORS.files}
-                brings="Drive, OneDrive, iCloud Drive and folders"
+                brings={say("Drive, OneDrive, iCloud Drive and folders")}
                 icon={<FilesGlyph />}
                 state={state}
               >
@@ -349,10 +353,10 @@ function ByKind({ said }: { said: Said }) {
             parts: ["google-mail", "microsoft-mail", "apple-mail", "server-mail"],
             draw: (state) => (
               <ConnectorRow
-                title="Email"
-                foldName="Kind: email"
+                title={say("Email")}
+                foldName={say("Kind: email")}
                 id={CONNECTOR_ANCHORS.mail}
-                brings="Gmail, Outlook, iCloud Mail and others"
+                brings={say("Gmail, Outlook, iCloud Mail and others")}
                 icon={<MailGlyph />}
                 state={state}
               >
@@ -375,7 +379,7 @@ function ByKind({ said }: { said: Said }) {
                     },
                     {
                       company: "Microsoft",
-                      name: "Outlook Mail",
+                      name: say("Outlook Mail"),
                       helpId: "settings-outlook-mail",
                       anchor: CONNECTOR_ANCHORS.microsoftMail,
                       block: (
@@ -387,14 +391,14 @@ function ByKind({ said }: { said: Said }) {
                     },
                     {
                       company: "Apple",
-                      name: "iCloud Mail",
+                      name: say("iCloud Mail"),
                       helpId: "settings-apple-mail",
                       anchor: CONNECTOR_ANCHORS.appleMail,
                       block: <AppleAccountConnection only="mail" />,
                     },
                     {
-                      company: "Other",
-                      name: "Another provider",
+                      company: say("Other"),
+                      name: say("Another provider"),
                       helpId: "settings-server-mail",
                       anchor: CONNECTOR_ANCHORS.otherMail,
                       block: <ServerMailConnection />,
@@ -409,10 +413,10 @@ function ByKind({ said }: { said: Said }) {
             parts: [],
             draw: () => (
               <ConnectorRow
-                title="Google and Microsoft sign-in"
+                title={say("Google and Microsoft sign-in")}
                 foldName="Kind: sign-ins"
                 id={CONNECTOR_ANCHORS.signIns}
-                brings="Set up once, and link everything at once"
+                brings={say("Set up once, and link everything at once")}
                 icon={<KeyGlyph />}
                 state={{ names: signIns, attention: "", syncing: false, syncs: [], lastSync: null }}
               >
@@ -448,8 +452,9 @@ function ByKind({ said }: { said: Said }) {
                 </div>
                 <Divider />
                 <p id={CONNECTOR_ANCHORS.apple} className="text-xs text-ink3">
-                  Apple needs nothing set up here: each account signs in with a password you make
-                  for PM, when you add its calendar, contacts or mail above.
+                  {say(
+                    "Apple needs nothing set up here: each account signs in with a password you make for PM, when you add its calendar, contacts or mail above.",
+                  )}
                 </p>
               </ConnectorRow>
             ),
@@ -508,10 +513,10 @@ function JoinedVaultBanner() {
       style={{ background: "color-mix(in oklab, var(--st-look) 12%, transparent)" }}
     >
       <p className="text-xs text-ink3">
-        <span className="font-medium text-ink2">Joined a shared vault?</span> The vault’s owner
-        connected these accounts, so they show as unreachable for you. Press Connect with the same
-        account to use them as yourself. What’s already indexed stays findable, and folders on the
-        owner’s account stay theirs.
+        {sayWith(
+          "<span>Joined a shared vault?</span> The vault’s owner connected these accounts, so they show as unreachable for you. Press Connect with the same account to use them as yourself. What’s already indexed stays findable, and folders on the owner’s account stay theirs.",
+          { span: (c) => <span className="font-medium text-ink2">{c}</span> },
+        )}
       </p>
       <Button
         variant="tertiary"
@@ -521,7 +526,7 @@ function JoinedVaultBanner() {
           setVisible(false);
         }}
       >
-        Dismiss
+        {say("Dismiss")}
       </Button>
     </div>
   );
@@ -531,11 +536,11 @@ function JoinedVaultBanner() {
 function ThisDevice({ state }: { state: RowState }) {
   return (
     <ConnectorRow
-      title="Folders on this computer"
+      title={say("Folders on this computer")}
       id={CONNECTOR_ANCHORS.device}
       namesAreEnough
-      foldName="This device"
-      brings="Files in the folders you choose"
+      foldName={say("This device")}
+      brings={say("Files in the folders you choose")}
       icon={<FolderGlyph />}
       state={state}
     >
@@ -547,18 +552,18 @@ function ThisDevice({ state }: { state: RowState }) {
 const GOOGLE_SERVICES: BoardService[] = [
   {
     key: "calendar",
-    name: "Calendar",
+    name: say("Calendar"),
     icon: <CalendarGlyph />,
     helpId: "settings-calendar-google",
   },
   {
     key: "contacts",
-    name: "Contacts",
+    name: say("Contacts"),
     icon: <PeopleGlyph />,
     helpId: "settings-contacts",
     anchor: CONNECTOR_ANCHORS.googleContacts,
   },
-  { key: "drive", name: "Drive", icon: <FilesGlyph />, helpId: "settings-drive" },
+  { key: "drive", name: say("Drive"), icon: <FilesGlyph />, helpId: "settings-drive" },
   {
     key: "mail",
     name: "Gmail",
@@ -571,13 +576,13 @@ const GOOGLE_SERVICES: BoardService[] = [
 const MICROSOFT_SERVICES: BoardService[] = [
   {
     key: "calendar",
-    name: "Calendar",
+    name: say("Calendar"),
     icon: <CalendarGlyph />,
     helpId: "settings-calendar-microsoft",
   },
   {
     key: "contacts",
-    name: "Contacts",
+    name: say("Contacts"),
     icon: <PeopleGlyph />,
     helpId: "settings-outlook-contacts",
     anchor: CONNECTOR_ANCHORS.outlookContacts,
@@ -585,7 +590,7 @@ const MICROSOFT_SERVICES: BoardService[] = [
   { key: "drive", name: "OneDrive", icon: <FilesGlyph />, helpId: "settings-onedrive" },
   {
     key: "mail",
-    name: "Mail",
+    name: say("Mail"),
     icon: <MailGlyph />,
     helpId: "settings-outlook-mail",
     anchor: CONNECTOR_ANCHORS.microsoftMail,
@@ -667,7 +672,7 @@ function GoogleProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Google"
       id={CONNECTOR_ANCHORS.google}
-      brings="Calendar, Contacts, Drive and Gmail"
+      brings={say("Calendar, Contacts, Drive and Gmail")}
       icon={<CalendarGlyph />}
       state={state}
     >
@@ -725,7 +730,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Microsoft"
       id={CONNECTOR_ANCHORS.microsoft}
-      brings="Calendar, Contacts, OneDrive and Mail"
+      brings={say("Calendar, Contacts, OneDrive and Mail")}
       icon={<CloudGlyph />}
       state={state}
     >
@@ -759,7 +764,7 @@ function AppleProvider({ state }: { state: RowState }) {
       title="Apple (iCloud)"
       foldName="Apple"
       id={CONNECTOR_ANCHORS.apple}
-      brings="Calendar, Contacts, Mail and iCloud Drive"
+      brings={say("Calendar, Contacts, Mail and iCloud Drive")}
       icon={<PersonGlyph />}
       state={state}
     >
@@ -776,10 +781,10 @@ function AppleProvider({ state }: { state: RowState }) {
 function OtherEmail({ state }: { state: RowState }) {
   return (
     <ConnectorRow
-      title="Other email"
+      title={say("Other email")}
       id={CONNECTOR_ANCHORS.otherMail}
       namesAreEnough
-      brings="Yahoo, Fastmail, work, school or your own domain"
+      brings={say("Yahoo, Fastmail, work, school or your own domain")}
       icon={<MailGlyph />}
       state={state}
     >
@@ -793,10 +798,10 @@ function OtherEmail({ state }: { state: RowState }) {
 function CalendarSubscriptions({ state }: { state: RowState }) {
   return (
     <ConnectorRow
-      title="Calendar subscriptions"
+      title={say("Calendar subscriptions")}
       id={CONNECTOR_ANCHORS.links}
       namesAreEnough
-      brings="Any calendar by its private link"
+      brings={say("Any calendar by its private link")}
       icon={<LinkGlyph />}
       state={state}
     >
@@ -816,43 +821,58 @@ function GoogleMultiAccountHelp() {
   const audience = "https://console.cloud.google.com/auth/audience";
   return (
     <SectionInfo
-      title="Using more than one Google account?"
+      title={say("Using more than one Google account?")}
       helpId="connectors-google-multiaccount"
     >
-      <p>You don’t need a new project or new credentials: every account uses the ones you saved.</p>
       <p>
-        The exception is a project you made as <span className="text-ink2">Personal</span>, which
-        only lets in the account that made it. Give the other account a project of its own, with{" "}
-        <span className="text-ink2">“Advanced Protection account? Use its own project”</span> under
-        Drive, Calendar or Gmail.
+        {say(
+          "You don’t need a new project or new credentials: every account uses the ones you saved.",
+        )}
+      </p>
+      <p>
+        {sayWith(
+          "The exception is a project you made as <span>Personal</span>, which only lets in the account that made it. Give the other account a project of its own, with <span2>“Advanced Protection account? Use its own project”</span2> under Drive, Calendar or Gmail.",
+          {
+            span: (c) => <span className="text-ink2">{c}</span>,
+            span2: (c) => <span className="text-ink2">{c}</span>,
+          },
+        )}
       </p>
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
-          Allow the account in Google Cloud. If your app is still in{" "}
-          <span className="text-ink2">Testing</span> mode, add the account’s email under{" "}
+          {sayWith(
+            "Allow the account in Google Cloud. If your app is still in <span>Testing</span> mode, add the account’s email under",
+            { span: (c) => <span className="text-ink2">{c}</span> },
+          )}{" "}
           <a href={audience} target="_blank" rel="noreferrer" className={link}>
-            Audience → Test users
+            {say("Audience → Test users")}
           </a>{" "}
-          (<span className="text-ink2">+ Add users</span>).
+          (<span className="text-ink2">{say("+ Add users")}</span>).
         </li>
         <li>
-          Press <span className="text-ink2">Add a Google account</span> above and pick what PM
-          should get from it. Google shows its account chooser, so pick the <em>different</em>{" "}
-          account. Each account is independent.
+          {sayWith(
+            "Press <span>Add a Google account</span> above and pick what PM should get from it. Google shows its account chooser, so pick the <i>different</i> account. Each account is independent.",
+            { span: (c) => <span className="text-ink2">{c}</span>, i: (c) => <em>{c}</em> },
+          )}
         </li>
       </ol>
       <p>
-        Testing mode signs accounts out after <span className="text-ink2">7 days</span>. For a
-        connection that lasts, use <span className="text-ink2">Publish app</span> on the same{" "}
-        <a href={audience} target="_blank" rel="noreferrer" className={link}>
-          Audience
-        </a>{" "}
-        page instead: there is no test-user list to keep and no 7-day expiry. The “unverified app”
-        screen is expected with your own app; continue past it.
+        {sayWith(
+          "Testing mode signs accounts out after <b>7 days</b>. For a connection that lasts, use <b>Publish app</b> on the same <page>Audience</page> page instead: there is no test-user list to keep and no 7-day expiry. The “unverified app” screen is expected with your own app; continue past it.",
+          {
+            b: (c) => <span className="text-ink2">{c}</span>,
+            page: (c) => (
+              <a href={audience} target="_blank" rel="noreferrer" className={link}>
+                {c}
+              </a>
+            ),
+          },
+        )}
       </p>
       <p>
-        If you’d rather keep accounts fully apart, you can make a second Google Cloud project with
-        its own credentials. For most people one project is simpler.
+        {say(
+          "If you’d rather keep accounts fully apart, you can make a second Google Cloud project with its own credentials. For most people one project is simpler.",
+        )}
       </p>
     </SectionInfo>
   );
@@ -877,25 +897,29 @@ export function IndexingSpeedControl({
       data-help="settings-indexing-speed"
     >
       <SettingRow
-        label="Indexing speed"
+        label={say("Indexing speed")}
         emphasis="strong"
         spacing="none"
         explain={
-          <Explain title="What do Fast and Gentle do?">
+          <Explain title={say("What do Fast and Gentle do?")}>
             <p>
-              This sets how hard PM works your computer while it indexes Drive files and imports.
-              Calendars and mail don&rsquo;t wait for it: mail comes as fast as its provider allows.
+              {say(
+                "This sets how hard PM works your computer while it indexes Drive files and imports. Calendars and mail don’t wait for it: mail comes as fast as its provider allows.",
+              )}
             </p>
             <p>
-              <span className="font-medium text-ink">Fast</span> uses as much processor and memory
-              as it needs. Best on a capable computer, or when you just want it done.
+              {sayWith(
+                "<span>Fast</span> uses as much processor and memory as it needs. Best on a capable computer, or when you just want it done.",
+                { span: (c) => <span className="font-medium text-ink">{c}</span> },
+              )}
             </p>
             <p>
-              <span className="font-medium text-ink">Gentle</span> pauses briefly between files and
-              works in smaller batches, so your computer stays responsive. Best for slower or
-              low-memory computers. Indexing takes longer.
+              {sayWith(
+                "<span>Gentle</span> pauses briefly between files and works in smaller batches, so your computer stays responsive. Best for slower or low-memory computers. Indexing takes longer.",
+                { span: (c) => <span className="font-medium text-ink">{c}</span> },
+              )}
             </p>
-            <p>A change applies straight away, even partway through a sync.</p>
+            <p>{say("A change applies straight away, even partway through a sync.")}</p>
           </Explain>
         }
       >
@@ -906,8 +930,8 @@ export function IndexingSpeedControl({
             value={value}
             onChange={(v) => onChange(v as "fast" | "gentle")}
             options={[
-              { value: "fast", label: "Fast" },
-              { value: "gentle", label: "Gentle" },
+              { value: "fast", label: say("Fast") },
+              { value: "gentle", label: say("Gentle") },
             ]}
           />
         )}

@@ -14,6 +14,7 @@ import { useReader } from "../lib/reader";
 import { readTarget, useTargetOpener, type Target } from "../lib/targets";
 import type { CalendarEvent, Task } from "../lib/types";
 import { TaskEditor } from "./tasks/TaskEditor";
+import { say } from "../kit/lib/words";
 
 interface OpenTargetsProps {
   /** What another window asked to open; a new `nonce` asks again. */
@@ -29,7 +30,7 @@ interface OpenTargetsProps {
 }
 
 const PUBLIC_LIST = "https://github.com/itsAtlas-org/Personal-Manager/issues";
-const GONE = "PM can't find that any more. It may have been deleted since this was written.";
+const GONE = say("PM can't find that any more. It may have been deleted since this was written.");
 
 export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
   const { openReaderById } = useReader();
@@ -58,7 +59,7 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
           return onOpenMail(target.id);
         case "place": {
           const place = readPlace(target.at);
-          return place ? onOpenPlace(place) : showLinkFailure("This PM has no such page.");
+          return place ? onOpenPlace(place) : showLinkFailure(say("This PM has no such page."));
         }
         case "public":
           // GitHub sends a pull request's number on from here.
@@ -72,7 +73,7 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
         const found = (await listTasks()).find((t) => t.id === target.id);
         return found ? setTask(found) : showLinkFailure(GONE);
       } catch {
-        showLinkFailure("PM couldn't open that.");
+        showLinkFailure(say("PM couldn't open that."));
       }
     },
     [openReaderById],

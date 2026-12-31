@@ -31,6 +31,8 @@ import { useNav, type View } from "../lib/nav";
 import { LongRows } from "./LongRows";
 import { Modal, STATUS_LABEL } from "./ui";
 import { useDepth } from "../theme";
+import { say, sayCount } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 interface Props {
   onClose: () => void;
@@ -75,23 +77,23 @@ const ROW_PX = 36;
 const itemKey = (item: PaletteItem) => item.id;
 
 const KIND_HEADING: Record<ItemKind, string> = {
-  project: "Projects",
-  person: "People",
-  file: "Files",
-  conversation: "Conversations",
-  event: "Events",
-  goto: "Go to",
-  do: "Do",
+  project: say("Projects"),
+  person: say("People"),
+  file: say("Files"),
+  conversation: say("Conversations"),
+  event: say("Events"),
+  goto: say("Go to"),
+  do: say("Do"),
 };
 
 const KIND_BADGE: Record<ItemKind, string> = {
-  project: "Project",
-  person: "Person",
-  file: "File",
-  conversation: "Chat",
-  event: "Event",
-  goto: "Go to",
-  do: "Do",
+  project: say("Project"),
+  person: say("Person"),
+  file: say("File"),
+  conversation: say("Chat"),
+  event: say("Event"),
+  goto: say("Go to"),
+  do: say("Do"),
 };
 
 /** Display/grouping order — entities first (spec §4), then navigation. The "Do" group is not in it:
@@ -297,8 +299,10 @@ export function CommandPalette({
       .map((pr) => ({
         id: `project:${pr.name}`,
         kind: "project",
-        label: pr.name,
-        sublabel: `${STATUS_LABEL[pr.status]} · ${pr.doc_count} doc${pr.doc_count === 1 ? "" : "s"}`,
+        label: projectName(pr.name),
+        sublabel: sayCount(pr.doc_count, "{status} · {n} doc", "{status} · {n} docs", {
+          status: STATUS_LABEL[pr.status],
+        }),
         search: pr.name.toLowerCase(),
         activate: () => {
           cbRef.current.onOpenProject(pr.name);
@@ -310,11 +314,11 @@ export function CommandPalette({
       id: `file:${d.id}`,
       kind: "file",
       label: d.title,
-      sublabel: d.project,
+      sublabel: projectName(d.project),
       // Every project it belongs to and every tag it carries (#276), so the same `@tag` a chat
       // scopes by also finds files here.
       search:
-        `${d.title} ${d.project} ${d.linked_projects.join(" ")} ${d.tags.join(" ")}`.toLowerCase(),
+        `${d.title} ${projectName(d.project)} ${d.linked_projects.join(" ")} ${d.tags.join(" ")}`.toLowerCase(),
       activate: () => {
         cbRef.current.onOpenProject(d.project, d.id);
         cbRef.current.onClose();
@@ -325,7 +329,9 @@ export function CommandPalette({
       id: `conv:${c.id}`,
       kind: "conversation",
       label: c.title,
-      sublabel: c.project ? `scoped to ${c.project}` : undefined,
+      sublabel: c.project
+        ? say("scoped to {project}", { project: projectName(c.project) })
+        : undefined,
       search: `${c.title} ${c.project ?? ""}`.toLowerCase(),
       activate: () => {
         cbRef.current.onOpenConversation(c.id);
@@ -339,8 +345,8 @@ export function CommandPalette({
         kind: "goto" as const,
         label: dest.label,
         // A mod's tab says so, as in the sidebar: its name is the mod's own.
-        sublabel: dest.source === "mod" ? "Mod" : undefined,
-        search: `${dest.label} go to`.toLowerCase(),
+        sublabel: dest.source === "mod" ? say("Mod") : undefined,
+        search: say("{label} go to", { label: dest.label }).toLowerCase(),
         activate: () => {
           cbRef.current.onNavigate(dest.id);
           cbRef.current.onClose();
@@ -349,8 +355,8 @@ export function CommandPalette({
       {
         id: "goto:settings",
         kind: "goto",
-        label: "Settings",
-        search: "settings go to",
+        label: say("Settings"),
+        search: say("settings go to"),
         activate: () => {
           cbRef.current.onOpenSettings();
           cbRef.current.onClose();
@@ -359,9 +365,9 @@ export function CommandPalette({
       {
         id: "goto:assistant",
         kind: "goto",
-        label: "Assistant",
-        sublabel: "Settings",
-        search: "assistant settings go to",
+        label: say("Assistant"),
+        sublabel: say("Settings"),
+        search: say("assistant settings go to"),
         activate: () => {
           cbRef.current.onOpenAssistant?.();
           cbRef.current.onClose();
@@ -370,10 +376,10 @@ export function CommandPalette({
       {
         id: "goto:to-review",
         kind: "goto",
-        label: "To review",
-        sublabel: "Documents",
+        label: say("To review"),
+        sublabel: say("Documents"),
         searchOnly: true,
-        search: "to review files to approve and sort documents go to",
+        search: say("to review files to approve and sort documents go to"),
         activate: () => {
           cbRef.current.onOpenReview?.();
           cbRef.current.onClose();
@@ -382,10 +388,10 @@ export function CommandPalette({
       {
         id: "goto:apple-accounts",
         kind: "goto",
-        label: "Apple (iCloud) accounts",
-        sublabel: "Settings",
+        label: say("Apple (iCloud) accounts"),
+        sublabel: say("Settings"),
         searchOnly: true,
-        search: "apple icloud carddav caldav calendar contacts settings go to",
+        search: say("apple icloud carddav caldav calendar contacts settings go to"),
         activate: () => {
           cbRef.current.onOpenAppleAccounts?.();
           cbRef.current.onClose();
@@ -394,10 +400,10 @@ export function CommandPalette({
       {
         id: "goto:open-anywhere",
         kind: "goto",
-        label: "Open PM from anywhere",
-        sublabel: "Settings",
+        label: say("Open PM from anywhere"),
+        sublabel: say("Settings"),
         searchOnly: true,
-        search: "open pm from anywhere global shortcut hotkey key copilot settings go to",
+        search: say("open pm from anywhere global shortcut hotkey key copilot settings go to"),
         activate: () => {
           cbRef.current.onOpenAnywhereSettings?.();
           cbRef.current.onClose();
@@ -426,8 +432,8 @@ export function CommandPalette({
     return events.map((ev) => ({
       id: `event:${ev.calendar_id}:${ev.id}`,
       kind: "event",
-      label: ev.summary || "(No title)",
-      sublabel: `${formatEventWhen(ev.start, ev.all_day)}${ev.recurring ? " · repeats" : ""}`,
+      label: ev.summary || say("(No title)"),
+      sublabel: `${formatEventWhen(ev.start, ev.all_day)}${ev.recurring ? ` · ${say("repeats")}` : ""}`,
       search: "",
       activate: () => {
         cbRef.current.onOpenEvent(ev);
@@ -467,7 +473,7 @@ export function CommandPalette({
   const actionItems: PaletteItem[] = asked.matches.map(({ action, text }) => ({
     id: `do:${action.id}`,
     kind: "do",
-    label: text ? `${action.name}: "${text}"` : action.name,
+    label: text ? say('{name}: "{text}"', { name: action.name, text }) : action.name,
     search: "",
     activate: () => {
       // Closed first: the action may open a dialog of its own.
@@ -559,7 +565,7 @@ export function CommandPalette({
       // have to re-derive the `h-fit` + `flex-1` sizing this dialog already owns.
       helpId="command-palette"
       // The name is on the dialog, not the input: `aria-label` on a combobox names the FIELD.
-      label="Command palette"
+      label={say("Command palette")}
     >
       <input
         ref={inputRef}
@@ -570,13 +576,13 @@ export function CommandPalette({
         }}
         onKeyDown={onKeyDown}
         role="combobox"
-        aria-label="Search projects, files, conversations, events and people"
+        aria-label={say("Search projects, files, conversations, events and people")}
         aria-expanded={flat.length > 0}
         aria-controls="pm-cmdk-listbox"
         aria-autocomplete="list"
         aria-describedby={showHint ? "pm-cmdk-hint" : undefined}
         aria-activedescendant={flat.length > 0 ? `pm-cmdk-opt-${active}` : undefined}
-        placeholder="Jump to a project, file, conversation, event, person…"
+        placeholder={say("Jump to a project, file, conversation, event, person…")}
         className="pm-palette-input w-full border-b border-border bg-transparent px-4 py-3 text-base text-ink placeholder:text-ink3 focus:outline-none"
       />
 
@@ -584,11 +590,11 @@ export function CommandPalette({
         ref={listRef}
         role="listbox"
         id="pm-cmdk-listbox"
-        aria-label="Results"
+        aria-label={say("Results")}
         className="flex-1 overflow-y-auto py-1"
       >
         {flat.length === 0 && asked.why === undefined ? (
-          <p className="px-4 py-6 text-center text-sm text-ink3">No matches.</p>
+          <p className="px-4 py-6 text-center text-sm text-ink3">{say("No matches.")}</p>
         ) : (
           groups.map((group, g) => {
             // Where the group's first row is among them all.
@@ -661,15 +667,15 @@ export function CommandPalette({
           which holds options alone. */}
       {showHint && (
         <p id="pm-cmdk-hint" className="px-4 pb-2 pt-1 text-xs text-ink3">
-          Type “add a task” to do things from here
+          {say("Type “add a task” to do things from here")}
         </p>
       )}
 
       {showPower && (
         <div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-[0.6875rem] text-ink3">
-          <span>↑↓ navigate</span>
-          <span>↵ open</span>
-          <span>esc close</span>
+          <span>{say("↑↓ navigate")}</span>
+          <span>{say("↵ open")}</span>
+          <span>{say("esc close")}</span>
         </div>
       )}
     </Modal>

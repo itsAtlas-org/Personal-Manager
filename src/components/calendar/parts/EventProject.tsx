@@ -22,10 +22,13 @@ import type {
   EventProject as EventProjectState,
   EventProjectReach,
 } from "../../../lib/types";
+import { milestoneName } from "../../../lib/milestoneName";
 import { eventProject, onEventProjectsChanged, setEventProject } from "../../../lib/ipc";
 import { subscribeUntilCleanup } from "../../../lib/subscribe";
 import { Button, RadioChoice, Select } from "../../ui";
 import { Field } from "./PopoverField";
+import { say } from "../../../kit/lib/words";
+import { projectName } from "../../../lib/projectName";
 
 interface Props {
   event: CalendarEvent;
@@ -139,7 +142,9 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
   const milestoneLine = milestone && (
     <div>
       <span className="text-ink">{milestone.project_name}</span>
-      {milestone.label ? <span className="text-ink3"> · {milestone.label}</span> : null}
+      {milestone.label ? (
+        <span className="text-ink3"> · {milestoneName(milestone.label)}</span>
+      ) : null}
     </div>
   );
 
@@ -172,14 +177,14 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
 
   // What a link, or the user's "No project", covers on a repeating event.
   const covers = state.repeats && (
-    <p className="text-ink3">{state.only_this ? "Only this one" : "The whole series"}</p>
+    <p className="text-ink3">{state.only_this ? say("Only this one") : say("The whole series")}</p>
   );
 
   let line: ReactNode;
   if (!state.linkable) {
     line = (
       <p className="text-ink3">
-        This event can&apos;t be linked, because its calendar gives it no permanent ID.
+        {say("This event can't be linked, because its calendar gives it no permanent ID.")}
       </p>
     );
   } else if (choosing) {
@@ -187,28 +192,28 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
       <div className="flex w-full flex-col gap-2" onKeyDown={onChoiceKey}>
         <Select
           ref={selectRef}
-          aria-label="Project"
+          aria-label={say("Project")}
           value={value}
           onChange={(e) => setDraft(e.target.value)}
           className="w-full min-w-0"
           compact
         >
-          <option value="">No project</option>
+          <option value="">{say("No project")}</option>
           {state.projects.map((p) => (
             <option key={p} value={p}>
-              {p}
+              {projectName(p)}
             </option>
           ))}
         </Select>
         {state.repeats && (
-          <fieldset aria-label="Which occurrences" className="min-w-0">
+          <fieldset aria-label={say("Which occurrences")} className="min-w-0">
             <RadioChoice
               name={`${id}-reach`}
               value="every"
               current={reach}
               onSelect={setDraftReach}
-              label="Every time it repeats"
-              detail="All of them, apart from any you've set one at a time."
+              label={say("Every time it repeats")}
+              detail={say("All of them, apart from any you've set one at a time.")}
               disabled={false}
               busy={busy}
             />
@@ -217,8 +222,8 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
               value="only_this"
               current={reach}
               onSelect={setDraftReach}
-              label="Only this one"
-              detail="The others keep the project they have."
+              label={say("Only this one")}
+              detail={say("The others keep the project they have.")}
               disabled={false}
               busy={busy}
             />
@@ -231,13 +236,13 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
             aria-disabled={busy || undefined}
             onClick={() => void save(value || null, reach)}
           >
-            Save
+            {say("Save")}
           </Button>
           <Button variant="tertiary" size="sm" aria-disabled={busy || undefined} onClick={cancel}>
-            Cancel
+            {say("Cancel")}
           </Button>
         </div>
-        <p className="text-ink3">Only PM keeps this. Nothing changes in your calendar.</p>
+        <p className="text-ink3">{say("Only PM keeps this. Nothing changes in your calendar.")}</p>
       </div>
     );
   } else if (state.project) {
@@ -250,13 +255,15 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
           >
             {state.project}
           </span>
-          {openerButton("Change", "Change project", `${id}-name`)}
+          {openerButton(say("Change"), say("Change project"), `${id}-name`)}
         </div>
         {covers}
         {milestone && (
           <p className="text-ink3 [overflow-wrap:anywhere]">
-            Also a milestone: {milestone.label ? `${milestone.label} · ` : ""}
-            {milestone.project_name}
+            {say("Also a milestone: {x}{projectName}", {
+              x: milestone.label ? `${milestoneName(milestone.label)} · ` : "",
+              projectName: milestone.project_name,
+            })}
           </p>
         )}
       </>
@@ -266,7 +273,7 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
     line = (
       <>
         <p id={`${id}-ask`} className="[overflow-wrap:anywhere]">
-          Is this for {suggestion}?
+          {say("Is this for {suggestion}?", { suggestion })}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -276,7 +283,7 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
             aria-describedby={`${id}-ask`}
             onClick={() => void save(suggestion, "every")}
           >
-            Yes, link it
+            {say("Yes, link it")}
           </Button>
           <Button
             variant="tertiary"
@@ -285,9 +292,9 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
             aria-describedby={`${id}-ask`}
             onClick={() => void save(null, "every")}
           >
-            Not this project
+            {say("Not this project")}
           </Button>
-          {openerButton("Choose another", undefined, `${id}-ask`)}
+          {openerButton(say("Choose another"), undefined, `${id}-ask`)}
         </div>
       </>
     );
@@ -296,18 +303,18 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
       <>
         {milestoneLine || (
           <>
-            <p>None</p>
+            <p>{say("None")}</p>
             {state.dismissed && covers}
           </>
         )}
-        {openerButton("Choose a project")}
+        {openerButton(say("Choose a project"))}
       </>
     );
   }
 
   return (
-    <Field label="Project">
-      <div ref={rootRef} role="group" aria-label="Project">
+    <Field label={say("Project")}>
+      <div ref={rootRef} role="group" aria-label={say("Project")}>
         <div className="flex flex-col items-start gap-1">{line}</div>
         {/* Always there (empty, it takes no room), so a screen reader hears it. */}
         <p role="status" className="text-st-due [overflow-wrap:anywhere]">

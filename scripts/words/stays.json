@@ -1,0 +1,181 @@
+{
+  "mods/atlas.finances/src/components/InGoogle.tsx": ["{}"],
+  "mods/atlas.finances/src/frame/boot.tsx": [
+    "Finances runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
+  "mods/atlas.finances/src/statement/suggest.ts": [
+    "A ACH AND AT AUTOPAY BACS BILL BY CARD CO COM CONTACTLESS CREDIT CT DD DEBIT DIRECT EFT FA"
+  ],
+  "mods/atlas.meetings/src/main.ts": [
+    "The meeting recorder is part of PM. This mod switches it on."
+  ],
+  "mods/atlas.news/src/frame/boot.tsx": [
+    "News runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
+  "mods/atlas.news/src/news/briefing.ts": ["4 to 7", "6 to 10"],
+  "mods/atlas.news/src/news/groups.ts": [
+    "a about after all also an and any are as at be been before being but by can could did do d"
+  ],
+  "mods/atlas.news/src/news/sources.ts": ["No source is called {}."],
+  "mods/atlas.news/src/news/text.ts": [
+    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plus",
+    "Dagger",
+    "Prime",
+    "Scaron",
+    "address article aside blockquote br caption dd details div dl dt fieldset figcaption figur"
+  ],
+  "mods/atlas.pinboard/src/components/PinboardView.tsx": ["{}deleted"],
+  "mods/atlas.pinboard/src/frame/boot.tsx": [
+    "The Pinboard runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
+  "mods/atlas.pinboard/src/lib/pinboard/richNote.ts": ["paragraph list?"],
+  "mods/atlas.pinboard/src/lib/pm.ts": ["Unsorted"],
+  "mods/atlas.quotes/src/frame/boot.tsx": [
+    "Daily quote runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
+  "mods/atlas.travel/src/frame/boot.tsx": [
+    "Travel runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
+  "mods/atlas.travel/src/places/world.data.ts": [
+    "AD:2,43 AE:55,23 AF:66,34 AG:-62,17 AI:-63,18 AL:20,41 AM:45,40 AO:18,-12 AQ:36,-80 AR:-64"
+  ],
+  "mods/atlas.voice/src/main.ts": ["Voice input is part of PM. This mod switches it on."],
+  "mods/atlas.world-map/src/frame/boot.tsx": [
+    "World Map runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
+  "mods/atlas.world-map/src/map/fuller.ts": ["Point"],
+  "mods/atlas.world-map/src/map/mapLibre.ts": ["Nothing to draw: {}."],
+  "mods/atlas.world-map/src/map/parts.ts": ["Map Regular", "Map Bold", "Map Italic"],
+  "mods/atlas.world-map/src/map/style.ts": ["Point"],
+  "mods/fonts.ts": [
+    "Familjen Grotesk",
+    "Figtree",
+    "Newsreader",
+    "Libre Franklin",
+    "IBM Plex Sans Condensed",
+    "IBM Plex Mono",
+    "Hanken Grotesk",
+    "Instrument Sans",
+    "Archivo",
+    "Kalam",
+    "Atkinson Hyperlegible",
+    "JetBrains Mono"
+  ],
+  "src/components/CalendarConnection.tsx": [
+    "{a.state}: error, ok, unreachable",
+    "{provider}: google, microsoft"
+  ],
+  "src/components/DocumentEngineGuide.tsx": [
+    "{}: document engine failed to start (bundled Python incomplete) — v{}",
+    "PM's document engine couldn't start, and PM classified it as a packaging bug.",
+    "(none captured)"
+  ],
+  "src/components/DocumentsView.tsx": [
+    "Dev — add an indexed-only item",
+    "Body — embedded + summarised, never stored (the index-only pointer)",
+    "Register indexed-only",
+    "Dev — simulate a source change (observe-and-react)"
+  ],
+  "src/components/Sidebar.tsx": ["{}"],
+  "src/components/VaultRecovery.tsx": [
+    "icacls \"{}\" /grant \"%USERNAME%:(OI)(CI)F\" /T /C",
+    "takeown /f \"{}\" /r /d y"
+  ],
+  "src/components/calendar/terminal/TerminalChrome.tsx": ["~/pm"],
+  "src/components/docEditor/PlainDocEditor.tsx": ["{} invisible absolute"],
+  "src/components/docView/FlowView.tsx": ["pm-view-title", "pm-view-subtitle", "pm-view-caption"],
+  "src/components/localai/LocalAiMachine.tsx": ["{} VRAM"],
+  "src/components/localai/readiness.ts": ["llama-server -hf {}{}{}"],
+  "src/components/mods/ModFrame.tsx": ["notify: nothing to show the strip with"],
+  "src/components/mods/modBridge.ts": [
+    "A call's arguments must be plain JSON.",
+    "A call's arguments are too large.",
+    "PM couldn't read that call's method.",
+    "PM has no call by that name."
+  ],
+  "src/components/mods/modPageHooks.ts": ["notify: not a notice"],
+  "src/components/onboarding/setupScreens.ts": [
+    "this is it",
+    "information; a limit is set beside its key"
+  ],
+  "src/components/settings/DeveloperKit.tsx": ["{e.class}: egress, local, money, read, write"],
+  "src/kit/design/profiles.ts": ["\"Atkinson Hyperlegible\", system-ui, sans-serif"],
+  "src/kit/host.ts": [
+    "That is not a method name PM could read.",
+    "Too many calls are waiting to be sent to PM.",
+    "resize takes a number of pixels",
+    "resize takes a finite number of pixels"
+  ],
+  "src/kit/taskData.ts": [
+    "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
+  ],
+  "src/lib/actions.ts": [
+    "{} a new {}",
+    "{} new {}",
+    "create a document",
+    "create a new document",
+    "write a document",
+    "write a new document",
+    "create a note",
+    "start a chat",
+    "start a new chat",
+    "back up now"
+  ],
+  "src/lib/calendarEdit/descriptionTokens.ts": [
+    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plus",
+    "quot 22 QUOT 22 amp 26 AMP 26 apos 27 lt 3c LT 3c gt 3e GT 3e OElig 152 oelig 153 Scaron 1",
+    "address article aside base basefont blockquote body caption center col colgroup dd details"
+  ],
+  "src/lib/calendarEdit/editReasons.ts": [
+    "PM lost touch with Google and can't tell whether this new event was made. Look for it in G",
+    "This differs from the new event PM was creating when it lost touch with Google, so PM didn"
+  ],
+  "src/lib/calendarEdit/htmlSinkSpy.ts": ["jsdom has no {} to watch", "ShadowRoot innerHTML"],
+  "src/lib/docEditor/inline.ts": ["link {} {}"],
+  "src/lib/docEditor/pastedHtml.ts": [
+    "audio button canvas datalist math object option select svg textarea video xml"
+  ],
+  "src/lib/docEditor/shape.ts": ["to the {}"],
+  "src/lib/linkFailure.ts": ["PM couldn't open your mail app."],
+  "src/lib/mailPage.ts": [
+    "a abbr address article aside b bdi bdo big blockquote br caption center cite code col colg",
+    "alt"
+  ],
+  "src/lib/openAnywhere.ts": ["{} --open {}"],
+  "src/lib/peopleTransfer.ts": ["That file was read a while ago"],
+  "src/lib/personTime.ts": [
+    "las palmas de gran canaria",
+    "santa cruz de tenerife",
+    "angra do heroismo"
+  ],
+  "src/lib/projectName.ts": ["Unsorted"],
+  "src/lib/said.ts": [
+    "January February March April May June July August September October November December",
+    "name description why title body navTab calendarOverlay focusPanel"
+  ],
+  "src/lib/saidRepeat.ts": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+  ],
+  "src/lib/speakers.ts": ["Andere", "Others", "Person", "Speaker", "You"],
+  "src/lib/timeZoneMode.ts": ["Universal", "Zulu", "Greenwich"],
+  "src/lib/vaultChange.ts": ["A change to your vault didn't finish."],
+  "src/theme/paint.ts": ["un-parseable colour: {}"]
+}

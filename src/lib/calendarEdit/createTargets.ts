@@ -13,6 +13,7 @@ import type { CreatedWhere } from "./editReasons";
 import { changeNotice, sameAddress } from "./guests";
 import { isEditableProvider } from "./serviceWords";
 import { settingsPlace } from "./settingsPlace";
+import { say } from "../../kit/lib/words";
 
 /** A calendar a new event may go to, with its account. */
 export interface CreateTarget {
@@ -75,15 +76,18 @@ export function createReasonFor(overview: CalendarOverview, t: CreateTargets): s
   const [only] = providers;
   const account =
     providers.size > 1
-      ? "an account"
+      ? say("an account")
       : only === "microsoft"
-        ? "an Outlook account"
+        ? say("an Outlook account")
         : only === "icloud"
-          ? "an iCloud account"
-          : "a Google account";
+          ? say("an iCloud account")
+          : say("a Google account");
   return editingOn
-    ? "None of your calendars can take new events."
-    : `Turn on editing for ${account} in ${settingsPlace("Connectors")} to create events.`;
+    ? say("None of your calendars can take new events.")
+    : say("Turn on editing for {account} in {settingsPlace} to create events.", {
+        account,
+        settingsPlace: settingsPlace(say("Connectors")),
+      });
 }
 
 /** Where a new event starts: the calendar last created in (`lastId`), while it can still take one;
@@ -185,7 +189,7 @@ export function meetOnCalendar(
 
 /** Said when another calendar turned a new event's video call off (C18b). */
 export const meetOffText = (calendar: string): string =>
-  `${calendar} doesn't offer Google Meet, so the video call is off.`;
+  say("{calendar} doesn't offer Google Meet, so the video call is off.", { calendar });
 
 /** Where a new event on `calendarId` shows (C10 §15): its name, and whether PM's calendar keeps it
  *  out of sight. It does when the calendar is hidden in the list and no copy of the same Google
@@ -197,7 +201,7 @@ export function createdWhere(
   calendarId: string,
 ): CreatedWhere {
   const cal = overview.calendars.find((c) => c.id === calendarId);
-  if (!cal) return { name: "that calendar", hidden: true };
+  if (!cal) return { name: say("that calendar"), hidden: true };
   const twinShows = overview.calendars.some(
     (c) =>
       c.id !== cal.id &&
@@ -222,7 +226,10 @@ export function createNotes(
   const where = createdWhere(overview, hidden, calendarId);
   if (hidden.has(calendarId) && where.hidden) {
     notes.push(
-      `${where.name} is hidden in your calendar list, so the new event won't show until you show that calendar again.`,
+      say(
+        "{name} is hidden in your calendar list, so the new event won't show until you show that calendar again.",
+        { name: where.name },
+      ),
     );
   }
   return notes;

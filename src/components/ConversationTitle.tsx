@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { renameConversation } from "../lib/ipc";
+import { say } from "../kit/lib/words";
 
 interface Props {
   conversationId: number;
@@ -86,7 +87,7 @@ export function ConversationTitle({
           }
         }}
         className="w-full max-w-md rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 font-head text-base text-ink outline-none focus:border-accent-text"
-        aria-label="Conversation title"
+        aria-label={say("Conversation title")}
       />
     );
   }
@@ -98,7 +99,7 @@ export function ConversationTitle({
         setDraft(title);
         setEditing(true);
       }}
-      title="Rename conversation"
+      title={say("Rename conversation")}
       className="pm-h2 max-w-md truncate border-0 bg-transparent p-0 text-left transition hover:text-ink motion-reduce:transition-none"
     >
       {title}

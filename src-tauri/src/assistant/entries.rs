@@ -111,7 +111,7 @@ fn fold(text: &str) -> String {
 
 fn words(text: &str) -> HashSet<String> {
     fold(text)
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| !w.is_empty())
         .map(str::to_owned)
         .collect()

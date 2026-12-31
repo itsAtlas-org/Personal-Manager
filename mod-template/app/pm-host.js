@@ -2,6 +2,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 var PmHost = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	// src/kit/lib/plainWords.ts
+	var language = "en";
+	var catalogue = {};
+	var HOLE = /\{(\w+)\}/g;
+	function fill(text, values) {
+		if (!values) return text;
+		return text.replace(HOLE, (whole, name, at) => {
+			if (!Object.prototype.hasOwnProperty.call(values, name)) return whole;
+			const value = values[name];
+			if (value == null || typeof value === "boolean") return "";
+			return spaced(text.slice(0, at), String(value), text.slice(at + whole.length));
+		});
+	}
+	var HAN_END = /\p{Script=Han}$/u;
+	var HAN_START = /^\p{Script=Han}/u;
+	var LATIN_END = /[A-Za-z0-9]$/;
+	var LATIN_START = /^[A-Za-z0-9]/;
+	/** `value` as it stands between two pieces of a text. Chinese has a space between its own characters and a
+	*  Latin word or a number, and a translator can't know which of the two a name will be. */
+	function spaced(before, value, after) {
+		if (language !== "zh-Hans") return value;
+		const gap = (left, right) => HAN_END.test(left) && LATIN_START.test(right) || LATIN_END.test(left) && HAN_START.test(right) ? " " : "";
+		return gap(before, value) + value + gap(value, after);
+	}
+	/** The other language's words for a key, if it has any. */
+	var find = (key) => Object.prototype.hasOwnProperty.call(catalogue, key) ? catalogue[key] : void 0;
+	/** `text` in PM's language, each `{name}` in it with the value of that name. */
+	var say = (text, values) => fill(find(text) ?? text, values);
 	var MAX_FRAME_HEIGHT = 4096;
 	/** The codes the page itself answers with or reads; the backend answers with the rest. A test in
 	*  error.rs pins each to the backend's code of the same name. `needsPrompt` is the one the page
@@ -86,7 +114,7 @@ var PmHost = (function(exports) {
 		return typeof name === "string" && METHOD.test(name);
 	}
 	/** What `internal` always says: what went wrong inside PM stays in PM. */
-	var INTERNAL_MESSAGE = "PM couldn't complete that call.";
+	var INTERNAL_MESSAGE = say("PM couldn't complete that call.");
 	Object.freeze({
 		pm: "port",
 		version: 1
@@ -216,8 +244,9 @@ var PmHost = (function(exports) {
 	}
 	var CODE = /^MOD-\d{4}$/;
 	/** The backend's answer, checked: anything not in its shape is PM's own failure, never passed on. Raw
-	*  bytes are the vectors or a square of the map; everything else is the JSON reply. */
-	function readReply(data) {
+	*  bytes are the vectors or a square of the map; everything else is the JSON reply. `inWords` puts what
+	*  Rust says into PM's language: the page does that, so the mod's own copy of this file needn't. */
+	function readReply(data, inWords = (text) => text) {
 		const broken = {
 			kind: "error",
 			error: refusal("internal", INTERNAL_MESSAGE)
@@ -248,7 +277,7 @@ var PmHost = (function(exports) {
 				if (typeof e.message !== "string") return broken;
 				const error = {
 					code: e.code,
-					message: e.message
+					message: inWords(e.message)
 				};
 				if (typeof e.permission === "string") error.permission = e.permission;
 				if (typeof e.revision === "number" && Number.isSafeInteger(e.revision)) error.revision = e.revision;
@@ -331,7 +360,7 @@ var PmHost = (function(exports) {
 	*  people would carry a name or an address into a log. */
 	var MapAnswerError = class extends Error {
 		constructor(what) {
-			super(`PM's answer to ${what} was not what the map expects.`);
+			super(say("PM's answer to {what} was not what the map expects.", { what }));
 			this.name = "MapAnswerError";
 		}
 	};
@@ -585,7 +614,7 @@ var PmHost = (function(exports) {
 				this.port.postMessage(message);
 				return true;
 			} catch {
-				this.close(new HostError("closed", "PM's connection to this mod ended."));
+				this.close(new HostError("closed", say("PM's connection to this mod ended.")));
 				return false;
 			}
 		}
@@ -621,11 +650,11 @@ var PmHost = (function(exports) {
 			});
 			if (name === "session.closed") {
 				const reason = closeReason(payload);
-				this.close(new HostError("closed", `PM ended this mod's session${reason ? ` (${reason})` : ""}.`));
+				this.close(new HostError("closed", say("PM ended this mod's session{x}.", { x: reason ? ` (${reason})` : "" })));
 				return;
 			}
 			if (name === "mod.paused") {
-				this.close(new HostError("paused", "PM paused this mod."));
+				this.close(new HostError("paused", say("PM paused this mod.")));
 				return;
 			}
 			this.noteEvent();
@@ -685,7 +714,7 @@ var PmHost = (function(exports) {
 		return new Promise((resolve, reject) => {
 			const parent = env.parent;
 			if (!parent) {
-				reject(new HostError("not-framed", "This page is not running inside PM."));
+				reject(new HostError("not-framed", say("This page is not running inside PM.")));
 				return;
 			}
 			let timer = null;
@@ -700,7 +729,7 @@ var PmHost = (function(exports) {
 			});
 			timer = env.setTimer(() => {
 				stop();
-				reject(new HostError("no-port", "PM did not answer this mod's request to connect."));
+				reject(new HostError("no-port", say("PM did not answer this mod's request to connect.")));
 			}, CONNECT_TIMEOUT_MS);
 			try {
 				parent.postMessage({
@@ -710,7 +739,7 @@ var PmHost = (function(exports) {
 			} catch {
 				stop();
 				env.clearTimer(timer);
-				reject(new HostError("no-port", "PM did not answer this mod's request to connect."));
+				reject(new HostError("no-port", say("PM did not answer this mod's request to connect.")));
 			}
 		});
 	}
@@ -718,7 +747,7 @@ var PmHost = (function(exports) {
 	/** The host of this page, connected once: a second call returns the same promise (PM answers a
 	*  frame's request only once per session, so a second ask would hear nothing). */
 	function connectHost() {
-		if (shared === null) shared = typeof window === "undefined" ? Promise.reject(new HostError("not-framed", "This page is not running inside PM.")) : connectWith(windowEnv(window));
+		if (shared === null) shared = typeof window === "undefined" ? Promise.reject(new HostError("not-framed", say("This page is not running inside PM."))) : connectWith(windowEnv(window));
 		return shared;
 	}
 	exports.ACK_AFTER = ACK_AFTER;

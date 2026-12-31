@@ -20,6 +20,7 @@ import type {
   Notify,
   SeriesScope,
 } from "../types";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 // --- addresses ---
 
@@ -166,18 +167,18 @@ export function replyOf(v: string | null): Reply | null {
 export function responseLabel(v: string | null): string | null {
   switch (v) {
     case "accepted":
-      return "accepted";
+      return say("accepted");
     case "declined":
-      return "declined";
+      return say("declined");
     case "tentative":
     case "tentativelyAccepted":
-      return "maybe";
+      return say("maybe");
     case "needsAction":
     case "notResponded":
     case "none":
-      return "no reply";
+      return say("no reply");
     case "organizer":
-      return "organiser";
+      return say("organiser");
     default:
       return null;
   }
@@ -186,7 +187,7 @@ export function responseLabel(v: string | null): string | null {
 const REPLY_ORDER: readonly Reply[] = ["yes", "no", "maybe", "awaiting"];
 
 /** `k` guests, in words. */
-const guestCount = (k: number) => (k === 1 ? "1 guest" : `${k} guests`);
+const guestCount = (k: number) => sayCount(k, "{n} guest", "{n} guests");
 
 /** "3 guests: 1 yes, 1 no, 1 awaiting", as Google sums up a guest list (INFERRED): the organiser
  *  counts as a guest, rooms don't; "1 guest" when no reply is known. Empty for no guests. */
@@ -200,7 +201,7 @@ export function guestSummary(
     return n > 0 ? `${n} ${reply}` : "";
   }).filter((p) => p !== "");
   const head = guestCount(people.length);
-  return parts.length > 0 ? `${head}: ${parts.join(", ")}` : head;
+  return parts.length > 0 ? say("{name}: {text}", { name: head, text: sayCommas(parts) }) : head;
 }
 
 // --- suggestions ---
@@ -355,23 +356,23 @@ export const newGuest = (s: { email: string; name: string | null }): GuestForEdi
 /** Said by the guests when the calendar picked was on the list as a guest: it organises the event now, as
  *  Google lists it (C13 review round 1). */
 export const organiserLeftText = (address: string) =>
-  `${address} organises this event now, so it came off the guest list.`;
+  say("{address} organises this event now, so it came off the guest list.", { address });
 
 /** Why somebody is offered before anything is typed, for the line under their name. */
 export function whyWords(why: ExpectedWhy): string {
   switch (why.kind) {
     case "named":
-      return "Named in the title";
+      return say("Named in the title");
     case "coming":
-      return "On this event";
+      return say("On this event");
     case "before":
-      return `At “${why.title}” before`;
+      return say("At “{title}” before", { title: why.title });
     case "project":
-      return `On ${why.name}`;
+      return say("On {name}", { name: why.name });
     case "with":
-      return `Often with ${why.name}`;
+      return say("Often with {name}", { name: why.name });
     case "met":
-      return "You meet often";
+      return say("You meet often");
   }
 }
 
@@ -531,11 +532,11 @@ const cancels = (n: GuestNotice, kind: NotifyKind) => n.cancelled || kind === "d
 
 /** The question, as Google asks it. */
 export function notifyQuestion(n: GuestNotice, kind: NotifyKind): string {
-  if (cancels(n, kind)) return "Send cancellation emails to guests?";
+  if (cancels(n, kind)) return say("Send cancellation emails to guests?");
   if (n.invited > 0 && n.updated === 0 && n.removed === 0 && n.told_cancelled === 0) {
-    return "Send invitation emails to guests?";
+    return say("Send invitation emails to guests?");
   }
-  return "Send update emails to guests?";
+  return say("Send update emails to guests?");
 }
 
 /** Who would get what with Send, a line each, only those that apply. `scope`: the occurrences
@@ -546,22 +547,40 @@ export function guestLines(n: GuestNotice, scope: SeriesScope | null, kind: Noti
   if (cancelled) {
     // Everyone a delete reaches hears the same: those only an occurrence's cancel reaches too.
     const told = n.updated + n.told_cancelled;
-    if (told > 0) lines.push(`${guestCount(told)} will be told it's cancelled.`);
+    if (told > 0)
+      lines.push(say("{told} will be told it's cancelled.", { told: guestCount(told) }));
   } else {
-    if (n.updated > 0) lines.push(`${guestCount(n.updated)} already invited will get an update.`);
+    if (n.updated > 0)
+      lines.push(
+        say("{updated} already invited will get an update.", { updated: guestCount(n.updated) }),
+      );
     // On an occurrence the change cancels and nothing else it writes: no update reaches them.
     if (n.told_cancelled > 0) {
-      lines.push(`${guestCount(n.told_cancelled)} will be told an occurrence is cancelled.`);
+      lines.push(
+        say("{toldCancelled} will be told an occurrence is cancelled.", {
+          toldCancelled: guestCount(n.told_cancelled),
+        }),
+      );
     }
   }
-  if (n.invited > 0) lines.push(`${guestCount(n.invited)} new to it will get an invitation.`);
+  if (n.invited > 0)
+    lines.push(
+      say("{invited} new to it will get an invitation.", { invited: guestCount(n.invited) }),
+    );
   if (n.removed > 0) {
-    lines.push(`${guestCount(n.removed)} you took off will be told they're no longer invited.`);
+    lines.push(
+      say("{removed} you took off will be told they're no longer invited.", {
+        removed: guestCount(n.removed),
+      }),
+    );
   }
   // A delete makes no new part: its counts already cover every occurrence cancelled.
   if (scope === "following" && !cancelled && n.emails > n.people) {
     lines.push(
-      `In all, about ${n.emails} emails: the new part is a new event, so its guests get an invitation to it, and an update about the earlier part and each occurrence moved or cancelled.`,
+      say(
+        "In all, about {emails} emails: the new part is a new event, so its guests get an invitation to it, and an update about the earlier part and each occurrence moved or cancelled.",
+        { emails: n.emails },
+      ),
     );
   }
   // Not knowing covers a list Google cut short, an occurrence with guests of its own, and
@@ -570,8 +589,8 @@ export function guestLines(n: GuestNotice, scope: SeriesScope | null, kind: Noti
   if (!n.complete) {
     lines.push(
       n.people > 0
-        ? "There may be more: PM can't tell for sure who else Google emails."
-        : "PM can't tell for sure whether Google emails anyone.",
+        ? say("There may be more: PM can't tell for sure who else Google emails.")
+        : say("PM can't tell for sure whether Google emails anyone."),
     );
   }
   return lines;
@@ -579,29 +598,40 @@ export function guestLines(n: GuestNotice, scope: SeriesScope | null, kind: Noti
 
 /** Send's line: who Google sends the emails as. */
 export function sendDetail(from: string | null): string {
-  return from ? `Google sends the emails from ${from}.` : "Google sends the emails.";
+  return from
+    ? say("Google sends the emails from {from}.", { from })
+    : say("Google sends the emails.");
 }
 
 /** Outlook's side of the question: it emails the guests about every change, so PM says so before it
  *  is made rather than asking whether (#1490). */
 export function outlookTells(n: GuestNotice, kind: NotifyKind): string {
-  if (cancels(n, kind)) return "Outlook will email guests a cancellation";
+  if (cancels(n, kind)) return say("Outlook will email guests a cancellation");
   if (n.invited > 0 && n.updated === 0 && n.removed === 0 && n.told_cancelled === 0) {
-    return "Outlook will email guests an invitation";
+    return say("Outlook will email guests an invitation");
   }
-  return "Outlook will email guests an update";
+  return say("Outlook will email guests an update");
 }
 
 export function outlookEmailsDetail(from: string | null): string {
-  return `Outlook always emails guests${from ? `, from ${from}` : ""}. PM can't turn that off.`;
+  return from
+    ? say("Outlook always emails guests, from {from}. PM can't turn that off.", { from })
+    : say("Outlook always emails guests. PM can't turn that off.");
 }
 
 /** Don't send's line, with Google's own warning about it ("can stop events from syncing to external
  *  calendars or cause events to be lost") in plain words. */
 export function dontSendDetail(kind: NotifyKind): string {
   const what =
-    kind === "delete" ? "the cancellation" : kind === "create" ? "the invitation" : "the change";
-  return `Nobody is emailed. Guests who don't use Google Calendar may never get ${what}: Google warns their calendars can stop updating, or lose the event.`;
+    kind === "delete"
+      ? say("the cancellation")
+      : kind === "create"
+        ? say("the invitation")
+        : say("the change");
+  return say(
+    "Nobody is emailed. Guests who don't use Google Calendar may never get {what}: Google warns their calendars can stop updating, or lose the event.",
+    { what },
+  );
 }
 
 /** How many of the visible suggestions People may take when the calendar has matches too, so an

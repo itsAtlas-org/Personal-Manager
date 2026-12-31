@@ -31,6 +31,7 @@ import type { ModNotice } from "../../lib/modsTypes";
 import { useModsSafety } from "../../lib/useModsSafety";
 import { Button, Callout, ConfirmDialog } from "../ui";
 import { modText, quoteName } from "./modText";
+import { say } from "../../kit/lib/words";
 
 const RESET_KEY = "safety-reset";
 
@@ -44,31 +45,42 @@ function noticeText(notice: Exclude<ModNotice, { kind: "recordFault" }>, variant
   // sentence or pass for part of it.
   const n = { ...notice, name: quoteName(notice.name) };
   // Where its row is: below on the Mods tab, in the Mods tab from anywhere else.
-  const row = variant === "page" ? "its row below" : "its row in the Mods tab";
+  const row = variant === "page" ? say("its row below") : say("its row in the Mods tab");
   switch (n.kind) {
     case "paused": {
       const why = reasonOf(n.reason);
-      return (
-        `${n.name} is paused while we fix a problem${why ? `: ${why}` : ""}. Your data is safe. ` +
-        (n.fixedIn
-          ? `It will turn back on by itself when version ${n.fixedIn} arrives.`
-          : "It will turn back on by itself when the fix arrives.")
-      );
+      return n.fixedIn
+        ? say(
+            "{name} is paused while we fix a problem{x}. Your data is safe. It will turn back on by itself when version {fixedIn} arrives.",
+            { name: n.name, x: why ? `: ${why}` : "", fixedIn: n.fixedIn },
+          )
+        : say(
+            "{name} is paused while we fix a problem{x}. Your data is safe. It will turn back on by itself when the fix arrives.",
+            { name: n.name, x: why ? `: ${why}` : "" },
+          );
     }
     case "resumed":
-      return `${n.name} is back on, fixed in version ${n.version}.`;
+      return say("{name} is back on, fixed in version {version}.", {
+        name: n.name,
+        version: n.version,
+      });
     case "removed": {
       const why = reasonOf(n.reason);
-      return (
-        `${n.name} was removed by PM's safety list${why ? `: ${why}` : ""}. It is switched off ` +
-        "and its files are gone. What it saved and what it made are still here until you remove " +
-        `them: use Uninstall on ${row}.`
+      return say(
+        "{name} was removed by PM's safety list{x}. It is switched off and its files are gone. What it saved and what it made are still here until you remove them: use Uninstall on {row}.",
+        { name: n.name, x: why ? `: ${why}` : "", row },
       );
     }
     case "updateWaiting":
-      return `${n.name} has an update, version ${n.version}, that asks for more than you allowed. Review it in ${row}.`;
+      return say(
+        "{name} has an update, version {version}, that asks for more than you allowed. Review it in {row}.",
+        { name: n.name, version: n.version, row },
+      );
     case "updateNeedsNewerPm":
-      return `${n.name} has a newer version, ${n.version}, that needs a newer PM. Update PM to get it.`;
+      return say(
+        "{name} has a newer version, {version}, that needs a newer PM. Update PM to get it.",
+        { name: n.name, version: n.version },
+      );
   }
 }
 
@@ -106,10 +118,10 @@ export function ModsStrips({
   if (!status) {
     return problem && !app ? (
       <Callout tone="warning" size="md" live={false} data-help="mods-safety">
-        <p>PM couldn&apos;t read the safety list&apos;s notices: {problem}</p>
+        <p>{say("PM couldn't read the safety list's notices: {problem}", { problem })}</p>
         <div className="pt-1">
           <Button variant="secondary" size="sm" onClick={() => void refresh()}>
-            Try again
+            {say("Try again")}
           </Button>
         </div>
       </Callout>
@@ -135,26 +147,32 @@ export function ModsStrips({
   function reset() {
     void runModAction(
       RESET_KEY,
-      "Resetting",
-      "PM couldn't reset the safety list.",
+      say("Resetting"),
+      say("PM couldn't reset the safety list."),
       resetSafetyRecord,
       (r) => {
         if (!r.reset) {
-          addModNote("info", "PM's record of the safety list was fine, so it was left as it was.");
+          addModNote(
+            "info",
+            say("PM's record of the safety list was fine, so it was left as it was."),
+          );
         } else if (r.problem) {
           addModNote(
             "warning",
-            `PM cleared its record of the safety list but couldn't download the list yet: ${r.problem} It will try again.`,
+            say(
+              "PM cleared its record of the safety list but couldn't download the list yet: {problem} It will try again.",
+              { problem: r.problem },
+            ),
           );
         } else if (r.fetched) {
           addModNote(
             "info",
-            "PM cleared its record of the safety list and downloaded the list again.",
+            say("PM cleared its record of the safety list and downloaded the list again."),
           );
         } else {
           addModNote(
             "info",
-            "PM cleared its record of the safety list. It will download the list again soon.",
+            say("PM cleared its record of the safety list. It will download the list again soon."),
           );
         }
       },
@@ -175,7 +193,9 @@ export function ModsStrips({
               so the reset is offered for it too, behind the same confirm that says what it forgets. */}
           {!fault.damaged && (
             <p className="pt-1 text-xs">
-              PM will try to read it again by itself. If this keeps showing, you can start over.
+              {say(
+                "PM will try to read it again by itself. If this keeps showing, you can start over.",
+              )}
             </p>
           )}
           <div className="pt-2">
@@ -186,7 +206,7 @@ export function ModsStrips({
                 setConfirmReset(true);
               }}
             >
-              Reset the safety list
+              {say("Reset the safety list")}
             </Button>
           </div>
         </Callout>
@@ -209,8 +229,8 @@ export function ModsStrips({
 
       <ConfirmDialog
         open={confirmReset}
-        title="Reset the safety list?"
-        confirmLabel="Reset the safety list"
+        title={say("Reset the safety list?")}
+        confirmLabel={say("Reset the safety list")}
         danger
         busy={resetting}
         initialFocus="cancel"
@@ -219,16 +239,18 @@ export function ModsStrips({
         onConfirm={reset}
       >
         <p>
-          PM keeps a note on this computer of the newest safety list it has seen and of any maker
-          keys that list has switched off.{" "}
           {fault?.damaged === false
-            ? "Yours can't be read right now. If that's a passing problem PM reads it again by itself, so reset it only if it stays this way."
-            : "Yours is damaged and can't be used."}
+            ? say(
+                "PM keeps a note on this computer of the newest safety list it has seen and of any maker keys that list has switched off. Yours can't be read right now. If that's a passing problem PM reads it again by itself, so reset it only if it stays this way.",
+              )
+            : say(
+                "PM keeps a note on this computer of the newest safety list it has seen and of any maker keys that list has switched off. Yours is damaged and can't be used.",
+              )}
         </p>
         <p className="pt-2">
-          Resetting clears that note. PM forgets which list was newest and which maker keys were
-          switched off until it downloads the list again, which it does straight away. Your mods and
-          their data are not touched.
+          {say(
+            "Resetting clears that note. PM forgets which list was newest and which maker keys were switched off until it downloads the list again, which it does straight away. Your mods and their data are not touched.",
+          )}
         </p>
         {errors.get(RESET_KEY) && (
           <Callout size="md" className="mt-2">
@@ -266,7 +288,7 @@ function Strip({
       {variant === "app" && onOpenMods && warn && (
         <div className="pt-2">
           <Button variant="secondary" size="sm" onClick={onOpenMods}>
-            Open the Mods tab
+            {say("Open the Mods tab")}
           </Button>
         </div>
       )}
@@ -278,12 +300,12 @@ function Strip({
             disabled={busy.has(key)}
             onClick={() => {
               clearModError(key);
-              void runModAction(key, "Dismissing", "PM couldn't dismiss that.", () =>
+              void runModAction(key, say("Dismissing"), say("PM couldn't dismiss that."), () =>
                 dismissModResumed(notice.id),
               ).then(() => refresh());
             }}
           >
-            Dismiss
+            {say("Dismiss")}
           </Button>
         </div>
       )}

@@ -2718,6 +2718,50 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source_id, who)
     ) WITHOUT ROWID;
     "#,
+    // v96: PM's own record (`own_record/store.rs`, I-50): its runs, what failed or was slow in them, and what
+    // the days came to that are too old to keep one by one. Three new tables and two indexes, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE record_runs (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        install  TEXT NOT NULL,                 -- own_record::install: a store can be shared
+        token    TEXT NOT NULL UNIQUE,
+        began    INTEGER NOT NULL,              -- unix seconds, as every time here
+        version  TEXT NOT NULL,
+        system   TEXT NOT NULL,
+        ready_ms INTEGER,                       -- until the window had its page
+        ended    INTEGER,
+        ending   TEXT NOT NULL DEFAULT 'open'   -- 'open', 'closed', 'cut'
+    );
+    CREATE TABLE record_events (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        run      INTEGER NOT NULL REFERENCES record_runs(id) ON DELETE CASCADE,
+        kind     TEXT NOT NULL,                 -- own_record::Kind
+        what     TEXT NOT NULL,                 -- fixed: a command, or a text as the code has it
+        place    TEXT NOT NULL,                 -- where in PM's code
+        screen   TEXT NOT NULL,
+        words    TEXT NOT NULL,                 -- the error as it was said: can hold names
+        first_at INTEGER NOT NULL,
+        last_at  INTEGER NOT NULL,
+        times    INTEGER NOT NULL,
+        total_ms INTEGER NOT NULL,
+        worst_ms INTEGER NOT NULL
+    );
+    CREATE INDEX idx_record_events_run ON record_events(run, kind, what);
+    CREATE INDEX idx_record_events_last ON record_events(last_at);
+    CREATE TABLE record_days (
+        install  TEXT NOT NULL,
+        day      INTEGER NOT NULL,              -- days since 1970, UTC
+        kind     TEXT NOT NULL,
+        what     TEXT NOT NULL,
+        place    TEXT NOT NULL,
+        times    INTEGER NOT NULL,
+        total_ms INTEGER NOT NULL,
+        worst_ms INTEGER NOT NULL,
+        PRIMARY KEY (install, day, kind, what, place)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2824,6 +2868,9 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE record_events;
+             DROP TABLE record_runs;
+             DROP TABLE record_days;
              DROP TABLE mail_ruled;
              DROP TABLE mail_rules;
              ALTER TABLE mail_filings DROP COLUMN by_rule;
@@ -3160,7 +3207,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 95,
+            version, 96,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3214,7 +3261,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

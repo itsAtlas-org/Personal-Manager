@@ -21,14 +21,15 @@ import { linesOf, type Line } from "./bookingLines";
 import { BOOKINGS_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
 import { useMailBookings, type MailBookings } from "./useMailBookings";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** From how many on the list can be searched. */
 const SEARCH_FROM = 10;
 
 const KINDS: Record<ModBooking["kind"], string> = {
-  flight: "Flight",
-  train: "Train",
-  stay: "Stay",
+  flight: say("Flight"),
+  train: say("Train"),
+  stay: say("Stay"),
 };
 
 /** "Flight, 11-09-2026 at 09:00, London LHR", and where PM has it from. */
@@ -36,10 +37,10 @@ function about({ kind, from, to, place, source }: Line): string {
   const day = formatDateOnly(from.day);
   const when =
     kind === "stay"
-      ? `${day} to ${formatDateOnly(to.day)}`
+      ? say("{day} to {day2}", { day, day2: formatDateOnly(to.day) })
       : from.time === null
         ? day
-        : `${day} at ${formatHM(from.time)}`;
+        : say("{day} at {time}", { day, time: formatHM(from.time) });
   const where = place === null ? [] : [place];
   return [KINDS[kind], when, ...where, source].join(" · ");
 }
@@ -89,8 +90,8 @@ export function PickBookingsWindow({
   const today = todayIso();
   // The next one first, and of what is over the last.
   const groups: [string, Line[]][] = [
-    ["Coming up", shown.filter((b) => b.to.day >= today).reverse()],
-    ["Earlier", shown.filter((b) => b.to.day < today)],
+    [say("Coming up"), shown.filter((b) => b.to.day >= today).reverse()],
+    [say("Earlier"), shown.filter((b) => b.to.day < today)],
   ];
 
   const isTicked = (line: Line) => line.keys.some((key) => ticked.has(key));
@@ -124,7 +125,8 @@ export function PickBookingsWindow({
         onClose();
         return;
       }
-      if (alive.current) setWrong(`${name} isn't open any more. Open its tab and ask again.`);
+      if (alive.current)
+        setWrong(say("{name} isn't open any more. Open its tab and ask again.", { name }));
     } catch (e) {
       if (alive.current) setWrong(String(e));
     }
@@ -136,8 +138,8 @@ export function PickBookingsWindow({
       open
       chrome="bar"
       widthClassName="max-w-lg"
-      title="Choose flights, trains and stays"
-      closeLabel="Cancel"
+      title={say("Choose flights, trains and stays")}
+      closeLabel={say("Cancel")}
       onClose={onClose}
       footer={
         <Button
@@ -145,14 +147,17 @@ export function PickBookingsWindow({
           disabled={held || handing || chosen.length === 0 || tooMany}
           onClick={() => void hand()}
         >
-          {chosen.length === 0 ? "Hand over" : `Hand over ${formatNumber(chosen.length)}`}
+          {chosen.length === 0
+            ? say("Hand over")
+            : say("Hand over {n}", { n: formatNumber(chosen.length) })}
         </Button>
       }
     >
       <p className="text-sm text-ink2">
-        PM looks for them in your calendars, and in your mail if you like. {name} gets only the ones
-        you tick here: what it is called, its place, and its days and times. Out of a mail it also
-        gets the number and the booking reference, and nothing else.
+        {say(
+          "PM looks for them in your calendars, and in your mail if you like. {name} gets only the ones you tick here: what it is called, its place, and its days and times. Out of a mail it also gets the number and the booking reference, and nothing else.",
+          { name },
+        )}
       </p>
       <FromMail mail={mail} />
       {wrong && (
@@ -162,21 +167,21 @@ export function PickBookingsWindow({
       )}
       {found === null && !wrong && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          Looking through your calendars…
+          {say("Looking through your calendars…")}
         </p>
       )}
       {found?.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          PM found none in your calendars. It looks in the calendars you connected in Settings,
-          under Connectors, for events that Gmail made from a booking, and for titles such as
-          “Flight to Rome”.
+          {say(
+            "PM found none in your calendars. It looks in the calendars you connected in Settings, under Connectors, for events that Gmail made from a booking, and for titles such as “Flight to Rome”.",
+          )}
         </p>
       )}
       {all.length >= SEARCH_FROM && (
         <Input
           type="search"
-          aria-label="Search by title, place or year"
-          placeholder="Search by title, place or year"
+          aria-label={say("Search by title, place or year")}
+          placeholder={say("Search by title, place or year")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="mt-4 w-full px-3 py-1.5 text-sm"
@@ -184,7 +189,7 @@ export function PickBookingsWindow({
       )}
       {all.length > 0 && shown.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          None of them has those words.
+          {say("None of them has those words.")}
         </p>
       )}
       {shown.length > 1 && (
@@ -194,7 +199,9 @@ export function PickBookingsWindow({
           className="mt-3"
           onClick={() => put(shown, !allTicked)}
         >
-          {allTicked ? "Untick all of these" : `Tick all ${formatNumber(shown.length)}`}
+          {allTicked
+            ? say("Untick all of these")
+            : say("Tick all {n}", { n: formatNumber(shown.length) })}
         </Button>
       )}
       {groups.map(
@@ -225,7 +232,10 @@ export function PickBookingsWindow({
       )}
       {tooMany && (
         <p role="status" className="mt-3 text-sm text-ink3">
-          That is more than {BOOKINGS_MAX} in one go. Untick some, and ask again for the rest.
+          {say(
+            "That is more than {bookingsmax} in one go. Untick some, and ask again for the rest.",
+            { bookingsmax: BOOKINGS_MAX },
+          )}
         </p>
       )}
     </Dialog>
@@ -241,20 +251,20 @@ function FromMail({
   const isOver = look !== null && look.looked >= look.of;
   const tried = look !== null || wrong !== null;
   return (
-    <section aria-label="Your mail" className="mt-4 space-y-2 text-sm text-ink3">
+    <section aria-label={say("Your mail")} className="mt-4 space-y-2 text-sm text-ink3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {looking ? (
           <Button size="sm" onClick={stop}>
-            Stop
+            {say("Stop")}
           </Button>
         ) : (
           (!isOver || stopped.length > 0) && (
             <Button size="sm" onClick={start}>
               {!tried
-                ? "Look in your mail too"
+                ? say("Look in your mail too")
                 : wrong !== null || stopped.length > 0
-                  ? "Try again"
-                  : "Look further back"}
+                  ? say("Try again")
+                  : say("Look further back")}
             </Button>
           )
         )}
@@ -268,8 +278,9 @@ function FromMail({
       ))}
       {look !== null && !looking && look.of > 0 && (
         <p>
-          PM finds a booking where the airline, hotel or booking site wrote it into the mail for
-          machines to read. Many do, but not all of them.
+          {say(
+            "PM finds a booking where the airline, hotel or booking site wrote it into the mail for machines to read. Many do, but not all of them.",
+          )}
         </p>
       )}
     </section>
@@ -277,13 +288,27 @@ function FromMail({
 }
 
 function progress(look: MailBookings["look"], looking: boolean): string {
-  if (look === null) return looking ? "Looking through your mail…" : "";
+  if (look === null) return looking ? say("Looking through your mail…") : "";
   const { found, looked, of, has_mail } = look;
-  if (!has_mail) return "No mail is connected. You can do that in Settings, under Connectors.";
-  if (of === 0) return "PM found no mail that looks like a booking.";
-  const bookings = found.length === 1 ? "1 booking" : `${formatNumber(found.length)} bookings`;
-  const all = of === 1 ? "the 1 mail that looks" : `the ${formatNumber(of)} mails that look`;
-  const some = `${formatNumber(looked)} of ${all}`;
-  if (looking) return `Looked into ${some} like one, ${bookings} found…`;
-  return `${bookings} found in ${looked >= of ? all : some} like one.`;
+  if (!has_mail) return say("No mail is connected. You can do that in Settings, under Connectors.");
+  if (of === 0) return say("PM found no mail that looks like a booking.");
+  const bookings = sayCount(found.length, "{n} booking", "{n} bookings", {
+    n: formatNumber(found.length),
+  });
+  const values = { bookings, n: formatNumber(of), looked: formatNumber(looked) };
+  if (looking)
+    return sayCount(
+      of,
+      "Looked into {looked} of the {n} mail that looks like one, {bookings} found…",
+      "Looked into {looked} of the {n} mails that look like one, {bookings} found…",
+      values,
+    );
+  if (looked >= of)
+    return sayCount(
+      of,
+      "{bookings} found in the {n} mail that looks like one.",
+      "{bookings} found in the {n} mails that look like one.",
+      values,
+    );
+  return say("{bookings} found in {looked} of the {n} mails that look like one.", values);
 }

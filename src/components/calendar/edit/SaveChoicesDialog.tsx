@@ -40,6 +40,7 @@ import type { Notify, SeriesScope, SplitAction } from "../../../lib/types";
 import { Button, Callout, Dialog, RadioChoice, Skeleton } from "../../ui";
 import { NotifyChoice } from "./NotifyChoice";
 import { useService } from "./service";
+import { say, sayAs } from "../../../kit/lib/words";
 
 /** What the dialog shows: the choices loading (several reads of Google), ready, or refused. */
 export type ChoicesView =
@@ -88,8 +89,8 @@ export function SaveChoicesDialog({
   onSettle,
   onClose,
 }: Props) {
-  const { say } = useService();
-  const name = title.trim() || "(no title)";
+  const { say: worded } = useService();
+  const name = title.trim() || say("(no title)");
   const choices = view.state === "ready" ? view.choices : null;
   const [picked, setPicked] = useState<SeriesScope | null>(() =>
     choices ? defaultScope(choices) : null,
@@ -113,11 +114,11 @@ export function SaveChoicesDialog({
   };
 
   const rows = choices
-    ? rowsOf(choices, kind, day).map((r) => ({ ...r, detail: r.detail && say(r.detail) }))
+    ? rowsOf(choices, kind, day).map((r) => ({ ...r, detail: r.detail && worded(r.detail) }))
     : [];
   const selected = rows.find((r) => r.scope === picked) ?? null;
   const pending = choices ? pendingOf(choices) : null;
-  const lines = selected?.selectable ? warningLines(selected, kind, name).map(say) : [];
+  const lines = selected?.selectable ? warningLines(selected, kind, name).map(worded) : [];
   const guests = selected?.selectable ? selected.guests : null;
   const canSend =
     choices !== null &&
@@ -129,7 +130,7 @@ export function SaveChoicesDialog({
   // user hears it, since a disabled radio is skipped (C9b-1 critique 2 M7).
   const thisRefused =
     choices && defaultScope(choices) === null && choices.this.row === "refused"
-      ? say(placedForThisWindow(choices.this.message))
+      ? worded(placedForThisWindow(choices.this.message))
       : null;
 
   function send() {
@@ -144,30 +145,36 @@ export function SaveChoicesDialog({
 
   const lead =
     kind === "save"
-      ? `Which occurrences of “${name}” should change?`
-      : `Which occurrences of “${name}”${when ? ` (${when})` : ""} should be deleted${
-          calendarName ? ` from ${calendarName} in ${say("Google Calendar")}` : ""
-        }?`;
+      ? say("Which occurrences of “{name}” should change?", { name })
+      : calendarName
+        ? say(
+            "Which occurrences of “{name}”{x} should be deleted from {calendarName} in {worded}?",
+            { name, x: when ? ` (${when})` : "", calendarName, worded: worded("Google Calendar") },
+          )
+        : say("Which occurrences of “{name}”{x} should be deleted?", {
+            name,
+            x: when ? ` (${when})` : "",
+          });
 
   return (
     <Dialog
       open
       onClose={onClose}
-      title={kind === "save" ? "Edit repeating event" : "Delete repeating event"}
+      title={kind === "save" ? say("Edit repeating event") : say("Delete repeating event")}
       tone={kind === "delete" ? "danger" : "default"}
       helpId="calendar-choices"
       widthClassName="max-w-md"
       footer={
         <>
           <Button variant="tertiary" data-autofocus onClick={onClose}>
-            {kind === "save" ? "Back" : "Cancel"}
+            {kind === "save" ? say("Back") : say("Cancel")}
           </Button>
           <Button
             variant={kind === "delete" ? "danger" : "primary"}
             disabled={!canSend}
             onClick={send}
           >
-            {kind === "save" ? "Save" : "Delete"}
+            {kind === "save" ? say("Save") : say("Delete")}
           </Button>
         </>
       }
@@ -178,17 +185,19 @@ export function SaveChoicesDialog({
       </p>
       {view.state === "ready" && view.again && (
         <Callout tone="warning" size="md" live className="mt-3">
-          {say(againText(kind))}
+          {worded(againText(kind))}
         </Callout>
       )}
       {view.state === "ready" && view.notice && (
         <Callout tone="warning" size="md" body="ink" className="mt-3">
-          {say(view.notice)}
+          {worded(view.notice)}
         </Callout>
       )}
       {view.state === "loading" && (
         <div className="mt-3 space-y-2" aria-busy="true">
-          <p className="text-sm text-ink3">{say(`Checking “${name}” in Google…`)}</p>
+          <p className="text-sm text-ink3">
+            {worded(say("Checking “{name}” in Google…", { name }))}
+          </p>
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
@@ -196,12 +205,12 @@ export function SaveChoicesDialog({
       )}
       {view.state === "refused" && (
         <Callout as="p" tone={CALLOUT_TONE[view.tone]} size="md" className="mt-3" live>
-          {say(view.text)}
+          {worded(view.text)}
         </Callout>
       )}
       {choices && (
         <fieldset className="mt-3">
-          <legend className="sr-only">Occurrences</legend>
+          <legend className="sr-only">{sayAs("which of them", "Occurrences")}</legend>
           {rows.map((row) => (
             <RadioChoice
               key={row.scope}
@@ -218,7 +227,7 @@ export function SaveChoicesDialog({
       )}
       {pending && (
         <Callout tone="warning" size="md" body="ink" live={false} className="mt-3">
-          <p>{say(pendingText(pending.offers, pending.from, pending.emails))}</p>
+          <p>{worded(pendingText(pending.offers, pending.from, pending.emails))}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {SPLIT_ORDER.filter((a) => pending.offers.includes(a)).map((action) => (
               <Button
@@ -258,8 +267,10 @@ export function SaveChoicesDialog({
       )}
       {kind === "delete" && (
         <p className="mt-3 text-xs text-ink3">
-          You can undo it for a few seconds. If you quit PM in that time, nothing is deleted.
-          {deleteNote && ` ${deleteNote}`}
+          {say(
+            "You can undo it for a few seconds. If you quit PM in that time, nothing is deleted.{x}",
+            { x: deleteNote && ` ${deleteNote}` },
+          )}
         </p>
       )}
     </Dialog>

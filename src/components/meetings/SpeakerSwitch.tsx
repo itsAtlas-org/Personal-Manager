@@ -20,6 +20,7 @@ import {
   Toggle,
   type FieldA11y,
 } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** How often the page asks how far a download is. */
 const ASK_AGAIN = 500;
@@ -37,13 +38,15 @@ interface Props {
 export function SpeakerSwitch({ on, onChange, computer, voice, onVoice }: Props) {
   const apart = voice?.speakers.whole;
   const says = apart
-    ? "The document has a label for each voice, such as Speaker 1. You can give them their names there."
+    ? say(
+        "The document has a label for each voice, such as Speaker 1. You can give them their names there.",
+      )
     : computer
-      ? "You, and Others for everybody this computer plays."
-      : "Your microphone hears everybody in the room, so PM needs the model below for that.";
+      ? say("You, and Others for everybody this computer plays.")
+      : say("Your microphone hears everybody in the room, so PM needs the model below for that.");
   return (
     <>
-      <SettingRow label="Say who spoke" description={says}>
+      <SettingRow label={say("Say who spoke")} description={says}>
         {(a11y) => <Toggle {...a11y} checked={on} onChange={onChange} />}
       </SettingRow>
       {on && voice && <TheModel voice={voice} onVoice={onVoice} />}
@@ -86,7 +89,7 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
           disabled={job.stopping}
           onClick={() => run(stopVoice)}
         >
-          {job.stopping ? "Stopping…" : "Stop"}
+          {job.stopping ? say("Stopping…") : say("Stop")}
         </Button>
       );
     }
@@ -101,7 +104,7 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
             disabled={voice.job !== null}
             onClick={() => setRemoving(true)}
           >
-            {job ? "Removing…" : model.whole ? "Remove the model" : "Remove"}
+            {job ? say("Removing…") : model.whole ? say("Remove the model") : say("Remove")}
           </Button>
         )}
         {!model.whole && (
@@ -113,7 +116,9 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
             disabled={voice.job !== null}
             onClick={() => run(installSpeakers)}
           >
-            {model.here > 0 ? "Go on" : `Download ${formatBytes(model.bytes)}`}
+            {model.here > 0
+              ? say("Go on")
+              : say("Download {bytes}", { bytes: formatBytes(model.bytes) })}
           </Button>
         )}
       </span>
@@ -124,32 +129,43 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
   return (
     <>
       <SettingRow
-        label="Tell each voice apart"
+        label={say("Tell each voice apart")}
         description={
           model.whole
-            ? "Once the meeting is over, a model on this computer does it."
-            : "Speaker 1, Speaker 2 and so on, in a call and in one room. It takes a model on this computer."
+            ? say("Once the meeting is over, a model on this computer does it.")
+            : say(
+                "Speaker 1, Speaker 2 and so on, in a call and in one room. It takes a model on this computer.",
+              )
         }
         explain={
-          <Explain title="How does PM know who speaks?">
+          <Explain title={say("How does PM know who speaks?")}>
             <p>
-              While PM records, it goes by where the sound comes from: what your microphone hears is
-              you, and what this computer plays is the others.
+              {say(
+                "While PM records, it goes by where the sound comes from: what your microphone hears is you, and what this computer plays is the others.",
+              )}
             </p>
             <p>
-              Once the meeting is over, {model.name} by {model.maker} hears when another voice
-              speaks, for up to 8 voices. It runs on this computer and doesn’t know whose voice it
-              is: you say that. PM keeps nothing of a voice, and a new meeting begins at Speaker 1
-              again.
+              {say(
+                "Once the meeting is over, {name} by {maker} hears when another voice speaks, for up to 8 voices. It runs on this computer and doesn’t know whose voice it is: you say that. PM keeps nothing of a voice, and a new meeting begins at Speaker 1 again.",
+                { name: model.name, maker: model.maker },
+              )}
             </p>
             <p>
-              It makes mistakes, most of all when people speak at the same time.
-              {(by === "openai" || by === "openrouter") &&
-                ` ${by === "openai" ? "OpenAI" : "OpenRouter"} also doesn’t tell PM when each word was said, so PM guesses that, and more words end up with the wrong person.`}
+              {by === "openai" || by === "openrouter"
+                ? by === "openai"
+                  ? say(
+                      "It makes mistakes, most of all when people speak at the same time. OpenAI also doesn’t tell PM when each word was said, so PM guesses that, and more words end up with the wrong person.",
+                    )
+                  : say(
+                      "It makes mistakes, most of all when people speak at the same time. OpenRouter also doesn’t tell PM when each word was said, so PM guesses that, and more words end up with the wrong person.",
+                    )
+                : say("It makes mistakes, most of all when people speak at the same time.")}
             </p>
             <p>
               <Link href={model.licence.url}>{model.licence.name}</Link>: {model.licence.summary}{" "}
-              <Link href={model.page}>{model.maker}’s own page about it</Link>
+              <Link href={model.page}>
+                {say("{maker}’s own page about it", { maker: model.maker })}
+              </Link>
             </p>
           </Explain>
         }
@@ -158,14 +174,17 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
       </SettingRow>
       {job?.kind === "install" && (
         <Progress
-          label="Downloading the model"
+          label={say("Downloading the model")}
           value={job.of > 0 ? job.here / job.of : null}
-          valueText={`${formatBytes(job.here)} of ${formatBytes(job.of)}`}
+          valueText={say("{here} of {of}", {
+            here: formatBytes(job.here),
+            of: formatBytes(job.of),
+          })}
         />
       )}
       {voice.job && !job && (
         <p role="status" className="text-xs text-ink3">
-          PM is busy with a speech model, in Settings under Voice. This waits for it.
+          {say("PM is busy with a speech model, in Settings under Voice. This waits for it.")}
         </p>
       )}
       {trouble && (
@@ -175,8 +194,8 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
       )}
       <ConfirmDialog
         open={removing}
-        title={`Remove ${model.name}?`}
-        confirmLabel="Remove"
+        title={say("Remove {name}?", { name: model.name })}
+        confirmLabel={say("Remove")}
         danger
         onConfirm={() => {
           setRemoving(false);
@@ -184,7 +203,9 @@ function TheModel({ voice, onVoice }: { voice: VoiceStatus; onVoice: Props["onVo
         }}
         onClose={() => setRemoving(false)}
       >
-        It frees {formatBytes(model.here)}. You can download it again at any time.
+        {say("It frees {here}. You can download it again at any time.", {
+          here: formatBytes(model.here),
+        })}
       </ConfirmDialog>
     </>
   );

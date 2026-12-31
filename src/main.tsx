@@ -14,7 +14,8 @@ import { LinkNotice } from "./components/LinkNotice";
 import { DictationHost } from "./components/DictationHost";
 import { RecordingSign } from "./components/meetings/RecordingSign";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
-import { showMainWindow } from "./lib/ipc";
+import { recordWindowReady, showMainWindow } from "./lib/ipc";
+import { watchThisWindow } from "./lib/ownRecord";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
 import { keepTerminalsTable } from "./lib/calendarPrefs";
 import { watchRegionFormat } from "./lib/regionFormat";
@@ -23,6 +24,7 @@ import { PopoverRoot } from "./PopoverRoot";
 import { PillRoot } from "./PillRoot";
 import "./theme/fonts";
 import "./index.css";
+import { say } from "./kit/lib/words";
 
 // The always-on-top briefing window loads this same index.html with `?window=briefing`, so this is
 // the fork between "the app" and "the one-card panel". `App` is lazy so Rollup splits it into its own
@@ -39,10 +41,17 @@ const isBriefingWindow = windowKind === "briefing";
 const isCalendarWindow = windowKind === "calendar";
 const isPillWindow = windowKind === "pill";
 if (isPillWindow) document.documentElement.dataset.window = "pill";
-const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("./App")));
+const App = lazy(() => {
+  if (isCalendarWindow) return import("./CalendarWindow");
+  return import("./App").then((app) => {
+    requestAnimationFrame(() => void recordWindowReady().catch(() => {}));
+    return app;
+  });
+});
 
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
+watchThisWindow(windowKind === null ? "start" : `${windowKind}-window`);
 watchRegionFormat();
 pointerFeedback(window);
 keepTerminalsTable();
@@ -73,7 +82,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
               {/* Documents are only edited in the main window: "Discard changes?", also for a quit. */}
               {!isCalendarWindow && <UnsavedQuestion />}
               <TitleBar
-                subtitle={isCalendarWindow ? "Calendar" : undefined}
+                subtitle={isCalendarWindow ? say("Calendar") : undefined}
                 // The pop-out may be the only window on screen (main hidden in the tray, minimised,
                 // or covered): a way back, there on every screen of it. It only brings main
                 // forward: it doesn't switch main's tab, and the pop-out stays beside it.
@@ -90,7 +99,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                     by construction, so the window can always be dragged and closed. This also
                     covers App's pre-view screens and its overlays, which the boundary inside App
                     never sees. */}
-                <ErrorBoundary what={isCalendarWindow ? "The calendar" : "Personal Manager"}>
+                <ErrorBoundary
+                  what={isCalendarWindow ? say("The calendar") : say("Personal Manager")}
+                >
                   <Suspense fallback={null}>
                     {/* The installed mods, read once for the sidebar, Ctrl K and the mod tabs.
                         Main window only: every Mods command refuses the pop-out Calendar, which

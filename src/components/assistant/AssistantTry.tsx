@@ -9,6 +9,7 @@ import { assistantTry } from "../../lib/ipc";
 import type { AssistantProposed } from "../../lib/types";
 import { Button, Callout, Input, SectionLabel } from "../ui";
 import { AssistantAsk } from "./AssistantAsk";
+import { say } from "../../kit/lib/words";
 
 export function AssistantTry() {
   const [text, setText] = useState("");
@@ -24,7 +25,7 @@ export function AssistantTry() {
       if (task !== null) {
         setAsked(proposed);
         setText("");
-        if (proposed.entries.length === 0) setError("PM can't add that.");
+        if (proposed.entries.length === 0) setError(say("PM can't add that."));
       }
     } catch (e) {
       setError(String(e));
@@ -37,12 +38,14 @@ export function AssistantTry() {
     <section
       id="sec-assistant-try"
       data-settings-section
-      aria-label="Try the changes"
+      aria-label={say("Try the changes")}
       data-help="assistant-try"
     >
-      <SectionLabel>Try the changes</SectionLabel>
+      <SectionLabel>{say("Try the changes")}</SectionLabel>
       <p className="mt-1 text-xs text-ink3">
-        Developer mode. No AI model is used, and these change your real tasks once you say yes.
+        {say(
+          "Developer mode. No AI model is used, and these change your real tasks once you say yes.",
+        )}
       </p>
       <form
         className="mt-3 flex flex-wrap items-center gap-2"
@@ -55,14 +58,14 @@ export function AssistantTry() {
           className="min-w-48 flex-1"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          aria-label="A task to ask for"
-          placeholder="Call the bank"
+          aria-label={say("A task to ask for")}
+          placeholder={say("Call the bank")}
         />
         <Button type="submit" disabled={busy || !text.trim()}>
-          Ask for this task
+          {say("Ask for this task")}
         </Button>
         <Button type="button" variant="tertiary" disabled={busy} onClick={() => void suggest(null)}>
-          Suggest a few changes
+          {say("Suggest a few changes")}
         </Button>
       </form>
       {error && <Callout className="mt-2">{error}</Callout>}

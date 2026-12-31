@@ -15,6 +15,7 @@ import { useDocumentWrites } from "./documentWrites";
 import { getDocument, vaultStatus } from "./ipc";
 import { DocumentReader } from "../components/DocumentReader";
 import { Callout, TONE_MIX, TONE_TOKEN } from "../components/ui";
+import { say } from "../kit/lib/words";
 
 interface ReaderState {
   /** The document the reader is currently showing, or null when closed. */
@@ -85,7 +86,9 @@ export function ReaderProvider({
         // answer time, so deleting a file (or the project holding it) leaves every past answer still
         // listing it. This used to swallow the error, which read as a dead click on a real link.
         setMissing(
-          "That file has been deleted. Re-ingest it to read it here — this answer still lists it because citations are recorded when the answer is written.",
+          say(
+            "That file has been deleted. Re-ingest it to read it here — this answer still lists it because citations are recorded when the answer is written.",
+          ),
         ),
       );
   }, []);
@@ -130,7 +133,7 @@ export function ReaderProvider({
           <span>{missing}</span>
           <button
             onClick={dismissMissing}
-            aria-label="Dismiss"
+            aria-label={say("Dismiss")}
             className="shrink-0 text-ink4 hover:text-ink"
           >
             ×

@@ -192,12 +192,7 @@ fn names_pm(text: &str) -> bool {
 
 /// The same, but for a "PM" that stands behind one of `behind`.
 fn names_pm_but(text: &str, behind: &[&str]) -> bool {
-    let words = |t: &str| -> Vec<String> {
-        t.split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
+    let words = |t: &str| -> Vec<String> { crate::lang::words(t).map(str::to_owned).collect() };
     let said = words(text);
     // "3 PM", or a word that makes it somebody's job.
     let is_another = |at: usize| {

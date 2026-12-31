@@ -12,6 +12,7 @@ import type { RowState } from "./connectorSummary";
 import { SyncIconButton } from "./connectors/SyncButton";
 import { useAlone } from "./settings/chosenSection";
 import { Button, SectionLabel } from "./ui";
+import { say, sayCommas } from "../kit/lib/words";
 
 export function ConnectorRow({
   title,
@@ -65,19 +66,19 @@ export function ConnectorRow({
   }, [landed]);
 
   const connected = (state?.names.length ?? 0) > 0;
-  const names = state?.names.join(", ") ?? "";
+  const names = sayCommas(state?.names ?? []);
   // Open, the accounts are named below, each with what it needs.
   const line = !connected || open ? brings : namesAreEnough ? names : `${names} · ${brings}`;
   const mark = !state
     ? null
     : state.attention
-      ? { glyph: "!", word: "Needs attention", tone: "text-st-due" }
+      ? { glyph: "!", word: say("Needs attention"), tone: "text-st-due" }
       : state.syncing
-        ? { glyph: "↻", word: "Syncing…", tone: "text-ink2" }
+        ? { glyph: "↻", word: say("Syncing…"), tone: "text-ink2" }
         : connected
-          ? { glyph: "✓", word: "Connected", tone: "text-st-quick" }
-          : { glyph: "○", word: "Not connected", tone: "text-ink3" };
-  const action = open ? "Close" : connected ? "Manage" : "Set up";
+          ? { glyph: "✓", word: say("Connected"), tone: "text-st-quick" }
+          : { glyph: "○", word: say("Not connected"), tone: "text-ink3" };
+  const action = open ? say("Close") : connected ? say("Manage") : say("Set up");
 
   return (
     <div ref={wrapper} id={id} data-settings-section={id ? true : undefined}>
@@ -105,12 +106,16 @@ export function ConnectorRow({
           )}
           {connected && state?.lastSync && (
             <span className="font-num text-xs text-ink3">
-              Last synced {formatWhen(state.lastSync)}
+              {say("Last synced {lastSync}", { lastSync: formatWhen(state.lastSync) })}
             </span>
           )}
         </div>
         {state && state.syncs.length > 0 && (
-          <SyncIconButton items={state.syncs} label={`Sync ${title}`} className="h-9" />
+          <SyncIconButton
+            items={state.syncs}
+            label={say("Sync {title}", { title })}
+            className="h-9"
+          />
         )}
         {!alone && (
           <Button

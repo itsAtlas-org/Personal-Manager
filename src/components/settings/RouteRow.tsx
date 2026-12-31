@@ -29,26 +29,27 @@ import {
 import { inOllamaCloud } from "../../lib/ollamaCloud";
 import type { DirectProviderView, ListRole, RouteRow as RowData } from "../../lib/types";
 import { Button, Select, VisuallyHidden } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** Why the only row has no working Remove. */
-const KEEP_ONE = "A list keeps at least one model";
+const KEEP_ONE = say("A list keeps at least one model");
 
 /** Who pays for a reply from this row, in words. Prices are the built-in list's, for a model reached
  *  with the person's own key; OpenRouter's are not on the row, so only who charges is said. */
 function costLine(row: RowData, view?: DirectProviderView): string {
   if (row.provider === "local") {
-    return inOllamaCloud(row.model) ? "PM doesn't count what this costs" : "No cost";
+    return inOllamaCloud(row.model) ? say("PM doesn't count what this costs") : say("No cost");
   }
   if (row.provider === "openrouter") {
     return row.model.endsWith(":free")
-      ? "Free model on OpenRouter"
-      : "Paid from your OpenRouter credit";
+      ? say("Free model on OpenRouter")
+      : say("Paid from your OpenRouter credit");
   }
-  if (view?.tier === "free") return "No charge while your key is free";
+  if (view?.tier === "free") return say("No charge while your key is free");
   const m = view?.models.find((x) => x.id === row.model);
   return m
     ? priceLine(m.price_in, m.price_out)
-    : `Charged to your key by ${companyOf(row.provider)}`;
+    : say("Charged to your key by {provider}", { provider: companyOf(row.provider) });
 }
 
 /** What the buttons of a row do. The list is the parent's: a row only says what was pressed. */
@@ -147,7 +148,7 @@ export function RouteRow({
                     aria-label={tryAgainName(name)}
                     onClick={actions.onTryAgain}
                   >
-                    Try again now
+                    {say("Try again now")}
                   </Button>
                 </>
               )}
@@ -200,7 +201,7 @@ export function RouteRow({
             size="xs"
             data-act="up"
             disabled={index === 0}
-            title="Move up"
+            title={say("Move up")}
             aria-label={moveName(name, "up", index, count)}
             onClick={() => actions.onMove("up")}
           >
@@ -212,7 +213,7 @@ export function RouteRow({
             size="xs"
             data-act="down"
             disabled={index === count - 1}
-            title="Move down"
+            title={say("Move down")}
             aria-label={moveName(name, "down", index, count)}
             onClick={() => actions.onMove("down")}
           >
@@ -226,7 +227,7 @@ export function RouteRow({
             // The only row cannot go. `aria-disabled`, not `disabled`: a disabled button leaves the
             // tab order, so a keyboard or screen-reader user would never hear WHY it does nothing.
             aria-disabled={lastOne || undefined}
-            title={lastOne ? KEEP_ONE : "Remove"}
+            title={lastOne ? KEEP_ONE : say("Remove")}
             aria-label={removeName(name)}
             aria-describedby={
               [lastOne ? keepId : undefined, effortShown ? undefined : describedBy]

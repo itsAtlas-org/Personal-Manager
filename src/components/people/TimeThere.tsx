@@ -5,21 +5,24 @@
 // and the record's line.
 
 import {
-  differenceWords,
   shortDifference,
   SOURCE_WORDS,
+  spanWords,
   theirZone,
   thereLine,
   timeThere,
 } from "../../lib/personTime";
 import type { Person, ZoneHint } from "../../lib/types";
 import { useZoneClock, type ZoneClock } from "./useZoneClock";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** "+3 h" in the list, only where their clock differs from here (`minutesFrom`); a screen reader hears the
  *  words. */
 export function TimeChip({ minutes }: { minutes: number | null }) {
   if (!minutes) return null;
-  const words = `${differenceWords(minutes)} ${minutes > 0 ? "of you" : "you"}`;
+  const span = spanWords(minutes);
+  const words =
+    minutes > 0 ? say("{span} ahead of you", { span }) : say("{span} behind you", { span });
   return (
     <span data-help="people-time" title={words} className="shrink-0 text-xs text-ink3">
       <span aria-hidden>{shortDifference(minutes)}</span>
@@ -62,13 +65,19 @@ export function PersonTimeLine({ person }: { person: Person }) {
     return (
       <div data-help="people-time" className="mt-1 flex flex-col gap-1 text-sm text-ink3">
         <p>
-          PM can&apos;t tell the time there: the place is too wide, or not one it knows
-          {from}
+          {sayWith(
+            "PM can't tell the time there: the place is too wide, or not one it knows{from}",
+            { from },
+          )}
         </p>
         <p className="text-xs">
           {hint.source === "now"
-            ? "Adding the country to where they are now helps, and for a big country the state or region too."
-            : "A country in the address helps, and for a big country the state or region too. So does saying where they are now."}
+            ? say(
+                "Adding the country to where they are now helps, and for a big country the state or region too.",
+              )
+            : say(
+                "A country in the address helps, and for a big country the state or region too. So does saying where they are now.",
+              )}
         </p>
       </div>
     );

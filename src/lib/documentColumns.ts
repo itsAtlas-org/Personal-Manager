@@ -19,6 +19,7 @@
 
 import type { Depth } from "../theme";
 import { SOURCE_FACT_KEYS, SOURCE_FACT_LABELS, type SourceFactKey } from "./sourceFacts";
+import { say } from "../kit/lib/words";
 
 /** Every column the table can render, in display order. `title` is not here: it is always shown and
  *  is not offered in the picker, because a table of documents with no titles is not a table. */
@@ -36,13 +37,13 @@ export type DocColumnKey = (typeof DOC_COLUMN_KEYS)[number];
 /** The picker's label for each column — the source facts reuse their own wording so the table and
  *  the compare cards can never disagree about what "Modified by" means. */
 export const DOC_COLUMN_LABELS: Record<DocColumnKey, string> = {
-  project: "Project",
-  importance: "Importance",
-  source: "Source",
-  chunks: "Chunks",
+  project: say("Project"),
+  importance: say("Importance"),
+  source: say("Source"),
+  chunks: say("Chunks"),
   ...SOURCE_FACT_LABELS,
-  ingested: "Ingested",
-  synced: "Last synced",
+  ingested: say("Ingested"),
+  synced: say("Last synced"),
 };
 
 /** The help-mode entry (src/lib/help.ts) for each column's header. Spelled out rather than derived

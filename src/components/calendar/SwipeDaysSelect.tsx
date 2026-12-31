@@ -7,6 +7,7 @@
 import type { ComponentProps } from "react";
 import { SWIPE_DAYS_MAX, SWIPE_DAYS_MIN, type SwipeDays } from "../../lib/calendarPrefs";
 import { Select } from "../ui";
+import { say, sayCount } from "../../kit/lib/words";
 
 export function SwipeDaysSelect({
   value,
@@ -29,11 +30,11 @@ export function SwipeDaysSelect({
         const n = SWIPE_DAYS_MIN + i;
         return (
           <option key={n} value={n}>
-            {n === 1 ? "1 day" : `${n} days`}
+            {sayCount(n, "1 day", "{n} days")}
           </option>
         );
       })}
-      <option value="view">All the days on screen</option>
+      <option value="view">{say("All the days on screen")}</option>
     </Select>
   );
 }

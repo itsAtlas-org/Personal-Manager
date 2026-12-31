@@ -6,6 +6,7 @@
 
 import { photoMoment, timeline, type Flown, type Found, type Moment } from "./moments";
 import { ExportError, zipEntries, zipText, type ZipEntry } from "./zip";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface Reading {
   /** What was looked at so far, of how many. */
@@ -19,11 +20,12 @@ export interface Exported extends Found {
   photos: number;
 }
 
-const NOTHING =
-  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, and the Timeline file from your phone.";
-const TOO_LARGE = "That file is too large for a Timeline file.";
-const NO_TIMELINE = "That isn't a Timeline file from Google.";
-const TGZ = "Travel can't open .tgz files. When you make the export, choose .zip.";
+const NOTHING = say(
+  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, and the Timeline file from your phone.",
+);
+const TOO_LARGE = say("That file is too large for a Timeline file.");
+const NO_TIMELINE = say("That isn't a Timeline file from Google.");
+const TGZ = say("Travel can't open .tgz files. When you make the export, choose .zip.");
 
 /** A picture's file is about 1 KB. */
 const PHOTO_MOST = 1024 * 1024;

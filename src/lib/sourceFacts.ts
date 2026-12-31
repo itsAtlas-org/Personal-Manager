@@ -15,9 +15,10 @@
 
 import { formatBytes, formatDateOnly } from "./format";
 import type { Document } from "./types";
+import { say } from "../kit/lib/words";
 
 /** What a provider that will not say is rendered as, everywhere. */
-export const UNKNOWN = "Unknown";
+export const UNKNOWN = say("Unknown");
 
 /** Which source facts exist, in the order they read. Doubles as the column key in the Documents
  *  table, so a stored column choice and a rendered row can't drift apart. */
@@ -30,20 +31,21 @@ export type SourceFactKey = (typeof SOURCE_FACT_KEYS)[number];
  *  a word apart that mean different things (WHEN the source last changed vs WHO last changed it)
  *  is exactly the kind of pair a reader has to stop and disambiguate. */
 export const SOURCE_FACT_LABELS: Record<SourceFactKey, string> = {
-  author: "Author",
-  modifiedBy: "Modified by",
-  created: "Created",
-  updated: "Updated",
-  size: "Size",
+  author: say("Author"),
+  modifiedBy: say("Modified by"),
+  created: say("Created"),
+  updated: say("Updated"),
+  size: say("Size"),
 };
 
 /** Where the two dates come from, for the one who wonders why "Created" is the later of the two. They
  *  don't come from the same place: a document that states its own creation date is believed first, and
  *  a file copied onto this disk was "created" there the day it was copied, but changed long before. */
 export const SOURCE_FACT_NOTES: Partial<Record<SourceFactKey, string>> = {
-  created:
+  created: say(
     "For a file on this computer, the date written inside it or, if there is none, when this copy was put on the disk. For a connected account, the date the account gives.",
-  updated: "When the file last changed, by the disk or the connected account it lives in.",
+  ),
+  updated: say("When the file last changed, by the disk or the connected account it lives in."),
 };
 
 /** One fact, already rendered. `known` is false when the value is the {@link UNKNOWN} placeholder,
@@ -67,7 +69,7 @@ export interface KnownFacts {
 }
 
 /** Who a document written in PM is by. PM has no name for the person using it. */
-export const YOU = "You";
+export const YOU = say("You");
 
 /** What is known about `doc`. A source's own word comes first. Where there is no source because the
  *  document was made in PM, PM was there and knows: a document written in the editor (`doc:`) and a

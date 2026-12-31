@@ -45,6 +45,7 @@ import { newest, useConnectorSummary } from "./connectorSummary";
 import { DevPanel } from "./dev/DevPanel";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
+import { say, sayCommas, sayCount, sayWith } from "../kit/lib/words";
 
 /** The two OAuth calendar providers. Apple's calendars come through the Apple account block
  *  ({@link "./AppleCalendarPart"}), or a public link ({@link "./IcsFeedSubscription"}). */
@@ -74,33 +75,43 @@ const PROVIDER_META: Record<
 > = {
   google: {
     label: "Google Calendar",
-    blurb:
+    blurb: say(
       "Shows your calendars in PM, using your own Google sign-in. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
+    ),
     connect: connectGoogleCalendarAccount,
     disconnect: disconnectGoogleCalendarAccount,
-    disconnectNote:
+    disconnectNote: say(
       "If Google Drive or backups still use this account, PM keeps Google's permission for them (and the account's own sign-in client, if it has one) and tells you so; if you turned on editing, that permission still covers changing this calendar's events. Otherwise PM also asks Google to remove its access.",
+    ),
     asks: "Google",
     editingHelp: "settings-calendar-editing",
     enable: enableCalendarEditing,
     pause: setCalendarEditingPaused,
     declined: (email) =>
-      `Google didn't give PM permission to change events (that box was left unticked), so ${email} stays read-only.`,
+      say(
+        "Google didn't give PM permission to change events (that box was left unticked), so {email} stays read-only.",
+        { email },
+      ),
   },
   microsoft: {
-    label: "Outlook Calendar",
-    blurb:
+    label: say("Outlook Calendar"),
+    blurb: say(
       "Shows your Microsoft 365 or Outlook calendars in PM. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
+    ),
     connect: connectOutlookCalendar,
     disconnect: disconnectOutlookCalendar,
-    disconnectNote:
+    disconnectNote: say(
       "Your saved credentials are kept, so you can reconnect without re-entering them.",
+    ),
     asks: "Microsoft",
     editingHelp: "settings-calendar-editing-microsoft",
     enable: enableOutlookEditing,
     pause: setOutlookEditingPaused,
     declined: (email) =>
-      `Microsoft didn't give PM permission to change events, so ${email} stays read-only. A work or school account may need its administrator to allow it.`,
+      say(
+        "Microsoft didn't give PM permission to change events, so {email} stays read-only. A work or school account may need its administrator to allow it.",
+        { email },
+      ),
   },
 };
 
@@ -183,10 +194,14 @@ export function CalendarConnection({
       .map((id) => fresh?.accounts.find((a) => a.id === id)?.email)
       .filter((e): e is string => e != null);
     setNote(
-      `Connected. Synced ${n} event${n === 1 ? "" : "s"}.` +
-        (turnedOff.length > 0
-          ? ` Editing is now off for ${turnedOff.join(", ")}, because connecting again only asks ${meta.asks} for reading. Turn it back on under the account.`
-          : ""),
+      turnedOff.length > 0
+        ? sayCount(
+            n,
+            "Connected. Synced {n} event. Editing is now off for {join}, because connecting again only asks {asks} for reading. Turn it back on under the account.",
+            "Connected. Synced {n} events. Editing is now off for {join}, because connecting again only asks {asks} for reading. Turn it back on under the account.",
+            { join: sayCommas(turnedOff), asks: meta.asks },
+          )
+        : sayCount(n, "Connected. Synced {n} event.", "Connected. Synced {n} events."),
     );
     await refresh();
   };
@@ -219,7 +234,9 @@ export function CalendarConnection({
   const enableEditing = (email: string) =>
     run(`editing:${email}`, async () => {
       const status = await meta.enable(email);
-      setNote(status === "on" ? `Editing is on for ${email}.` : meta.declined(email));
+      setNote(
+        status === "on" ? say("Editing is on for {email}.", { email }) : meta.declined(email),
+      );
       await refresh();
     });
 
@@ -253,13 +270,17 @@ export function CalendarConnection({
   const apiDisabled = provider === "google" ? calendarApiDisabled(error) : null;
 
   const needs = [
-    !configured && accounts.length > 0 ? "The sign-in was cleared, so calendars can’t sync" : null,
-    accounts.some((a) => a.state === "unreachable") ? "A calendar account is unreachable" : null,
-    accounts.some((a) => a.state === "error") ? "A calendar sync didn’t finish" : null,
-    accounts.some((a) => overview?.editing[a.id] === "needs_consent")
-      ? `Calendar editing needs ${meta.asks}’s permission again`
+    !configured && accounts.length > 0
+      ? say("The sign-in was cleared, so calendars can’t sync")
       : null,
-    error ? "Calendar has an error" : null,
+    accounts.some((a) => a.state === "unreachable")
+      ? say("A calendar account is unreachable")
+      : null,
+    accounts.some((a) => a.state === "error") ? say("A calendar sync didn’t finish") : null,
+    accounts.some((a) => overview?.editing[a.id] === "needs_consent")
+      ? say("Calendar editing needs {asks}’s permission again", { asks: meta.asks })
+      : null,
+    error ? say("Calendar has an error") : null,
   ].filter(Boolean);
   useConnectorSummary(
     `${provider}-calendar`,
@@ -279,16 +300,16 @@ export function CalendarConnection({
   /** How an account stands, in the few words its tile has room for. */
   const tile = (a: CalendarAccount): { status: string; tone: TileTone } =>
     !configured
-      ? { status: "Can’t sync", tone: "attention" }
+      ? { status: say("Can’t sync"), tone: "attention" }
       : a.state !== "ok"
         ? {
-            status: a.state === "error" ? "Sync didn’t finish" : "Unreachable",
+            status: a.state === "error" ? say("Sync didn’t finish") : say("Unreachable"),
             tone: "attention",
           }
         : editingOf(a) === "needs_consent"
-          ? { status: "Needs permission", tone: "attention" }
+          ? { status: say("Needs permission"), tone: "attention" }
           : syncing
-            ? { status: "Syncing…", tone: "busy" }
+            ? { status: say("Syncing…"), tone: "busy" }
             : { status: shownWords(calendarsFor(a.id)), tone: "ok" };
 
   const parts: AccountPart[] | null =
@@ -336,7 +357,7 @@ export function CalendarConnection({
         service="calendar"
         title={meta.label}
         about={{
-          title: `What does ${meta.label} do?`,
+          title: say("What does {label} do?", { label: meta.label }),
           body: (
             <>
               <p>{meta.blurb}</p>
@@ -344,15 +365,16 @@ export function CalendarConnection({
                   only forget the local token: the person removes PM's access on its page (L-3). */}
               {provider === "microsoft" && (
                 <p>
-                  Disconnecting only forgets PM&rsquo;s access on this device, because Microsoft
-                  doesn&rsquo;t let an app remove its own. To remove it fully, manage app access at{" "}
+                  {say(
+                    "Disconnecting only forgets PM’s access on this device, because Microsoft doesn’t let an app remove its own. To remove it fully, manage app access at",
+                  )}{" "}
                   <a
                     href={MICROSOFT_APPS.personal}
                     target="_blank"
                     rel="noreferrer"
                     className="underline hover:text-ink2"
                   >
-                    account.live.com
+                    {say("account.live.com")}
                   </a>
                   .
                 </p>
@@ -363,7 +385,7 @@ export function CalendarConnection({
         parts={parts}
         add={(account) =>
           !configured ? (
-            <SignInFirst company={company} to="connect your calendar" />
+            <SignInFirst company={company} to={say("connect your calendar")} />
           ) : (
             <>
               <AddByBrowser
@@ -371,16 +393,17 @@ export function CalendarConnection({
                 company={company}
                 label={
                   accounts.length === 0 || account !== null
-                    ? `Connect ${meta.label}`
-                    : "Add another account"
+                    ? say("Connect {label}", { label: meta.label })
+                    : say("Add another account")
                 }
                 waiting={busy === "connect"}
                 disabled={busy != null}
                 onAdd={() => void connect()}
               >
                 <p className="text-xs text-ink3">
-                  See this account&rsquo;s calendars in PM. PM only reads them, until you turn on
-                  editing.
+                  {say(
+                    "See this account’s calendars in PM. PM only reads them, until you turn on editing.",
+                  )}
                 </p>
               </AddByBrowser>
               {provider === "google" && (
@@ -405,9 +428,10 @@ export function CalendarConnection({
               (apiDisabled ? (
                 <Callout className="mt-2">
                   <p>
-                    Your Google account is connected, but the{" "}
-                    <span className="font-medium">Google Calendar API</span> isn&apos;t enabled in
-                    your Google Cloud project yet.
+                    {sayWith(
+                      "Your Google account is connected, but the <span>Google Calendar API</span> isn't enabled in your Google Cloud project yet.",
+                      { span: (c) => <span className="font-medium">{c}</span> },
+                    )}
                   </p>
                   <p className="mt-1">
                     <a
@@ -416,9 +440,9 @@ export function CalendarConnection({
                       rel="noreferrer"
                       className="text-accent-text underline hover:brightness-110"
                     >
-                      Enable the Google Calendar API
+                      {say("Enable the Google Calendar API")}
                     </a>{" "}
-                    (with your project selected), give it a minute, then Sync again.
+                    {say("(with your project selected), give it a minute, then Sync again.")}
                   </p>
                 </Callout>
               ) : (
@@ -432,23 +456,28 @@ export function CalendarConnection({
           devMode &&
           overview && (
             <DevPanel
-              title={`Calendar sync state (${provider})`}
+              title={say("Calendar sync state ({provider})", { provider })}
               helpId="dev-calendar"
-              subtitle="Connected accounts + per-source state. No tokens or feed URLs (keychain-only) are ever shown."
+              subtitle={say(
+                "Connected accounts + per-source state. No tokens or feed URLs (keychain-only) are ever shown.",
+              )}
               className="mt-4"
             >
               <div className="grid grid-cols-1 gap-x-6 gap-y-1 font-mono text-[0.6875rem] text-ink4 sm:grid-cols-2">
                 <span>
-                  accounts: <span className="text-ink3">{accounts.length}</span>
+                  {sayWith("accounts: <span>{n}</span>", {
+                    span: (c) => <span className="text-ink3">{c}</span>,
+                    n: accounts.length,
+                  })}
                 </span>
                 <span>
-                  calendars:{" "}
+                  {say("calendars:")}{" "}
                   <span className="text-ink3">
                     {accounts.reduce((n, a) => n + calendarsFor(a.id).length, 0)}
                   </span>
                 </span>
                 <span>
-                  selected:{" "}
+                  {say("selected:")}{" "}
                   <span className="text-ink3">
                     {accounts.reduce(
                       (n, a) => n + calendarsFor(a.id).filter((c) => c.selected).length,
@@ -457,7 +486,10 @@ export function CalendarConnection({
                   </span>
                 </span>
                 <span>
-                  last_sync: <span className="text-ink3">{overview.last_sync ?? "never"}</span>
+                  {sayWith("last_sync: <span>{x}</span>", {
+                    span: (c) => <span className="text-ink3">{c}</span>,
+                    x: overview.last_sync ?? say("never"),
+                  })}
                 </span>
                 {accounts.map((a) => (
                   <span key={a.id}>
@@ -472,9 +504,9 @@ export function CalendarConnection({
 
       <ConfirmDialog
         open={confirmEmail != null}
-        title={`Disconnect this ${meta.label} account?`}
+        title={say("Disconnect this {label} account?", { label: meta.label })}
         danger
-        confirmLabel="Disconnect"
+        confirmLabel={say("Disconnect")}
         onConfirm={() => {
           const email = confirmEmail;
           setConfirmEmail(null);
@@ -482,7 +514,9 @@ export function CalendarConnection({
         }}
         onClose={() => setConfirmEmail(null)}
       >
-        This signs out of that account and clears its mirrored events. {meta.disconnectNote}
+        {say("This signs out of that account and clears its mirrored events. {disconnectNote}", {
+          disconnectNote: meta.disconnectNote,
+        })}
       </ConfirmDialog>
     </div>
   );
@@ -526,8 +560,10 @@ function AccountBlock({
         status={
           configured &&
           (account.last_synced_at
-            ? `Last synced ${formatWhen(account.last_synced_at)}`
-            : "Not synced yet")
+            ? say("Last synced {lastSyncedAt}", {
+                lastSyncedAt: formatWhen(account.last_synced_at),
+              })
+            : say("Not synced yet"))
         }
       >
         {sync && <SyncButton item={sync} syncing={syncing} disabled={busy} />}
@@ -538,7 +574,7 @@ function AccountBlock({
           disabled={busy || account.email == null}
           className="hover:text-st-due"
         >
-          Disconnect
+          {say("Disconnect")}
         </Button>
       </PartBar>
       {/* An account left from a sign-in that has since been cleared (an older PM cleared the Microsoft
@@ -546,8 +582,9 @@ function AccountBlock({
           Disconnect needs no client. */}
       {!configured ? (
         <p className="mt-1 text-xs text-ink3">
-          This account was connected with a sign-in that has since been cleared, so it can&rsquo;t
-          sync. Disconnect it here, or set the sign-in up again.
+          {say(
+            "This account was connected with a sign-in that has since been cleared, so it can’t sync. Disconnect it here, or set the sign-in up again.",
+          )}
         </p>
       ) : (
         <>
@@ -555,10 +592,10 @@ function AccountBlock({
             <p className="mt-1 text-xs text-ink3">
               <span className="text-st-due">
                 <span aria-hidden>! </span>
-                {partial ? "sync didn’t finish" : "unreachable"}
+                {partial ? say("sync didn’t finish") : say("unreachable")}
               </span>
               {partial &&
-                ". The last sync didn’t reach the end of this calendar. Nothing was removed, and the next sync picks up the rest."}
+                `. ${say("The last sync didn’t reach the end of this calendar. Nothing was removed, and the next sync picks up the rest.")}`}
             </p>
           )}
           <div className="conn-body">
@@ -586,41 +623,61 @@ const editingCopy = (
   { short: string; text: string; action: string; enable: boolean; paused?: boolean }
 > => ({
   off: {
-    short: `PM only reads these calendars. ${
+    short:
       asks === "Google"
-        ? "Google asks you to allow two things: leave both ticked."
-        : "Microsoft asks you to allow editing, and a work or school account may need its administrator’s yes."
-    }`,
-    text: `Read-only. Turn on editing to create, change and delete this account’s events from PM. ${
+        ? say(
+            "PM only reads these calendars. Google asks you to allow two things: leave both ticked.",
+          )
+        : say(
+            "PM only reads these calendars. Microsoft asks you to allow editing, and a work or school account may need its administrator’s yes.",
+          ),
+    text:
       asks === "Google"
-        ? "Google asks you to allow two things: leave both ticked."
-        : "Microsoft asks you to allow it, and a work or school account may need its administrator’s yes."
-    }`,
-    action: "Turn on editing…",
+        ? say(
+            "Read-only. Turn on editing to create, change and delete this account’s events from PM. Google asks you to allow two things: leave both ticked.",
+          )
+        : say(
+            "Read-only. Turn on editing to create, change and delete this account’s events from PM. Microsoft asks you to allow it, and a work or school account may need its administrator’s yes.",
+          ),
+    action: say("Turn on editing…"),
     enable: true,
   },
   on: {
-    short: `PM can add, change and delete events.${
-      asks === "Google" ? "" : " Outlook emails guests about every change to a meeting."
-    }`,
-    text: `Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.${
-      asks === "Google" ? "" : " Outlook emails guests about every change to a meeting."
-    }`,
-    action: "Turn off editing",
+    short:
+      asks === "Google"
+        ? say("PM can add, change and delete events.")
+        : say(
+            "PM can add, change and delete events. Outlook emails guests about every change to a meeting.",
+          ),
+    text:
+      asks === "Google"
+        ? say(
+            "Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.",
+          )
+        : say(
+            "Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them. Outlook emails guests about every change to a meeting.",
+          ),
+    action: say("Turn off editing"),
     enable: false,
     paused: true,
   },
   paused: {
-    short: "Off in PM. Turning it back on asks for no sign-in.",
-    text: `Editing is off in PM. ${asks} still allows it, so turning it back on doesn’t ask you to sign in.`,
-    action: "Turn editing back on",
+    short: say("Off in PM. Turning it back on asks for no sign-in."),
+    text: say(
+      "Editing is off in PM. {asks} still allows it, so turning it back on doesn’t ask you to sign in.",
+      { asks },
+    ),
+    action: say("Turn editing back on"),
     enable: false,
     paused: false,
   },
   needs_consent: {
-    short: `${asks} no longer lets PM change events.`,
-    text: `Editing is turned on, but ${asks} no longer gives PM permission to change this account’s events.`,
-    action: `Ask ${asks} again…`,
+    short: say("{asks} no longer lets PM change events.", { asks }),
+    text: say(
+      "Editing is turned on, but {asks} no longer gives PM permission to change this account’s events.",
+      { asks },
+    ),
+    action: say("Ask {asks} again…", { asks }),
     enable: true,
   },
 });
@@ -649,8 +706,8 @@ function EditingControl({
     <div className="conn-row" data-help={help}>
       <div className="min-w-0 flex-1 basis-56">
         <span className="flex items-center gap-1 text-sm text-ink2">
-          Editing
-          <Explain title="What does editing do?">
+          {say("Editing")}
+          <Explain title={say("What does editing do?")}>
             <p>{copy.text}</p>
           </Explain>
         </span>
@@ -665,7 +722,7 @@ function EditingControl({
         className="shrink-0"
         onClick={() => (copy.enable ? onEnable(email) : onPause(email, copy.paused ?? false))}
       >
-        {busy === `editing:${email}` ? `Waiting for ${asks}…` : copy.action}
+        {busy === `editing:${email}` ? say("Waiting for {asks}…", { asks }) : copy.action}
       </Button>
     </div>
   );

@@ -13,6 +13,7 @@ import { sectionIconStyles } from "../settings/sectionIcons";
 import { SettingsPage } from "../settings/SettingsPage";
 import { useIndexingSpeed } from "../settings/useIndexingSpeed";
 import { sectionsAt, type Level, type Screen } from "./setupScreens";
+import { say } from "../../kit/lib/words";
 
 /** How long a page may take to read what it shows before the screen says there is nothing. */
 const PATIENCE_MS = 1200;
@@ -97,7 +98,7 @@ export function SettingsStep({
         ))}
       </div>
       {there === 0 && waited && (
-        <p className="text-sm text-ink3">There is nothing to choose here yet.</p>
+        <p className="text-sm text-ink3">{say("There is nothing to choose here yet.")}</p>
       )}
     </div>
   );

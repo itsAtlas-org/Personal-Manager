@@ -18,6 +18,7 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { formatDateOnly } from "../../lib/format";
 import { filterEventChoices, type EventChoice } from "../../lib/tasks";
 import { Button, Input, cn } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** How many matches the list shows at once. */
 const MAX_SHOWN = 8;
@@ -60,10 +61,10 @@ export function EventPicker({
         ? `${pinned}${chosen.title}`
         : chosen.label
       : loading
-        ? "Linked event"
+        ? say("Linked event")
         : linkedTitle
-          ? `${pinned}${linkedTitle} (not in your calendars right now)`
-          : "An event that isn't in your calendars right now";
+          ? say("{pinned}{linkedTitle} (not in your calendars right now)", { pinned, linkedTitle })
+          : say("An event that isn't in your calendars right now");
     return (
       <div className="flex min-w-0 items-center gap-2">
         <span
@@ -77,9 +78,9 @@ export function EventPicker({
           size="xs"
           onClick={() => onChange(null)}
           className="shrink-0"
-          aria-label="Clear the event link"
+          aria-label={say("Clear the event link")}
         >
-          Clear
+          {say("Clear")}
         </Button>
       </div>
     );
@@ -122,7 +123,7 @@ export function EventPicker({
         aria-controls={listId}
         aria-activedescendant={shown && matches[active] ? optionId(active) : undefined}
         value={query}
-        placeholder={loading ? "Reading your calendars…" : "Type to find an event"}
+        placeholder={loading ? say("Reading your calendars…") : say("Type to find an event")}
         disabled={loading}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -138,14 +139,14 @@ export function EventPicker({
         <ul
           id={listId}
           role="listbox"
-          aria-label="Calendar events"
+          aria-label={say("Calendar events")}
           className="max-h-48 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1"
         >
           {matches.length === 0 ? (
             <li className="px-3 py-1 text-xs text-ink3">
               {choices.length === 0
-                ? "No calendar events to link yet. Connect a calendar on the Calendar tab."
-                : "No event matches that."}
+                ? say("No calendar events to link yet. Connect a calendar on the Calendar tab.")
+                : say("No event matches that.")}
             </li>
           ) : (
             matches.map((c, i) => (
@@ -166,8 +167,14 @@ export function EventPicker({
                   i === active ? "bg-accent-soft text-ink" : c.past ? "text-ink3" : "text-ink2",
                 )}
               >
-                {c.label}
-                {c.past ? " (past)" : ""}
+                {c.past ? (
+                  say("{label} (past)", { label: c.label })
+                ) : (
+                  <>
+                    {c.label}
+                    {""}
+                  </>
+                )}
               </li>
             ))
           )}

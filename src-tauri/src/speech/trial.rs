@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::{Heard, Trouble, SAMPLE_RATE};
+use crate::lang;
 
 /// A piece of sound: a tenth of a second.
 pub const PIECE: usize = SAMPLE_RATE / 10;
@@ -81,7 +82,8 @@ impl Said {
     fn take(&mut self, heard: Heard) {
         for passage in heard.done {
             if !self.closed.is_empty() {
-                self.closed.push(' ');
+                self.closed
+                    .push_str(lang::between(&self.closed, &passage.text));
             }
             self.closed.push_str(&passage.text);
         }
@@ -197,10 +199,18 @@ fn onset(sound: &[i16]) -> usize {
 }
 
 /// How many words of `heard` are wrong, left out or added against `reference`, and how many it has. Capitals
-/// and punctuation don't count.
+/// and punctuation don't count, and in a script without spaces each letter is a word.
 fn word_errors(reference: &str, heard: &str) -> (u64, u64) {
     let words = |text: &str| -> Vec<String> {
         text.split_whitespace()
+            .flat_map(|w| {
+                let each = |c: char| lang::is_unspaced(c) || lang::is_wide_mark(c);
+                w.split_inclusive(each).flat_map(move |part| {
+                    let last = part.char_indices().next_back().filter(|(_, c)| each(*c));
+                    let (word, letter) = part.split_at(last.map_or(part.len(), |(at, _)| at));
+                    [word, letter]
+                })
+            })
             .map(|w| {
                 w.chars()
                     .filter(|c| c.is_alphanumeric() || *c == '\'')
@@ -301,6 +311,9 @@ mod tests {
         assert_eq!(of("the chief called, for the boy."), (0, 6));
         assert_eq!(of("the thief called for boy now"), (3, 6));
         assert_eq!(of(""), (6, 6));
+        let of = |heard| word_errors("昨天是 Monday today is 礼拜二", heard);
+        assert_eq!(of("昨天是Monday，today is 礼拜二。"), (0, 9));
+        assert_eq!(of("昨天是 Monday， today is 礼拜 三"), (1, 9));
     }
 
     /// Hears "one two" in the first second of every sound, and "three" by the end of it, and takes `slow`

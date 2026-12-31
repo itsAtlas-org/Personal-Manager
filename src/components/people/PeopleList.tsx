@@ -27,6 +27,7 @@ import { ShortLabelName } from "./LabelChipName";
 import { TimeChip } from "./TimeThere";
 import { useZoneClock } from "./useZoneClock";
 import { YouBadge } from "./YouBadge";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** About how tall a whole row is, until the first ones have been measured. */
 const ROW_PX = 57;
@@ -115,7 +116,7 @@ export function PeopleList({
   return (
     <ul
       ref={listRef}
-      aria-label={inTrash ? "People in Trash" : "People"}
+      aria-label={inTrash ? say("People in Trash") : say("People")}
       className="m-0 list-none p-0"
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
@@ -137,10 +138,10 @@ export function PeopleList({
             inTrash || row.is_me ? null : minutesFrom(clock.mine, row.zone_hint, clock.now);
           const left = inTrash || apart ? room - EXTRA_REM : room;
           const chips = rowChips(row.labels, labelsAbove, chipNames, left);
-          const allLabels = row.labels.map((l) => l.name).join(", ");
+          const allLabels = sayCommas(row.labels.map((l) => l.name));
           const second =
             inTrash && row.trashed_at
-              ? `In Trash since ${formatDate(row.trashed_at)}`
+              ? say("In Trash since {trashedAt}", { trashedAt: formatDate(row.trashed_at) })
               : secondaryLine(row);
           return (
             <li
@@ -157,7 +158,7 @@ export function PeopleList({
                 touched. */}
               <input
                 type="checkbox"
-                aria-label={`Select ${row.display_name}`}
+                aria-label={say("Select {displayName}", { displayName: row.display_name })}
                 checked={isChecked}
                 tabIndex={tab}
                 onChange={() => {}}
@@ -205,7 +206,7 @@ export function PeopleList({
                   title={allLabels}
                   className="relative hidden min-w-0 shrink-[99] items-center gap-1 sm:flex"
                 >
-                  <span className="sr-only">Labels: {allLabels}</span>
+                  <span className="sr-only">{say("Labels: {allLabels}", { allLabels })}</span>
                   {chips.shown.length > 0 && (
                     <span className="flex min-w-0 items-center gap-1 overflow-hidden">
                       {chips.shown.map((l) => (
@@ -230,7 +231,7 @@ export function PeopleList({
                     >
                       {chips.shown.length > 0
                         ? `+${chips.more}`
-                        : `${chips.more} ${chips.more === 1 ? "label" : "labels"}`}
+                        : sayCount(chips.more, "{n} label", "{n} labels")}
                     </span>
                   )}
                 </span>
@@ -240,17 +241,17 @@ export function PeopleList({
                   variant="tertiary"
                   size="xs"
                   tabIndex={tab}
-                  aria-label={`Restore ${row.display_name}`}
+                  aria-label={say("Restore {displayName}", { displayName: row.display_name })}
                   onClick={() => onRestore(row)}
                 >
-                  Restore
+                  {say("Restore")}
                 </Button>
               ) : (
                 <button
                   type="button"
                   tabIndex={tab}
                   aria-pressed={row.starred}
-                  aria-label={`Star ${row.display_name}`}
+                  aria-label={say("Star {displayName}", { displayName: row.display_name })}
                   onClick={() => onStar(row)}
                   className={`shrink-0 px-1 text-base leading-none ${
                     row.starred ? "text-st-look" : "text-ink3 hover:text-ink2"

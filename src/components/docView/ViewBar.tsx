@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import type { DocZoom } from "../../lib/docZoom";
 import { SegmentedControl } from "../ui";
 import { ZoomControl } from "../ZoomControl";
+import { say } from "../../kit/lib/words";
 
 export type Shown = "formatted" | "text";
 
@@ -28,16 +29,16 @@ export function ViewBar({
   return (
     <div
       role="group"
-      aria-label="How the document is shown"
+      aria-label={say("How the document is shown")}
       data-help="document-view"
       className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-4 py-1.5"
     >
       {shown && (
         <SegmentedControl
-          ariaLabel="Show"
+          ariaLabel={say("Show")}
           options={[
-            { value: "formatted", label: photo ? "Photo" : "Formatted" },
-            { value: "text", label: "Text" },
+            { value: "formatted", label: photo ? say("Photo") : say("Formatted") },
+            { value: "text", label: say("Text") },
           ]}
           value={shown}
           onChange={onShown}

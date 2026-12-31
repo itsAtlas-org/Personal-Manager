@@ -26,6 +26,7 @@ import type { LocalAccount, PassphraseScore, VaultStatus } from "../lib/types";
 import { Button, Collapsible, Dialog, Input, VisuallyHidden } from "./ui";
 import { PassphraseStrengthMeter } from "./PassphraseStrengthMeter";
 import { RepairAccessButton } from "./VaultRecovery";
+import { say, sayWith } from "../kit/lib/words";
 
 type Step = "passphrase" | "location" | "accounts" | "done";
 
@@ -46,10 +47,10 @@ type LinkState =
 
 export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
   const stepTitles: Record<Step, string> = {
-    passphrase: "Choose a passphrase",
-    location: "Where it lives",
-    accounts: "Who can open it",
-    done: "All set",
+    passphrase: say("Choose a passphrase"),
+    location: say("Where it lives"),
+    accounts: say("Who can open it"),
+    done: say("All set"),
   };
 
   // Freeze the step list at OPEN time. Committing the share flips the vault to passphrase mode and
@@ -167,9 +168,9 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
           fault?.code === "denied"
             ? {
                 kind: "denied",
-                message:
-                  "PM just lost access to the shared folder itself — its permissions went " +
-                  "wrong during the move. Repair access, then add accounts again.",
+                message: say(
+                  "PM just lost access to the shared folder itself — its permissions went wrong during the move. Repair access, then add accounts again.",
+                ),
               }
             : { kind: "error", message: String(e) },
       }));
@@ -183,29 +184,33 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
       open={open}
       onClose={onClose}
       chrome="bar"
-      eyebrow={`Step ${stepIndex} of ${steps.length} · ${stepTitles[step]}`}
-      title="Share this vault with other accounts"
+      eyebrow={say("Step {stepIndex} of {n} · {step}", {
+        stepIndex,
+        n: steps.length,
+        step: stepTitles[step],
+      })}
+      title={say("Share this vault with other accounts")}
       // The last step has nothing left to abandon, so "Cancel" would misname it.
-      closeLabel={step === "done" ? "Close" : "Cancel"}
+      closeLabel={step === "done" ? say("Close") : say("Cancel")}
       widthClassName="max-w-xl"
     >
       {step === "passphrase" && (
         <div className="space-y-2">
           <p className="text-sm text-ink2">
-            This passphrase becomes the vault's key. Anyone who knows it can open the vault, and it
-            can't be recovered — so make it strong, and share it privately with the people you
-            trust.
+            {say(
+              "This passphrase becomes the vault's key. Anyone who knows it can open the vault, and it can't be recovered — so make it strong, and share it privately with the people you trust.",
+            )}
           </p>
           <Input
             type="password"
-            placeholder="Passphrase"
+            placeholder={say("Passphrase")}
             value={pass}
             onChange={(e) => setPass(e.target.value)}
             autoFocus
           />
           <Input
             type="password"
-            placeholder="Confirm passphrase"
+            placeholder={say("Confirm passphrase")}
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
           />
@@ -216,7 +221,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
               disabled={!passphrasesMatch || !strongEnough}
               onClick={() => setStep("location")}
             >
-              Continue
+              {say("Continue")}
             </Button>
           </div>
         </div>
@@ -225,8 +230,9 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
       {step === "location" && (
         <div className="space-y-2">
           <p className="text-sm text-ink2">
-            The vault moves to a folder every account on this PC can reach — that's what makes
-            sharing actually work. The suggested spot is right for almost everyone.
+            {say(
+              "The vault moves to a folder every account on this PC can reach — that's what makes sharing actually work. The suggested spot is right for almost everyone.",
+            )}
           </p>
           {location ? (
             <p className="break-all rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 font-mono text-xs text-ink3">
@@ -234,25 +240,29 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
             </p>
           ) : (
             <p className="text-xs text-ink4">
-              No suggested spot on this system — pick a folder that other accounts can reach.
+              {say(
+                "No suggested spot on this system — pick a folder that other accounts can reach.",
+              )}
             </p>
           )}
           {!suggestedWritable && (
             <p className="text-xs text-st-due">
-              PM couldn't confirm it can write there — you can still try, or pick another folder.
+              {say(
+                "PM couldn't confirm it can write there — you can still try, or pick another folder.",
+              )}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <Button variant="primary" disabled={busy || !location} onClick={commitShare}>
-              {busy ? "Sharing…" : isFreshShare ? "Share vault" : "Continue"}
+              {busy ? say("Sharing…") : isFreshShare ? say("Share vault") : say("Continue")}
             </Button>
             <Button variant="tertiary" onClick={pickFolder} disabled={busy}>
-              Choose a different folder…
+              {say("Choose a different folder…")}
             </Button>
             {/* A fresh share can step back to fix a passphrase the backend rejected. */}
             {isFreshShare && (
               <Button variant="tertiary" onClick={() => setStep("passphrase")} disabled={busy}>
-                Back
+                {say("Back")}
               </Button>
             )}
           </div>
@@ -262,8 +272,9 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
       {step === "accounts" && (
         <div className="space-y-3">
           <p className="text-sm text-ink2">
-            Pick the accounts that should be able to open the vault. You can add more later from
-            this same screen.
+            {say(
+              "Pick the accounts that should be able to open the vault. You can add more later from this same screen.",
+            )}
           </p>
           {accounts.length > 0 ? (
             <div className="space-y-2">
@@ -294,7 +305,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
                       disabled={busy || state?.kind === "linked"}
                       onClick={() => link(a.sid, a.sid)}
                     >
-                      {state?.kind === "linked" ? "Added ✓" : "Add"}
+                      {state?.kind === "linked" ? say("Added ✓") : say("Add")}
                     </Button>
                   </div>
                 );
@@ -302,16 +313,22 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
             </div>
           ) : (
             <p className="text-xs text-ink4">
-              PM couldn't list this PC's accounts — add one by name or SID below.
+              {say("PM couldn't list this PC's accounts — add one by name or SID below.")}
             </p>
           )}
-          <Collapsible title="Account not listed? Enter a name or SID">
+          <Collapsible title={say("Account not listed? Enter a name or SID")}>
             <div className="mt-2 space-y-2">
               <p className="text-xs text-ink4">
-                Enter the account's <strong>name</strong> (like{" "}
-                <span className="font-mono">PC\alice</span>) or its <strong>SID</strong> (
-                <span className="font-mono">S-1-5-21-…</span>, survives renames). To find either,
-                open <strong>PowerShell</strong> (Win+X → Terminal) and run:
+                {sayWith(
+                  "Enter the account's <b>name</b> (like <span>PC\\alice</span>) or its <b2>SID</b2> (<span2>S-1-5-21-…</span2>, survives renames). To find either, open <b3>PowerShell</b3> (Win+X → Terminal) and run:",
+                  {
+                    b: (c) => <strong>{c}</strong>,
+                    span: (c) => <span className="font-mono">{c}</span>,
+                    b2: (c) => <strong>{c}</strong>,
+                    span2: (c) => <span className="font-mono">{c}</span>,
+                    b3: (c) => <strong>{c}</strong>,
+                  },
+                )}
               </p>
               <pre className="overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 font-mono text-xs text-ink3">
                 Get-LocalUser | Select Name, SID
@@ -319,7 +336,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
               <div className="flex gap-2">
                 <Input
                   data-dictation="off"
-                  placeholder="Account name or SID"
+                  placeholder={say("Account name or SID")}
                   value={manualAccount}
                   onChange={(e) => setManualAccount(e.target.value)}
                 />
@@ -332,7 +349,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
                     void link(value, value);
                   }}
                 >
-                  Add
+                  {say("Add")}
                 </Button>
               </div>
               {manualAccount.trim().length === 0 &&
@@ -360,12 +377,12 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
           </Collapsible>
           <div className="flex items-center gap-3 pt-1">
             <Button variant="primary" disabled={busy} onClick={() => setStep("done")}>
-              {linkedAny ? "Continue" : "I'll add accounts later"}
+              {linkedAny ? say("Continue") : say("I'll add accounts later")}
             </Button>
           </div>
           {!linkedAny && (
             <p className="text-xs text-ink4">
-              Until an account is added here, Windows won't let it open the vault folder.
+              {say("Until an account is added here, Windows won't let it open the vault folder.")}
             </p>
           )}
         </div>
@@ -373,14 +390,24 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
 
       {step === "done" && (
         <div className="space-y-3">
-          <p className="text-sm text-ink2">All set — here's what happens on the other account:</p>
+          <p className="text-sm text-ink2">
+            {say("All set — here's what happens on the other account:")}
+          </p>
           <div className="border-y border-border py-3">
             <ol className="space-y-3">
               {[
-                "Sign in to Windows as them and open Personal Manager (install it first if needed).",
-                "PM spots this shared vault and offers to join it — they enter the passphrase you just chose.",
-                "They add their own AI key. Keys and sign-ins never travel between Windows accounts.",
-                "They reconnect any cloud accounts and calendars as themselves — everything already indexed is there waiting.",
+                say(
+                  "Sign in to Windows as them and open Personal Manager (install it first if needed).",
+                ),
+                say(
+                  "PM spots this shared vault and offers to join it — they enter the passphrase you just chose.",
+                ),
+                say(
+                  "They add their own AI key. Keys and sign-ins never travel between Windows accounts.",
+                ),
+                say(
+                  "They reconnect any cloud accounts and calendars as themselves — everything already indexed is there waiting.",
+                ),
               ].map((line, i) => (
                 <li key={i} className="flex gap-3 text-sm text-ink2">
                   <span className="mt-0.5 select-none font-num text-xs text-ink3">{i + 1}.</span>
@@ -390,8 +417,9 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
             </ol>
           </div>
           <p className="text-xs text-ink4">
-            Only one account writes at a time — if PM is open here when they join, they'll be
-            offered a hand-over, and you'll get it back the same way.
+            {say(
+              "Only one account writes at a time — if PM is open here when they join, they'll be offered a hand-over, and you'll get it back the same way.",
+            )}
           </p>
         </div>
       )}

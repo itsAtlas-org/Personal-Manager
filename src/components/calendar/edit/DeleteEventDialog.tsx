@@ -20,7 +20,7 @@
 // matters whose guest entry declines, the question names the calendar (`removeFrom`), as the reply
 // strip does; Google's own label is "Remove from this calendar".
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   CalendarEvent,
   GuestNotice,
@@ -52,6 +52,7 @@ import { NotifyChoice } from "./NotifyChoice";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
 import { ServiceContext, serviceOf, useService } from "./service";
 import { choicesForDelete, noteSeriesNotice, settleSplit } from "./useEventWrites";
+import { say, sayWith } from "../../../kit/lib/words";
 
 interface Props {
   event: CalendarEvent | null;
@@ -158,8 +159,8 @@ function PlainDelete({
   from: string | null;
   guests: { notice: GuestNotice; again: boolean } | null;
 }) {
-  const { outlook, say } = useService();
-  const title = event ? event.summary.trim() || "(no title)" : "";
+  const { outlook, say: worded } = useService();
+  const title = event ? event.summary.trim() || say("(no title)") : "";
   const note = event ? deleteNoteOf(event) : null;
   // The backend's numbers when it asked again, else the row's own (null: nobody to tell).
   const notice = useMemo(
@@ -173,11 +174,17 @@ function PlainDelete({
     setAnsweredFor(notice);
     setNotify(null);
   }
+  const deleted = {
+    b: (c: ReactNode) => <span className="text-ink">{c}</span>,
+    title,
+    when,
+    service: worded("Google Calendar"),
+  };
   return (
     <ConfirmDialog
       open={event !== null}
-      title="Delete this event?"
-      confirmLabel="Delete"
+      title={say("Delete this event?")}
+      confirmLabel={say("Delete")}
       danger
       confirmDisabled={notice !== null && notify === null}
       initialFocus="cancel"
@@ -190,13 +197,21 @@ function PlainDelete({
       onClose={onClose}
     >
       <p>
-        <span className="text-ink">“{title}”</span> ({when}) will be deleted from{" "}
-        {calendarName ? <span className="text-ink">{calendarName}</span> : "its calendar"} in{" "}
-        {say("Google Calendar")}.
+        {calendarName
+          ? sayWith(
+              "<b>“{title}”</b> ({when}) will be deleted from <b>{calendar}</b> in {service}.",
+              { ...deleted, calendar: calendarName },
+            )
+          : sayWith(
+              "<b>“{title}”</b> ({when}) will be deleted from its calendar in {service}.",
+              deleted,
+            )}
       </p>
       <p className="mt-2">
-        You can undo it for a few seconds. If you quit PM in that time, nothing is deleted.
-        {note && ` ${note}`}
+        {say(
+          "You can undo it for a few seconds. If you quit PM in that time, nothing is deleted.{x}",
+          { x: note && ` ${note}` },
+        )}
       </p>
       {/* Reopened by the backend: the delete didn't happen, which is said first, whether or not
           anyone had answered (C12c review). Neutral, as the editor's question is: the backend knows
@@ -206,12 +221,16 @@ function PlainDelete({
       {guests && (
         <Callout tone="warning" size="md" className="mt-3">
           {guests.again
-            ? say(
-                "It wasn't deleted. PM checked with Google before deleting, and these are the numbers it found.",
+            ? worded(
+                say(
+                  "It wasn't deleted. PM checked with Google before deleting, and these are the numbers it found.",
+                ),
               )
             : outlook
-              ? "It wasn't deleted. PM found guests who would be told."
-              : "It wasn't deleted. PM found guests who would be told. Choose whether Google emails them."}
+              ? say("It wasn't deleted. PM found guests who would be told.")
+              : say(
+                  "It wasn't deleted. PM found guests who would be told. Choose whether Google emails them.",
+                )}
         </Callout>
       )}
       {notice && (
@@ -250,7 +269,7 @@ function RepeatingDelete({
   onConfirm: Props["onConfirm"];
   onClose: () => void;
 }) {
-  const title = event.summary.trim() || "(no title)";
+  const title = event.summary.trim() || say("(no title)");
   const [view, setView] = useState<ChoicesView>({ state: "loading" });
   const [settling, setSettling] = useState(false);
   // Words the backend says once (C9a-3b-2): shown here, and kept as a notice if the dialog closes
@@ -282,7 +301,7 @@ function RepeatingDelete({
           setView({
             state: "refused",
             tone: "warn",
-            text: "Refresh the calendar, then try again.",
+            text: say("Refresh the calendar, then try again."),
           });
           return;
         case "refused":
@@ -396,13 +415,13 @@ function RemoveConfirm({
   onRemove: (token: string | null) => void;
   onClose: () => void;
 }) {
-  const { say } = useService();
-  const title = event.summary.trim() || "(no title)";
+  const { say: worded } = useService();
+  const title = event.summary.trim() || say("(no title)");
   return (
     <ConfirmDialog
       open
-      title={`Remove “${title}” from ${calendar ?? "your calendar"}?`}
-      confirmLabel="Remove"
+      title={say("Remove “{title}” from {x}?", { title, x: calendar ?? say("your calendar") })}
+      confirmLabel={say("Remove")}
       danger
       confirmDisabled={repeating && token === null}
       initialFocus="cancel"
@@ -410,37 +429,39 @@ function RemoveConfirm({
       onConfirm={() => onRemove(token)}
       onClose={onClose}
     >
-      <p>{say(removeText(repeating, calendar, split))}</p>
+      <p>{worded(removeText(repeating, calendar, split))}</p>
       {view?.state === "ready" && view.again && (
         <Callout tone="warning" size="md" live className="mt-3">
-          {REMOVE_CHANGED} Nothing was removed.
+          {say("{removechanged} Nothing was removed.", { removechanged: REMOVE_CHANGED })}
         </Callout>
       )}
       {view?.state === "ready" && view.notice && (
         <Callout tone="warning" size="md" body="ink" className="mt-3">
-          {say(view.notice)}
+          {worded(view.notice)}
         </Callout>
       )}
       {view?.state === "refused" && (
         <Callout as="p" tone={CALLOUT_TONE[view.tone]} size="md" className="mt-3" live>
-          {say(view.text)}
+          {worded(view.text)}
         </Callout>
       )}
       {refused && (
         <Callout as="p" tone="warning" size="md" className="mt-3" live>
-          {say(refused)}
+          {worded(refused)}
         </Callout>
       )}
       {/* Always mounted, so a screen reader hears when the check ends: it was there from the first
           render, so "Checking" isn't announced, and its going says nothing. Remove turning on does. */}
       <div role="status">
         {view?.state === "loading" && (
-          <p className="mt-3 text-xs text-ink3">{say(`Checking “${title}” in Google…`)}</p>
+          <p className="mt-3 text-xs text-ink3">
+            {worded(say("Checking “{title}” in Google…", { title }))}
+          </p>
         )}
-        {token !== null && <p className="sr-only">You can remove it now.</p>}
+        {token !== null && <p className="sr-only">{say("You can remove it now.")}</p>}
         {lines.length > 0 && (
           <Callout tone="info" size="md" body="ink" live={false} className="mt-3">
-            {lines.map(say).map((line) => (
+            {lines.map(worded).map((line) => (
               <p key={line}>{line}</p>
             ))}
           </Callout>

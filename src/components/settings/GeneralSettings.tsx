@@ -59,11 +59,13 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { LanguageChoice } from "../LanguageChoice";
 import { ResetLink, TabResetSection } from "./ResetControls";
 import { ZoneSearchList } from "../calendar/ZoneSearchList";
 import { zoneOption } from "../../lib/zoneLabel";
 import { RegionFormatSettings } from "./RegionFormatSettings";
 import { chooseRegionFormat, onRegionFormat, regionFormat } from "../../lib/regionFormat";
+import { say, sayAs } from "../../kit/lib/words";
 
 /** The General Settings tab: Focus, the key that opens PM, the sidebar and calendar, time zone, help
  *  mode and the way back into setup. Everything here persists as it changes, so there is nothing to
@@ -163,7 +165,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   const minute = useNowTick();
   const locationLine = travelLocation
     ? locationChecking && travelLocation.optedIn === true
-      ? "Checking…"
+      ? say("Checking…")
       : locationStatusText(travelLocation.optedIn === true, travelLocation.state, minute)
     : null;
   // After a failed read PM waits an hour before trying by itself; this tries now.
@@ -299,43 +301,83 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
     <>
       {error && <Callout className="mb-4">{error}</Callout>}
 
-      <div id="sec-general-focus" data-settings-section className="pm-set-section">
+      <div
+        id="sec-general-language"
+        data-settings-section
+        className="pm-set-section"
+        data-help="settings-language"
+      >
         <SectionLabel
-          action={!focusIsDefault && <ResetLink onReset={resetFocus} label="Reset Focus" />}
           explain={
-            <Explain title="Where are the Focus tab’s other controls?" helpId="settings-focus">
+            <Explain title={say("What changes with the language?")}>
               <p>
-                Layout, Upcoming and panels are set on the Focus tab itself, beside what they
-                change. Here you choose where the briefing shows outside that tab.
+                {say(
+                  "Everything PM says, and what the assistant writes for you, such as the plan of the day. Your own files, mail and notes stay as they are, and a chat answers in the language you write in.",
+                )}
               </p>
-              <p>Reset Focus puts all of it back, the tab’s own controls included.</p>
+              <p>
+                {say(
+                  "How the clock, numbers and money are written is chosen under Region format. Whether search finds things across languages is chosen under Search.",
+                )}
+              </p>
             </Explain>
           }
         >
-          Focus
+          {say("Language")}
+        </SectionLabel>
+        <div className="mt-3">
+          <LanguageChoice from="settings" />
+        </div>
+        <p className="mt-2 text-xs text-ink3">
+          {say("PM loads its windows again. It takes a moment.")}
+        </p>
+      </div>
+
+      <div id="sec-general-focus" data-settings-section className="pm-set-section">
+        <SectionLabel
+          action={!focusIsDefault && <ResetLink onReset={resetFocus} label={say("Reset Focus")} />}
+          explain={
+            <Explain
+              title={say("Where are the Focus tab’s other controls?")}
+              helpId="settings-focus"
+            >
+              <p>
+                {say(
+                  "Layout, Upcoming and panels are set on the Focus tab itself, beside what they change. Here you choose where the briefing shows outside that tab.",
+                )}
+              </p>
+              <p>{say("Reset Focus puts all of it back, the tab’s own controls included.")}</p>
+            </Explain>
+          }
+        >
+          {say("Focus")}
         </SectionLabel>
         <div className="pm-set-rows mt-4">
           <SettingRow
-            label="Show today’s briefing in the sidebar"
+            label={say("Show today’s briefing in the sidebar")}
             helpId="settings-briefing-sidebar"
           >
             {(a11y) => (
               <Toggle {...a11y} checked={briefingSidebar} onChange={changeBriefingSidebar} />
             )}
           </SettingRow>
-          <SettingRow label="Floating briefing" helpId="settings-briefing-window">
+          <SettingRow label={say("Floating briefing")} helpId="settings-briefing-window">
             {(a11y) => (
               <SegmentedControl
                 {...a11y}
                 value={briefingFloat}
                 onChange={changeBriefingFloat}
                 options={[
-                  { value: "off", label: "Off" },
-                  { value: "inApp", label: "Inside PM", title: "A panel inside PM's own window" },
+                  { value: "off", label: say("Off") },
+                  {
+                    value: "inApp",
+                    label: say("Inside PM"),
+                    title: say("A panel inside PM's own window"),
+                  },
                   {
                     value: "onTop",
-                    label: "Always on top",
-                    title: "A separate window that floats over other apps",
+                    label: say("Always on top"),
+                    title: say("A separate window that floats over other apps"),
                   },
                 ]}
               />
@@ -348,7 +390,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
       <OpenAnywhereSettings />
 
       <div id="sec-general-nav" data-settings-section className="pm-set-section">
-        <SectionLabel>Sidebar and calendar</SectionLabel>
+        <SectionLabel>{say("Sidebar and calendar")}</SectionLabel>
         <div className="pm-set-rows mt-4">
           {/* The tabs are pinned, hidden and moved where they are, from a right-click or a hold in
             the sidebar (one control, one home), so this row holds only the way back. The
@@ -356,14 +398,17 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
             switches that used to sit here would simply have vanished. The button stays when there
             is nothing to undo, disabled, so the row still says it exists. */}
           <SettingRow
-            label="Sidebar tabs"
+            label={say("Sidebar tabs")}
             helpId="settings-sidebar-placement"
-            description="Right-click a tab to pin or hide it. Hold it for a second to drag it."
+            description={say(
+              "Right-click a tab to pin or hide it. Hold it for a second to drag it.",
+            )}
             explain={
-              <Explain title="How do pinned tabs work?">
+              <Explain title={say("How do pinned tabs work?")}>
                 <p>
-                  Pinned tabs sit at the top. With a tab pinned, dragging another above the dashed
-                  line pins it, and dragging below the line unpins it.
+                  {say(
+                    "Pinned tabs sit at the top. With a tab pinned, dragging another above the dashed line pins it, and dragging below the line unpins it.",
+                  )}
                 </p>
               </Explain>
             }
@@ -376,11 +421,14 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                 onClick={resetNavPlacement}
                 className="shrink-0"
               >
-                Reset sidebar placement
+                {say("Reset sidebar placement")}
               </Button>
             )}
           </SettingRow>
-          <SettingRow label="Calendar opens where you left it" helpId="settings-calendar-open-on">
+          <SettingRow
+            label={say("Calendar opens where you left it")}
+            helpId="settings-calendar-open-on"
+          >
             {(a11y) => (
               <Toggle
                 {...a11y}
@@ -393,7 +441,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
             )}
           </SettingRow>
           <SettingRow
-            label="← → and side scroll move the calendar"
+            label={say("← → and side scroll move the calendar")}
             helpId="settings-calendar-swipe-days"
           >
             {(a11y) => (
@@ -411,9 +459,9 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         {modsNotice.folded && (
           <div className="mt-4">
             <SettingRow
-              label="Mods notice"
+              label={say("Mods notice")}
               helpId="settings-mods-notice"
-              description="It is folded to one line on a new mod's first screen."
+              description={say("It is folded to one line on a new mod's first screen.")}
               spacing="none"
             >
               {(a11y) => (
@@ -423,7 +471,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                   onClick={() => void modsNotice.showAgain()}
                   className="shrink-0"
                 >
-                  Show it again
+                  {say("Show it again")}
                 </Button>
               )}
             </SettingRow>
@@ -439,23 +487,24 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
       >
         <SectionLabel
           explain={
-            <Explain title="What does the time zone affect?">
+            <Explain title={say("What does the time zone affect?")}>
               <p>
-                It decides which day is “today” on Focus, what is due soon, task and milestone
-                deadlines, the briefing, chat’s answers about your schedule, and when a daily
-                spending limit starts again.
+                {say(
+                  "It decides which day is “today” on Focus, what is due soon, task and milestone deadlines, the briefing, chat’s answers about your schedule, and when a daily spending limit starts again.",
+                )}
               </p>
               <p>
-                Auto follows this computer, also when you travel. Manual keeps one zone, and the
-                Calendar and Focus tabs say so while its clock differs from this computer’s.
+                {say(
+                  "Auto follows this computer, also when you travel. Manual keeps one zone, and the Calendar and Focus tabs say so while its clock differs from this computer’s.",
+                )}
               </p>
-              <p>The Calendar tab always shows this computer’s time.</p>
+              <p>{say("The Calendar tab always shows this computer’s time.")}</p>
             </Explain>
           }
         >
-          Time zone
+          {say("Time zone")}
         </SectionLabel>
-        <SettingRow label="Detection">
+        <SettingRow label={say("Detection")}>
           {(a11y) => (
             <SegmentedControl
               {...a11y}
@@ -469,14 +518,14 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                 )
               }
               options={[
-                { value: "auto", label: "Auto" },
-                { value: "manual", label: "Manual" },
+                { value: "auto", label: say("Auto") },
+                { value: "manual", label: sayAs("set by hand", "Manual") },
               ]}
             />
           )}
         </SettingRow>
         {tzMode === "manual" && (
-          <SettingRow label="Zone">
+          <SettingRow label={say("Zone")}>
             {(a11y) => (
               <div className="flex min-w-0 items-center gap-2">
                 {/* The title keeps the zone id in reach when a long name is cut at the city. */}
@@ -490,7 +539,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                 <Button
                   // Named for what it changes, as the row's label no longer names the button; the
                   // visible word stays in the name.
-                  aria-label={pickingZone ? "Close time zone list" : "Change time zone"}
+                  aria-label={pickingZone ? say("Close time zone list") : say("Change time zone")}
                   aria-describedby={a11y["aria-describedby"]}
                   ref={changeZoneRef}
                   variant="tertiary"
@@ -499,7 +548,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                   aria-expanded={pickingZone}
                   onClick={() => setPickingZone((open) => !open)}
                 >
-                  {pickingZone ? "Close" : "Change"}
+                  {pickingZone ? say("Close") : say("Change")}
                 </Button>
               </div>
             )}
@@ -531,10 +580,10 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         {/* The zone in force is a readout — it stays visible; only what the zone *means* folds away. */}
         <p className="mt-2 text-xs text-ink4" data-testid="tz-readout">
           {tzMode === "manual"
-            ? `Selected: ${timeZone || "—"}`
+            ? say("Selected: {x}", { x: timeZone || "—" })
             : deviceZone && !waiting
-              ? `Following this computer: ${deviceZone}`
-              : "Following this computer, once it reports a time zone."}
+              ? say("Following this computer: {deviceZone}", { deviceZone })
+              : say("Following this computer, once it reports a time zone.")}
         </p>
         {tzMode !== "manual" && zoneNotice?.kind === "refused" && (
           <Callout tone="warning" live={false} className="mt-2" data-testid="tz-refused">
@@ -556,14 +605,14 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                 className="shrink-0"
                 onClick={() => changeTz("manual", zoneWas)}
               >
-                Keep {zoneWas}
+                {say("Keep {zoneWas}", { zoneWas })}
               </Button>
             </Callout>
           </div>
         )}
         {setTravelLocationOn && (
           <SettingRow
-            label="Notice when this computer’s time zone is wrong for where I am"
+            label={say("Notice when this computer’s time zone is wrong for where I am")}
             description={
               locationLine ? (
                 // A live region: "Checking…" and then the new answer are announced after Check again.
@@ -584,7 +633,9 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                   setLocationError(null);
                   setTravelLocationOn(on)
                     .catch(() =>
-                      setLocationError("PM couldn’t change this just now. Try again in a moment."),
+                      setLocationError(
+                        say("PM couldn’t change this just now. Try again in a moment."),
+                      ),
                     )
                     .finally(() => setLocationBusy(false));
                 }}
@@ -610,12 +661,12 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
                 setLocationError(null);
                 checkTravelLocationAgain()
                   .catch(() =>
-                    setLocationError("PM couldn’t check just now. Try again in a moment."),
+                    setLocationError(say("PM couldn’t check just now. Try again in a moment.")),
                   )
                   .finally(() => setLocationChecking(false));
               }}
             >
-              Check again
+              {say("Check again")}
             </Button>
           </div>
         )}
@@ -625,14 +676,11 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
           </Callout>
         )}
         {setTravelLocationOn && (
-          <SectionInfo title="What the location check does">
+          <SectionInfo title={say("What the location check does")}>
             <p>
-              With the switch on, PM asks your system&rsquo;s location service where this computer
-              is, now and then while PM is open, and turns the answer into a time zone name on this
-              computer. The position is never saved or sent anywhere by PM. Your system&rsquo;s
-              location service may ask an online service about nearby Wi-Fi networks; that is your
-              system&rsquo;s setting. Flights in your calendar count without it: those Gmail added,
-              and &ldquo;flight&rdquo; events with different start and end time zones.
+              {say(
+                "With the switch on, PM asks your system’s location service where this computer is, now and then while PM is open, and turns the answer into a time zone name on this computer. The position is never saved or sent anywhere by PM. Your system’s location service may ask an online service about nearby Wi-Fi networks; that is your system’s setting. Flights in your calendar count without it: those Gmail added, and “flight” events with different start and end time zones.",
+              )}
             </p>
           </SectionInfo>
         )}
@@ -647,8 +695,8 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
         data-help="settings-help-mode"
       >
         <SettingRow
-          label="Help mode"
-          description="Hover a highlighted area to see what it does."
+          label={say("Help mode")}
+          description={say("Hover a highlighted area to see what it does.")}
           emphasis="strong"
           spacing="none"
           aside={!helpIsDefault && <ResetLink onReset={() => help.setEnabled(false)} />}
@@ -658,29 +706,26 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
       </div>
 
       <div id="sec-general-setup" data-settings-section className="pm-set-section">
-        <SectionLabel>Run setup again</SectionLabel>
+        <SectionLabel>{say("Run setup again")}</SectionLabel>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 max-w-prose flex-1 text-sm text-ink3">
-            Go through the setup steps again, or through every setting one screen at a time. What
-            you don&rsquo;t change stays as it is.
+            {say(
+              "Go through the setup steps again, or through every setting one screen at a time. What you don’t change stays as it is.",
+            )}
           </p>
-          <Button onClick={onRunSetup}>Run setup again</Button>
+          <Button onClick={onRunSetup}>{say("Run setup again")}</Button>
         </div>
       </div>
 
       <TabResetSection
-        tabName="General"
+        tabName={say("General")}
         isDefault={generalIsDefault}
         onReset={resetGeneral}
         confirmBody={
           <>
-            Restores the Focus tab (which panels it shows and where the briefing appears), where the
-            Calendar opens, how far a swipe or ← → moves it and what its Options hide (done items,
-            timed events and the Runway's events all show again), the Chats sidebar's folds, the
-            chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
-            their original order), the Mods notice (shown in full again on a new mod's first
-            screen), the region format (the same as this computer) and help mode to their defaults.
-            Your look, your time zone and the key that opens PM are left as they are.
+            {say(
+              "Restores the Focus tab (which panels it shows and where the briefing appears), where the Calendar opens, how far a swipe or ← → moves it and what its Options hide (done items, timed events and the Runway's events all show again), the Chats sidebar's folds, the chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in their original order), the Mods notice (shown in full again on a new mod's first screen), the region format (the same as this computer) and help mode to their defaults. Your language, your look, your time zone and the key that opens PM are left as they are.",
+            )}
           </>
         }
       />

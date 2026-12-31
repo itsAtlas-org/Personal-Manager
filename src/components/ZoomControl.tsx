@@ -5,14 +5,15 @@
 
 import { zoomStep, type DocZoom } from "../lib/docZoom";
 import { IconButton } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function ZoomControl({ zoom, setZoom }: Pick<DocZoom, "zoom" | "setZoom">) {
   const closer = zoomStep(zoom, 1);
   const farther = zoomStep(zoom, -1);
   return (
-    <div className="flex items-center" role="group" aria-label="Zoom">
+    <div className="flex items-center" role="group" aria-label={say("Zoom")}>
       <IconButton
-        label="Zoom out"
+        label={say("Zoom out")}
         // Not `disabled`: at the last step that would take the focus from the button just pressed.
         aria-disabled={farther === undefined}
         onClick={() => farther !== undefined && setZoom(farther)}
@@ -22,13 +23,13 @@ export function ZoomControl({ zoom, setZoom }: Pick<DocZoom, "zoom" | "setZoom">
       <button
         type="button"
         onClick={() => setZoom(1)}
-        title="Back to 100%"
+        title={say("Back to 100%")}
         className="min-h-[var(--tap-min,24px)] w-12 text-center text-xs tabular-nums text-ink3 hover:text-ink"
       >
         {Math.round(zoom * 100)}%
       </button>
       <IconButton
-        label="Zoom in"
+        label={say("Zoom in")}
         aria-disabled={closer === undefined}
         onClick={() => closer !== undefined && setZoom(closer)}
       >

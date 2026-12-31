@@ -5,6 +5,7 @@ import { Select, SettingRow } from "../ui";
 import { minutes, QUIET_MINUTES, withStored } from "./quietPeriods";
 import { sectionLabel } from "./sections";
 import type { ReleaseSettings } from "./useReleaseSettings";
+import { say } from "../../kit/lib/words";
 
 /**
  * "On battery, hand the memory back" (#432) — the half of the battery story that needs no cloud.
@@ -33,7 +34,7 @@ export function BatteryReleaseRow({
 
   return (
     <>
-      <SettingRow label="On battery, hand the memory back" helpId="settings-localai-power">
+      <SettingRow label={say("On battery, hand the memory back")} helpId="settings-localai-power">
         {(a11y) => (
           <Select
             {...a11y}
@@ -49,7 +50,9 @@ export function BatteryReleaseRow({
             {batteryIdle == null && <option value="">—</option>}
             {withStored([0, ...QUIET_MINUTES], batteryIdle).map((m) => (
               <option key={m} value={m}>
-                {m === 0 ? `As set under ${lifecycle}` : `After ${minutes(m)} without use`}
+                {m === 0
+                  ? say("As set under {lifecycle}", { lifecycle })
+                  : say("After {m} without use", { m: minutes(m) })}
               </option>
             ))}
           </Select>
@@ -59,31 +62,35 @@ export function BatteryReleaseRow({
           facts, not prose. */}
       {desktop ? (
         <p className="text-xs text-ink4">
-          PM didn't find a battery on this machine, so this never applies.
+          {say("PM didn't find a battery on this machine, so this never applies.")}
         </p>
       ) : noUnloadRoute ? (
         <p className="text-xs text-ink4">
-          PM can only unload a model through Ollama, so this can't do anything with your server —
-          see {lifecycle}.
+          {say(
+            "PM can only unload a model through Ollama, so this can't do anything with your server — see {lifecycle}.",
+            { lifecycle },
+          )}
         </p>
       ) : batteryIdle == null ? null : batteryIdle > 0 ? (
         <p className="text-xs text-ink4">
-          On battery, PM also hands the memory back once nothing has used the model for{" "}
-          {minutes(batteryIdle)}, counting from no earlier than when you unplugged — so moving to
-          the sofa keeps a model you were just using. The next message loads it again, which takes a
-          few seconds. PM only releases models it loaded.
+          {say(
+            "On battery, PM also hands the memory back once nothing has used the model for {batteryIdle}, counting from no earlier than when you unplugged — so moving to the sofa keeps a model you were just using. The next message loads it again, which takes a few seconds. PM only releases models it loaded.",
+            { batteryIdle: minutes(batteryIdle) },
+          )}
         </p>
       ) : (
         <p className="text-xs text-ink4">
-          On battery, PM does whatever "Give the memory back" under {lifecycle} says. A graphics
-          card holding a model keeps drawing power even while nothing is asking it anything.
+          {say(
+            'On battery, PM does whatever "Give the memory back" under {lifecycle} says. A graphics card holding a model keeps drawing power even while nothing is asking it anything.',
+            { lifecycle },
+          )}
         </p>
       )}
       {saveError?.field === "battery" && (
         <p className="text-xs text-st-due">
           {saveError.kind === "restored"
-            ? "Couldn't save that. This shows what PM has stored."
-            : "Couldn't save that, and PM couldn't read back what is stored."}
+            ? say("Couldn't save that. This shows what PM has stored.")
+            : say("Couldn't save that, and PM couldn't read back what is stored.")}
         </p>
       )}
     </>

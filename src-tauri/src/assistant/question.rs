@@ -6,16 +6,17 @@
 //! model: a call more for every message would cost money and seconds, and could leave something out
 //! without saying so.
 //!
-//! The topics and the days are read in English only, as `retrieval::is_small_talk` is. The words left
-//! over work in any language, and so do the names of projects and people: "wat moet ik nog doen voor
-//! Rio?" still finds what says Rio.
+//! The topics and the days are lists of English words. A question in German, Hindi or Chinese is read into
+//! those first ([`crate::lang`]). The words left over work in any language, and so do the names of projects
+//! and people: "wat moet ik nog doen voor Rio?" still finds what says Rio.
 
 use std::collections::HashSet;
 
 use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
-use unicode_normalization::UnicodeNormalization;
 
 use super::bundle::Kind;
+pub use crate::lang::fold;
+use crate::lang::{self, is_unspaced, words as split};
 
 /// What is read of a long message: a question stands before or after what was pasted.
 const READ_END_CHARS: usize = 500;
@@ -565,29 +566,6 @@ happening happens left leave mine details detail anything interesting based incl
 monday tuesday wednesday thursday friday saturday sunday january february march april june july august \
 september october november december";
 
-/// `text` without letter case or Latin accents.
-pub fn fold(text: &str) -> String {
-    text.nfkd()
-        .filter(|c| !('\u{0300}'..='\u{036f}').contains(c))
-        .nfc()
-        .collect::<String>()
-        .to_lowercase()
-}
-
-/// Whether a character belongs to a script written without spaces.
-fn is_unspaced(c: char) -> bool {
-    ('\u{0e00}'..='\u{0eff}').contains(&c)
-        || ('\u{3040}'..='\u{30ff}').contains(&c)
-        || ('\u{3400}'..='\u{9fff}').contains(&c)
-}
-
-/// The words of a folded text.
-fn split(folded: &str) -> impl Iterator<Item = &str> {
-    folded
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-}
-
 /// A word without its plural, so "flights" finds "flight". English, and only where it is safe.
 fn stem(word: &str) -> &str {
     let long = word.len() > 3 && word.is_ascii();
@@ -621,7 +599,8 @@ impl Question {
     /// Read `message`, typed on `today`.
     pub fn read(message: &str, today: NaiveDate) -> Self {
         let typed = both_ends(message);
-        let folded = fold(&typed);
+        let read = lang::read(&fold(&typed));
+        let folded = read.english;
         let tokens: Vec<&str> = split(&folded).collect();
         let spaced = format!(" {} ", tokens.join(" "));
 
@@ -675,7 +654,7 @@ impl Question {
             .filter(|p| !matches!(*p, "flight" | "trip" | "travel" | "drive" | "invitation"))
             .collect();
         let mut words: Vec<String> = Vec::new();
-        for token in &tokens {
+        for token in read.left.iter().flat_map(|word| split(word)) {
             if token.chars().any(is_unspaced) {
                 let chars: Vec<char> = token.chars().collect();
                 words.extend(chars.windows(2).map(|w| w.iter().collect::<String>()));
@@ -765,8 +744,8 @@ impl Question {
 
     /// Whether the message says one of `phrases`: whole words in a row, folded.
     pub fn says_one_of(&self, phrases: &[&str]) -> bool {
-        let folded = fold(&self.typed);
-        let spaced = format!(" {} ", split(&folded).collect::<Vec<_>>().join(" "));
+        let said = lang::in_english(&fold(&self.typed));
+        let spaced = format!(" {} ", split(&said).collect::<Vec<_>>().join(" "));
         says_any(&spaced, phrases)
     }
 

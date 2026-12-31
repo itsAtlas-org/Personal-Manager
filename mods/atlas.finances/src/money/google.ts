@@ -18,6 +18,7 @@ import type {
   SubscriptionDraft,
   Unit,
 } from "./types";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 /** An item of `calendar.sync.set`. */
 export interface SyncItem {
@@ -36,13 +37,18 @@ const MARKS = [", kept up to date by PM]", "[end of the part PM writes]"];
 function lines(sub: SubscriptionDraft, amounts: boolean): string[] {
   const { amount, currency, cancelDays, note } = sub;
   const out: string[] = [];
-  if (amounts) out.push(`Amount: ${amountText(amount, currency)} ${currency}`);
-  if (cancelDays !== null) out.push(`Cancel by: ${daysText(cancelDays)} before a charge`);
-  if (note !== "" && !MARKS.some((mark) => note.includes(mark))) out.push(`Note: ${note}`);
+  if (amounts)
+    out.push(
+      say("Amount: {amount} {currency}", { amount: amountText(amount, currency), currency }),
+    );
+  if (cancelDays !== null)
+    out.push(say("Cancel by: {cancelDays} before a charge", { cancelDays: daysText(cancelDays) }));
+  if (note !== "" && !MARKS.some((mark) => note.includes(mark)))
+    out.push(say("Note: {note}", { note }));
   return out;
 }
 
-const daysText = (days: number) => (days === 1 ? "1 day" : `${days} days`);
+const daysText = (days: number) => sayCount(days, "{n} day", "{n} days");
 
 /** The ones that go on, as PM takes them. */
 export const syncItems = (subs: readonly Subscription[], amounts: boolean): SyncItem[] =>
@@ -146,38 +152,48 @@ export function offerOf(sub: Subscription, change: GoogleChange): Offer {
     takes = true;
   };
   const name = change.title === null ? "" : tidyLine(change.title, NAME_MOST);
-  if (name !== "" && name !== sub.name) take({ name }, `It is called ${name}`);
+  if (name !== "" && name !== sub.name) take({ name }, say("It is called {name}", { name }));
   if (change.start !== null && change.start !== sub.from) {
-    take({ from: change.start }, `It counts from ${formatDateOnly(change.start)}`);
+    take(
+      { from: change.start },
+      say("It counts from {start}", { start: formatDateOnly(change.start) }),
+    );
   }
   const { repeat } = change;
-  if (repeat === "other") said.push("It repeats in a way Finances can't keep");
+  if (repeat === "other") said.push(say("It repeats in a way Finances can't keep"));
   else if (repeat !== null && repeat !== "ends") {
     const { every, unit } = repeat;
     if (every !== sub.every || unit !== sub.unit) {
-      take({ every, unit }, `It comes every ${every === 1 ? unit : `${every} ${unit}s`}`);
+      take({ every, unit }, comesEvery(every, unit));
     }
   }
   if (change.lines !== null) {
     const now = readLines(change.lines, sub);
     const { amount = sub.amount, currency = sub.currency } = now;
     if (amount !== sub.amount || currency !== sub.currency) {
-      take({ amount, currency }, `It costs ${moneyText(amount, currency)}`);
+      take({ amount, currency }, say("It costs {amount}", { amount: moneyText(amount, currency) }));
     }
     if (now.cancelDays !== undefined && now.cancelDays !== sub.cancelDays) {
       take(
         { cancelDays: now.cancelDays },
         now.cancelDays === null
-          ? "There is no last day to cancel"
-          : `It has to be cancelled ${daysText(now.cancelDays)} ahead`,
+          ? say("There is no last day to cancel")
+          : say("It has to be cancelled {cancelDays} ahead", {
+              cancelDays: daysText(now.cancelDays),
+            }),
       );
     }
     if (now.note !== undefined && now.note !== sub.note) {
-      take({ note: now.note }, now.note === "" ? "The note is gone" : `The note says: ${now.note}`);
+      take(
+        { note: now.note },
+        now.note === ""
+          ? say("The note is gone")
+          : say("The note says: {note}", { note: now.note }),
+      );
     }
   }
   if (said.length === 0 && repeat !== "ends") {
-    said.push("The words PM wrote in its description are changed or gone");
+    said.push(say("The words PM wrote in its description are changed or gone"));
   }
   return { sub, said, draft: takes ? draft : null, over: repeat === "ends" ? "ends" : null };
 }
@@ -207,6 +223,12 @@ export function readSettings(raw: unknown): Read<Settings> {
     return { kind: "unreadable" };
   }
   return { kind: "ok", value: { amounts: raw.amounts } };
+}
+
+function comesEvery(every: number, unit: Unit): string {
+  if (unit === "week") return sayCount(every, "It comes every week", "It comes every {n} weeks");
+  if (unit === "month") return sayCount(every, "It comes every month", "It comes every {n} months");
+  return sayCount(every, "It comes every year", "It comes every {n} years");
 }
 
 export const writeSettings = ({ amounts }: Settings): unknown => ({ v: 1, amounts });

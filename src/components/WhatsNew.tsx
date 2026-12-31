@@ -4,6 +4,7 @@
 import { CHANGELOG } from "../lib/changelog";
 import { formatDateOnly } from "../lib/format";
 import { Dialog } from "./ui";
+import { appLanguage, say } from "../kit/lib/words";
 
 /**
  * "What's New" — the in-app changelog. Opened automatically once after an update
@@ -22,30 +23,33 @@ export function WhatsNew({
       open
       onClose={onClose}
       chrome="bar"
-      title="What's New"
+      title={say("What's New")}
       // Through the height seam, not `className`: passing a rival max-h-* alongside Modal's own left
       // both classes in the list and let stylesheet order pick — so this asked for 80vh and silently
       // got 85vh. The seam replaces the default outright.
       heightClassName="max-h-[80vh]"
     >
+      {appLanguage() !== "en" && (
+        <p className="mb-4 text-sm text-ink3">{say("These notes are written in English only.")}</p>
+      )}
       {CHANGELOG.map((entry) => (
         <section
           key={entry.version}
           className="mb-6 border-b border-rule pb-6 last:mb-0 last:border-b-0 last:pb-0"
         >
           <div className="flex items-baseline gap-2">
-            <h2 className="pm-h2">Version {entry.version}</h2>
+            <h2 className="pm-h2">{say("Version {version}", { version: entry.version })}</h2>
             {entry.version === currentVersion && (
               <span className="rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 font-num text-[0.625rem] font-medium text-accent-text">
-                Current
+                {say("Current")}
               </span>
             )}
             {entry.release && (
               <span
                 className="rounded-[var(--radius-sm)] bg-accent px-1.5 py-0.5 font-num text-[0.625rem] font-medium text-accent-ink"
-                title="A tagged release — the version that shipped, not an interim dev build"
+                title={say("A tagged release — the version that shipped, not an interim dev build")}
               >
-                Release
+                {say("Release")}
               </span>
             )}
             <span className="ml-auto font-num text-xs text-ink3">{formatDateOnly(entry.date)}</span>

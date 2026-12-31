@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { describeRecurrence, recurrencePresets } from "../../../lib/ipc";
 import type { RepeatPreset, RepeatRule, RepeatStart } from "../../../lib/types";
 import type { RepeatValue } from "../../../lib/calendarEdit/recurrenceDraft";
+import { say } from "../../../kit/lib/words";
 
 /** What the backend says of the Repeat row's rule. `none`: no repeat (or one PM can only show), so
  *  nothing to ask. */
@@ -21,7 +22,7 @@ export type RepeatState =
   | { state: "refused"; message: string };
 
 /** Said when the read itself failed, rather than a crash or a rule that looks fine. */
-export const REPEAT_UNCHECKED = "PM couldn't check this repeat. Try again.";
+export const REPEAT_UNCHECKED = say("PM couldn't check this repeat. Try again.");
 
 /** `ask()`, with a throw before it returns a promise read as a failed promise. */
 function attempt<T>(ask: () => Promise<T>): Promise<T> {

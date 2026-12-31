@@ -39,6 +39,7 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** What the Copilot key sends, as `accelerator.rs` writes it. */
 const COPILOT_KEY = "Shift+Super+F23";
@@ -122,9 +123,9 @@ export function OpenAnywhereSettings() {
       className="pm-set-section pm-set-rows"
       data-help="settings-open-anywhere"
     >
-      <SectionLabel>Open PM from anywhere</SectionLabel>
+      <SectionLabel>{say("Open PM from anywhere")}</SectionLabel>
       {!byCommand && (
-        <SettingRow label="Open PM with a key">
+        <SettingRow label={say("Open PM with a key")}>
           {(a11y) => (
             <Toggle
               {...a11y}
@@ -136,7 +137,7 @@ export function OpenAnywhereSettings() {
         </SettingRow>
       )}
       {status.enabled && !byCommand && (
-        <SettingRow label="Key">
+        <SettingRow label={say("Key")}>
           {(a11y) => (
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <span
@@ -144,17 +145,17 @@ export function OpenAnywhereSettings() {
                 className="min-w-0 truncate text-xs text-ink3"
                 data-testid="open-key"
               >
-                {recording ? "Press the key now, or Escape" : keyWords(status)}
+                {recording ? say("Press the key now, or Escape") : keyWords(status)}
               </span>
               {status.method === "keys" ? (
                 <>
                   <Button
                     aria-label={
                       recording
-                        ? "Cancel recording"
+                        ? say("Cancel recording")
                         : status.accelerator
-                          ? "Change the key"
-                          : "Record a key"
+                          ? say("Change the key")
+                          : say("Record a key")
                     }
                     aria-describedby={a11y["aria-describedby"]}
                     variant="tertiary"
@@ -162,7 +163,7 @@ export function OpenAnywhereSettings() {
                     disabled={busy}
                     onClick={() => setRecording((on) => !on)}
                   >
-                    {recording ? "Cancel" : status.accelerator ? "Change" : "Record"}
+                    {recording ? say("Cancel") : status.accelerator ? say("Change") : say("Record")}
                   </Button>
                   {PLATFORM === "windows" && status.accelerator !== COPILOT_KEY && (
                     <Button
@@ -171,20 +172,20 @@ export function OpenAnywhereSettings() {
                       disabled={busy}
                       onClick={() => void change({ accelerator: COPILOT_KEY })}
                     >
-                      Use the Copilot key
+                      {say("Use the Copilot key")}
                     </Button>
                   )}
                 </>
               ) : (
                 status.can_change && (
                   <Button
-                    aria-label="Change the key"
+                    aria-label={say("Change the key")}
                     aria-describedby={a11y["aria-describedby"]}
                     variant="tertiary"
                     size="sm"
                     onClick={() => void changeOpenAnywhereKey().catch((e) => setError(String(e)))}
                   >
-                    Change
+                    {say("Change")}
                   </Button>
                 )
               )}
@@ -192,7 +193,7 @@ export function OpenAnywhereSettings() {
           )}
         </SettingRow>
       )}
-      <SettingRow label="What it opens">
+      <SettingRow label={say("What it opens")}>
         {(a11y) => (
           <Select
             {...a11y}
@@ -200,23 +201,23 @@ export function OpenAnywhereSettings() {
             value={status.target}
             onChange={(e) => void change({ target: e.target.value })}
           >
-            <option value="last">PM, as you left it</option>
+            <option value="last">{say("PM, as you left it")}</option>
             {choices.gone && <option value={choices.gone.word}>{choices.gone.label}</option>}
-            <optgroup label="A tab">
+            <optgroup label={say("A tab")}>
               {choices.tabs.map((c) => (
                 <option key={c.word} value={c.word}>
                   {c.label}
                 </option>
               ))}
             </optgroup>
-            <optgroup label="A window of its own">
+            <optgroup label={say("A window of its own")}>
               {choices.windows.map((c) => (
                 <option key={c.word} value={c.word}>
                   {c.label}
                 </option>
               ))}
             </optgroup>
-            <option value="new-document">A new document</option>
+            <option value="new-document">{say("A new document")}</option>
           </Select>
         )}
       </SettingRow>
@@ -228,7 +229,7 @@ export function OpenAnywhereSettings() {
         />
       )}
       {places.length > 1 && (
-        <SettingRow label="Where it comes up">
+        <SettingRow label={say("Where it comes up")}>
           {(a11y) => (
             <SegmentedControl
               {...a11y}
@@ -246,38 +247,43 @@ export function OpenAnywhereSettings() {
       )}
       {byCommand && (
         <div className="mt-2 text-xs text-ink3">
-          PM can&rsquo;t have a key of its own here. Add this command in your system&rsquo;s own
-          shortcut settings instead:
-          {command}
+          {sayWith(
+            "PM can’t have a key of its own here. Add this command in your system’s own shortcut settings instead:{command}",
+            { command },
+          )}
         </div>
       )}
-      <SectionInfo title="How the key works" helpId="settings-open-anywhere">
+      <SectionInfo title={say("How the key works")} helpId="settings-open-anywhere">
         <p>
-          A locked PM still asks you to unlock it first.
           {byCommand
-            ? " The command starts PM if it isn’t running, and you can add one for each thing you want to open."
-            : " The key works while PM is behind its tray icon, but not once you have quit PM."}
+            ? say(
+                "A locked PM still asks you to unlock it first. The command starts PM if it isn’t running, and you can add one for each thing you want to open.",
+              )
+            : say(
+                "A locked PM still asks you to unlock it first. The key works while PM is behind its tray icon, but not once you have quit PM.",
+              )}
         </p>
         {!byCommand && (
           <>
             {PLATFORM === "linux" && (
               <p>
-                Your desktop asks for the key and keeps it, in its own shortcut settings. KDE
-                can&rsquo;t record a Copilot key yet: it doesn&rsquo;t recognise what that key
-                sends. Pick another key for now.
+                {say(
+                  "Your desktop asks for the key and keeps it, in its own shortcut settings. KDE can’t record a Copilot key yet: it doesn’t recognise what that key sends. Pick another key for now.",
+                )}
               </p>
             )}
             {PLATFORM === "windows" && (
               <p>
-                Windows may keep the Copilot key for itself. If pressing it opens something else,
-                record another key.
+                {say(
+                  "Windows may keep the Copilot key for itself. If pressing it opens something else, record another key.",
+                )}
               </p>
             )}
             <div>
-              This command does the same, and starts PM if it isn&rsquo;t running. Your
-              system&rsquo;s shortcut settings can give it a key too, one for each thing you want to
-              open:
-              {command}
+              {sayWith(
+                "This command does the same, and starts PM if it isn’t running. Your system’s shortcut settings can give it a key too, one for each thing you want to open:{command}",
+                { command },
+              )}
             </div>
           </>
         )}
@@ -287,9 +293,15 @@ export function OpenAnywhereSettings() {
 }
 
 const PLACES: Record<OpenPlace, { label: string; title: string }> = {
-  there: { label: "Where it is", title: "Goes to its window, on whatever desktop that is" },
-  here: { label: "On this desktop", title: "Brings its window to the desktop you are on" },
-  pointer: { label: "At the pointer", title: "Opens it where your mouse pointer is" },
+  there: {
+    label: say("Where it is"),
+    title: say("Goes to its window, on whatever desktop that is"),
+  },
+  here: {
+    label: say("On this desktop"),
+    title: say("Brings its window to the desktop you are on"),
+  },
+  pointer: { label: say("At the pointer"), title: say("Opens it where your mouse pointer is") },
 };
 
 /** What the small window has in it, and how the assistant answers there. One piece stays ticked. */
@@ -310,7 +322,7 @@ function SmallWindow({
   }
   return (
     <>
-      <SettingRow label="In the small window">
+      <SettingRow label={say("In the small window")}>
         {(a11y) => (
           <div role="group" {...a11y} className="flex flex-col">
             {PANEL_PARTS.map(({ id, label }) => {
@@ -335,16 +347,16 @@ function SmallWindow({
         )}
       </SettingRow>
       {parts.has("assistant") && (
-        <SettingRow label="The assistant's answers there">
+        <SettingRow label={say("The assistant's answers there")}>
           {(a11y) => (
             <SegmentedControl<PanelReplies>
               {...a11y}
               value={replies}
               onChange={(next) => onChange({ parts, replies: next })}
               options={[
-                { value: "focus", label: "As on Focus" },
-                { value: "one", label: "One at a time" },
-                { value: "texting", label: "Like texting" },
+                { value: "focus", label: say("As on Focus") },
+                { value: "one", label: say("One at a time") },
+                { value: "texting", label: say("Like texting") },
               ]}
             />
           )}
@@ -360,10 +372,10 @@ function keyWords(status: OpenAnywhereStatus): string {
     case "ready":
       return status.key_label;
     case "waiting":
-      return "Waiting for your desktop: it may be asking you for the key";
+      return say("Waiting for your desktop: it may be asking you for the key");
     case "failed":
-      return "Not set up";
+      return say("Not set up");
     default:
-      return "No key yet";
+      return say("No key yet");
   }
 }

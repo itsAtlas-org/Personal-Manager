@@ -182,15 +182,30 @@ class _FakeOcrEngine:
         return self._result
 
 
+class _Read:
+    """What rapidocr's recognition step returns, to the extent PM reads it."""
+
+    def __init__(self, *lines):
+        self.txts = tuple(text for text, _ in lines)
+        self.scores = tuple(score for _, score in lines)
+
+
 class _RecordingOcrEngine:
     """A fake rapidocr that keeps what it was handed: whether OCR ran, and on what."""
 
-    def __init__(self):
+    def __init__(self, *lines):
         self.targets = []
+        self.lines = lines or (("TOTAL 12.50", 0.99),)
 
-    def __call__(self, target):
+    def load_img(self, target):
         self.targets.append(target)
-        return _OcrResultObj(("TOTAL 12.50",))
+        return target
+
+    def preprocess_img(self, image):
+        return image, {}
+
+    def run_ocr_steps(self, image, record):
+        return None, None, _Read(*self.lines), [f"line {i}" for i in range(len(self.lines))]
 
 
 class _FakeOpenedImage:
@@ -265,14 +280,59 @@ class AnalyzeImageTest(unittest.TestCase):
         fallback = json.dumps({"id": 1, "ok": False, "error": "non-finite number in result"})
         self.assertEqual(json.loads(fallback)["ok"], False)
 
-    def test_ocr_lines_parses_object_and_list_shapes(self):
-        # New rapidocr: object with a .txts tuple.
-        self.assertEqual(S._ocr_lines(_OcrResultObj(("hello", "world"))), "hello\nworld")
-        # Older rapidocr: ([[box, text, score], ...], elapse).
-        old = ([[[0, 0], "line one", 0.9], [[1, 1], "line two", 0.8]], 0.1)
-        self.assertEqual(S._ocr_lines(old), "line one\nline two")
-        # Nothing recognised → empty string, not an error.
-        self.assertEqual(S._ocr_lines(_OcrResultObj(())), "")
+    def test_what_the_first_engine_cannot_read_is_read_as_hindi(self):
+        nonsense = (("", 0.0), ("Locp", 0.63), ("INVOICE 12345", 0.99), ("smudge", 0.6), ("x", 0.2))
+        hindi = {
+            "line 0": ("कल सुबह दस बजे", 0.97),
+            "line 1": ("कल", 0.99),
+            "line 2": ("कल", 1.0),
+            # Sure of itself, but these aren't its letters; and its letters, but not sure.
+            "line 3": ("smudge", 0.99),
+            "line 4": ("कल", 0.4),
+        }
+
+        def read(line, **steps):
+            self.assertEqual(steps, {"use_det": False, "use_cls": False, "use_rec": True})
+            return _Read(hindi[line])
+
+        engine = _RecordingOcrEngine(*nonsense)
+        with mock.patch.object(S, "get_hindi_ocr", lambda: read):
+            text, missing = S._run_ocr(engine, None)
+        self.assertEqual(text, "कल सुबह दस बजे\nकल\nINVOICE 12345\nsmudge")
+        self.assertFalse(missing)
+        # Without the model the reply says so, and the photo keeps what could be read.
+        with mock.patch.object(S, "get_hindi_ocr", lambda: None):
+            self.assertEqual(S._run_ocr(engine, None), ("Locp\nINVOICE 12345\nsmudge", True))
+            clear = _RecordingOcrEngine(("Good", 0.98), ("morning", 0.97), ("smudge", 0.7))
+            self.assertEqual(S._run_ocr(clear, None), ("Good\nmorning\nsmudge", False))
+
+        def never():
+            self.fail("nothing here is hard to read")
+
+        with mock.patch.object(S, "get_hindi_ocr", never):
+            self.assertEqual(S._run_ocr(_RecordingOcrEngine(), None), ("TOTAL 12.50", False))
+
+    def test_a_model_for_hindi_that_is_not_the_pinned_one_is_refused(self):
+        import tempfile
+        import types
+
+        def download(_repo, name, revision, local_dir):
+            self.assertEqual(revision, S.HINDI_OCR_REVISION)
+            path = os.path.join(local_dir, name)
+            with open(path, "wb") as f:
+                f.write(b"something else")
+            return path
+
+        hub = types.SimpleNamespace(hf_hub_download=download)
+        yaml = types.SimpleNamespace()
+        with tempfile.TemporaryDirectory() as d:
+            with (
+                mock.patch.object(S, "_MODELS_DIR", d),
+                mock.patch.dict(sys.modules, {"huggingface_hub": hub, "yaml": yaml}),
+            ):
+                self.assertRaises(ValueError, S.fetch_hindi_ocr)
+                self.assertIsNone(S.get_hindi_ocr())
+                self.assertEqual(os.listdir(S._hindi_ocr_dir()), [])
 
     @_needs_pillow
     def test_a_tiff_renamed_jpg_is_refused(self):

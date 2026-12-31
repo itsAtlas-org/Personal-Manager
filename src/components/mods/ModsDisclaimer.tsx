@@ -6,25 +6,29 @@
 // hasn't accepted it yet (both through ModsDisclaimerGate) and for an auto-installed mod's first-open
 // screen (D17), so they can't say different things. It is static: nothing a mod supplies goes in it.
 
+import { say, sayWith } from "../../kit/lib/words";
+
 export function ModsDisclaimer() {
   return (
     <div className="space-y-2 text-sm leading-relaxed text-ink2">
       <p>
-        Mods are small add-ons made by people, not by PM. Some are made by the Atlas team, some by
-        people the Atlas team has looked over, and some by anyone.
+        {say(
+          "Mods are small add-ons made by people, not by PM. Some are made by the Atlas team, some by people the Atlas team has looked over, and some by anyone.",
+        )}
       </p>
       <p>
-        <span className="font-medium text-ink">What PM checks.</span> A mod from the catalogue is
-        signed by the Atlas team, and PM checks the signature before the mod runs. PM keeps a safety
-        list of known problems and can pause or remove a mod that is on it. Each mod runs in a
-        sealed box and can only do what you allow.
+        {sayWith(
+          "<span>What PM checks.</span> A mod from the catalogue is signed by the Atlas team, and PM checks the signature before the mod runs. PM keeps a safety list of known problems and can pause or remove a mod that is on it. Each mod runs in a sealed box and can only do what you allow.",
+          { span: (c) => <span className="font-medium text-ink">{c}</span> },
+        )}
       </p>
       <p>
-        <span className="font-medium text-ink">What PM can&apos;t check.</span> Whether a mod is any
-        good, or what it does with something you let it read. A mod you allow to read your documents
-        can read them. A mod from a file that nobody has signed has not been checked by anyone.
+        {sayWith(
+          "<span>What PM can't check.</span> Whether a mod is any good, or what it does with something you let it read. A mod you allow to read your documents can read them. A mod from a file that nobody has signed has not been checked by anyone.",
+          { span: (c) => <span className="font-medium text-ink">{c}</span> },
+        )}
       </p>
-      <p>You can turn any mod off, or remove it, from the Mods tab.</p>
+      <p>{say("You can turn any mod off, or remove it, from the Mods tab.")}</p>
     </div>
   );
 }

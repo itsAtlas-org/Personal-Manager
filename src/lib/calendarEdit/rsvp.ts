@@ -28,12 +28,13 @@ import type {
 } from "../types";
 import { addressKey, replyOf, trimmed, type Reply } from "./guests";
 import { isEditableProvider } from "./serviceWords";
+import { say } from "../../kit/lib/words";
 
 /** The three replies, in Google's order. */
 export const RSVP_CHOICES: readonly { value: Rsvp; label: string }[] = [
-  { value: "yes", label: "Yes" },
-  { value: "no", label: "No" },
-  { value: "maybe", label: "Maybe" },
+  { value: "yes", label: say("Yes") },
+  { value: "no", label: say("No") },
+  { value: "maybe", label: say("Maybe") },
 ];
 
 /** A reply's word on its button, Google's own. */
@@ -165,7 +166,7 @@ export const isDeclined = (ev: CalendarEvent): boolean => (ev as ShownEvent).dec
 
 /** An event's accessible name, ending ", declined" when it is struck through (`isDeclined`). */
 export const declinedName = (name: string, declined: boolean): string =>
-  declined ? `${name}, declined` : name;
+  declined ? say("{name}, declined", { name }) : name;
 
 /** `kept`, the rows a view shows (one per occurrence, deduped from `visible`, every copy it could
  *  show), each marked `declined` when at least one copy of its occurrence has the user's own guest

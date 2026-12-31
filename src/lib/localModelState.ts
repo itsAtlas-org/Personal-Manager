@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { LocalLlmStatus } from "./types";
+import { say } from "../kit/lib/words";
 
 /** Which of PM's two AI roles a footer row is speaking for. */
 export type LocalRole = "chat" | "background";
@@ -56,20 +57,22 @@ export function awaitsLocalModel(status: LocalLlmStatus | null, role: LocalRole)
 
 /** The word each state gets. One table, so two surfaces cannot word the same fact differently. */
 export const ACTIVITY_LABEL: Record<LocalModelActivity, string> = {
-  answering: "answering",
-  loaded: "loaded",
-  released: "released",
-  unloaded: "not loaded",
+  answering: say("answering"),
+  loaded: say("loaded"),
+  released: say("released"),
+  unloaded: say("not loaded"),
 };
 
 /** The sentence behind each state — what it means, and what it costs you. */
 export const ACTIVITY_DETAIL: Record<LocalModelActivity, string> = {
-  answering: "PM is asking this model right now.",
-  loaded: "Loaded on your graphics card, so the next message starts answering straight away.",
+  answering: say("PM is asking this model right now."),
+  loaded: say("Loaded on your graphics card, so the next message starts answering straight away."),
   // Cause-neutral on purpose: the on-battery release (#432) marks a model released through the same
   // path as the release policy, so this sentence cannot say which of the two did it.
-  released:
+  released: say(
     "PM handed the memory back, as your Local AI settings ask. The next message loads it again, which takes a few seconds.",
-  unloaded:
+  ),
+  unloaded: say(
     "Your server isn't holding it at the moment. The next message loads it, which takes a few seconds.",
+  ),
 };

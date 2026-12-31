@@ -23,6 +23,7 @@ import {
   type Timing,
 } from "./calendarDrag";
 import type { CalendarEvent } from "./types";
+import { say } from "../kit/lib/words";
 
 export type GesturePhase =
   | { phase: "idle" }
@@ -76,11 +77,11 @@ export interface GestureStep {
 export const IDLE: GesturePhase = { phase: "idle" };
 
 /** Said when a drag of an event ends with nothing moved. */
-export const PUT_BACK = "Put back.";
+export const PUT_BACK = say("Put back.");
 
 /** Said when an event is picked up. */
 export function movingText(title: string): string {
-  return `Moving “${title.trim() || "(no title)"}”.`;
+  return say("Moving “{x}”.", { x: title.trim() || say("(no title)") });
 }
 
 const stay = (state: GesturePhase): GestureStep => ({ state, effects: [] });

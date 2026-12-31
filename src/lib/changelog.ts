@@ -24,6 +24,75 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.392.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel keeps your tickets and other documents with a trip. Update it in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.391.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel also brings in the bookings that PM finds in your mail, when you ask it to. Update it in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.390.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel brings in flights, trains and hotels from your calendar. Update it in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.389.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The World Map shows your plane routes and the places you've been, from Travel. Update both mods in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.388.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM can also record what you do in it, only on your computer and only if you say yes. It asks once.",
+    ],
+  },
+  {
+    version: "3.387.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM keeps a record of its own failures and slow moments, only on your computer. Settings, Data & Security, What PM records makes a report you can hand on.",
+    ],
+  },
+  {
+    version: "3.386.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Mail: a mail made of broken HTML can no longer keep PM busy for minutes."],
+  },
+  {
+    version: "3.385.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The day plan, the briefing and chat titles are written in the language you use PM in.",
+    ],
+  },
+  {
+    version: "3.384.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM speaks German, Hindi and Simplified Chinese: choose it in the setup or in Settings, General.",
+    ],
+  },
+  {
+    version: "3.383.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM understands German, Hindi and Simplified Chinese in search, in questions and orders, in photos and in meetings, and has a second speech model that is better at Chinese.",
+      "At the first start PM goes once through what is already indexed, so that Hindi and Chinese words are found.",
+    ],
+  },
+  {
     version: "3.382.0-alpha",
     date: "2026-12-31",
     highlights: [
@@ -51,7 +120,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-31",
     highlights: [
       "Settings › General has a Region format: the same as your computer, British (15:30) or American (3:30 PM). It decides how times, numbers, money and the names of months and weekdays are written, in PM and in its mods.",
-      "Update Finances (1.3.2), News (1.4.1) and the Pinboard (1.6.1) in the Mods tab to have them follow it.",
+      "Update Finances (1.3.2), News (1.4.1) and the Pinboard (1.6.2) in the Mods tab to have them follow it.",
     ],
   },
   {
