@@ -10,6 +10,7 @@
 // decides anything from it.
 
 import type { MadeBy } from "../../lib/types";
+import { say } from "./plainWords";
 
 /** The most characters of a name the page shows (the backend already cuts it at 60). */
 export const MADE_BY_NAME_MAX = 40;
@@ -24,14 +25,14 @@ const MARK_RUN = /(\p{M}{3})\p{M}+/gu;
 /** The tier word for a maker: what the ledger says, in plain words. Any unsigned maker is "unsigned",
  *  whatever tier it claims. */
 export function tierWord(made: MadeBy): string {
-  if (!made.signed) return "unsigned";
+  if (!made.signed) return say("unsigned");
   switch (made.tier) {
     case "first":
-      return "first party";
+      return say("first party");
     case "second":
-      return "reviewed by Atlas";
+      return say("reviewed by Atlas");
     default:
-      return "third party";
+      return say("third party");
   }
 }
 
@@ -43,7 +44,7 @@ export function madeByName(made: MadeBy): string {
     .replace(MARK_RUN, "$1")
     .replace(/\s+/g, " ")
     .trim();
-  if (clean === "") return "a mod";
+  if (clean === "") return say("a mod");
   const chars = [...clean];
   return chars.length > MADE_BY_NAME_MAX
     ? `${chars.slice(0, MADE_BY_NAME_MAX - 1).join("")}…`

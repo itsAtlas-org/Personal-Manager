@@ -16,7 +16,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use mail_parser::decoders::html::html_to_text;
 use serde_json::{Map, Value};
 
-use super::text::{clean_line, Tag, VOID};
+use super::text::{clean_line, Tag, Tags, VOID};
 use crate::calendar_bookings::{Kind, Moment};
 
 /// The most bookings one mail can have.
@@ -87,6 +87,7 @@ struct Open {
 fn said_in(markup: &str) -> Vec<Value> {
     let mut found = Vec::new();
     let mut open: Vec<Open> = Vec::new();
+    let mut tags = Tags::default();
     // After the last `>` there is no tag. To look for one from each `<` there would take for ever.
     let (mut rest, after) = markup.split_at(markup.rfind('>').map_or(0, |at| at + 1));
     while let Some(at) = rest.find('<') {
@@ -96,7 +97,7 @@ fn said_in(markup: &str) -> Vec<Value> {
             rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
             continue;
         }
-        let Some(tag) = Tag::read(rest) else {
+        let Some(tag) = tags.read(rest) else {
             write(&mut open, "&lt;");
             rest = &rest[1..];
             continue;

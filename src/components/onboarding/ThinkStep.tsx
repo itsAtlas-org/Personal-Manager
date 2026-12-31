@@ -13,6 +13,7 @@ import { OnboardingModels } from "../settings/OnboardingModels";
 import { Button, Explain, Input, useFieldA11y } from "../ui";
 import { OnboardingLocalConnect } from "./OnboardingLocalConnect";
 import { SetupIcon, type SetupIconName } from "./setupIcons";
+import { say, sayList } from "../../kit/lib/words";
 
 export type Thinker = "cloud" | "local" | "none";
 
@@ -20,20 +21,20 @@ const CHOICES: { id: Thinker; icon: SetupIconName; name: string; line: string }[
   {
     id: "cloud",
     icon: "cloud",
-    name: "A cloud model",
-    line: "Your question is sent, with the text it needs from your files.",
+    name: say("A cloud model"),
+    line: say("Your question is sent, with the text it needs from your files."),
   },
   {
     id: "local",
     icon: "computer",
-    name: "This computer",
-    line: "Questions and files stay here. Needs a model server.",
+    name: say("This computer"),
+    line: say("Questions and files stay here. Needs a model server."),
   },
   {
     id: "none",
     icon: "later",
-    name: "Nobody yet",
-    line: "Projects, calendar and search all work without one.",
+    name: say("Nobody yet"),
+    line: say("Projects, calendar and search all work without one."),
   },
 ];
 
@@ -93,21 +94,24 @@ export function ThinkStep({
     <div>
       {again && status && (
         <p className="mb-3 text-sm text-ink2">
-          Set up now:{" "}
-          {[
-            // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
-            keySaved ? "an OpenRouter key" : status.has_cloud_key && "a cloud model",
-            status.local_configured && "a model on this computer",
-          ]
-            .filter(Boolean)
-            .join(" and ") || "no cloud model and no model on this computer"}
-          . Nothing here changes until you press a button that says so.
+          {say("Set up now: {x}. Nothing here changes until you press a button that says so.", {
+            x:
+              sayList(
+                [
+                  // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+                  keySaved
+                    ? say("an OpenRouter key")
+                    : status.has_cloud_key && say("a cloud model"),
+                  status.local_configured && say("a model on this computer"),
+                ].filter((s) => typeof s === "string"),
+              ) || say("no cloud model and no model on this computer"),
+          })}
         </p>
       )}
 
       <div
         role="radiogroup"
-        aria-label="Who does the thinking"
+        aria-label={say("Who does the thinking")}
         onKeyDown={radioKeys(ids, choice, onChoose)}
         className="grid gap-4 sm:grid-cols-3"
       >
@@ -133,7 +137,7 @@ export function ThinkStep({
               </span>
               <span className="mt-auto font-head text-xl font-semibold">{c.name}</span>
               <span id={`setup-thinker-${c.id}`} className="setup-thinker-line text-sm">
-                {again && c.id === "none" ? "Leaves your models as they are." : c.line}
+                {again && c.id === "none" ? say("Leaves your models as they are.") : c.line}
               </span>
             </button>
           );
@@ -145,16 +149,17 @@ export function ThinkStep({
           <div className="flex items-center gap-2">
             <SetupIcon name="key" className="h-5 w-5 text-ink2" />
             <label {...field.labelProps} className="text-sm font-medium text-ink">
-              OpenRouter API key
+              {say("OpenRouter API key")}
             </label>
-            <Explain title="What is OpenRouter?">
+            <Explain title={say("What is OpenRouter?")}>
               <p>
-                One account that reaches models from OpenAI, Anthropic, Google and others, some of
-                them free. It is free to start.
+                {say(
+                  "One account that reaches models from OpenAI, Anthropic, Google and others, some of them free. It is free to start.",
+                )}
               </p>
               <p>
                 <a href="https://openrouter.ai" target="_blank" rel="noreferrer" className={link}>
-                  openrouter.ai
+                  {say("openrouter.ai")}
                 </a>
               </p>
             </Explain>
@@ -167,7 +172,7 @@ export function ThinkStep({
               data-help="settings-api-key"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder={keySaved ? "•••••••• (saved, type to replace)" : "sk-or-..."}
+              placeholder={keySaved ? say("•••••••• (saved, type to replace)") : say("sk-or-...")}
               className="min-w-0 flex-1 basis-64"
             />
             <a
@@ -176,20 +181,20 @@ export function ThinkStep({
               rel="noreferrer"
               className={`text-sm ${link}`}
             >
-              Get a key at openrouter.ai/keys
+              {say("Get a key at openrouter.ai/keys")}
             </a>
           </div>
           <p className="-mt-1 text-xs text-ink3">
-            PM asks for zero data retention on every request.
+            {say("PM asks for zero data retention on every request.")}
           </p>
           {again && (
             <div className="flex flex-wrap gap-2">
               <Button onClick={onSaveKey} disabled={busy || !apiKey.trim()}>
-                Save this key
+                {say("Save this key")}
               </Button>
               {status?.local_configured && (
                 <Button onClick={onUseCloud} disabled={busy || !hasKey}>
-                  Use the cloud for chat and background work
+                  {say("Use the cloud for chat and background work")}
                 </Button>
               )}
             </div>
@@ -203,13 +208,14 @@ export function ThinkStep({
           <div className="setup-panel mt-4">
             {again && (
               <p className="text-sm text-ink3">
-                Picking a model here moves chat and background work to this computer. Connect saves
-                the server’s address.
+                {say(
+                  "Picking a model here moves chat and background work to this computer. Connect saves the server’s address.",
+                )}
               </p>
             )}
             {localReady && (
               <p role="status" className="text-sm text-ink2">
-                ✓ A model on this computer is set up.
+                {say("✓ A model on this computer is set up.")}
               </p>
             )}
             <OnboardingLocalConnect onConfigured={onLocalReady} askFirst={again} />
@@ -217,22 +223,26 @@ export function ThinkStep({
         ) : again ? (
           <div className="mt-4">
             <Button onClick={onTurnOnLocal} disabled={busy}>
-              Turn on Local AI
+              {say("Turn on Local AI")}
             </Button>
           </div>
         ) : (
           // Mounted only once Local AI is on, so its first act (finding a running server) isn't
           // refused. A switch that failed says so below, and this line stays.
-          <p className="mt-4 text-sm text-ink3">Turning on Local AI…</p>
+          <p className="mt-4 text-sm text-ink3">{say("Turning on Local AI…")}</p>
         ))}
 
       {choice === "none" && (
         <p className="mt-4 text-sm text-ink2">
           {!again
-            ? "Chat and PM’s own sorting and summaries stay off until you add a model, in Settings → AI & Models."
+            ? say(
+                "Chat and PM’s own sorting and summaries stay off until you add a model, in Settings → AI & Models.",
+              )
             : answering
-              ? "Nothing changes: what is set up keeps working. To change or remove a model, go to Settings → AI & Models."
-              : "Nothing changes. You can add or change a model in Settings → AI & Models."}
+              ? say(
+                  "Nothing changes: what is set up keeps working. To change or remove a model, go to Settings → AI & Models.",
+                )
+              : say("Nothing changes. You can add or change a model in Settings → AI & Models.")}
         </p>
       )}
     </div>

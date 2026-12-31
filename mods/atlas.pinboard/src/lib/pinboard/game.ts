@@ -21,6 +21,7 @@
  *  simply along for the ride. */
 
 import type { Board, GameKind, Widget } from "./types";
+import { say } from "../../../../../src/kit/lib/words";
 
 /** The games on offer, in the order the menu lists them: the three that pick one card out of all of
  *  them, then the two that put a single card to you and let you play for it. */
@@ -44,43 +45,48 @@ export type GameShape = "draw" | "verdict";
  *  is the honest one-liner: nothing here is skill, and the copy should never imply otherwise. */
 export const GAME_INFO: Record<
   GameKind,
-  { label: string; blurb: string; verb: string; shape: GameShape; weighted: boolean }
+  { label: string; blurb: string; verb: string; busy: string; shape: GameShape; weighted: boolean }
 > = {
   roulette: {
-    label: "Roulette",
-    blurb: "A wheel with a wedge for every card. Spin it and see where it stops.",
-    verb: "Spin",
+    label: say("Roulette"),
+    blurb: say("A wheel with a wedge for every card. Spin it and see where it stops."),
+    verb: say("Spin"),
+    busy: say("Spinning…"),
     shape: "draw",
     // The only game with a visible proportion to hand out: a wedge is as wide as its share.
     weighted: true,
   },
   straws: {
-    label: "Straws",
-    blurb: "A fist of straws, one per card. Pull one and find out if it is the long one.",
-    verb: "Draw",
+    label: say("Straws"),
+    blurb: say("A fist of straws, one per card. Pull one and find out if it is the long one."),
+    verb: say("Draw"),
+    busy: say("Drawing…"),
     shape: "draw",
     // A straw's length IS the outcome, so there is nothing left for a weight to change.
     weighted: false,
   },
   box: {
-    label: "Paper in a box",
-    blurb: "A folded slip for every card, shaken in a box. Reach in and take one.",
-    verb: "Pick",
+    label: say("Paper in a box"),
+    blurb: say("A folded slip for every card, shaken in a box. Reach in and take one."),
+    verb: say("Pick"),
+    busy: say("Picking…"),
     shape: "draw",
     weighted: false,
   },
   coin: {
-    label: "Flip a coin",
-    blurb: "One card at a time. Heads you do it, tails you're off the hook.",
-    verb: "Flip",
+    label: say("Flip a coin"),
+    blurb: say("One card at a time. Heads you do it, tails you're off the hook."),
+    verb: say("Flip"),
+    busy: say("Flipping…"),
     shape: "verdict",
     // Two faces and one card — no pool to take shares of.
     weighted: false,
   },
   rps: {
-    label: "Rock, paper, scissors",
-    blurb: "Play PM for it. Win and it offers you something else; lose and the job is yours.",
-    verb: "Throw",
+    label: say("Rock, paper, scissors"),
+    blurb: say("Play PM for it. Win and it offers you something else; lose and the job is yours."),
+    verb: say("Throw"),
+    busy: say("Throwing…"),
     shape: "verdict",
     weighted: false,
   },
@@ -90,9 +96,9 @@ export const GAME_INFO: Record<
 export type Throw = "rock" | "paper" | "scissors";
 export const THROWS: readonly Throw[] = ["rock", "paper", "scissors"];
 export const THROW_LABEL: Record<Throw, string> = {
-  rock: "Rock",
-  paper: "Paper",
-  scissors: "Scissors",
+  rock: say("Rock"),
+  paper: say("Paper"),
+  scissors: say("Scissors"),
 };
 
 /** Who won a throw, from the player's side. A tie is played again on the SAME card — nobody has
@@ -305,7 +311,7 @@ export function cardLabel(w: Widget): string {
   const stripped = (first ?? "")
     .replace(/^(#{1,6}|[-*+.>]|\d+\.|[ivxIVX]+\.|\[[ xX]?\])\s+/, "")
     .trim();
-  return stripped || "Untitled note";
+  return stripped || say("Untitled note");
 }
 
 /** The fields that hold a folder's game and the round in progress. Exported because

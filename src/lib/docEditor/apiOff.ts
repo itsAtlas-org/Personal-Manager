@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { calendarApiDisabled } from "../calendarApiDisabled";
+import { say } from "../../kit/lib/words";
 
 /** Which of Google's APIs a console link turns on. */
 const NAMES: [host: string, name: string][] = [
-  ["docs.googleapis.com", "Google Docs API"],
+  ["docs.googleapis.com", say("Google Docs API")],
   ["drive.googleapis.com", "Google Drive API"],
 ];
 
@@ -14,9 +15,12 @@ const NAMES: [host: string, name: string][] = [
 export function apiOff(message: string): { words: string; url: string } | null {
   const url = calendarApiDisabled(message)?.enableUrl;
   if (!url || !message.includes(url)) return null;
-  const name = NAMES.find(([host]) => url.includes(host))?.[1] ?? "Google API this needs";
+  const name = NAMES.find(([host]) => url.includes(host))?.[1] ?? say("Google API this needs");
   return {
-    words: `The ${name} isn’t turned on in your Google project yet. Turn it on, wait a few minutes, then try again.`,
+    words: say(
+      "The {name} isn’t turned on in your Google project yet. Turn it on, wait a few minutes, then try again.",
+      { name },
+    ),
     url,
   };
 }

@@ -48,6 +48,7 @@ import {
 import { Button, Collapsible, IconButton, VisuallyHidden } from "./ui";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
 import { SOURCE_LINK, WebSource } from "./WebSource";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 interface Props {
   messages: Message[];
@@ -142,8 +143,10 @@ function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
             className="rounded-[var(--radius-sm)] bg-[color-mix(in_oklab,currentColor_18%,transparent)] px-1 font-medium"
             title={
               tags.has(normalizeTag(seg.tag))
-                ? `Pinned ${seg.tag} for this message — it also searched that tag's documents`
-                : `Gave PM the milestone "${seg.tag}" with this message`
+                ? say("Pinned {tag} for this message — it also searched that tag's documents", {
+                    tag: seg.tag,
+                  })
+                : say('Gave PM the milestone "{tag}" with this message', { tag: seg.tag })
             }
           >
             {seg.text}
@@ -226,7 +229,9 @@ function Bubble({
         }`}
       >
         {/* Author, for screen readers only: sighted users read it from left/right alignment + colour. */}
-        <VisuallyHidden>{isUser ? "You said: " : "Assistant said: "}</VisuallyHidden>
+        <VisuallyHidden>
+          {isUser ? `${say("You said:")} ` : `${say("Assistant said:")} `}
+        </VisuallyHidden>
         {body}
       </div>
     </div>
@@ -289,18 +294,23 @@ function SourcesFold({
 /** What stands in for the list under an answer that cited nothing: how much PM looked through, so
  *  "none cited" can't be read as "nothing was searched". */
 function uncitedLine(citations: Citation[]): string {
-  const count = (kind: Citation["kind"], one: string, more: string) => {
+  const count = (kind: Citation["kind"], words: (n: number) => string) => {
     const n = citations.filter((c) => c.kind === kind).length;
-    return n ? [`${n} ${n === 1 ? one : more}`] : [];
+    return n ? [words(n)] : [];
   };
   const found = [
-    ...count("document", "file", "files"),
-    ...count("chat", "chat", "chats"),
-    ...count("web", "web page", "web pages"),
+    ...count("document", (n) => sayCount(n, "{n} file", "{n} files")),
+    ...count("chat", (n) => sayCount(n, "{n} chat", "{n} chats")),
+    ...count("web", (n) => sayCount(n, "{n} web page", "{n} web pages")),
   ];
   const last = found.pop();
-  const all = found.length ? `${found.join(", ")} and ${last}` : last;
-  return `Looked through ${all}, ${citations.length === 1 ? "not cited" : "none cited"}.`;
+  const all = found.length ? say("{join} and {last}", { join: sayCommas(found), last }) : last;
+  return sayCount(
+    citations.length,
+    "Looked through {all}, not cited.",
+    "Looked through {all}, none cited.",
+    { all },
+  );
 }
 
 /** The sources an answer cited, under the assistant bubble, each with the number it had in the
@@ -356,7 +366,7 @@ function Sources({
               c.kind === "web"
                 ? (c.url ?? undefined)
                 : chat
-                  ? "Open this chat at the cited turn"
+                  ? say("Open this chat at the cited turn")
                   : (c.source_path ?? c.vault_path)
             }
             className="pm-source max-w-full break-words rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1 transition-colors duration-500 motion-reduce:transition-none"
@@ -368,8 +378,10 @@ function Sources({
               <WebSource source={c} />
             ) : chat ? (
               <button type="button" onClick={() => chat.open()} className={SOURCE_LINK}>
-                from {c.title}
-                {chat.dated ? `, ${formatDate(chat.dated)}` : ""}
+                {say("from {title}{x}", {
+                  title: c.title,
+                  x: chat.dated ? `, ${formatDate(chat.dated)}` : "",
+                })}
               </button>
             ) : (
               <button
@@ -384,9 +396,12 @@ function Sources({
               </button>
             )}
             {c.kind === "document" && c.replaced_by && (
-              <span className="text-ink3" title={`Replaced by “${c.replaced_by}”`}>
+              <span
+                className="text-ink3"
+                title={say("Replaced by “{replacedBy}”", { replacedBy: c.replaced_by })}
+              >
                 {" "}
-                (old version)
+                {say("(old version)")}
               </span>
             )}
           </li>
@@ -459,13 +474,13 @@ function AnswerRatingControls({
               // `color` anyway, so a rating wrote to the database and showed no sign of it.
               variant={on ? "pressed" : "ghost"}
               aria-pressed={on}
-              label={v === "up" ? "This answer was helpful" : "This answer missed"}
+              label={v === "up" ? say("This answer was helpful") : say("This answer missed")}
               title={
                 on
-                  ? "Clear this rating"
+                  ? say("Clear this rating")
                   : v === "up"
-                    ? "This answer was helpful"
-                    : "This answer missed"
+                    ? say("This answer was helpful")
+                    : say("This answer missed")
               }
               onClick={() => choose(v)}
               className="px-1.5 py-0.5"
@@ -512,7 +527,11 @@ function PromptPanel({ messages }: { messages: PromptMessage[] }) {
       className="max-w-[80%] rounded-[var(--radius-sm)] border border-border2 bg-surface text-xs"
     >
       <summary className="cursor-pointer select-none px-2 py-1 text-ink3 hover:text-ink">
-        Prompt sent to the API · {messages.length} message{messages.length === 1 ? "" : "s"}
+        {sayCount(
+          messages.length,
+          "Prompt sent to the API · {n} message",
+          "Prompt sent to the API · {n} messages",
+        )}
       </summary>
       <div className="flex flex-col gap-2 border-t border-rule px-2 py-2">
         {messages.map((m, i) => (
@@ -569,17 +588,17 @@ function CopyAnswerButton({ text }: { text: string }) {
     return () => clearTimeout(t);
   }, [copied]);
   const copy = () => {
-    copyViaHost(text, "Answer copied");
+    copyViaHost(text, say("Answer copied"));
     setCopied(true);
   };
   return (
     <button
       type="button"
       onClick={copy}
-      aria-label={copied ? undefined : "Copy answer"}
+      aria-label={copied ? undefined : say("Copy answer")}
       className={QUIET_ACTION}
     >
-      {copied ? "Copied ✓" : "Copy"}
+      {copied ? say("Copied ✓") : say("Copy")}
     </button>
   );
 }
@@ -595,16 +614,20 @@ function SaveAsNoteButton({
 }) {
   const label =
     state === "saving"
-      ? "Saving…"
+      ? say("Saving…")
       : state === "saved"
-        ? "Saved to notes ✓"
+        ? say("Saved to notes ✓")
         : state === "error"
-          ? "Couldn't save — retry"
-          : "Save as note";
+          ? say("Couldn't save — retry")
+          : say("Save as note");
   // Said aloud whichever way the save ran: from the answer's menu, focus goes back to wherever the
   // menu was opened from, so the button's own "Saved" label is never read out.
   const said =
-    state === "saved" ? "Saved to notes" : state === "error" ? "Couldn't save the answer" : "";
+    state === "saved"
+      ? say("Saved to notes")
+      : state === "error"
+        ? say("Couldn't save the answer")
+        : "";
   return (
     <div className="flex flex-wrap gap-1" data-help="chat-answer-actions">
       <span role="status" className="sr-only">
@@ -633,8 +656,9 @@ function ConfidenceReadout({ confidence }: { confidence: GroundingConfidence }) 
   const thr = confidence.threshold === null ? "off" : confidence.threshold.toFixed(2);
   return (
     <div className="select-text font-num text-xs leading-snug text-ink3">
-      confidence, your files only · top {top} · threshold {thr} · gated{" "}
-      {confidence.gated ? "yes" : "no"}
+      {confidence.gated
+        ? say("confidence, your files only · top {top} · threshold {thr} · gated yes", { top, thr })
+        : say("confidence, your files only · top {top} · threshold {thr} · gated no", { top, thr })}
     </div>
   );
 }
@@ -682,14 +706,14 @@ function ConfidenceThresholdControl() {
   };
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-      <span className="font-semibold">Confidence gate</span>
+      <span className="font-semibold">{say("Confidence gate")}</span>
       <button
         type="button"
         onClick={toggle}
         aria-pressed={on}
         className="rounded-[var(--radius-sm)] border border-ink4 bg-surface px-1.5 py-0.5 text-ink2 transition-colors hover:text-ink motion-reduce:transition-none"
       >
-        {on ? "on" : "off"}
+        {on ? say("on") : say("off")}
       </button>
       <input
         type="number"
@@ -697,7 +721,7 @@ function ConfidenceThresholdControl() {
         value={on ? draft : ""}
         disabled={!on}
         placeholder={String(DEFAULT_CONFIDENCE_THRESHOLD)}
-        aria-label="Confidence-gate threshold"
+        aria-label={say("Confidence-gate threshold")}
         onChange={(e) => {
           const raw = e.target.value;
           setDraft(raw);
@@ -708,8 +732,8 @@ function ConfidenceThresholdControl() {
       />
       <span>
         {on
-          ? `below ${threshold}, PM treats sources as weak and hedges`
-          : "off — sources always trusted"}
+          ? say("below {threshold}, PM treats sources as weak and hedges", { threshold })
+          : say("off — sources always trusted")}
       </span>
     </div>
   );
@@ -718,9 +742,9 @@ function ConfidenceThresholdControl() {
 /** How the provenance footer words who answered. A power-routed turn is a cloud reply the user's
  *  own On battery setting chose (#432) — said plainly, never as a failure. */
 const SERVED_LABEL: Record<ServedBy, string> = {
-  local: "local",
-  cloud: "cloud",
-  "cloud-on-battery": "cloud, on battery",
+  local: say("local"),
+  cloud: say("cloud"),
+  "cloud-on-battery": say("cloud, on battery"),
 };
 
 /** One message and, for a grounded assistant turn, its sources — wired so an inline
@@ -799,7 +823,7 @@ const MessageBlock = memo(function MessageBlock({
     if (!keepable || !wantsAppMenu(e)) return;
     openContextMenu(
       e,
-      "Answer",
+      say("Answer"),
       chatMessageMenuItems(message.content, {
         save: noteState === "idle" || noteState === "error" ? () => void saveNote() : undefined,
         rate: ratable ? { current: rating, choose: chooseRating } : undefined,
@@ -864,10 +888,10 @@ const MessageBlock = memo(function MessageBlock({
         <SourcesFold
           title={
             !grounded
-              ? "Sources"
+              ? say("Sources")
               : cited.length > 0
-                ? `Sources (${cited.length})`
-                : "Sources (none cited)"
+                ? say("Sources ({n})", { n: cited.length })
+                : say("Sources (none cited)")
           }
           open={sourcesOpen}
           onOpenChange={setSourcesOpen}
@@ -887,7 +911,7 @@ const MessageBlock = memo(function MessageBlock({
           {/* At every Depth: which of the person's own things went to the model for this. */}
           {looked && (
             <div data-help="chat-looked-in">
-              <p>Looked in PM: {looked.parts.join(", ")}</p>
+              <p>{say("Looked in PM: {join}", { join: sayCommas(looked.parts) })}</p>
               {looked.mails.length > 0 && <MailLinks mails={looked.mails} />}
             </div>
           )}
@@ -913,16 +937,19 @@ const MessageBlock = memo(function MessageBlock({
           data-help="chat-provenance"
           title={
             provider === "cloud-on-battery"
-              ? "Sent to your cloud model because you were on battery."
+              ? say("Sent to your cloud model because you were on battery.")
               : undefined
           }
         >
-          via {shortModel(message.model)}
           {ranInCloud
-            ? ` · runs in ${OLLAMA_CLOUD}`
-            : provider
-              ? ` · ${SERVED_LABEL[provider]}`
-              : ""}
+            ? say("via {model} · runs in {ollamacloud}", {
+                model: shortModel(message.model),
+                ollamacloud: OLLAMA_CLOUD,
+              })
+            : say("via {model}{x}", {
+                model: shortModel(message.model),
+                x: provider ? ` · ${SERVED_LABEL[provider]}` : "",
+              })}
         </p>
       )}
     </div>
@@ -1053,10 +1080,11 @@ export function ChatView({
         {devMode && <ConfidenceThresholdControl />}
         {empty && (
           <div className="mx-auto mt-16 flex max-w-sm flex-col items-center gap-2 text-center">
-            <h2 className="pm-h2">Start a conversation.</h2>
+            <h2 className="pm-h2">{say("Start a conversation.")}</h2>
             <p className="text-sm text-ink3">
-              Ask anything. For your files, calendar or projects, PM asks before this chat may look.
-              Type @ to point at a tag or milestone.
+              {say(
+                "Ask anything. For your files, calendar or projects, PM asks before this chat may look. Type @ to point at a tag or milestone.",
+              )}
             </p>
             {/* The box is the host's, a sibling of this scroller. */}
             <Button
@@ -1067,14 +1095,14 @@ export function ChatView({
                   ?.focus()
               }
             >
-              Write a message
+              {say("Write a message")}
             </Button>
           </div>
         )}
         {resumedOn && (
           <div className="flex justify-center" data-help="chat-resumed">
             <span className="pm-resumed rounded-full bg-surface px-3 py-1 text-xs text-ink3">
-              Resumed · last active {resumedOn}
+              {say("Resumed · last active {resumedOn}", { resumedOn })}
             </span>
           </div>
         )}
@@ -1119,14 +1147,15 @@ export function ChatView({
             onContextMenu={(e) => {
               if (!wantsAppMenu(e)) return;
               const items = chatMessageMenuItems(unsavedReply, {});
-              openContextMenu(e, "Answer", items, { withFallback: true });
+              openContextMenu(e, say("Answer"), items, { withFallback: true });
             }}
           >
             <Bubble role="assistant" content={unsavedReply} markdown />
             <div className="flex items-center justify-between gap-3">
               <p role="status" className="px-1 text-xs font-medium text-st-due">
-                Not saved. Copy this reply if you want to keep it: it goes when you send the next
-                message or close PM.
+                {say(
+                  "Not saved. Copy this reply if you want to keep it: it goes when you send the next message or close PM.",
+                )}
               </p>
               <CopyAnswerButton text={unsavedReply} />
             </div>

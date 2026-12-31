@@ -9,7 +9,7 @@
 import { useRef, type MouseEvent } from "react";
 import { openContextMenu, openMenuFromKeyboard, wantsAppMenu } from "../../lib/contextMenu";
 import { labelMenuItems } from "../../lib/labelMenu";
-import { labelRows, labelsAbove, labelsToGoUnder } from "../../lib/peopleLabels";
+import { labelRows, labelsAbove, labelsToGoUnder, PEOPLE_LISTS } from "../../lib/peopleLabels";
 import { relationFilterName, relationFilters, sameRelation } from "../../lib/relations";
 import type { PeopleFilter, PersonLabel, PersonRow } from "../../lib/types";
 import type { UpcomingBirthday } from "../../lib/people";
@@ -17,6 +17,7 @@ import { Button, cn, VisuallyHidden } from "../ui";
 import { LabelItem } from "./LabelItem";
 import { DROP_ON_NOTHING, DROP_ON_TOP, useLabelDrag } from "./useLabelDrag";
 import type { LabelFolds } from "./useLabelFolds";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** What the rail asks the tab to do with a label. */
 export interface LabelActions {
@@ -78,7 +79,7 @@ export function FilterRail({
     }
     openContextMenu(
       e,
-      `Label ${label.name}`,
+      say("Label {name}", { name: label.name }),
       labelMenuItems(
         {
           inherit: label.inherit,
@@ -112,7 +113,7 @@ export function FilterRail({
     if (label && wantsAppMenu(e)) openMenu(e, label);
   }
 
-  const item = (name: "All" | "Starred" | "Unlabelled" | "Trash") => {
+  const item = (name: keyof typeof PEOPLE_LISTS) => {
     const on = filter === name;
     const top = name === "All";
     return (
@@ -133,7 +134,7 @@ export function FilterRail({
             on ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface",
           )}
         >
-          {name}
+          {PEOPLE_LISTS[name]}
         </button>
       </li>
     );
@@ -144,7 +145,7 @@ export function FilterRail({
     // and it took the presses meant for the ⋯ buttons under it (the calendar's `FLOAT_BAR_PX`).
     <nav
       ref={navRef}
-      aria-label="People filters"
+      aria-label={say("People filters")}
       data-help="people-list"
       className={cn(
         "flex shrink-0 grow flex-col gap-2 py-2 pl-2 pr-[24px]",
@@ -187,12 +188,15 @@ export function FilterRail({
         className="self-start"
         onClick={onNewLabel}
       >
-        Add a label
+        {say("Add a label")}
       </Button>
       {toYou.length > 0 && (
         <div className="mt-2 flex flex-col gap-0.5">
-          <h2 className="px-2 text-xs font-semibold text-ink3">Relation to you</h2>
-          <ul aria-label="Relation to you" className="m-0 flex list-none flex-col gap-0.5 p-0">
+          <h2 className="px-2 text-xs font-semibold text-ink3">{say("Relation to you")}</h2>
+          <ul
+            aria-label={say("Relation to you")}
+            className="m-0 flex list-none flex-col gap-0.5 p-0"
+          >
             {toYou.map((f) => (
               <li key={`${f.inGroup}|${f.name}`}>
                 <button
@@ -228,11 +232,11 @@ export function BirthdayStrip({ birthdays, onOpen }: StripProps) {
   if (birthdays.length === 0) return null;
   return (
     <section
-      aria-label="Upcoming birthdays"
+      aria-label={say("Upcoming birthdays")}
       data-help="people-list"
       className="border-b border-border px-4 py-2"
     >
-      <h2 className="text-xs font-semibold text-ink3">Coming up</h2>
+      <h2 className="text-xs font-semibold text-ink3">{say("Coming up")}</h2>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
         {birthdays.map((b) => (
           <li key={b.row.id}>
@@ -243,9 +247,9 @@ export function BirthdayStrip({ birthdays, onOpen }: StripProps) {
             >
               <span className="font-semibold text-ink">{b.row.display_name}</span>
               <span className="text-ink3">
-                {" · "}
-                {b.text}
-                {b.inDays === 0 ? " (today)" : b.inDays === 1 ? " (tomorrow)" : ""}
+                {b.inDays === 0
+                  ? ` ${say("· {text} (today)", { text: b.text })}`
+                  : ` ${sayCount(b.inDays, "· {text} (tomorrow)", "· {text}", { text: b.text })}`}
               </span>
             </button>
           </li>
@@ -259,7 +263,9 @@ export function BirthdayStrip({ birthdays, onOpen }: StripProps) {
 export function NoPersonPane() {
   return (
     <div className="grid h-full place-items-center p-6 text-center">
-      <p className="max-w-xs text-sm text-ink3">Nobody selected. Pick someone from the list.</p>
+      <p className="max-w-xs text-sm text-ink3">
+        {say("Nobody selected. Pick someone from the list.")}
+      </p>
     </div>
   );
 }

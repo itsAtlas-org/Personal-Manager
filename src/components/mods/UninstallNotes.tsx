@@ -15,7 +15,7 @@ import {
   shownTitle,
   type KeepResult,
 } from "./uninstallKeep";
-import { plural } from "./uninstallNote";
+import { say, sayCount } from "../../kit/lib/words";
 
 export function NotesChoices({
   plan,
@@ -37,11 +37,14 @@ export function NotesChoices({
   const asFiles = needsSaving && !plan.engineReady;
   return (
     <div className="space-y-2">
-      <p className="font-medium text-ink">Your notes</p>
+      <p className="font-medium text-ink">{say("Your notes")}</p>
       {plan.total > 0 && !needsSaving && (
         <p>
-          {plan.total === 1 ? "Your note is" : `All ${plan.total} of your notes are`} already saved
-          as documents, so they stay in Documents.
+          {sayCount(
+            plan.total,
+            "Your note is already saved as documents, so they stay in Documents.",
+            "All {n} of your notes are already saved as documents, so they stay in Documents.",
+          )}
         </p>
       )}
       {needsSaving && (
@@ -55,27 +58,39 @@ export function NotesChoices({
           />
           <span>
             {asFiles
-              ? `Save my ${plural(plan.total, "note", "notes")} as .md files in a folder`
-              : `Save my ${plural(plan.toSave.length, "note", "notes")} as documents first`}
+              ? say("Save my {total} as .md files in a folder", {
+                  total: sayCount(plan.total, "{n} note", "{n} notes"),
+                })
+              : say("Save my {n} as documents first", {
+                  n: sayCount(plan.toSave.length, "{n} note", "{n} notes"),
+                })}
             <span className="block text-ink3">
               {asFiles
-                ? "PM's document engine isn't set up, so notes can't become documents yet. You choose the folder next."
-                : "They go into Documents, already marked as reviewed. Notes already saved there are left alone."}
+                ? say(
+                    "PM's document engine isn't set up, so notes can't become documents yet. You choose the folder next.",
+                  )
+                : say(
+                    "They go into Documents, already marked as reviewed. Notes already saved there are left alone.",
+                  )}
             </span>
           </span>
         </label>
       )}
       {needsSaving && saveNotes && !asFiles && plan.toSave.length > MANY_NOTES && (
         <p className="text-ink3" role="note">
-          That is a lot of notes. Saving them can take a few minutes, and you can stop between
-          notes.
+          {say(
+            "That is a lot of notes. Saving them can take a few minutes, and you can stop between notes.",
+          )}
         </p>
       )}
       {plan.unsaveable > 0 && (
         <p className="text-ink3">
-          {plural(plan.unsaveable, "note", "notes")} can&apos;t be saved as{" "}
-          {plan.unsaveable === 1 ? "a document" : "documents"} (an unusual id). A copy of the whole
-          board keeps {plan.unsaveable === 1 ? "it" : "them"}.
+          {sayCount(
+            plan.unsaveable,
+            "{unsaveable} can't be saved as a document (an unusual id). A copy of the whole board keeps it.",
+            "{unsaveable} can't be saved as documents (an unusual id). A copy of the whole board keeps them.",
+            { unsaveable: sayCount(plan.unsaveable, "{n} note", "{n} notes") },
+          )}
         </p>
       )}
       {plan.boardBytes > 0 && (
@@ -88,7 +103,7 @@ export function NotesChoices({
             onChange={(e) => onSaveBoard(e.target.checked)}
           />
           <span>
-            Save a copy of my whole board as a file
+            {say("Save a copy of my whole board as a file")}
             <span className="block text-ink3">
               {BOARD_FILE_NOTE} {OLD_COPY[plan.source]}
             </span>
@@ -105,20 +120,28 @@ const SHOWN_SAVED = 8;
 export function NotesStopped({ result }: { result: Extract<KeepResult, { kind: "stopped" }> }) {
   const { reason, saved, total, problem, failedNote, filesWritten } = result;
   let head: string;
-  if (reason === "cancelled") head = "You stopped it.";
-  else if (reason === "no-folder") head = "No folder was chosen.";
-  else if (failedNote) head = `PM couldn't save “${shownTitle(failedNote)}”.`;
-  else head = "PM couldn't keep your notes.";
+  if (reason === "cancelled") head = say("You stopped it.");
+  else if (reason === "no-folder") head = say("No folder was chosen.");
+  else if (failedNote)
+    head = say("PM couldn't save “{failedNote}”.", { failedNote: shownTitle(failedNote) });
+  else head = say("PM couldn't keep your notes.");
   return (
     <Callout tone="warning" size="md" live>
-      <p className="font-medium">{head} Nothing was uninstalled.</p>
+      <p className="font-medium">{say("{head} Nothing was uninstalled.", { head })}</p>
       {problem && <p className="break-words">{modText(problem)}</p>}
-      {filesWritten > 0 && <p>{plural(filesWritten, "file was", "files were")} written first.</p>}
+      {filesWritten > 0 && (
+        <p>
+          {sayCount(filesWritten, "{n} file was written first.", "{n} files were written first.")}
+        </p>
+      )}
       {total > 0 && (
         <p>
-          {saved.length} of {plural(total, "note", "notes")} {saved.length === 1 ? "was" : "were"}{" "}
-          saved as documents first, and they stay. Press Uninstall to carry on from there: PM
-          won&apos;t save those again.
+          {sayCount(
+            saved.length,
+            "{n} of {total} was saved as documents first, and they stay. Press Uninstall to carry on from there: PM won't save those again.",
+            "{n} of {total} were saved as documents first, and they stay. Press Uninstall to carry on from there: PM won't save those again.",
+            { total: sayCount(total, "{n} note", "{n} notes") },
+          )}
         </p>
       )}
       {saved.length > 0 && (
@@ -128,7 +151,9 @@ export function NotesStopped({ result }: { result: Extract<KeepResult, { kind: "
               {shownTitle(n)}
             </li>
           ))}
-          {saved.length > SHOWN_SAVED && <li>and {saved.length - SHOWN_SAVED} more</li>}
+          {saved.length > SHOWN_SAVED && (
+            <li>{say("and {x} more", { x: saved.length - SHOWN_SAVED })}</li>
+          )}
         </ul>
       )}
     </Callout>

@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { setLocalAiEnabled } from "../../lib/localAiSwitch";
 import { Callout, ConfirmDialog, Explain, SettingRow, Toggle } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** The Local AI switch (D7), at the top of the tab it switches. The tab exists only while it is
  *  on, so here it only ever reads on, and switching off takes the tab away: the reader lands on AI
@@ -34,12 +35,12 @@ export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void
   return (
     <div className="mt-5">
       <SettingRow
-        label="Local AI"
-        description="Run AI on your own computer."
+        label={say("Local AI")}
+        description={say("Run AI on your own computer.")}
         explain={
-          <Explain title="What happens if I turn Local AI off?">
-            <p>PM stops using local models, and this page goes away.</p>
-            <p>You can turn it back on in AI &amp; Models.</p>
+          <Explain title={say("What happens if I turn Local AI off?")}>
+            <p>{say("PM stops using local models, and this page goes away.")}</p>
+            <p>{say("You can turn it back on in AI & Models.")}</p>
           </Explain>
         }
         helpId="settings-localai-switch"
@@ -62,29 +63,31 @@ export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void
           one people would otherwise assume the other way: PM can pull a model but has no delete. */}
       <ConfirmDialog
         open={confirmOff}
-        title="Turn off Local AI?"
-        confirmLabel="Turn off"
+        title={say("Turn off Local AI?")}
+        confirmLabel={say("Turn off")}
         busy={busy}
         onConfirm={() => void turnOff()}
         onClose={() => setConfirmOff(false)}
       >
         <p>
-          PM stops using your model server. The models you chose for chat and background work are
-          cleared, a download, test or speed measurement that&apos;s running stops, and PM hands
-          back the memory it was using on your graphics card.
+          {say(
+            "PM stops using your model server. The models you chose for chat and background work are cleared, a download, test or speed measurement that's running stops, and PM hands back the memory it was using on your graphics card.",
+          )}
         </p>
         <p className="mt-2">
-          Anything set to use a local model won&apos;t run until you pick a model in AI &amp;
-          Models. Nothing moves to the cloud on its own.
+          {say(
+            "Anything set to use a local model won't run until you pick a model in AI & Models. Nothing moves to the cloud on its own.",
+          )}
         </p>
         <p className="mt-2">
-          Models you downloaded into Ollama stay there. PM doesn&apos;t delete them, so they keep
-          using disk space until you remove them in Ollama.
+          {say(
+            "Models you downloaded into Ollama stay there. PM doesn't delete them, so they keep using disk space until you remove them in Ollama.",
+          )}
         </p>
         <p className="mt-2">
-          PM keeps your server&apos;s address and token, so turning Local AI back on reconnects in
-          one click. You then pick your models again; until you do, those jobs still don&apos;t move
-          to the cloud.
+          {say(
+            "PM keeps your server's address and token, so turning Local AI back on reconnects in one click. You then pick your models again; until you do, those jobs still don't move to the cloud.",
+          )}
         </p>
       </ConfirmDialog>
     </div>

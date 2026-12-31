@@ -10,6 +10,7 @@ import { useNews } from "../components/useNews";
 import { dismissLinkFailure, openLink, useLinkFailure } from "../lib/links";
 import type { NewsStore } from "../news/types";
 import { useRegionLocale } from "../../../../src/kit/lib/region";
+import { say } from "../../../../src/kit/lib/words";
 
 function Notice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   return (
@@ -19,7 +20,7 @@ function Notice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
     >
       <span className="min-w-0 break-words">{text}</span>
       <Button variant="tertiary" size="xs" className="shrink-0" onClick={onDismiss}>
-        Dismiss
+        {say("Dismiss")}
       </Button>
     </div>
   );

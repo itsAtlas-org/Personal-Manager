@@ -23,6 +23,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { openContextMenu, wantsAppMenu, type MenuItem } from "../../../kit/lib/contextMenu";
 import type { CalendarEvent, Milestone, Task, TaskStatus } from "../../../lib/types";
 import { moveChoices, runMoveChoice, type MoveChoice } from "./runwayLogic";
+import { say } from "../../../kit/lib/words";
 
 /** What a card's menu needs from its board: the same handlers the card's own buttons use. */
 export interface RunwayMenuCtx {
@@ -55,7 +56,7 @@ export function moveItems(
     if (part !== null && c.part !== part) out.push({ kind: "separator" });
     part = c.part;
     out.push({
-      label: c.part === "column" ? `Move to ${c.label}` : c.label,
+      label: c.part === "column" ? say("Move to {label}", { label: c.label }) : c.label,
       disabled: c.act === "reorder" ? c.disabled : false,
       onSelect: () => runMoveChoice(c, onReplan, onReorder),
     });
@@ -89,19 +90,29 @@ export function taskCardItems(
   const project = t.project_name;
   const onEvent = ctx.onEventClick;
   return [
-    { label: "Edit task…", onSelect: () => ctx.edit(t) },
+    { label: say("Edit task…"), onSelect: () => ctx.edit(t) },
     ...statusItems(t.status, (next) => ctx.cycle(t, next)),
     { kind: "separator" },
     ...moveItems(choices, (planFor, where) => ctx.replan([t], planFor, where), ctx.reorder),
     { kind: "separator" },
     ...(project && ctx.onOpenProject
-      ? [{ label: `Open project ${project}`, onSelect: () => ctx.onOpenProject?.(project) }]
+      ? [
+          {
+            label: say("Open project {project}", { project }),
+            onSelect: () => ctx.onOpenProject?.(project),
+          },
+        ]
       : []),
     ...(ev && onEvent
-      ? [{ label: `Open event ${ev.summary}`, onSelect: () => onEvent(ev, anchor()) }]
+      ? [
+          {
+            label: say("Open event {summary}", { summary: ev.summary }),
+            onSelect: () => onEvent(ev, anchor()),
+          },
+        ]
       : []),
     { kind: "separator" },
-    { label: "Delete task…", danger: true, onSelect: () => ctx.askDelete(t) },
+    { label: say("Delete task…"), danger: true, onSelect: () => ctx.askDelete(t) },
   ];
 }
 
@@ -123,7 +134,7 @@ export function stackCardItems(
     canReorder: true,
   });
   return [
-    { label: open ? "Close stack" : "Open stack", onSelect: () => setOpen(!open) },
+    { label: open ? say("Close stack") : say("Open stack"), onSelect: () => setOpen(!open) },
     { kind: "separator" },
     ...moveItems(choices, (planFor, where) => ctx.replan(tasks, planFor, where), ctx.reorder),
   ];
@@ -134,7 +145,7 @@ export function milestoneCardItems(m: Milestone, ctx: RunwayMenuCtx): MenuItem[]
   if (!ctx.onOpenProject) return [];
   return [
     {
-      label: `Open project ${m.project_name}`,
+      label: say("Open project {projectName}", { projectName: m.project_name }),
       onSelect: () => ctx.onOpenProject?.(m.project_name),
     },
   ];

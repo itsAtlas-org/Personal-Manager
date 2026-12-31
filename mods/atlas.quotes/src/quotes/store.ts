@@ -17,6 +17,7 @@ import {
   writeQuotes,
   type Quote,
 } from "./read";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 export interface Notice {
   text: string;
@@ -52,7 +53,6 @@ type Change = (quotes: readonly Quote[]) => readonly Quote[];
 /** How often a change is made again because another window wrote first. */
 const STALE_TRIES = 3;
 
-const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const sameWords = (a: Pick<Quote, "text" | "author">, b: Pick<Quote, "text" | "author">) =>
   a.text === b.text && a.author === b.author;
@@ -75,7 +75,8 @@ export function createQuotesStore(): QuotesStore {
 
   async function load(): Promise<void> {
     const quotes = readQuotes(await getStored());
-    if (quotes === null) throw new PmError("Your quotes can't be read, so they can't be changed.");
+    if (quotes === null)
+      throw new PmError(say("Your quotes can't be read, so they can't be changed."));
     stored = quotes;
   }
 
@@ -108,7 +109,7 @@ export function createQuotesStore(): QuotesStore {
   const failed = (error: unknown) =>
     set({
       quotes: made(changes),
-      notice: { text: error instanceof Error ? error.message : "Something went wrong." },
+      notice: { text: error instanceof Error ? error.message : say("Something went wrong.") },
     });
 
   function change(next: Change, notice: Notice | null = null) {
@@ -150,14 +151,24 @@ export function createQuotesStore(): QuotesStore {
         .splice(room)
         .map((q) => (q.author ? `${q.text} \u2014 ${q.author}` : q.text));
       const said: string[] = [];
-      if (over.length > 0) said.push(`The list holds ${QUOTES_MOST} quotes at most.`);
+      if (over.length > 0)
+        said.push(say("The list holds {quotesmost} quotes at most.", { quotesmost: QUOTES_MOST }));
       if (left.length > 0) {
         const why = left.length === 1 ? problemOf({ text: left[0], author: "" }) : null;
-        said.push(why ?? `${count(left.length, "line")} didn't fit: 200 characters at most.`);
+        said.push(
+          why ??
+            say("{n} didn't fit: 200 characters at most.", {
+              n: sayCount(left.length, "{n} line", "{n} lines"),
+            }),
+        );
       }
       const same = read.length - fresh.length - over.length;
       if (same > 0)
-        said.push(`${count(same, "quote")} ${same === 1 ? "was" : "were"} there already.`);
+        said.push(
+          sayCount(same, "{same} was there already.", "{same} were there already.", {
+            same: sayCount(same, "{n} quote", "{n} quotes"),
+          }),
+        );
       const notice = said.length > 0 ? { text: said.join(" ") } : null;
       if (fresh.length > 0) {
         change((quotes) => [...quotes, ...fresh].slice(0, QUOTES_MOST), notice);
@@ -179,7 +190,7 @@ export function createQuotesStore(): QuotesStore {
       if (at < 0) return;
       const gone = state.quotes[at];
       change((quotes) => quotes.filter((q) => q.id !== id), {
-        text: "Quote removed.",
+        text: say("Quote removed."),
         undo: () =>
           change((quotes) =>
             quotes.some((q) => q.id === id)

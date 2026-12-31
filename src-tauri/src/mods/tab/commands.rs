@@ -652,7 +652,9 @@ pub async fn uninstall_export_files(
         let picked = app
             .dialog()
             .file()
-            .set_title("Choose a folder for your Pinboard")
+            .set_title(crate::app_language::say(
+                "Choose a folder for your Pinboard",
+            ))
             .blocking_pick_folder();
         let Some(picked) = picked else {
             return Ok(None);

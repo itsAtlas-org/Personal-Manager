@@ -22,6 +22,7 @@ import type {
   MailRow,
   MailToFile,
 } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 export interface FilingNote {
   text: string;
@@ -96,7 +97,7 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     return inTurn(() => move(mails, folder, archived));
   }
 
-  function say(done: MailFiled, folder: string | null, archived: boolean) {
+  function saying(done: MailFiled, folder: string | null, archived: boolean) {
     if (done.press !== null) steps.current.push(done.press);
     setNote({
       text: filedWords(done, folder, archived),
@@ -109,7 +110,7 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
   async function move(mails: MailToFile[], folder: string | null, archived: boolean) {
     const ids = mails.map((m) => m.id);
     try {
-      say(await fileMail(mails), folder, archived);
+      saying(await fileMail(mails), folder, archived);
     } catch (e) {
       setNote({ text: String(e), trouble: true });
     }
@@ -120,7 +121,7 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
 
   /** Say what a new rule did with the mail that was there, which is taken back like a press. */
   async function did(done: MailFiled, folder: string | null, archived: boolean) {
-    say(done, folder, archived);
+    saying(done, folder, archived);
     await reload();
   }
 
@@ -150,7 +151,7 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
   }
 
   async function putBack(press: number) {
-    setNote({ text: "Putting it back…" });
+    setNote({ text: say("Putting it back…") });
     try {
       const done = await undoMailFiling(press);
       // What the server didn't take back can be tried again.
@@ -159,8 +160,8 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
         text:
           done.stopped ??
           (done.moved.length === 0 && done.missing > 0
-            ? "It isn’t in that folder any more."
-            : "Put back."),
+            ? say("It isn’t in that folder any more.")
+            : say("Put back.")),
         trouble: done.stopped !== null,
         undo: done.stopped !== null,
       });

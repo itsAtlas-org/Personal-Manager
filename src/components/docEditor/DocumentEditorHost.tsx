@@ -18,6 +18,7 @@ import { useReader } from "../../lib/reader";
 import { SignInWait } from "../SignInWait";
 import { Button, Callout, IconButton, Modal } from "../ui";
 import { Refusal } from "./Refusal";
+import { say } from "../../kit/lib/words";
 
 const DocumentEditor = lazy(() =>
   import("./DocumentEditor").then((m) => ({ default: m.DocumentEditor })),
@@ -44,12 +45,12 @@ export function DocumentEditorHost() {
         >
           {title}
         </h1>
-        <IconButton label="Close" onClick={closeEditor}>
+        <IconButton label={say("Close")} onClick={closeEditor}>
           ✕
         </IconButton>
       </div>
       <p role="status" className="mt-2 text-sm text-ink3">
-        Opening…
+        {say("Opening…")}
       </p>
     </div>
   );
@@ -84,17 +85,22 @@ export function DocumentEditorHost() {
             {shown.title}
           </h1>
           <p className="mt-2 max-w-prose text-sm text-ink2">
-            PM can only read your files in{" "}
-            {shown.home === "one_drive" ? "OneDrive" : "Google Drive"} so far. To edit them here,{" "}
-            {providerOf(shown.home)} has to let PM change them too. It asks once for this account,
-            and its page speaks of all your files. PM changes a file only when you press Save on it.
+            {shown.home === "one_drive"
+              ? say(
+                  "PM can only read your files in OneDrive so far. To edit them here, {home} has to let PM change them too. It asks once for this account, and its page speaks of all your files. PM changes a file only when you press Save on it.",
+                  { home: providerOf(shown.home) },
+                )
+              : say(
+                  "PM can only read your files in Google Drive so far. To edit them here, {home} has to let PM change them too. It asks once for this account, and its page speaks of all your files. PM changes a file only when you press Save on it.",
+                  { home: providerOf(shown.home) },
+                )}
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <Button variant="tertiary" onClick={closeEditor}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button variant="primary" onClick={() => void allowEditing()}>
-              Ask {providerOf(shown.home)}
+              {say("Ask {home}", { home: providerOf(shown.home) })}
             </Button>
           </div>
         </div>
@@ -108,12 +114,12 @@ export function DocumentEditorHost() {
           </Callout>
           <div className="mt-5 flex justify-end">
             <Button variant="tertiary" onClick={closeEditor}>
-              Close
+              {say("Close")}
             </Button>
           </div>
         </div>
       ) : (
-        <Suspense fallback={waiting(shown.session.title || "New document")}>
+        <Suspense fallback={waiting(shown.session.title || say("New document"))}>
           <DocumentEditor
             key={shown.session.key}
             session={shown.session}

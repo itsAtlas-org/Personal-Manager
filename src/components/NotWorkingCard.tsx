@@ -13,6 +13,7 @@ import {
   offerNote,
 } from "../lib/notWorking";
 import { Button, VisuallyHidden } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * The card a failed chat reply shows instead of a dead red line: why it isn't working, whether
@@ -105,12 +106,12 @@ export function NotWorkingCard({
       <div className="mt-3 flex flex-wrap gap-2">
         {info.can_edit_list && (
           <Button variant="tertiary" size="sm" onClick={onEditList}>
-            Edit my list
+            {say("Edit my list")}
           </Button>
         )}
         {info.limit && (
           <Button variant="tertiary" size="sm" onClick={onRaiseLimit}>
-            Raise your limit
+            {say("Raise your limit")}
           </Button>
         )}
       </div>

@@ -15,6 +15,7 @@ import {
 } from "../../lib/relations";
 import { foldName } from "../../lib/people";
 import { Button, Input, Popover, intoPanel, outOfPanel } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   /** The relations of each person it acts on: the one being edited, or those ticked. */
@@ -32,7 +33,7 @@ export function RelationPicker({ targets, onToggle, buttonLabel, withinDialog }:
     <Popover
       withinDialog={withinDialog}
       escapeClipping
-      ariaLabel="Relation to you"
+      ariaLabel={say("Relation to you")}
       trigger={({ open, toggle }) => (
         <Button
           ref={button}
@@ -109,13 +110,13 @@ function Panel({ targets, onToggle }: Pick<Props, "targets" | "onToggle">) {
     <div className="flex flex-col gap-2">
       <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
         {RELATION_GROUPS.map((g) => group(g.title, g.values))}
-        {own.length > 0 && group("Your own words", own)}
+        {own.length > 0 && group(say("Your own words"), own)}
       </div>
       <div className="flex items-center gap-2">
         <Input
           ref={box}
-          aria-label="Other relation"
-          placeholder="Other…"
+          aria-label={say("Other relation")}
+          placeholder={say("Other…")}
           autoComplete="off"
           maxLength={60}
           value={typed}
@@ -127,7 +128,7 @@ function Panel({ targets, onToggle }: Pick<Props, "targets" | "onToggle">) {
           }}
         />
         <Button variant="tertiary" size="xs" disabled={typed.trim() === ""} onClick={add}>
-          Add
+          {say("Add")}
         </Button>
       </div>
     </div>

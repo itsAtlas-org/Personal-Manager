@@ -565,8 +565,8 @@ impl Speech {
             speech.manager().stop_worker();
             let load = speech.load(model)?;
             job.at(Phase::Listening, 0)?;
-            // The recording is in English, whatever the user speaks.
-            let mut session = speech.listen_in(model, "en-US")?;
+            // In the recording's language, whatever the user speaks.
+            let mut session = speech.listen_in(model, &model.sample.language)?;
             let words = &model.sample.words;
             let trial = trial::run(
                 &mut session,

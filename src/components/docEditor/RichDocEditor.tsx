@@ -32,6 +32,7 @@ import type { DocumentSession } from "../../lib/docEditor/session";
 import { leaveBlock, TABLE_ACTIONS, TABLE_COMMANDS } from "../../lib/docEditor/tables";
 import { openLink } from "../../lib/linkFailure";
 import { IS_MAC, MOD } from "../../lib/setupGuide";
+import { say } from "../../kit/lib/words";
 
 /** A list item. One with a checkbox gets it drawn beside its text; it is not part of the text. */
 class ItemView implements NodeView {
@@ -76,7 +77,7 @@ class ItemView implements NodeView {
     }
     // Named by the item's own words, not those of the items under it.
     const words = this.node.firstChild?.textContent.trim() ?? "";
-    this.box.setAttribute("aria-label", words.slice(0, 100) || "Empty item");
+    this.box.setAttribute("aria-label", words.slice(0, 100) || say("Empty item"));
     this.box.setAttribute("aria-checked", String(checked));
     this.dom.dataset.checked = String(checked);
   }
@@ -135,7 +136,7 @@ function tableMenu(view: EditorView, e: MouseEvent): boolean {
       selection.ranges.some((r) => r.$from.pos <= start && start <= r.$to.pos));
   if (!covered) view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, start)));
   view.focus();
-  openContextMenu(e, "Table", tableItems(view));
+  openContextMenu(e, say("Table"), tableItems(view));
   return true;
 }
 
@@ -212,7 +213,10 @@ interface Props {
   ref?: Ref<RichDocHandle>;
 }
 
-const KEYS_HINT = `${MOD}Enter ticks a checkbox. F10 goes to the toolbar. In a list or a table, Tab moves the item or goes to the next cell.`;
+const KEYS_HINT = say(
+  "{keys} ticks a checkbox. F10 goes to the toolbar. In a list or a table, Tab moves the item or goes to the next cell.",
+  { keys: `${MOD}Enter` },
+);
 
 export function RichDocEditor(props: Props) {
   const { session, label, autoFocus, onToolbar, onLink, onSay, ref } = props;
@@ -240,7 +244,7 @@ export function RichDocEditor(props: Props) {
       if (!view) return;
       const { left, bottom } = button.getBoundingClientRect();
       const at = { clientX: left, clientY: bottom + 4, preventDefault: () => {} };
-      openContextMenu(at, "Table", tableItems(view));
+      openContextMenu(at, say("Table"), tableItems(view));
     },
   }));
 
@@ -283,7 +287,7 @@ export function RichDocEditor(props: Props) {
         if (tr.docChanged && was && now?.content.eq(was.content)) {
           const { checked } = now.attrs;
           if (checked != null && was.attrs.checked != null && checked !== was.attrs.checked) {
-            latest.current.onSay(checked ? "Ticked" : "Unticked");
+            latest.current.onSay(checked ? say("Ticked") : say("Unticked"));
           }
         }
         view.updateState(next);
@@ -293,7 +297,7 @@ export function RichDocEditor(props: Props) {
       attributes: () => ({
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": `${latest.current.label}, text`,
+        "aria-label": say("{label}, text", { label: latest.current.label }),
         "aria-description": KEYS_HINT,
         spellcheck: "true",
         tabindex: "0",

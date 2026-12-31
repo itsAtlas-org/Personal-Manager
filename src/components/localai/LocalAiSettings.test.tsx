@@ -531,7 +531,7 @@ describe("a server that answers with nothing in it", () => {
 
     // Reachable and serving nothing is a true readout, but on its own it reads as "you are set"
     // at the exact moment there is still a download to do.
-    const heading = await screen.findByText(/Reachable . 0 model\(s\)/i);
+    const heading = await screen.findByText(/Reachable . 0 models/i);
     expect(heading.getAttribute("style")).toContain("--st-look");
     expect(screen.getByText(/no models in it yet/i)).toBeTruthy();
   });
@@ -550,6 +550,7 @@ describe("model licence terms", () => {
     display_name: "gemma 2 2b it",
     architecture: "gemma2",
     role_hint: "background",
+    languages: [],
     parameters_b: 2.61,
     active_parameters_b: 2.61,
     context_length: 8192,
@@ -819,6 +820,7 @@ describe("a split card, where the same model runs two ways", () => {
     display_name: "Qwen2.5 7B Instruct",
     architecture: "qwen2",
     role_hint: "chat",
+    languages: [],
     parameters_b: 7.62,
     active_parameters_b: 7.62,
     context_length: 32768,
@@ -971,6 +973,7 @@ describe("a download owned by the backend", () => {
     display_name: "Phi 3.5 mini instruct",
     architecture: "phi3",
     role_hint: "background",
+    languages: [],
     parameters_b: 3.8,
     active_parameters_b: 3.8,
     context_length: 8192,
@@ -1457,6 +1460,7 @@ describe("speed on the model list", () => {
       display_name: "Qwen2.5 7B Instruct",
       architecture: "qwen2",
       role_hint: null,
+      languages: [],
       parameters_b: 7.62,
       active_parameters_b: 7.62,
       context_length: 32768,
@@ -1509,6 +1513,7 @@ describe("speed on the model list", () => {
       display_name: "gemma 4 26B A4B it",
       architecture: "gemma4",
       role_hint: null,
+      languages: [],
       parameters_b: 25.23,
       active_parameters_b: 3.82,
       context_length: 262144,

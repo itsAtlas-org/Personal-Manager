@@ -4,6 +4,7 @@
 import { PLATFORM, type SetupPlatform } from "../lib/setupGuide";
 import type { AppUpdate } from "../lib/useUpdater";
 import { Button } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * Slim banner shown once a new version has been downloaded in the background.
@@ -38,12 +39,14 @@ export function UpdateBanner({
   if (update.status === "installing") {
     return (
       <div className={shell}>
-        <span>Installing update…</span>
+        <span>{say("Installing update…")}</span>
       </div>
     );
   }
 
-  const label = update.version ? `Version ${update.version}` : "An update";
+  const label = update.version
+    ? say("Version {version}", { version: update.version })
+    : say("An update");
 
   // The update needs a newer macOS than this Mac has, so nothing was downloaded: macOS wouldn't
   // open it, and installing it would replace the PM that works. Say which macOS it needs and how to
@@ -53,23 +56,21 @@ export function UpdateBanner({
     if (update.dismissed) {
       return (
         <div className="flex items-center justify-end gap-2 border-b border-border bg-accent-soft px-4 py-1 text-xs text-ink3">
-          <span>
-            {label} needs macOS {required} or newer
-          </span>
+          <span>{say("{label} needs macOS {required} or newer", { label, required })}</span>
         </div>
       );
     }
     return (
       <div className={shell}>
         <span>
-          {label} needs macOS {required} or newer, and this Mac has macOS {running}. PM keeps
-          working on the version you have. To get the update, update macOS first (System Settings →
-          General → Software Update, or on macOS 12 or older, Apple menu → System Preferences →
-          Software Update), then reopen PM.
+          {say(
+            "{label} needs macOS {required} or newer, and this Mac has macOS {running}. PM keeps working on the version you have. To get the update, update macOS first (System Settings → General → Software Update, or on macOS 12 or older, Apple menu → System Preferences → Software Update), then reopen PM.",
+            { label, required, running },
+          )}
         </span>
         <span className={actions}>
           <Button variant="tertiary" size="sm" onClick={update.dismiss}>
-            Later
+            {say("Later")}
           </Button>
         </span>
       </div>
@@ -83,14 +84,14 @@ export function UpdateBanner({
     if (update.dismissed) {
       return (
         <div className="flex items-center justify-end gap-2 border-b border-border bg-accent-soft px-4 py-1 text-xs text-ink3">
-          <span>{label} available — reinstall to update</span>
+          <span>{say("{label} available — reinstall to update", { label })}</span>
           <a
             href={update.releasesUrl}
             target="_blank"
             rel="noreferrer"
             className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
           >
-            Get it
+            {say("Get it")}
           </a>
         </div>
       );
@@ -98,8 +99,10 @@ export function UpdateBanner({
     return (
       <div className={shell}>
         <span>
-          {label} is available. PM was installed from a package, so it can&apos;t update itself —
-          download the new package and reinstall to update.
+          {say(
+            "{label} is available. PM was installed from a package, so it can't update itself — download the new package and reinstall to update.",
+            { label },
+          )}
         </span>
         <span className={actions}>
           <a
@@ -108,10 +111,10 @@ export function UpdateBanner({
             rel="noreferrer"
             className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
           >
-            Get the update
+            {say("Get the update")}
           </a>
           <Button variant="tertiary" size="sm" onClick={update.dismiss}>
-            Later
+            {say("Later")}
           </Button>
         </span>
       </div>
@@ -136,16 +139,16 @@ export function UpdateBanner({
       <div className="flex items-center justify-end gap-2 border-b border-border bg-accent-soft px-4 py-1 text-xs text-ink3">
         <span>
           {sacBlocked
-            ? `${label} paused — Smart App Control is on`
+            ? say("{label} paused — Smart App Control is on", { label })
             : !retryable
-              ? `${label} couldn't install — reopen PM to try again`
+              ? say("{label} couldn't install — reopen PM to try again", { label })
               : installFailed
-                ? `${label} couldn't install`
-                : `${label} ready`}
+                ? say("{label} couldn't install", { label })
+                : say("{label} ready", { label })}
         </span>
         {retryable ? (
           <Button variant="tertiary" size="sm" onClick={update.restart}>
-            {sacBlocked ? "Try again" : "Restart to update"}
+            {sacBlocked ? say("Try again") : say("Restart to update")}
           </Button>
         ) : (
           <a
@@ -154,7 +157,7 @@ export function UpdateBanner({
             rel="noreferrer"
             className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
           >
-            Get it
+            {say("Get it")}
           </a>
         )}
       </div>
@@ -167,16 +170,17 @@ export function UpdateBanner({
     return (
       <div className={shell}>
         <span>
-          {label} is ready, but Windows Smart App Control is blocking the installer. To update, turn
-          Smart App Control off in Windows Security (App and browser control), then click Restart. A
-          manual download will not run while it is on.
+          {say(
+            "{label} is ready, but Windows Smart App Control is blocking the installer. To update, turn Smart App Control off in Windows Security (App and browser control), then click Restart. A manual download will not run while it is on.",
+            { label },
+          )}
         </span>
         <span className={actions}>
           <Button variant="primary" size="sm" onClick={update.restart}>
-            Restart
+            {say("Restart")}
           </Button>
           <Button variant="tertiary" size="sm" onClick={update.dismiss}>
-            Later
+            {say("Later")}
           </Button>
         </span>
       </div>
@@ -190,10 +194,20 @@ export function UpdateBanner({
     return (
       <div className={shell}>
         <span>
-          Couldn&apos;t install the update automatically
-          {update.version ? ` (version ${update.version})` : ""}.
-          {!retryable &&
-            " Close PM and open it again to retry, or download it from the releases page."}
+          {update.version
+            ? !retryable
+              ? say(
+                  "Couldn't install the update automatically (version {version}). Close PM and open it again to retry, or download it from the releases page.",
+                  { version: update.version },
+                )
+              : say("Couldn't install the update automatically (version {version}).", {
+                  version: update.version,
+                })
+            : !retryable
+              ? say(
+                  "Couldn't install the update automatically. Close PM and open it again to retry, or download it from the releases page.",
+                )
+              : say("Couldn't install the update automatically.")}
         </span>
         <span className={actions}>
           <a
@@ -202,15 +216,15 @@ export function UpdateBanner({
             rel="noreferrer"
             className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
           >
-            Download it manually
+            {say("Download it manually")}
           </a>
           {retryable ? (
             <Button variant="tertiary" size="sm" onClick={update.restart}>
-              Try again
+              {say("Try again")}
             </Button>
           ) : (
             <Button variant="tertiary" size="sm" onClick={update.dismiss}>
-              Later
+              {say("Later")}
             </Button>
           )}
         </span>
@@ -220,13 +234,13 @@ export function UpdateBanner({
 
   return (
     <div className={shell}>
-      <span>{label} is ready to install.</span>
+      <span>{say("{label} is ready to install.", { label })}</span>
       <span className={actions}>
         <Button variant="primary" size="sm" onClick={update.restart}>
-          Restart now
+          {say("Restart now")}
         </Button>
         <Button variant="tertiary" size="sm" onClick={update.dismiss}>
-          Later
+          {say("Later")}
         </Button>
       </span>
     </div>

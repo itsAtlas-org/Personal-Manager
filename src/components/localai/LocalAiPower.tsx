@@ -38,27 +38,31 @@ import { BatteryReleaseRow } from "./BatteryReleaseRow";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import { useReleaseSettings, type ReleaseSettings } from "./useReleaseSettings";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** The three What moves options, in the order shown — each with who it suits, so the choice is
  *  made against a reason rather than a label. */
 const SCOPES: ReadonlyArray<{ value: PowerScope; label: string; detail: string }> = [
   {
     value: "both",
-    label: "Chat and background work",
-    detail:
+    label: say("Chat and background work"),
+    detail: say(
       "Everything that runs on your local model moves to the cloud while the battery is low. Suits you if battery life matters more to you than keeping requests on this machine.",
+    ),
   },
   {
     value: "chat",
-    label: "Chat only",
-    detail:
+    label: say("Chat only"),
+    detail: say(
       "Your conversations move; background work stays where it is. Suits you if background work already runs on the cloud, or if you'd rather the filing, titles, summaries and learning PM does — from your files and your chats — never leave this machine.",
+    ),
   },
   {
     value: "background",
-    label: "Background work only",
-    detail:
+    label: say("Background work only"),
+    detail: say(
       "Filing, titles, summaries and learning move; the replies in your conversations stay on your local model. Titles, summaries and learning are written from your chats, so the text they read moves with them. Suits you if most of your battery goes on the work PM does in the background, and you'd rather your replies keep coming from your own model. Background work runs on its own schedule, often while you're not looking.",
+    ),
   },
 ];
 
@@ -69,11 +73,16 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 function cloudDetail(scope: PowerScope, local: string): string {
   switch (scope) {
     case "both":
-      return `Everything that runs on ${local} moves to your cloud model while the battery is low.`;
+      return say(
+        "Everything that runs on {local} moves to your cloud model while the battery is low.",
+        { local },
+      );
     case "chat":
-      return "Your conversations move; background work stays where it is.";
+      return say("Your conversations move; background work stays where it is.");
     case "background":
-      return "Filing, titles, summaries and learning move; the replies in your conversations stay where they are. Titles, summaries and learning are written from your chats, so the text they read moves with them.";
+      return say(
+        "Filing, titles, summaries and learning move; the replies in your conversations stay where they are. Titles, summaries and learning are written from your chats, so the text they read moves with them.",
+      );
   }
 }
 
@@ -149,8 +158,7 @@ export function LocalAiPower({
   // A model in Ollama's cloud is never called local, and moving it saves no power.
   const local = mine(power);
   const anyCloud = anyInCloud(power);
-  // Only a mix of the two is spoken of in the plural.
-  const several = anyCloud && !nothingToSave(power!);
+
   const idle = power != null && nothingToSave(power);
   // Set only when a role's cloud is a provider of the person's own, which keeps requests.
   const retention = directRetentionNote(power);
@@ -183,17 +191,35 @@ export function LocalAiPower({
   const groups = (
     <div className="mt-3 space-y-5">
       <div className="space-y-3">
-        <h3 className="text-xs font-medium text-ink3">Moving work to the cloud</h3>
+        <h3 className="text-xs font-medium text-ink3">{say("Moving work to the cloud")}</h3>
         {/* Unfolded: what a choice saves and costs is the reason to make it, not prose. */}
         <p className="text-xs text-ink4">
           {idle
-            ? `Saves: nothing, as ${local} doesn't run on this computer. Costs: what you send goes to your cloud model instead`
-            : `Saves: sending requests to your cloud model ${REDUCES_POWER}.${anyCloud ? " A model in Ollama's cloud uses none, so moving it saves none." : ""} Costs: what you send leaves this computer`}{" "}
-          and {costClause(power)}, and PM asks you before the first time.
-          {retention ? ` ${retention}` : ""} Needs: a cloud key, and a job whose list starts with{" "}
-          {row} and has a cloud model after it.
+            ? say(
+                "Saves: nothing, as {local} doesn't run on this computer. Costs: what you send goes to your cloud model instead and {power}, and PM asks you before the first time.{x} Needs: a cloud key, and a job whose list starts with {row} and has a cloud model after it.",
+                { local, power: costClause(power), x: retention ? ` ${retention}` : "", row },
+              )
+            : anyCloud
+              ? say(
+                  "Saves: sending requests to your cloud model {reducespower}. A model in Ollama's cloud uses none, so moving it saves none. Costs: what you send leaves this computer and {power}, and PM asks you before the first time.{x} Needs: a cloud key, and a job whose list starts with {row} and has a cloud model after it.",
+                  {
+                    reducespower: REDUCES_POWER,
+                    power: costClause(power),
+                    x: retention ? ` ${retention}` : "",
+                    row,
+                  },
+                )
+              : say(
+                  "Saves: sending requests to your cloud model {reducespower}. Costs: what you send leaves this computer and {power}, and PM asks you before the first time.{x} Needs: a cloud key, and a job whose list starts with {row} and has a cloud model after it.",
+                  {
+                    reducespower: REDUCES_POWER,
+                    power: costClause(power),
+                    x: retention ? ` ${retention}` : "",
+                    row,
+                  },
+                )}
         </p>
-        <SettingRow label="Switch to the cloud at" helpId="settings-localai-power">
+        <SettingRow label={say("Switch to the cloud at")} helpId="settings-localai-power">
           {(a11y) => (
             <Select
               {...a11y}
@@ -208,7 +234,14 @@ export function LocalAiPower({
               {threshold == null && <option value="">—</option>}
               {thresholdOptions(threshold).map((n) => (
                 <option key={n} value={n}>
-                  {n === 0 ? "Never" : `${n}%`}
+                  {n === 0 ? (
+                    say("Never")
+                  ) : (
+                    <>
+                      {n}
+                      {"%"}
+                    </>
+                  )}
                 </option>
               ))}
             </Select>
@@ -219,13 +252,19 @@ export function LocalAiPower({
         {power && (
           <p className="text-xs text-ink4">
             {power.threshold > 0
-              ? `When the battery falls to ${power.threshold}%, PM sends new requests to your cloud model. It comes back to ${local} about a minute after you plug in, or if the battery climbs back to ${power.return_at}%. A change has to last a minute before PM acts on it, so unplugging to move the laptop changes nothing.`
-              : `PM never switches because of the battery. ${local.charAt(0).toUpperCase()}${local.slice(1)} ${several ? "are" : "is"} used on battery and on mains alike.`}
+              ? say(
+                  "When the battery falls to {threshold}%, PM sends new requests to your cloud model. It comes back to {local} about a minute after you plug in, or if the battery climbs back to {returnAt}%. A change has to last a minute before PM acts on it, so unplugging to move the laptop changes nothing.",
+                  { threshold: power.threshold, local, returnAt: power.return_at },
+                )
+              : say(
+                  "PM never switches because of the battery. It uses {local} on battery and on mains alike.",
+                  { local },
+                )}
           </p>
         )}
 
         <fieldset className="mt-3">
-          <legend className="text-xs font-medium text-ink3">What moves</legend>
+          <legend className="text-xs font-medium text-ink3">{say("What moves")}</legend>
           {SCOPES.map((s) => (
             <RadioChoice
               key={s.value}
@@ -243,7 +282,9 @@ export function LocalAiPower({
 
         <SettingRow
           label={
-            anyCloud ? "Don't move anything until I quit PM" : "Keep using local until I quit PM"
+            anyCloud
+              ? say("Don't move anything until I quit PM")
+              : say("Keep using local until I quit PM")
           }
           helpId="settings-localai-power"
         >
@@ -255,28 +296,28 @@ export function LocalAiPower({
               {...a11y}
               checked={keepLocal}
               disabled={!ready}
-              title={gate === "loading" ? "PM hasn't read this yet." : undefined}
+              title={gate === "loading" ? say("PM hasn't read this yet.") : undefined}
               onChange={(next) => write({ keepLocal: next }, () => keepLocalOnBattery(next))}
             />
           )}
         </SettingRow>
         <p className="text-xs text-ink4">
           {anyCloud
-            ? `For when you'd rather stay on ${local}.`
-            : "For when you're on battery and offline, or simply need your local model."}{" "}
-          It isn't saved: it lasts until you quit PM. With the tray icon on (under{" "}
-          <SectionLink to="sec-localai-lifecycle" />
-          ), closing the window doesn't quit PM, so it stays on.
+            ? say("For when you'd rather stay on {local}.", { local })
+            : say("For when you're on battery and offline, or simply need your local model.")}{" "}
+          {sayWith(
+            "It isn't saved: it lasts until you quit PM. With the tray icon on (under {section}), closing the window doesn't quit PM, so it stays on.",
+            { section: <SectionLink to="sec-localai-lifecycle" /> },
+          )}
         </p>
       </div>
 
       <div className="space-y-3">
-        <h3 className="text-xs font-medium text-ink3">Handing back the graphics card</h3>
+        <h3 className="text-xs font-medium text-ink3">{say("Handing back the graphics card")}</h3>
         <p className="text-xs text-ink4">
-          Saves: a graphics card holding a model keeps drawing power even while nothing is asking it
-          anything, so PM unloads it once it has been idle this long. Costs: the next message waits
-          a few seconds while the model loads again. Works with Ollama; nothing leaves this
-          computer.
+          {say(
+            "Saves: a graphics card holding a model keeps drawing power even while nothing is asking it anything, so PM unloads it once it has been idle this long. Costs: the next message waits a few seconds while the model loads again. Works with Ollama; nothing leaves this computer.",
+          )}
         </p>
         <BatteryReleaseRow release={release} desktop={desktop} configured={configured} />
       </div>
@@ -299,7 +340,9 @@ export function LocalAiPower({
       {gate !== "ready" && gate !== "loading" && <GateBlock gate={gate} power={power} row={row} />}
       {/* Said, so the disabled controls — the switch can only look "off" — aren't read as what is
           set. */}
-      {gate === "loading" && <p className="mt-2 text-xs text-ink4">Reading your power settings…</p>}
+      {gate === "loading" && (
+        <p className="mt-2 text-xs text-ink4">{say("Reading your power settings…")}</p>
+      )}
 
       {/* Unfolded: a status readout. */}
       {ready && status && power && (
@@ -319,7 +362,7 @@ export function LocalAiPower({
       {/* The readout above says what PM will do; the controls wait behind one press. */}
       <Collapsible
         key={folded ? "gated" : "ready"}
-        title={folded ? "What you could set here" : "Change what PM does on battery"}
+        title={folded ? say("What you could set here") : say("Change what PM does on battery")}
         defaultOpen={false}
         open={open}
         onOpenChange={onOpenChange}
@@ -345,36 +388,41 @@ export function LocalAiPower({
                 )
               }
             >
-              Withdraw
+              {say("Withdraw")}
             </Button>
           )}
         </div>
       )}
 
-      <SectionInfo title="What this changes, and what it doesn't">
+      <SectionInfo title={say("What this changes, and what it doesn't")}>
         <p>
-          Running a model on a dedicated graphics card takes a lot of power. Sending a request to
-          the cloud instead reduces power use by not running inference on your GPU. It doesn't stop
-          the card drawing power altogether: while your server holds the model, the card stays
-          awake. "On battery, hand the memory back", in this section, lets PM release it after a
-          quiet spell. Stopping your model server saves the most — that's yours to do; PM never
-          stops it.
+          {say(
+            "Running a model on a dedicated graphics card takes a lot of power. Sending a request to the cloud instead reduces power use by not running inference on your GPU. It doesn't stop the card drawing power altogether: while your server holds the model, the card stays awake. \"On battery, hand the memory back\", in this section, lets PM release it after a quiet spell. Stopping your model server saves the most — that's yours to do; PM never stops it.",
+          )}
         </p>
         <p>
-          PM decides where a request goes at the moment it sends it. A reply that has started always
-          finishes where it started, and a long job such as filing a big import changes course only
-          between batches.
+          {say(
+            "PM decides where a request goes at the moment it sends it. A reply that has started always finishes where it started, and a long job such as filing a big import changes course only between batches.",
+          )}
         </p>
         <p>
-          Only a role whose list starts with {row}, with a cloud model after it, ever moves. A list
-          that is only {row} never moves to a cloud model, on battery or not.
+          {say(
+            "Only a role whose list starts with {row}, with a cloud model after it, ever moves. A list that is only {row} never moves to a cloud model, on battery or not.",
+            { row },
+          )}
         </p>
         <p>
-          Requests sent to the cloud are billed to the key of the cloud provider that role uses
-          {geminiRole && " (a Google Gemini key on the free tier isn't billed)"}, and count towards
-          Usage & cost under your cloud model.
+          {geminiRole
+            ? say(
+                "Requests sent to the cloud are billed to the key of the cloud provider that role uses (a Google Gemini key on the free tier isn't billed), and count towards Usage & cost under your cloud model.",
+              )
+            : say(
+                "Requests sent to the cloud are billed to the key of the cloud provider that role uses, and count towards Usage & cost under your cloud model.",
+              )}
         </p>
-        <p>Desktops, and machines where PM can't read a battery, count as always plugged in.</p>
+        <p>
+          {say("Desktops, and machines where PM can't read a battery, count as always plugged in.")}
+        </p>
       </SectionInfo>
     </div>
   );
@@ -398,34 +446,41 @@ function GateBlock({
       // nothing at all, and a role can be on the cloud for reasons this gate can't see.
       return (
         <>
-          {title("Switch to the cloud on battery — not available yet")}
+          {title(say("Switch to the cloud on battery — not available yet"))}
           {body(
-            <>
-              This moves work from a local model to your cloud model while a laptop's battery is
-              low. Nothing runs on a local model yet, so there's nothing to move —{" "}
-              <SectionLink to="sec-localai-start" /> walks you through setting one up.
-            </>,
+            sayWith(
+              "This moves work from a local model to your cloud model while a laptop's battery is low. Nothing runs on a local model yet, so there's nothing to move. {section} walks you through setting one up.",
+              { section: <SectionLink to="sec-localai-start" /> },
+            ),
           )}
         </>
       );
     case "no_key":
       return (
         <>
-          {title("Switch to cloud on battery — unavailable")}
+          {title(say("Switch to cloud on battery — unavailable"))}
           {body(
             power && nothingToSave(power)
-              ? `${capital(mine(power))} doesn't run on this computer, so there is no power to save by moving it. There are currently no cloud providers set up, but don't worry, PM works without it!`
-              : "Running a local model on a dedicated GPU uses significant power. This setting can send requests to a cloud provider while you're on battery instead to save power. There are currently no cloud providers set up, but don't worry, PM works without it!",
+              ? say(
+                  "{capital} doesn't run on this computer, so there is no power to save by moving it. There are currently no cloud providers set up, but don't worry, PM works without it!",
+                  { capital: capital(mine(power)) },
+                )
+              : say(
+                  "Running a local model on a dedicated GPU uses significant power. This setting can send requests to a cloud provider while you're on battery instead to save power. There are currently no cloud providers set up, but don't worry, PM works without it!",
+                ),
           )}
-          {body("Adding a cloud key would make this available.")}
+          {body(say("Adding a cloud key would make this available."))}
         </>
       );
     case "key_unreadable":
       return (
         <>
-          {title("Switch to cloud on battery — unavailable right now")}
+          {title(say("Switch to cloud on battery — unavailable right now"))}
           {body(
-            `PM can't read your saved keys at the moment, so it can't tell whether a cloud provider is set up. It stays on ${mine(power)} until it can.`,
+            say(
+              "PM can't read your saved keys at the moment, so it can't tell whether a cloud provider is set up. It stays on {power} until it can.",
+              { power: mine(power) },
+            ),
           )}
         </>
       );
@@ -438,11 +493,13 @@ function GateBlock({
         : [];
       return (
         <>
-          {title("Switch to cloud on battery — not used with your roles")}
+          {title(say("Switch to cloud on battery — not used with your roles"))}
           {body(
             <>
-              {reasons.join(" ")} To let PM switch while you're on battery, put {row} above a cloud
-              model in a role's list in AI &amp; Models.
+              {say(
+                "{join} To let PM switch while you're on battery, put {row} above a cloud model in a role's list in AI & Models.",
+                { join: reasons.join(" "), row },
+              )}
             </>,
           )}
         </>
@@ -451,8 +508,9 @@ function GateBlock({
     case "no_battery":
       return (
         <p className="mt-2 text-xs text-ink4">
-          No battery found, so PM treats this machine as always plugged in. Nothing here changes how
-          it works.
+          {say(
+            "No battery found, so PM treats this machine as always plugged in. Nothing here changes how it works.",
+          )}
         </p>
       );
   }

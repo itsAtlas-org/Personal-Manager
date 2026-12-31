@@ -15,6 +15,7 @@ import type {
 } from "../../lib/types";
 import { DateField } from "../DateField";
 import { Button, Callout, Field, Input, Select } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** The kinds that have something to edit; the others are a yes or a no. */
 export const canEdit = ({ change }: AssistantEntry) =>
@@ -116,7 +117,7 @@ export function ChangeEditor({
   return (
     <form
       className="mt-2 flex flex-wrap items-end gap-3"
-      aria-label={`Edit ${entry.about}`}
+      aria-label={say("Edit {about}", { about: entry.about })}
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -124,7 +125,7 @@ export function ChangeEditor({
     >
       {isTask && (
         <>
-          <Field label="Title" className="min-w-48 flex-1">
+          <Field label={say("Title")} className="min-w-48 flex-1">
             {(a11y) => (
               <Input
                 {...a11y}
@@ -134,7 +135,7 @@ export function ChangeEditor({
               />
             )}
           </Field>
-          <Field label="Project">
+          <Field label={say("Project")}>
             {(a11y) => (
               <Select
                 {...a11y}
@@ -142,30 +143,30 @@ export function ChangeEditor({
                 value={now.project}
                 onChange={(e) => set({ project: e.target.value })}
               >
-                <option value="">No project</option>
+                <option value="">{say("No project")}</option>
                 {[...new Set([was.project, ...projects])].filter(Boolean).map((p) => (
                   <option key={p}>{p}</option>
                 ))}
               </Select>
             )}
           </Field>
-          <Field label="Do on">
+          <Field label={say("Do on")}>
             {(a11y) => (
               <DateField
                 id={a11y.id}
                 className="h-9 px-3 text-sm"
-                ariaLabel="Do on"
+                ariaLabel={say("Do on")}
                 value={now.doOn}
                 onCommit={(doOn) => set({ doOn })}
               />
             )}
           </Field>
-          <Field label="Deadline">
+          <Field label={say("Deadline")}>
             {(a11y) => (
               <DateField
                 id={a11y.id}
                 className="h-9 px-3 text-sm"
-                ariaLabel="Deadline"
+                ariaLabel={say("Deadline")}
                 value={now.deadline}
                 onCommit={(deadline) => set({ deadline })}
               />
@@ -174,7 +175,7 @@ export function ChangeEditor({
         </>
       )}
       {change.kind === "milestone_status" && (
-        <Field label="Progress">
+        <Field label={say("Progress")}>
           {(a11y) => (
             <Select
               {...a11y}
@@ -192,12 +193,12 @@ export function ChangeEditor({
         </Field>
       )}
       {change.kind === "milestone_date" && (
-        <Field label="Date">
+        <Field label={say("Date")}>
           {(a11y) => (
             <DateField
               id={a11y.id}
               className="h-9 px-3 text-sm"
-              ariaLabel="Date"
+              ariaLabel={say("Date")}
               clearable={false}
               value={date}
               onCommit={setDate}
@@ -207,10 +208,10 @@ export function ChangeEditor({
       )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={busy}>
-          Save
+          {say("Save")}
         </Button>
         <Button type="button" size="sm" variant="tertiary" disabled={busy} onClick={onCancel}>
-          Cancel
+          {say("Cancel")}
         </Button>
       </div>
       {error && <Callout className="w-full">{error}</Callout>}

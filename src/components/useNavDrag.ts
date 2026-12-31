@@ -42,6 +42,7 @@ import {
   type NavSlot,
 } from "../lib/nav";
 import { DRAG_THRESHOLD_PX, edgeScrollStep } from "./calendar/views/useRunwayDrag";
+import { say } from "../kit/lib/words";
 
 /** How long a tab is held before it is picked up. */
 export const NAV_HOLD_MS = 1000;
@@ -311,7 +312,9 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         window.getSelection?.()?.removeAllRanges();
         setPressing(null);
         setDragging(id);
-        setSaid(`${name} picked up. Move to place it, release to drop, Escape to cancel.`);
+        setSaid(
+          say("{name} picked up. Move to place it, release to drop, Escape to cancel.", { name }),
+        );
         // The line between the groups shows from the pick-up; the drop line waits for a move,
         // since a release before one is a click.
         locate(false);
@@ -331,7 +334,8 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
           end();
           // Once the hold showed, the press was meant as one: say why nothing lifted. (The bar
           // going away is what a sighted user sees.)
-          if (hinted) setSaid(`${hinted} wasn't picked up: hold it still for a second.`);
+          if (hinted)
+            setSaid(say("{hinted} wasn't picked up: hold it still for a second.", { hinted }));
           return;
         }
         if (phase !== "dragging") return;
@@ -358,7 +362,7 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         const { entries, placement, ctx, ready, onMove: persist } = inputRef.current;
         const next = at && ready ? moveEntry(placement, entries, ctx, id, at) : placement;
         if (next === placement) {
-          setSaid(`${name} put back.`);
+          setSaid(say("{name} put back.", { name }));
           return;
         }
         persist(next, id);
@@ -368,17 +372,22 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         const place = shown.findIndex((e) => e.id === id);
         const wasPinned = placement.pinned.includes(id);
         const now = next.pinned.includes(id);
-        const how = wasPinned === now ? "" : now ? ", pinned" : ", unpinned";
+        const how = wasPinned === now ? "" : now ? say(", pinned") : say(", unpinned");
         setSaid(
           place < 0
-            ? `${name} moved.`
-            : `${name} moved to position ${place + 1} of ${shown.length}${how}.`,
+            ? say("{name} moved.", { name })
+            : say("{name} moved to position {x} of {n}{how}.", {
+                name,
+                x: place + 1,
+                n: shown.length,
+                how,
+              }),
         );
       };
       const onCancel = () => {
         const was = phase;
         end();
-        if (was === "dragging") setSaid(`${name} put back.`);
+        if (was === "dragging") setSaid(say("{name} put back.", { name }));
       };
       const onKey = (ev: KeyboardEvent) => {
         if (ev.key !== "Escape") return;
@@ -391,7 +400,7 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         if (frame !== 0 && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(frame);
         frame = 0;
         clearView();
-        setSaid(`${name} put back.`);
+        setSaid(say("{name} put back.", { name }));
       };
       // A scroll under a held tab moves another row under the pointer: give the press back. During
       // a drag, measure again where the drop would land.

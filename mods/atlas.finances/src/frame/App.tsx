@@ -9,6 +9,7 @@ import { FinancesView } from "../components/FinancesView";
 import { useMoney } from "../components/useMoney";
 import type { MoneyStore } from "../money/types";
 import { useRegionLocale } from "../../../../src/kit/lib/region";
+import { say } from "../../../../src/kit/lib/words";
 
 function Notice({ store }: { store: MoneyStore }) {
   const { notice } = useMoney(store);
@@ -25,7 +26,7 @@ function Notice({ store }: { store: MoneyStore }) {
         className="shrink-0"
         onClick={() => store.dismissNotice()}
       >
-        Dismiss
+        {say("Dismiss")}
       </Button>
     </div>
   );

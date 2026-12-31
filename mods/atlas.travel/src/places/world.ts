@@ -4,7 +4,7 @@
 // The countries: what they are called, where they are, and how the small map of them is drawn. Everything
 // comes with the mod, so nobody is asked.
 
-import { perRegion } from "../../../../src/kit/lib/region";
+import { namesLocale, perRegion } from "../../../../src/kit/lib/region";
 import { MIDDLES, SHAPES } from "./world.data";
 
 /** East and north, in degrees. */
@@ -23,9 +23,9 @@ export const isCountry = (value: unknown): value is string =>
 
 export const middleOf = (country: string): Position | null => middles.get(country) ?? null;
 
-const names = perRegion((locale) => {
+const names = perRegion(() => {
   try {
-    return new Intl.DisplayNames(locale, { type: "region" });
+    return new Intl.DisplayNames(namesLocale(), { type: "region" });
   } catch {
     return null;
   }

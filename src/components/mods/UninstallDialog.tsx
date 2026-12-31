@@ -22,8 +22,9 @@ import { ModName } from "./ModName";
 import { modText } from "./modText";
 import { uninstallAction } from "./uninstallActions";
 import { keepChoiceOf, keepNotes, keptSentence, type KeepResult } from "./uninstallKeep";
-import { plural, uninstallNote } from "./uninstallNote";
+import { uninstallNote } from "./uninstallNote";
 import { NotesChoices, NotesStopped } from "./UninstallNotes";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 export function UninstallDialog({
   modId,
@@ -61,7 +62,7 @@ export function UninstallDialog({
       })
       .catch((e: unknown) => {
         if (!cancelled)
-          setLoadError(failureText(e, "PM couldn't work out what uninstalling would do."));
+          setLoadError(failureText(e, say("PM couldn't work out what uninstalling would do.")));
       });
     return () => {
       cancelled = true;
@@ -80,18 +81,18 @@ export function UninstallDialog({
     return (
       <Dialog
         open
-        title="Uninstall this mod?"
+        title={say("Uninstall this mod?")}
         helpId="mods-uninstall"
         onClose={onClose}
         widthClassName="max-w-md"
         footer={
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
         }
       >
         <div className="mt-2 text-sm text-ink3">
-          {loadError ? <Callout size="md">{loadError}</Callout> : "Looking at what it has…"}
+          {loadError ? <Callout size="md">{loadError}</Callout> : say("Looking at what it has…")}
         </div>
       </Dialog>
     );
@@ -100,24 +101,41 @@ export function UninstallDialog({
   const { leaves, stays } = preview;
   const made = stays.tasks + stays.milestones + stays.documents;
   const goes: string[] = [];
-  if (leaves.contentBytes > 0) goes.push(`What it saved (${formatBytes(leaves.contentBytes)})`);
+  if (leaves.contentBytes > 0)
+    goes.push(
+      say("What it saved ({contentBytes})", { contentBytes: formatBytes(leaves.contentBytes) }),
+    );
   if (leaves.documentDataBytes > 0) {
-    goes.push(`What it kept about your documents (${formatBytes(leaves.documentDataBytes)})`);
+    goes.push(
+      say("What it kept about your documents ({documentDataBytes})", {
+        documentDataBytes: formatBytes(leaves.documentDataBytes),
+      }),
+    );
   }
-  if (leaves.cacheBytes > 0) goes.push(`Its temporary data (${formatBytes(leaves.cacheBytes)})`);
-  if (leaves.filesBytes > 0) goes.push(`Its files (${formatBytes(leaves.filesBytes)})`);
-  if (leaves.navTab) goes.push(`Its tab in the sidebar, “${modText(leaves.navTab)}”`);
-  if (leaves.calendarOverlay) goes.push("Its calendar overlay");
-  if (leaves.focusPanel) goes.push(`Its panel on Focus, “${modText(leaves.focusPanel)}”`);
+  if (leaves.cacheBytes > 0)
+    goes.push(
+      say("Its temporary data ({cacheBytes})", { cacheBytes: formatBytes(leaves.cacheBytes) }),
+    );
+  if (leaves.filesBytes > 0)
+    goes.push(say("Its files ({filesBytes})", { filesBytes: formatBytes(leaves.filesBytes) }));
+  if (leaves.navTab)
+    goes.push(say("Its tab in the sidebar, “{navTab}”", { navTab: modText(leaves.navTab) }));
+  if (leaves.calendarOverlay) goes.push(say("Its calendar overlay"));
+  if (leaves.focusPanel)
+    goes.push(
+      say("Its panel on Focus, “{focusPanel}”", { focusPanel: modText(leaves.focusPanel) }),
+    );
   // The model isn't the mod's, and is a long download.
   if (leaves.voiceInput) {
     goes.push(
-      "The microphone on PM's text boxes. A speech model stays: Settings → Storage removes it",
+      say("The microphone on PM's text boxes. A speech model stays: Settings → Storage removes it"),
     );
   }
   if (leaves.voiceMeetings) {
     goes.push(
-      "The Meetings tab. Stays: your meetings' documents, a recording that isn't one yet, and the speech model",
+      say(
+        "The Meetings tab. Stays: your meetings' documents, a recording that isn't one yet, and the speech model",
+      ),
     );
   }
 
@@ -159,7 +177,7 @@ export function UninstallDialog({
       tone="danger"
       title={
         <>
-          Uninstall <ModName name={preview.name} />?
+          {say("Uninstall")} <ModName name={preview.name} />?
         </>
       }
       helpId="mods-uninstall"
@@ -178,15 +196,19 @@ export function UninstallDialog({
               disabled={phase.stopping === true}
               data-autofocus
             >
-              {phase.stopping ? "Stopping…" : "Cancel"}
+              {phase.stopping ? say("Stopping…") : say("Cancel")}
             </Button>
           ) : (
             <Button variant="tertiary" onClick={onClose} disabled={working} data-autofocus>
-              Cancel
+              {say("Cancel")}
             </Button>
           )}
           <Button variant="danger" onClick={() => void confirm()} disabled={working}>
-            {keeping ? "Saving your notes…" : working ? "Uninstalling…" : "Uninstall"}
+            {keeping
+              ? say("Saving your notes…")
+              : working
+                ? say("Uninstalling…")
+                : say("Uninstall")}
           </Button>
         </>
       }
@@ -195,8 +217,9 @@ export function UninstallDialog({
         {preview.removedBySafetyList && (
           <div className="space-y-1">
             <p>
-              PM&apos;s safety list switched this mod off. What it saved and what it made are still
-              here until you remove them.
+              {say(
+                "PM's safety list switched this mod off. What it saved and what it made are still here until you remove them.",
+              )}
             </p>
             {/* Why, in the backend's own sentence from the row (this dialog is also opened from
                 Settings, where no strip or row says it). */}
@@ -204,9 +227,9 @@ export function UninstallDialog({
           </div>
         )}
         <div>
-          <p className="font-medium text-ink">What goes</p>
+          <p className="font-medium text-ink">{say("What goes")}</p>
           {goes.length === 0 ? (
-            <p className="text-ink3">It hasn&apos;t saved anything.</p>
+            <p className="text-ink3">{say("It hasn't saved anything.")}</p>
           ) : (
             <ul className="list-disc pl-5">
               {goes.map((g) => (
@@ -216,7 +239,7 @@ export function UninstallDialog({
               ))}
             </ul>
           )}
-          <p className="pt-1 text-ink3">What it saved can&apos;t be brought back.</p>
+          <p className="pt-1 text-ink3">{say("What it saved can't be brought back.")}</p>
           {preview.map && (
             <label className="mt-2 flex items-start gap-2 text-ink">
               <input
@@ -231,20 +254,25 @@ export function UninstallDialog({
           )}
         </div>
         <div>
-          <p className="font-medium text-ink">What stays</p>
+          <p className="font-medium text-ink">{say("What stays")}</p>
           {made === 0 ? (
-            <p className="text-ink3">It hasn&apos;t made any tasks, milestones or notes.</p>
+            <p className="text-ink3">{say("It hasn't made any tasks, milestones or notes.")}</p>
           ) : (
             <>
               <p>
-                {[
-                  stays.tasks > 0 ? plural(stays.tasks, "task", "tasks") : null,
-                  stays.milestones > 0 ? plural(stays.milestones, "milestone", "milestones") : null,
-                  stays.documents > 0 ? plural(stays.documents, "note", "notes") : null,
-                ]
-                  .filter((x) => x !== null)
-                  .join(", ")}{" "}
-                it made stay in PM, marked as made by it.
+                {say("{join} it made stay in PM, marked as made by it.", {
+                  join: sayCommas(
+                    [
+                      stays.tasks > 0 ? sayCount(stays.tasks, "{n} task", "{n} tasks") : null,
+                      stays.milestones > 0
+                        ? sayCount(stays.milestones, "{n} milestone", "{n} milestones")
+                        : null,
+                      stays.documents > 0
+                        ? sayCount(stays.documents, "{n} note", "{n} notes")
+                        : null,
+                    ].filter((x) => x !== null),
+                  ),
+                })}
               </p>
               <label className="mt-2 flex items-start gap-2 text-ink">
                 <input
@@ -255,8 +283,9 @@ export function UninstallDialog({
                   onChange={(e) => setAlsoDelete(e.target.checked)}
                 />
                 <span>
-                  Also delete what it made ({plural(made, "thing", "things")}). This can&apos;t be
-                  undone.
+                  {say("Also delete what it made ({made}). This can't be undone.", {
+                    made: sayCount(made, "{n} thing", "{n} things"),
+                  })}
                 </span>
               </label>
             </>
@@ -265,8 +294,10 @@ export function UninstallDialog({
         {stays.keptDocuments > 0 && (
           // Notes from before the mod existed: the person's own, kept whatever is chosen above.
           <p className="text-ink3">
-            {plural(stays.keptDocuments, "note", "notes")} you saved before it was a mod stay in PM,
-            and uninstalling never deletes them.
+            {say(
+              "{keptDocuments} you saved before it was a mod stay in PM, and uninstalling never deletes them.",
+              { keptDocuments: sayCount(stays.keptDocuments, "{n} note", "{n} notes") },
+            )}
           </p>
         )}
         {preview.notes && (
@@ -282,10 +313,13 @@ export function UninstallDialog({
         {phase.kind === "keeping" && (
           <p className="text-ink" role="status">
             {phase.total === null
-              ? "Getting your notes ready…"
+              ? say("Getting your notes ready…")
               : phase.total === 0
-                ? "Writing your files…"
-                : `Saving ${Math.min(phase.done + 1, phase.total)} of ${phase.total}`}
+                ? say("Writing your files…")
+                : say("Saving {total} of {total2}", {
+                    total: Math.min(phase.done + 1, phase.total),
+                    total2: phase.total,
+                  })}
           </p>
         )}
         {phase.kind === "stopped" && <NotesStopped result={phase.result} />}
@@ -299,31 +333,42 @@ export function UninstallDialog({
  *  a mod in another vault loses it as well, and that is said. */
 function mapChoice(map: MapToEnd): string {
   const { bytes, areas, areaBytes, listBytes, listComing, streaming, listUnread } = map;
-  const everywhere = "for every vault on this computer";
+  const everywhere = say("for every vault on this computer");
   const goes = [];
-  if (bytes > 0) goes.push(`the parts of the map PM kept (${formatBytes(bytes)})`);
+  if (bytes > 0)
+    goes.push(say("the parts of the map PM kept ({bytes})", { bytes: formatBytes(bytes) }));
   const lists = [
     ...(listBytes > 0 ? [formatBytes(listBytes)] : []),
-    ...(listComing ? ["one is on its way"] : []),
+    ...(listComing ? [say("one is on its way")] : []),
   ];
-  if (lists.length > 0) goes.push(`the lists of postcodes and towns (${lists.join(", ")})`);
+  if (lists.length > 0)
+    goes.push(say("the lists of postcodes and towns ({join})", { join: sayCommas(lists) }));
   if (areas > 0) {
     // One on a drive that isn't there now takes up nothing PM can see.
     const size = areaBytes > 0 ? ` (${formatBytes(areaBytes)})` : "";
     goes.push(
       areas === 1
-        ? `the map area you downloaded${size}, wherever you keep it`
-        : `the ${areas} map areas you downloaded${size}, wherever you keep them`,
+        ? say("the map area you downloaded{size}, wherever you keep it", { size })
+        : say("the {areas} map areas you downloaded{size}, wherever you keep them", {
+            areas,
+            size,
+          }),
     );
   } else if (areaBytes > 0) {
-    goes.push(`what is left of map areas PM no longer lists (${formatBytes(areaBytes)})`);
+    goes.push(
+      say("what is left of map areas PM no longer lists ({areaBytes})", {
+        areaBytes: formatBytes(areaBytes),
+      }),
+    );
   }
-  if (listUnread) goes.push("a list of map areas PM couldn't read");
-  if (goes.length === 0) return `Also stop streaming the map, ${everywhere}`;
+  if (listUnread) goes.push(say("a list of map areas PM couldn't read"));
+  if (goes.length === 0) return say("Also stop streaming the map, {everywhere}", { everywhere });
   const last = goes.pop();
-  const all = goes.length > 0 ? `${goes.join(", ")} and ${last}` : last;
-  const stop = streaming ? `${areas > 0 || goes.length > 0 ? "," : ""} and stop streaming` : "";
-  return `Also delete ${all}${stop}, ${everywhere}`;
+  const all = goes.length > 0 ? say("{join} and {last}", { join: sayCommas(goes), last }) : last;
+  const stop = streaming
+    ? say("{x} and stop streaming", { x: areas > 0 || goes.length > 0 ? "," : "" })
+    : "";
+  return say("Also delete {all}{stop}, {everywhere}", { all, stop, everywhere });
 }
 
 /** Where keeping the Pinboard's notes stands. `total` is null until the plan is read. */

@@ -17,9 +17,10 @@ import { directInfo, hasTiers, isDirect, providerName } from "./directProviders"
 import type { LocalRole } from "./localModelState";
 import { inOllamaCloud, localModelWords } from "./ollamaCloud";
 import type { LocalLlmStatus, PowerBlocked, PowerRoleView, PowerScope, PowerView } from "./types";
+import { say, sayCount, sayList } from "../kit/lib/words";
 
 /** The locked phrase for what moving to the cloud buys. Never "stops draining your battery". */
-export const REDUCES_POWER = "reduces power use by not running inference on your GPU";
+export const REDUCES_POWER = say("reduces power use by not running inference on your GPU");
 
 /** The levels the switch is offered at, 0 being "Never". The backend clamps to 0..=80. */
 export const THRESHOLD_OPTIONS = [0, 20, 30, 40, 50, 60, 70, 80] as const;
@@ -126,10 +127,10 @@ export function powerGate(
 
 /** "chat" | "background work" | "chat and background work". One role takes "is", both take "are". */
 export function whoPhrase(chat: boolean, background: boolean): string {
-  if (chat && background) return "chat and background work";
-  if (chat) return "chat";
-  if (background) return "background work";
-  return "nothing";
+  if (chat && background) return say("chat and background work");
+  if (chat) return say("chat");
+  if (background) return say("background work");
+  return say("nothing");
 }
 
 function who(roles: readonly LocalRole[]): string {
@@ -138,17 +139,14 @@ function who(roles: readonly LocalRole[]): string {
 
 /** What the consent question names as the thing that would leave the machine. */
 export function askPhrase(chat: boolean, background: boolean): string {
-  if (chat && background) return "your chats and background work";
+  if (chat && background) return say("your chats and background work");
   // Named for what it reads: titles, summaries and learning are written from the user's chats, so
   // a yes to "background work" must not sound like it keeps every word of a conversation local.
   if (background)
-    return "background work (filing, and the titles, summaries and learning PM writes from your chats)";
-  return "your chats";
-}
-
-/** The pronoun for `askPhrase`: "them" for chats or both, "it" for background work alone. */
-export function themPhrase(chat: boolean, background: boolean): string {
-  return background && !chat ? "it" : "them";
+    return say(
+      "background work (filing, and the titles, summaries and learning PM writes from your chats)",
+    );
+  return say("your chats");
 }
 
 /** The scope a set of roles is, for writing a consent. */
@@ -161,10 +159,13 @@ export function scopeOf(chat: boolean, background: boolean): PowerScope | null {
 
 /** " at 58%", or nothing when PM has no percentage to quote. */
 function atPercent(percent: number | null): string {
-  return percent == null ? "" : ` at ${percent}%`;
+  return percent == null ? "" : say(" at {percent}%", { percent });
 }
 
-const ROLE_NAME: Record<LocalRole, string> = { chat: "Chat", background: "Background work" };
+const ROLE_NAME: Record<LocalRole, string> = {
+  chat: say("Chat"),
+  background: say("Background work"),
+};
 
 /** Why one role can't be moved, as a clause with no full stop (callers punctuate). `row` is what
  *  the role's list calls the Local AI row (`localRowName`). */
@@ -172,16 +173,16 @@ export function blockedReason(
   role: LocalRole,
   blocked: PowerBlocked,
   power: PowerView,
-  row = "This computer",
+  row = say("This computer"),
 ): string {
   const name = ROLE_NAME[role];
   switch (blocked) {
     case "cloud_routing":
-      return `${name} already uses the cloud`;
+      return say("{name} already uses the cloud", { name });
     case "local_only":
-      return `${name}'s list is only ${row}, with no cloud model after it`;
+      return say("{name}'s list is only {row}, with no cloud model after it", { name, row });
     case "no_local_model":
-      return `${name} has no local model`;
+      return say("{name} has no local model", { name });
     case "no_key": {
       // The one asymmetric key rule: background may use its own key, chat only the main one. A
       // background-key-only setup reads as "no key" for chat, and saying just that would be a lie
@@ -190,23 +191,29 @@ export function blockedReason(
       // a background key beside it changes nothing.
       const provider = roleView(power, role).cloud_provider ?? "openrouter";
       return role === "chat" && power.any_cloud_key && !isDirect(provider)
-        ? "Chat uses your main OpenRouter key, and only a background key is set up"
-        : `${name} has no ${providerName(provider)} key to use`;
+        ? say("Chat uses your main OpenRouter key, and only a background key is set up")
+        : say("{name} has no {provider} key to use", { name, provider: providerName(provider) });
     }
     case "key_unreadable":
-      return "PM can't read your saved keys right now";
+      return say("PM can't read your saved keys right now");
     case "paused": {
       // A free Gemini key where PM only uses paid ones: the policy never moves a role onto a provider
       // that would fail every call.
       const provider = roleView(power, role).cloud_provider ?? "openrouter";
-      return `${name} is on ${providerName(provider)}, which is paused (PM only uses paid ${providerName(provider)} keys where you are)`;
+      return say(
+        "{name} is on {provider}, which is paused (PM only uses paid {provider} keys where you are)",
+        { name, provider: providerName(provider) },
+      );
     }
     case "limit_reached": {
       // The person's own daily limit: the policy never moves a role onto a provider the send seam
       // would refuse. No "for today": a limit PM can't read also lands here, and that one does not
       // lift at midnight (the settings card carries the exact words).
       const provider = roleView(power, role).cloud_provider ?? "openrouter";
-      return `${name} is on ${providerName(provider)}, which your daily limit has paused`;
+      return say("{name} is on {provider}, which your daily limit has paused", {
+        name,
+        provider: providerName(provider),
+      });
     }
   }
 }
@@ -252,9 +259,14 @@ export function scopeNote(scope: PowerScope, power: PowerView, row?: string): st
   const roles = covered(scope);
   const moving = roles.filter((r) => roleView(power, r).blocked === null);
   const reasons = reasonsFor(roles, power, row).join("; ");
-  if (moving.length === roles.length) return `With your setup this moves ${who(moving)}.`;
-  if (moving.length === 0) return `With your setup this moves nothing: ${reasons}.`;
-  return `With your setup only ${who(moving)} would move: ${reasons}.`;
+  if (moving.length === roles.length)
+    return say("With your setup this moves {moving}.", { moving: who(moving) });
+  if (moving.length === 0)
+    return say("With your setup this moves nothing: {reasons}.", { reasons });
+  return say("With your setup only {moving} would move: {reasons}.", {
+    moving: who(moving),
+    reasons,
+  });
 }
 
 /** The roles the chosen scope covers that nothing else stops from moving. */
@@ -265,16 +277,21 @@ function movableNow(power: PowerView): LocalRole[] {
 /** ", after asking you once" when some of those roles haven't been agreed to yet. */
 function askingFirst(power: PowerView, roles: readonly LocalRole[]): string {
   const agreed = power.consent == null ? [] : covered(power.consent);
-  return roles.every((r) => agreed.includes(r)) ? "" : ", after asking you once";
+  return roles.every((r) => agreed.includes(r)) ? "" : say(", after asking you once");
 }
 
 /** The consent line under the section's controls. */
 export function consentLine(power: PowerView): string {
   if (power.consent == null) {
-    return `PM asks you first, the first time it would move anything to the cloud, and stays on ${mine(power)} until you answer. Your answer covers what it asked about; if something else could move later, PM asks about that once too.`;
+    return say(
+      "PM asks you first, the first time it would move anything to the cloud, and stays on {power} until you answer. Your answer covers what it asked about; if something else could move later, PM asks about that once too.",
+      { power: mine(power) },
+    );
   }
   const agreed = covered(power.consent);
-  return `You've allowed PM to use the cloud on battery for ${who(agreed)}.`;
+  return say("You've allowed PM to use the cloud on battery for {agreed}.", {
+    agreed: who(agreed),
+  });
 }
 
 /** The section's live readout, first match wins. The consent buttons are not part of it — the
@@ -286,55 +303,95 @@ export function powerReadout(
 ): string {
   const t = power.threshold;
   const at = atPercent(power.percent);
-  const plugged = `Plugged in${power.percent == null ? "" : `, battery at ${power.percent}%`}.`;
+  const plugged =
+    power.percent == null
+      ? say("Plugged in.")
+      : say("Plugged in, battery at {percent}%.", { percent: power.percent });
 
   // Only while PM really is acting as though it's plugged in. An unreadable sample doesn't undo a
   // settled battery state at once — it has to last the same minute as any other change — and until
   // then the rows below describe what PM is actually doing.
   if (power.source === "unknown" && power.state === "mains") {
-    return "PM can't tell right now whether you're plugged in, so it's acting as though you are.";
+    return say(
+      "PM can't tell right now whether you're plugged in, so it's acting as though you are.",
+    );
   }
   if (power.state !== "mains" && power.source === "ac") {
     // "Moves back" only if something actually moved. Otherwise nothing ever left the machine, and
     // the minute the latch is waiting out changes nothing anyone would notice.
     return ROLES.some((r) => roleView(power, r).route === "cloud")
-      ? `Plugged in. PM moves back to ${mine(power)} in about a minute.`
-      : `Plugged in. PM is using ${mine(power)}.`;
+      ? say("Plugged in. PM moves back to {power} in about a minute.", { power: mine(power) })
+      : say("Plugged in. PM is using {power}.", { power: mine(power) });
   }
   if (power.state === "mains" && power.source === "battery") {
-    return `On battery${at}. PM waits a minute before acting on a change, so unplugging to move the laptop changes nothing.`;
+    return say(
+      "On battery{at}. PM waits a minute before acting on a change, so unplugging to move the laptop changes nothing.",
+      { at },
+    );
   }
   if (power.state === "mains") {
     if (t === 0) {
-      return `${plugged} PM uses ${mine(power)} as normal, and switching on battery is off.`;
+      return say("{plugged} PM uses {power} as normal, and switching on battery is off.", {
+        plugged,
+        power: mine(power),
+      });
     }
     const movable = movableNow(power);
     if (movable.length === 0) {
-      return `${plugged} With what you've chosen below, nothing would move on battery.`;
+      return say("{plugged} With what you've chosen below, nothing would move on battery.", {
+        plugged,
+      });
     }
     if (power.keep_local) {
-      return `${plugged} You've asked PM to keep using ${mine(power)} until you quit, so nothing moves on battery.`;
+      return say(
+        "{plugged} You've asked PM to keep using {power} until you quit, so nothing moves on battery.",
+        { plugged, power: mine(power) },
+      );
     }
-    return `${plugged} On battery at ${t}% or below, PM moves ${who(movable)} to the cloud${askingFirst(power, movable)}.`;
+    return say("{plugged} On battery at {t}% or below, PM moves {movable} to the cloud{power}.", {
+      plugged,
+      t,
+      movable: who(movable),
+      power: askingFirst(power, movable),
+    });
   }
   if (power.state === "battery") {
-    if (t === 0) return `On battery${at}. Switching is off, so PM keeps using ${mine(power)}.`;
+    if (t === 0)
+      return say("On battery{at}. Switching is off, so PM keeps using {power}.", {
+        at,
+        power: mine(power),
+      });
     const movable = movableNow(power);
     if (movable.length === 0) {
-      return `On battery${at}. With what you've chosen below, nothing moves, so PM keeps using ${mine(power)}.`;
+      return say(
+        "On battery{at}. With what you've chosen below, nothing moves, so PM keeps using {power}.",
+        { at, power: mine(power) },
+      );
     }
     if (power.keep_local) {
-      return `On battery${at}. You asked PM to keep using ${mine(power)} until you quit, so nothing moves.`;
+      return say(
+        "On battery{at}. You asked PM to keep using {power} until you quit, so nothing moves.",
+        { at, power: mine(power) },
+      );
     }
     // A battery that won't say its charge is never "low" (Rust's rule), so there is no level to wait
     // for. And at or below the level, the move is a settle away, not a further drop away.
     if (power.percent == null) {
-      return `On battery. Your battery isn't reporting its charge, so PM keeps using ${mine(power)}.`;
+      return say(
+        "On battery. Your battery isn't reporting its charge, so PM keeps using {power}.",
+        { power: mine(power) },
+      );
     }
     if (power.percent <= t) {
-      return `On battery${at}. Once that has lasted a minute, PM moves ${who(movable)} to the cloud${askingFirst(power, movable)}.`;
+      return say(
+        "On battery{at}. Once that has lasted a minute, PM moves {movable} to the cloud{power}.",
+        { at, movable: who(movable), power: askingFirst(power, movable) },
+      );
     }
-    return `On battery${at}. PM keeps using ${mine(power)} until the battery falls to ${t}%, then moves ${who(movable)} to the cloud${askingFirst(power, movable)}.`;
+    return say(
+      "On battery{at}. PM keeps using {power} until the battery falls to {t}%, then moves {movable} to the cloud{power2}.",
+      { at, power: mine(power), t, movable: who(movable), power2: askingFirst(power, movable) },
+    );
   }
 
   // battery_low
@@ -343,9 +400,16 @@ export function powerReadout(
   const cloud = routed("cloud");
   if (cloud.length > 0) {
     const saving = nothingToSave(power, cloud)
-      ? `That saves no power, as ${mine(power, cloud)} doesn't run on this computer`
-      : `That ${REDUCES_POWER}`;
-    let text = `On battery${at}, so ${who(cloud)} ${cloud.length > 1 ? "are" : "is"} going to the cloud. ${saving}. PM moves back to ${mine(power, cloud)} about a minute after you plug in, or if the battery climbs back to ${power.return_at}%.`;
+      ? say("That saves no power, as {power} doesn't run on this computer", {
+          power: mine(power, cloud),
+        })
+      : say("That {reducespower}", { reducespower: REDUCES_POWER });
+    let text = sayCount(
+      cloud.length,
+      "On battery{at}, so {cloud} is going to the cloud. {saving}. PM moves back to {power} about a minute after you plug in, or if the battery climbs back to {returnAt}%.",
+      "On battery{at}, so {cloud} are going to the cloud. {saving}. PM moves back to {power} about a minute after you plug in, or if the battery climbs back to {returnAt}%.",
+      { at, cloud: who(cloud), saving, power: mine(power, cloud), returnAt: power.return_at },
+    );
     // A parked model still on the card is the part of the saving the switch alone doesn't get, and
     // the one place this readout can point at the setting that does.
     const loaded: string[] = [];
@@ -355,20 +419,33 @@ export function powerReadout(
       if (isLoaded === true && model && !loaded.includes(model)) loaded.push(model);
     }
     if (loaded.length > 0) {
-      const many = loaded.length > 1;
       // "Below": the readout is On battery's own, and the row it names sits further down the same
       // section — never a pointer into another one.
-      text += ` ${loaded.join(" and ")} ${many ? "are" : "is"} still loaded on your graphics card, and a loaded model keeps the card drawing power. To hand ${many ? "them" : "it"} back on battery, choose a time for "On battery, hand the memory back" below.`;
+      text += ` ${sayCount(
+        loaded.length,
+        '{models} is still loaded on your graphics card, and a loaded model keeps the card drawing power. To hand it back on battery, choose a time for "On battery, hand the memory back" below.',
+        '{models} are still loaded on your graphics card, and a loaded model keeps the card drawing power. To hand them back on battery, choose a time for "On battery, hand the memory back" below.',
+        { models: sayList(loaded) },
+      )}`;
     }
     return text;
   }
   if (routed("needs_consent").length > 0) {
-    return `On battery${at}. PM is waiting for your go-ahead before it uses the cloud, and is staying on ${mine(power)} until then.`;
+    return say(
+      "On battery{at}. PM is waiting for your go-ahead before it uses the cloud, and is staying on {power} until then.",
+      { at, power: mine(power) },
+    );
   }
   if (routed("kept_local").length > 0) {
-    return `On battery${at}. You asked PM to keep using ${mine(power)} until you quit, so nothing has moved.`;
+    return say(
+      "On battery{at}. You asked PM to keep using {power} until you quit, so nothing has moved.",
+      { at, power: mine(power) },
+    );
   }
-  return `On battery${at}. Nothing you've chosen to move can use the cloud with your current setup, so PM is staying on ${mine(power)}.`;
+  return say(
+    "On battery{at}. Nothing you've chosen to move can use the cloud with your current setup, so PM is staying on {power}.",
+    { at, power: mine(power) },
+  );
 }
 
 /**
@@ -379,36 +456,54 @@ export function powerReadout(
 export function powerSummary(
   gate: PowerGate,
   power: PowerView | null,
-  row = "This computer",
+  row = say("This computer"),
 ): string | null {
   switch (gate) {
     case "cloud_only":
     case "loading":
       return null;
     case "no_battery":
-      return "No battery on this computer, so On battery never applies.";
+      return say("No battery on this computer, so On battery never applies.");
     case "no_key":
-      return `On battery, PM stays on ${mine(power)} — there's no cloud key to move to.`;
+      return say("On battery, PM stays on {power} — there's no cloud key to move to.", {
+        power: mine(power),
+      });
     case "key_unreadable":
-      return `On battery, PM stays on ${mine(power)} while it can't read your saved keys.`;
+      return say("On battery, PM stays on {power} while it can't read your saved keys.", {
+        power: mine(power),
+      });
     case "not_with_roles":
-      return `On battery, PM stays on ${mine(power)} — no role's list starts with ${row} and has a cloud model after it.`;
+      return say(
+        "On battery, PM stays on {power} — no role's list starts with {row} and has a cloud model after it.",
+        { power: mine(power), row },
+      );
     case "ready":
       break;
   }
   if (!power) return null;
   if (power.consent_needed) {
-    return "PM is waiting for your answer about using the cloud on battery.";
+    return say("PM is waiting for your answer about using the cloud on battery.");
   }
   const cloud = ROLES.filter((r) => roleView(power, r).route === "cloud");
   if (cloud.length > 0) {
-    return `On battery, so ${who(cloud)} ${cloud.length > 1 ? "are" : "is"} on your cloud model until you plug in.`;
+    return sayCount(
+      cloud.length,
+      "On battery, so {cloud} is on your cloud model until you plug in.",
+      "On battery, so {cloud} are on your cloud model until you plug in.",
+      { cloud: who(cloud) },
+    );
   }
-  if (power.keep_local) return `You've asked PM to keep using ${mine(power)} until you quit.`;
-  if (power.threshold === 0) return `On battery, PM stays on ${mine(power)} — switching is off.`;
+  if (power.keep_local)
+    return say("You've asked PM to keep using {power} until you quit.", { power: mine(power) });
+  if (power.threshold === 0)
+    return say("On battery, PM stays on {power} — switching is off.", { power: mine(power) });
   const movable = movableNow(power);
-  if (movable.length === 0) return "On battery, nothing you've chosen would move to the cloud.";
-  return `On battery at ${power.threshold}% or below, PM moves ${who(movable)} to your cloud model${askingFirst(power, movable)}.`;
+  if (movable.length === 0)
+    return say("On battery, nothing you've chosen would move to the cloud.");
+  return say(
+    "On battery at {threshold}% or below, PM moves {movable} to your cloud model{power}.",
+    { threshold: power.threshold, movable: who(movable), power: askingFirst(power, movable) },
+  );
 }
 
 /** The consent question's first paragraph, naming only the roles that are actually waiting on it. */
@@ -419,47 +514,120 @@ export function consentText(power: PowerView): string {
   const local = mine(power, asked);
   // A model in Ollama's cloud costs no power here, so the question can't offer to save any.
   const idle = nothingToSave(power, asked);
-  const head = `You're on battery${atPercent(power.percent)}. ${idle ? "" : "To reduce power use, "}PM can send ${askPhrase(chat, background)}`;
-  const tail = idle
-    ? `instead of ${local}, until you plug in. That saves no power, as it doesn't run on this computer.`
-    : !anyInCloud(power, asked)
-      ? `instead of running ${themPhrase(chat, background)} on your graphics card, until you plug in.`
-      : `instead of ${local}, until you plug in. Moving the one in Ollama's cloud saves no power.`;
+  const offer = (model: string) => {
+    const words = {
+      percent: atPercent(power.percent),
+      work: askPhrase(chat, background),
+      model,
+      local,
+    };
+    if (idle)
+      return say(
+        "You're on battery{percent}. PM can send {work} to {model} instead of {local}, until you plug in. That saves no power, as it doesn't run on this computer.",
+        words,
+      );
+    if (anyInCloud(power, asked))
+      return say(
+        "You're on battery{percent}. To reduce power use, PM can send {work} to {model} instead of {local}, until you plug in. Moving the one in Ollama's cloud saves no power.",
+        words,
+      );
+    return background && !chat
+      ? say(
+          "You're on battery{percent}. To reduce power use, PM can send {work} to {model} instead of running it on your graphics card, until you plug in.",
+          words,
+        )
+      : say(
+          "You're on battery{percent}. To reduce power use, PM can send {work} to {model} instead of running them on your graphics card, until you plug in.",
+          words,
+        );
+  };
+  const untilThen = say("Until you answer, PM keeps using {local}.", { local });
   const providers = asked.map((r) => roleView(power, r).cloud_provider ?? "openrouter");
   const distinct = [...new Set(providers)];
   // Everything on OpenRouter is the text this question has always had, word for word.
   if (distinct.every((p) => !isDirect(p)) || distinct.length === 0) {
-    const sent = idle ? "goes to OpenRouter instead of Ollama's cloud" : "leaves this machine";
-    return `${head} to your OpenRouter cloud model ${tail} While it does, what you send ${sent} and is billed to your OpenRouter key at your cloud model's usual rates. Until you answer, PM keeps using ${local}.`;
+    return [
+      offer(say("your {name} cloud model", { name: "OpenRouter" })),
+      idle
+        ? say(
+            "While it does, what you send goes to OpenRouter instead of Ollama's cloud and is billed to your OpenRouter key at your cloud model's usual rates.",
+          )
+        : say(
+            "While it does, what you send leaves this machine and is billed to your OpenRouter key at your cloud model's usual rates.",
+          ),
+      untilThen,
+    ].join(" ");
   }
-  const direct = distinct.filter(isDirect).map(providerName).join(" and ");
+  const direct = sayList(distinct.filter(isDirect).map(providerName));
   // A key on Google's free tier is not billed, and Google may train on what is sent: the question
   // must say that and never "billed" for it (a paused one never gets here, `paused` blocks it).
   const free = freeAsked(asked, power);
   if (distinct.length === 1) {
     const name = providerName(distinct[0]);
-    const sent = idle
-      ? `goes straight to ${name} instead of Ollama's cloud`
-      : `leaves this machine and goes straight to ${name}`;
     if (free.length > 0) {
-      return `${head} to your ${name} cloud model ${tail} While it does, what you send ${sent} on a key PM treats as FREE (it is free, or PM couldn't tell). If it is free, Google may train on it and people at Google may read it, nothing is billed, and the daily limits are small. If it is really paid, it is charged at your cloud model's usual rates. Until you answer, PM keeps using ${local}.`;
+      return [
+        offer(say("your {name} cloud model", { name })),
+        idle
+          ? say(
+              "While it does, what you send goes straight to {name} instead of Ollama's cloud on a key PM treats as FREE (it is free, or PM couldn't tell).",
+              { name },
+            )
+          : say(
+              "While it does, what you send leaves this machine and goes straight to {name} on a key PM treats as FREE (it is free, or PM couldn't tell).",
+              { name },
+            ),
+        say(
+          "If it is free, Google may train on it and people at Google may read it, nothing is billed, and the daily limits are small. If it is really paid, it is charged at your cloud model's usual rates.",
+        ),
+        untilThen,
+      ].join(" ");
     }
-    // "which" would read as Ollama's cloud once that is named last.
-    const terms = idle ? `, and ${name}` : ", which";
-    return `${head} to your ${name} cloud model ${tail} While it does, what you send ${sent}${terms} isn't zero data retention. It's billed to your ${name} key at your cloud model's usual rates. Until you answer, PM keeps using ${local}.`;
+    return [
+      offer(say("your {name} cloud model", { name })),
+      // "which" would read as Ollama's cloud once that is named last.
+      idle
+        ? say(
+            "While it does, what you send goes straight to {name} instead of Ollama's cloud, and {name} isn't zero data retention.",
+            { name },
+          )
+        : say(
+            "While it does, what you send leaves this machine and goes straight to {name}, which isn't zero data retention.",
+            { name },
+          ),
+      say("It's billed to your {name} key at your cloud model's usual rates.", { name }),
+      untilThen,
+    ].join(" ");
   }
   // Two roles on two providers: say which is which, so a yes to one isn't read as a yes to both.
-  const which = asked
-    .map((r, i) => `${providerName(providers[i])} for ${ROLE_NAME[r].replace(" work", "")}`)
-    .join(" and ");
+  const which = sayList(
+    asked.map((r, i) =>
+      say("{provider} for {role}", {
+        provider: providerName(providers[i]),
+        role: r === "chat" ? say("Chat") : say("Background"),
+      }),
+    ),
+  );
   const billing =
     free.length > 0
-      ? `What goes to ${free.map(providerName).join(" and ")} is on a key PM treats as FREE (it is free, or PM couldn't tell). If it is free, Google may train on it and people at Google may read it, and nothing is billed there; if it is really paid, it is charged at the usual rates. The rest is billed to each provider's key at your cloud models' usual rates.`
-      : "It's billed to each provider's key at your cloud models' usual rates.";
-  const sent = idle
-    ? `goes to ${distinct.map(providerName).join(" and ")} instead of Ollama's cloud`
-    : "leaves this machine";
-  return `${head} to your cloud models (${which}) ${tail} While it does, what you send ${sent}, and what goes to ${direct} goes straight there, which isn't zero data retention. ${billing} Until you answer, PM keeps using ${local}.`;
+      ? say(
+          "What goes to {providers} is on a key PM treats as FREE (it is free, or PM couldn't tell). If it is free, Google may train on it and people at Google may read it, and nothing is billed there; if it is really paid, it is charged at the usual rates. The rest is billed to each provider's key at your cloud models' usual rates.",
+          { providers: sayList(free.map(providerName)) },
+        )
+      : say("It's billed to each provider's key at your cloud models' usual rates.");
+  return [
+    offer(say("your cloud models ({which})", { which })),
+    idle
+      ? say(
+          "While it does, what you send goes to {names} instead of Ollama's cloud, and what goes to {direct} goes straight there, which isn't zero data retention.",
+          { names: sayList(distinct.map(providerName)), direct },
+        )
+      : say(
+          "While it does, what you send leaves this machine, and what goes to {direct} goes straight there, which isn't zero data retention.",
+          { direct },
+        ),
+    billing,
+    untilThen,
+  ].join(" ");
 }
 
 /** Whether a role's cloud leg is on a provider with tiers whose key reads as free. A missing word
@@ -486,14 +654,20 @@ function freeAsked(roles: readonly LocalRole[], power: PowerView): string[] {
  *  and says what Google does with it instead. */
 export function costClause(power: PowerView | null): string {
   const names = cloudNames(power);
-  if (!power) return `is billed to your ${names} key`;
+  if (!power) return say("is billed to your {names} key", { names });
   const free = freeAsked(ROLES, power);
-  if (free.length === 0) return `is billed to your ${names} key`;
-  const freeNames = free.map(providerName).join(" and ");
+  if (free.length === 0) return say("is billed to your {names} key", { names });
+  const freeNames = sayList(free.map(providerName));
   const allFree = ROLES.every((r) => roleOnFree(power, r));
   return allFree
-    ? `goes to your ${names} key, which PM treats as free: if it is, nothing is billed but Google may train on it, and a key that is really paid is charged at the usual rates`
-    : `goes to your ${names} keys: what goes to ${freeNames} is on a key PM treats as free (if it is, nothing is billed but Google may train on it; if it is really paid, it is charged), and the rest is billed to your key`;
+    ? say(
+        "goes to your {names} key, which PM treats as free: if it is, nothing is billed but Google may train on it, and a key that is really paid is charged at the usual rates",
+        { names },
+      )
+    : say(
+        "goes to your {names} keys: what goes to {freeNames} is on a key PM treats as free (if it is, nothing is billed but Google may train on it; if it is really paid, it is charged), and the rest is billed to your key",
+        { names, freeNames },
+      );
 }
 
 /** Who the cloud is, for the On battery copy: "OpenRouter", "OpenAI", or "OpenRouter and OpenAI"
@@ -506,7 +680,7 @@ export function cloudNames(power: PowerView | null): string {
       power.background.cloud_provider ?? "openrouter",
     ]),
   ].map(providerName);
-  return names.join(" and ");
+  return sayList(names);
 }
 
 /** The retention caveat the On battery cost line adds when some cloud role is on a provider of the
@@ -532,7 +706,7 @@ export function directRetentionNote(power: PowerView | null): string | null {
       ? free
         ? info.retention.free
         : info.retention.paid
-      : `${providerName(provider)} keeps requests for a limited time.`;
+      : say("{provider} keeps requests for a limited time.", { provider: providerName(provider) });
     if (!lines.includes(line)) lines.push(line);
   }
   return lines.join(" ");
@@ -541,25 +715,38 @@ export function directRetentionNote(power: PowerView | null): string | null {
 /** The sidebar's "on battery" chip, spelled out. `parked` is the role's own local model. */
 export function powerDetail(parked: string | null): string {
   const saving = inOllamaCloud(parked)
-    ? "Its own model runs in Ollama's cloud, so this saves no power."
-    : `That ${REDUCES_POWER}.`;
-  return `On battery, so PM is sending this to the cloud. ${saving} It goes back to ${localModelWords([parked])} about a minute after you plug in.`;
+    ? say("Its own model runs in Ollama's cloud, so this saves no power.")
+    : say("That {reducespower}.", { reducespower: REDUCES_POWER });
+  return say(
+    "On battery, so PM is sending this to the cloud. {saving} It goes back to {localModelWords} about a minute after you plug in.",
+    { saving, localModelWords: localModelWords([parked]) },
+  );
 }
 
 /** A power-routed footer row's title: the cloud model answering, and the local one parked. */
 export function onBatteryRowTitle(cloud: string | null, parked: string | null): string {
-  return `${cloud ?? "your cloud model"} — on the cloud while you're on battery${parked ? `; ${parked} is waiting in Local AI` : ""}`;
+  return parked
+    ? say("{x} — on the cloud while you're on battery; {parked} is waiting in Local AI", {
+        x: cloud ?? say("your cloud model"),
+        parked,
+      })
+    : say("{x} — on the cloud while you're on battery", { x: cloud ?? say("your cloud model") });
 }
 
 /** The sidebar's "kept local" chip, spelled out. */
 export function keptLocalTitle(local: string | null): string {
-  return `On battery, but you asked PM to keep using ${local ?? "your local model"} until you quit.`;
+  return say("On battery, but you asked PM to keep using {x} until you quit.", {
+    x: local ?? say("your local model"),
+  });
 }
 
 /** The composer chip's title while chat is power-routed. `parked` is chat's own local model. */
 export function composerPowerTitle(parked: string | null): string {
   const saving = inOllamaCloud(parked)
-    ? "Its own model runs in Ollama's cloud, so this saves no power."
-    : `That ${REDUCES_POWER}.`;
-  return `On battery, so chat is going to your cloud model. ${saving} Manage it in Settings → Local AI → On battery.`;
+    ? say("Its own model runs in Ollama's cloud, so this saves no power.")
+    : say("That {reducespower}.", { reducespower: REDUCES_POWER });
+  return say(
+    "On battery, so chat is going to your cloud model. {saving} Manage it in Settings → Local AI → On battery.",
+    { saving },
+  );
 }

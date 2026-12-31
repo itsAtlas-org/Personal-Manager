@@ -18,6 +18,7 @@ import {
 import { setDailyLimit } from "../../lib/ipc";
 import type { LimitView, PaidProviderId } from "../../lib/types";
 import { Callout, Field, Input, SectionInfo, SettingRow, Toggle, VisuallyHidden } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   provider: PaidProviderId;
@@ -86,10 +87,13 @@ export function DailyLimitControl({ provider, name, limit, onChanged, onError }:
     if (next) {
       await write(
         limit.suggested_usd,
-        `Daily limit on, ${limitUsd(limit.suggested_usd)} a day for ${name}.`,
+        say("Daily limit on, {suggestedUsd} a day for {name}.", {
+          suggestedUsd: limitUsd(limit.suggested_usd),
+          name,
+        }),
       );
     } else {
-      await write(null, `Daily limit off for ${name}.`);
+      await write(null, say("Daily limit off for {name}.", { name }));
     }
   }
 
@@ -110,7 +114,7 @@ export function DailyLimitControl({ provider, name, limit, onChanged, onError }:
       if (limit.limit_usd != null) setText(limitFieldText(limit.limit_usd));
       return;
     }
-    await write(usd, `Daily limit ${limitUsd(usd)} a day for ${name}.`);
+    await write(usd, say("Daily limit {usd} a day for {name}.", { usd: limitUsd(usd), name }));
   }
 
   // A key proven free costs nothing: the switch can't be turned on. One already on can still be
@@ -120,7 +124,7 @@ export function DailyLimitControl({ provider, name, limit, onChanged, onError }:
   return (
     <div className="mt-3" data-testid={`daily-limit-${provider}`}>
       <SettingRow
-        label={`Daily limit for ${name}`}
+        label={say("Daily limit for {name}", { name })}
         helpId="settings-daily-limit"
         description={freeNoop ? FREE_KEY_LINE : undefined}
         spacing="none"
@@ -160,7 +164,7 @@ export function DailyLimitControl({ provider, name, limit, onChanged, onError }:
             label={
               <>
                 {LIMIT_FIELD_LABEL}
-                <VisuallyHidden> for {name}</VisuallyHidden>
+                <VisuallyHidden> {say("for {name}", { name })}</VisuallyHidden>
               </>
             }
             error={error}
@@ -193,8 +197,8 @@ export function DailyLimitControl({ provider, name, limit, onChanged, onError }:
         </Callout>
       )}
 
-      <SectionInfo title={`About the ${name} daily limit`}>
-        {limitHelp(name, OWN_LIMIT_WHERE[provider] ?? "in your account").map((p) => (
+      <SectionInfo title={say("About the {name} daily limit", { name })}>
+        {limitHelp(name, OWN_LIMIT_WHERE[provider] ?? say("in your account")).map((p) => (
           <p key={p}>{p}</p>
         ))}
       </SectionInfo>

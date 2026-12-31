@@ -78,6 +78,7 @@ import { PartBar, ServiceParts, type AccountPart } from "./connectors/ServicePar
 import { contactsSync, contactsTile, mailSync, mailTile } from "./connectors/tiles";
 import { PageLink, SetupStep, SetupSteps } from "./connectors/SignInSetup";
 import { ConnectorSummaryContext, newest, useConnectorSummary } from "./connectorSummary";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 /** Which step is open. `new` asks for everything; the others are for an Apple ID PM knows:
  *  `reconnect` keeps the account's mode, `link` sets one (Copy again, Keep in sync, Link again),
@@ -102,7 +103,11 @@ type AppleTile = "calendar" | "mail" | "contacts";
 /** The "Sync now" of an Apple account's calendars, once they are read. */
 const calendarSync = (source: CalendarAccount | undefined) =>
   source &&
-  syncItem("calendar", source.id, `iCloud Calendar (${source.id.slice("icloudcal:".length)})`);
+  syncItem(
+    "calendar",
+    source.id,
+    say("iCloud Calendar ({n})", { n: source.id.slice("icloudcal:".length) }),
+  );
 
 /** How each part of an Apple account stands, in the few words a tile has room for. */
 function appleTiles({
@@ -125,18 +130,18 @@ function appleTiles({
   contacts: Pick<ServiceTile, "status" | "tone" | "sync"> | null;
 }): ServiceTile[] {
   const off = read
-    ? ({ status: "Add", tone: "none" } as const)
+    ? ({ status: say("Add"), tone: "none" } as const)
     : ({ status: "…", tone: "quiet" } as const);
-  const signedOut = { status: "Signed out", tone: "attention" } as const;
+  const signedOut = { status: say("Signed out"), tone: "attention" } as const;
   const noPassword = apple !== undefined && (!apple.has_password || apple.needs_reconnect);
   const calendar = !apple?.calendar
     ? off
     : noPassword || source?.state === "unreachable"
       ? signedOut
       : source?.state === "error"
-        ? ({ status: "Sync didn’t finish", tone: "attention" } as const)
+        ? ({ status: say("Sync didn’t finish"), tone: "attention" } as const)
         : syncing
-          ? ({ status: "Syncing…", tone: "busy" } as const)
+          ? ({ status: say("Syncing…"), tone: "busy" } as const)
           : source
             ? ({ status: shownWords(calendars), tone: "ok" } as const)
             : ({ status: "…", tone: "quiet" } as const);
@@ -150,7 +155,7 @@ function appleTiles({
   return [
     {
       key: "calendar",
-      name: "Calendar",
+      name: say("Calendar"),
       icon: <CalendarGlyph />,
       helpId: "settings-apple-calendar",
       sync: !apple?.calendar || calendar === signedOut ? undefined : calendarSync(source),
@@ -158,7 +163,7 @@ function appleTiles({
     },
     {
       key: "mail",
-      name: "Mail",
+      name: say("Mail"),
       icon: <MailGlyph />,
       helpId: "settings-apple-mail",
       sync: apple?.mail && !noPassword && mailbox ? mailSync(mailbox) : undefined,
@@ -166,7 +171,7 @@ function appleTiles({
     },
     {
       key: "contacts",
-      name: "Contacts",
+      name: say("Contacts"),
       icon: <PeopleGlyph />,
       helpId: "settings-apple-contacts",
       ...(contacts ?? off),
@@ -216,12 +221,14 @@ const stepKey = (s: Step) =>
  *  their switch is on. */
 const usesWords = (parts: Parts) => {
   const does = [
-    parts.calendar && "changes your calendars only after you turn on editing",
-    parts.mail && "moves mail only when you file it",
-    parts.contacts && "changes your contacts only after you turn on sending",
+    parts.calendar && say("changes your calendars only after you turn on editing"),
+    parts.mail && say("moves mail only when you file it"),
+    parts.contacts && say("changes your contacts only after you turn on sending"),
   ].filter(Boolean);
   const last = does.pop();
-  return `PM ${does.length ? `${does.join(", ")}, and ` : ""}${last}.`;
+  return does.length
+    ? say("PM {join}, and {last}.", { join: sayCommas(does), last })
+    : say("PM {last}.", { last });
 };
 
 /** Told to the other blocks here about the same accounts: where the page is sorted by kind, each kind has
@@ -452,8 +459,13 @@ export function AppleAccountConnection({
       );
       setNote(
         reading === ""
-          ? `Linked ${out.apple.apple_id}. Sync is still paused for its contacts.`
-          : `Linked ${out.apple.apple_id}. PM is reading its ${reading} now.`,
+          ? say("Linked {appleId}. Sync is still paused for its contacts.", {
+              appleId: out.apple.apple_id,
+            })
+          : say("Linked {appleId}. PM is reading its {reading} now.", {
+              appleId: out.apple.apple_id,
+              reading,
+            }),
       );
       after();
       // The backend starts no calendar sync of its own: ask for one. The list of what Apple has is
@@ -469,7 +481,7 @@ export function AppleAccountConnection({
     // Already in this account's step: focus still goes back to what opened that one.
     if (step !== null && stepAccount(step) === stepAccount(next)) setStep(next);
     else openStep(next, "menu", from);
-    if (refused) setError("Apple refused the password PM has.");
+    if (refused) setError(say("Apple refused the password PM has."));
   };
 
   // With the password PM holds, no second one is asked.
@@ -506,7 +518,9 @@ export function AppleAccountConnection({
       }
       setStep((s) => (s?.kind === "mail" && s.appleId === appleId ? null : s));
       refocusFor(appleId, "mail");
-      setNote(`Mail is on for ${appleId}. PM is copying it now, the newest first.`);
+      setNote(
+        say("Mail is on for {appleId}. PM is copying it now, the newest first.", { appleId }),
+      );
       after();
       await refreshMail();
     });
@@ -521,7 +535,10 @@ export function AppleAccountConnection({
       setNote(
         out.password_deleted
           ? applePasswordDeletedFor(appleId)
-          : `Removed ${appleId}’s mail from PM. PM keeps the password for your ${others}.`,
+          : say("Removed {appleId}’s mail from PM. PM keeps the password for your {others}.", {
+              appleId,
+              others,
+            }),
       );
       refocusFor(stays ? appleId : null, "mail");
       after();
@@ -540,7 +557,7 @@ export function AppleAccountConnection({
       // Another account's step, if one is open, stays.
       setStep((s) => (s && stepAccount(s) === appleId ? null : s));
       refocusFor(appleId);
-      setNote(`Linked ${appleId}. PM is reading its contacts now.`);
+      setNote(say("Linked {appleId}. PM is reading its contacts now.", { appleId }));
       after();
     });
   };
@@ -572,7 +589,10 @@ export function AppleAccountConnection({
       setNote(
         out.password_deleted
           ? applePasswordDeletedFor(appleId)
-          : `Removed ${appleId}’s calendars from PM. PM keeps the password for your ${others}.`,
+          : say("Removed {appleId}’s calendars from PM. PM keeps the password for your {others}.", {
+              appleId,
+              others,
+            }),
       );
       refocusFor(stays ? appleId : null, "calendar");
       after();
@@ -597,9 +617,12 @@ export function AppleAccountConnection({
       const out = await forgetIcloudContactsLinks(appleId);
       const n = out.forgotten.people;
       setNote(
-        `PM forgot ${n} ${n === 1 ? "link" : "links"} to iCloud contacts for ${appleId}. Nobody was deleted.${
-          out.release.password_deleted ? ` ${APPLE_PASSWORD_DELETED}` : ""
-        }`,
+        sayCount(
+          n,
+          "PM forgot {n} link to iCloud contacts for {appleId}. Nobody was deleted.{x}",
+          "PM forgot {n} links to iCloud contacts for {appleId}. Nobody was deleted.{x}",
+          { appleId, x: out.release.password_deleted ? ` ${APPLE_PASSWORD_DELETED}` : "" },
+        ),
       );
       after();
     });
@@ -719,7 +742,7 @@ export function AppleAccountConnection({
       contacts: hasContacts ? (
         <AccountBlock
           account={a}
-          title={only ? undefined : "Contacts"}
+          title={only ? undefined : say("Contacts")}
           passwordHeld={holdsPassword(id)}
           status={status}
           busy={busy}
@@ -744,15 +767,15 @@ export function AppleAccountConnection({
         />
       ) : (
         <>
-          {!only && <h4 className="text-sm font-semibold text-ink">Contacts</h4>}
-          <PartBar status="PM can keep this account’s contacts with your people.">
+          {!only && <h4 className="text-sm font-semibold text-ink">{say("Contacts")}</h4>}
+          <PartBar status={say("PM can keep this account’s contacts with your people.")}>
             <Button
               size="sm"
               variant="secondary"
               disabled={anyBusy}
               onClick={() => openStep({ kind: "contacts", appleId: id })}
             >
-              Add contacts
+              {say("Add contacts")}
             </Button>
           </PartBar>
         </>
@@ -778,7 +801,7 @@ export function AppleAccountConnection({
             disabled={anyBusy}
             onClick={() => setUnlinking(id)}
           >
-            Unlink this Apple account
+            {say("Unlink this Apple account")}
           </Button>
         )}
       </>
@@ -819,7 +842,7 @@ export function AppleAccountConnection({
                 ...mine
                   .filter((t) => t.tone === "attention")
                   .map((t) => `${KIND_TITLES[only]}: ${t.status}`),
-                error || readError ? "Apple has an error" : null,
+                error || readError ? say("Apple has an error") : null,
               ]
                 .filter(Boolean)
                 .join(". ") || null,
@@ -844,22 +867,22 @@ export function AppleAccountConnection({
               [
                 apples.some((a) => a.needs_reconnect) ||
                 accounts.some((a) => needsReconnect(a, statusOf(contacts.statuses, a)))
-                  ? "Apple needs a new app-specific password"
+                  ? say("Apple needs a new app-specific password")
                   : null,
                 appleSources.some((s) => s.state !== "ok")
-                  ? "An iCloud calendar didn’t sync"
+                  ? say("An iCloud calendar didn’t sync")
                   : null,
                 mailboxes.some((m) => !m.needs_reconnect && m.live.error)
-                  ? "iCloud Mail didn’t sync"
+                  ? say("iCloud Mail didn’t sync")
                   : null,
                 contacts.statuses.some((s) => s.provider === "icloud" && s.error)
-                  ? "Contacts has an error"
+                  ? say("Contacts has an error")
                   : null,
                 ...contactsWaiting(
                   accounts.filter((a) => a.mode !== null),
                   contacts.statuses.filter((s) => s.provider === "icloud"),
                 ),
-                error || readError || overviewError ? "Apple has an error" : null,
+                error || readError || overviewError ? say("Apple has an error") : null,
               ]
                 .filter(Boolean)
                 .join(". ") || null,
@@ -932,7 +955,7 @@ export function AppleAccountConnection({
         disabled={anyBusy}
         onClick={() => openStep({ kind: "new" })}
       >
-        {ids.length === 0 ? "Link an Apple account" : "Link another Apple account"}
+        {ids.length === 0 ? say("Link an Apple account") : say("Link another Apple account")}
       </Button>
     </div>
   );
@@ -941,12 +964,12 @@ export function AppleAccountConnection({
       {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
       {readError && (
         <Callout as="p" className="mt-2">
-          PM couldn&rsquo;t check your Apple accounts: {readError}
+          {say("PM couldn’t check your Apple accounts: {readError}", { readError })}
         </Callout>
       )}
       {overviewError && (
         <Callout as="p" className="mt-2">
-          PM couldn&rsquo;t read your calendars: {overviewError}
+          {say("PM couldn’t read your calendars: {overviewError}", { overviewError })}
         </Callout>
       )}
       {(error ?? syncFailure) && (
@@ -977,8 +1000,8 @@ export function AppleAccountConnection({
       {asks.dialogs}
       <ConfirmDialog
         open={unlinking !== null}
-        title="Unlink this Apple account?"
-        confirmLabel="Unlink"
+        title={say("Unlink this Apple account?")}
+        confirmLabel={say("Unlink")}
         initialFocus="cancel"
         helpId="settings-apple-contacts"
         onConfirm={() => {
@@ -992,8 +1015,8 @@ export function AppleAccountConnection({
       </ConfirmDialog>
       <ConfirmDialog
         open={removingCalendars !== null}
-        title="Remove these calendars from PM?"
-        confirmLabel="Remove"
+        title={say("Remove these calendars from PM?")}
+        confirmLabel={say("Remove")}
         initialFocus="cancel"
         helpId="settings-apple-calendar"
         onConfirm={() => {
@@ -1013,8 +1036,8 @@ export function AppleAccountConnection({
       </ConfirmDialog>
       <ConfirmDialog
         open={removingMail !== null}
-        title="Remove this mail from PM?"
-        confirmLabel="Remove"
+        title={say("Remove this mail from PM?")}
+        confirmLabel={say("Remove")}
         initialFocus="cancel"
         helpId="settings-apple-mail"
         onConfirm={() => {
@@ -1057,7 +1080,10 @@ export function AppleAccountConnection({
         <ServiceParts
           service={only}
           title={KIND_TITLES[only]}
-          about={{ title: "What can PM do with an Apple account?", body: <p>{APPLE_BLURB}</p> }}
+          about={{
+            title: say("What can PM do with an Apple account?"),
+            body: <p>{APPLE_BLURB}</p>,
+          }}
           parts={parts}
           add={() => (
             <>
@@ -1093,8 +1119,8 @@ export function AppleAccountConnection({
       data-help="settings-apple-contacts"
     >
       <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Apple accounts</h4>
-        <Explain title="What can PM do with an Apple account?">
+        <h4 className="text-sm font-semibold text-ink">{say("Apple accounts")}</h4>
+        <Explain title={say("What can PM do with an Apple account?")}>
           <p>{APPLE_BLURB}</p>
         </Explain>
       </div>
@@ -1238,16 +1264,16 @@ function PasswordStep({
   });
   const title =
     step.kind === "new"
-      ? "Link an Apple account"
+      ? say("Link an Apple account")
       : step.kind === "reconnect"
-        ? "Reconnect your Apple account"
+        ? say("Reconnect your Apple account")
         : step.kind === "calendar"
-          ? `Turn on Calendar for ${step.appleId}`
+          ? say("Turn on Calendar for {appleId}", { appleId: step.appleId })
           : step.kind === "mail"
-            ? `Turn on Mail for ${step.appleId}`
+            ? say("Turn on Mail for {appleId}", { appleId: step.appleId })
             : step.kind === "contacts"
-              ? `Add contacts for ${step.appleId}`
-              : `Link ${step.appleId} again`;
+              ? say("Add contacts for {appleId}", { appleId: step.appleId })
+              : say("Link {appleId} again", { appleId: step.appleId });
 
   return (
     <form
@@ -1273,29 +1299,34 @@ function PasswordStep({
       <span className="text-sm font-medium text-ink">{title}</span>
       {held ? (
         <p className="text-xs text-ink3">
-          PM uses the app-specific password it already holds for this account
           {asksAddress
-            ? ". Your Apple Account isn’t an iCloud Mail address, so type the one your mail comes to."
-            : ", so there is nothing to type."}
+            ? say(
+                "PM uses the app-specific password it already holds for this account. Your Apple Account isn’t an iCloud Mail address, so type the one your mail comes to.",
+              )
+            : say(
+                "PM uses the app-specific password it already holds for this account, so there is nothing to type.",
+              )}
         </p>
       ) : (
         <>
           <p className="text-xs text-ink3">
-            Apple doesn&rsquo;t let other apps sign in the usual way, so PM uses an app-specific
-            password: a separate password Apple makes for one app, which you can delete at any time.
+            {say(
+              "Apple doesn’t let other apps sign in the usual way, so PM uses an app-specific password: a separate password Apple makes for one app, which you can delete at any time.",
+            )}
           </p>
           <SetupSteps>
-            <SetupStep name="Make a password for PM">
-              At account.apple.com → Sign-In and Security → App-Specific Passwords, and call it
-              &ldquo;PM&rdquo;.{" "}
-              <PageLink href={APPLE_ACCOUNT_URL}>Open Apple&rsquo;s page</PageLink>
+            <SetupStep name={say("Make a password for PM")}>
+              {say(
+                "At account.apple.com → Sign-In and Security → App-Specific Passwords, and call it “PM”.",
+              )}{" "}
+              <PageLink href={APPLE_ACCOUNT_URL}>{say("Open Apple’s page")}</PageLink>
             </SetupStep>
-            <SetupStep name="Fill it in here">
-              Type your Apple Account email and paste the password.
+            <SetupStep name={say("Fill it in here")}>
+              {say("Type your Apple Account email and paste the password.")}
             </SetupStep>
           </SetupSteps>
           <label className="flex flex-col gap-1 text-xs text-ink3">
-            Apple Account email
+            {say("Apple Account email")}
             <Input
               ref={idField}
               type="email"
@@ -1307,7 +1338,7 @@ function PasswordStep({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs text-ink3">
-            App-specific password
+            {say("App-specific password")}
             <Input
               ref={secretField}
               type="password"
@@ -1321,12 +1352,12 @@ function PasswordStep({
       )}
       {step.kind === "new" && (
         <fieldset className="flex flex-wrap items-center gap-3 text-xs text-ink2">
-          <legend className="text-xs text-ink4">Use it for</legend>
+          <legend className="text-xs text-ink4">{say("Use it for")}</legend>
           {(
             [
-              ["Calendar", useCalendar, setUseCalendar],
-              ["Mail", useMail, setUseMail],
-              ["Contacts", useContacts, setUseContacts],
+              [say("Calendar"), useCalendar, setUseCalendar],
+              [say("Mail"), useMail, setUseMail],
+              [say("Contacts"), useContacts, setUseContacts],
             ] as const
           ).map(([label, on, set]) => (
             <label key={label} className="flex cursor-pointer items-center gap-1">
@@ -1345,14 +1376,14 @@ function PasswordStep({
       {asksAddress && (
         <label className="flex flex-col gap-1 text-xs text-ink3">
           {step.kind === "new"
-            ? "Your iCloud Mail address (untick Mail if you have none)"
-            : "Your iCloud Mail address"}
+            ? say("Your iCloud Mail address (untick Mail if you have none)")
+            : say("Your iCloud Mail address")}
           <Input
             ref={addressField}
             type="email"
             autoComplete="off"
             spellCheck={false}
-            placeholder="name@icloud.com"
+            placeholder={say("name@icloud.com")}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
@@ -1362,7 +1393,7 @@ function PasswordStep({
         <ContactsModeChoice
           name="apple-new-mode"
           provider="icloud"
-          legend="How should PM use your contacts?"
+          legend={say("How should PM use your contacts?")}
           current={mode}
           onSelect={setMode}
           disabled={busy}
@@ -1373,27 +1404,27 @@ function PasswordStep({
           uses
         ) : (
           <>
-            PM keeps the password in this computer&rsquo;s keychain and sends it only to
-            Apple&rsquo;s iCloud servers. Apple&rsquo;s passwords can&rsquo;t be limited, so it
-            could read and change your iCloud mail, calendars and contacts. {uses} To cut PM off,
-            delete the password on the same page at account.apple.com.
+            {say(
+              "PM keeps the password in this computer’s keychain and sends it only to Apple’s iCloud servers. Apple’s passwords can’t be limited, so it could read and change your iCloud mail, calendars and contacts. {uses} To cut PM off, delete the password on the same page at account.apple.com.",
+              { uses },
+            )}
           </>
         )}
       </p>
       <div className="flex gap-2">
         <Button type="submit" disabled={!ready}>
           {asking
-            ? "Asking Apple…"
+            ? say("Asking Apple…")
             : step.kind === "reconnect"
-              ? "Reconnect"
+              ? say("Reconnect")
               : step.kind === "mail"
-                ? "Turn on Mail"
+                ? say("Turn on Mail")
                 : held && step.kind === "contacts"
-                  ? "Add contacts"
-                  : "Link"}
+                  ? say("Add contacts")
+                  : say("Link")}
         </Button>
         <Button type="button" variant="tertiary" disabled={busy} onClick={onCancel}>
-          Cancel
+          {say("Cancel")}
         </Button>
       </div>
     </form>

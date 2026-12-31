@@ -119,7 +119,9 @@ class _Case(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         for model in ("one", "two"):
             os.mkdir(os.path.join(folder.name, model))
-            for name in V.MODEL_FILES.values():
+            for names in V.MODEL_FILES.values():
+                # The second has its small part under the other name.
+                name = names[-1] if model == "two" else names[0]
                 with open(os.path.join(folder.name, model, name), "wb") as f:
                     f.write(b"x")
         self.models = folder.name
@@ -205,7 +207,16 @@ class Sessions(_Case):
         # No spaces: a piece for each token, and a mark stays with the one before.
         self.assertEqual(
             words(" 今天很好。 OK", [" 今天", "很", "好", "。", " OK"], [1, 2, 3, 4, 5]),
-            [["今天", 1.0], ["很", 2.0], ["好。", 3.0], [" OK", 5.0]],
+            [["今天", 1.0], ["很", 2.0], ["好。", 3.0], ["OK", 5.0]],
+        )
+        # A model that puts a space after them too.
+        self.assertEqual(
+            words(
+                "好， 是 Monday， OK. 行",
+                ["好", "，", " 是", " Monday", "，", " OK", ".", " 行"],
+                range(8),
+            ),
+            [["好，", 0], ["是", 2], [" Monday，", 3], ["OK.", 5], [" 行", 7]],
         )
         # A time more than there are tokens, and tokens that don't add up to the text.
         self.assertEqual(words("a b", ["a", " b"], [1, 2, 3]), [["a", 1.0], [" b", 2.0]])
@@ -252,6 +263,8 @@ class Models(_Case):
         self.assertEqual(len(_Recognizer.built), 1)
         self.ok("load", model="two", threads=2)
         self.assertEqual(len(_Recognizer.built), 2)
+        built = [r.options["decoder"] for r in _Recognizer.built]
+        self.assertEqual(built, ["decoder.int8.onnx", "decoder.onnx"])
         reply = self.call("feed", session=1, audio=sound((0.1, LOUD)))
         self.assertEqual(reply["error_kind"], "no_session")
 

@@ -25,6 +25,7 @@ import type {
 import { DayField } from "./DayField";
 import { Field } from "./Field";
 import { PlaceField, typedOf } from "./PlaceField";
+import { say, sayAs } from "../../../../src/kit/lib/words";
 
 function FormDialog({
   title,
@@ -52,11 +53,11 @@ function FormDialog({
         <>
           {onDelete && (
             <Button variant="tertiary" className="mr-auto" onClick={onDelete}>
-              Take it out
+              {say("Take it out")}
             </Button>
           )}
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" type="submit" form={id}>
             {action}
@@ -120,13 +121,13 @@ function Span({
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <DayField
-        label="First day"
+        label={say("First day")}
         value={from}
         tried={tried}
         onChange={(day) => onChange(day, day !== "" && to !== "" ? later(day, to) : to)}
       />
       <DayField
-        label="Last day"
+        label={say("Last day")}
         value={to}
         min={from === "" ? undefined : from}
         tried={tried}
@@ -163,14 +164,14 @@ export function TripForm({
   };
   return (
     <FormDialog
-      title={trip === null ? "Add a trip" : "Edit this trip"}
-      action={trip === null ? "Add" : "Save"}
+      title={trip === null ? say("Add a trip") : say("Edit this trip")}
+      action={trip === null ? say("Add") : say("Save")}
       onSubmit={save}
       onDelete={onDelete}
       onClose={onClose}
     >
       {trip === null && (
-        <PlaceField label="Where to" value={place} tried={tried} onChange={setPlace} />
+        <PlaceField label={say("Where to")} value={place} tried={tried} onChange={setPlace} />
       )}
       <Span
         from={from}
@@ -181,8 +182,8 @@ export function TripForm({
           setTo(last);
         }}
       />
-      <TextField label="Name (optional)" value={name} most={NAME_MOST} onChange={setName} />
-      <TextField label="Note (optional)" value={note} most={NOTE_MOST} onChange={setNote} />
+      <TextField label={say("Name (optional)")} value={name} most={NAME_MOST} onChange={setName} />
+      <TextField label={say("Note (optional)")} value={note} most={NOTE_MOST} onChange={setNote} />
     </FormDialog>
   );
 }
@@ -232,13 +233,13 @@ export function JourneyForm({
   const flight = by === "flight";
   return (
     <FormDialog
-      title={known === null ? "Add a flight or journey" : "Edit this journey"}
-      action={known === null ? "Add" : "Save"}
+      title={known === null ? say("Add a flight or journey") : say("Edit this journey")}
+      action={known === null ? say("Add") : say("Save")}
       onSubmit={save}
       onDelete={onDelete}
       onClose={onClose}
     >
-      <Field label="How">
+      <Field label={say("How")}>
         {(field) => (
           <Select
             {...field}
@@ -257,13 +258,25 @@ export function JourneyForm({
           </Select>
         )}
       </Field>
-      <PlaceField label="From" flight={flight} value={from} tried={tried} onChange={setFrom} />
-      <PlaceField label="To" flight={flight} value={to} tried={tried} onChange={setTo} />
+      <PlaceField
+        label={sayAs("a place", "From")}
+        flight={flight}
+        value={from}
+        tried={tried}
+        onChange={setFrom}
+      />
+      <PlaceField
+        label={sayAs("a place", "To")}
+        flight={flight}
+        value={to}
+        tried={tried}
+        onChange={setTo}
+      />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <DayField label="Day" value={day} tried={tried} onChange={setDay} />
+        <DayField label={say("Day")} value={day} tried={tried} onChange={setDay} />
         <Field
-          label="Leaves at (optional)"
-          fault={tried && leaves === null ? "Type a time, such as 09:40." : null}
+          label={say("Leaves at (optional)")}
+          fault={tried && leaves === null ? say("Type a time, such as 09:40.") : null}
         >
           {(field) => (
             <Input
@@ -277,13 +290,13 @@ export function JourneyForm({
           )}
         </Field>
         <TextField
-          label={flight ? "Flight number (optional)" : "Number (optional)"}
+          label={flight ? say("Flight number (optional)") : say("Number (optional)")}
           value={number}
           most={NUMBER_MOST}
           onChange={setNumber}
         />
         <TextField
-          label="Booking reference (optional)"
+          label={say("Booking reference (optional)")}
           value={reference}
           most={REFERENCE_MOST}
           onChange={setReference}
@@ -328,13 +341,13 @@ export function StayForm({
   };
   return (
     <FormDialog
-      title={known === null ? "Add a place" : "Edit this place"}
-      action={known === null ? "Add" : "Save"}
+      title={known === null ? say("Add a place") : say("Edit this place")}
+      action={known === null ? say("Add") : say("Save")}
       onSubmit={save}
       onDelete={onDelete}
       onClose={onClose}
     >
-      <PlaceField label="Where" value={place} tried={tried} onChange={setPlace} />
+      <PlaceField label={say("Where")} value={place} tried={tried} onChange={setPlace} />
       <Span
         from={from}
         to={to}
@@ -345,13 +358,13 @@ export function StayForm({
         }}
       />
       <TextField
-        label="Hotel or address (optional)"
+        label={say("Hotel or address (optional)")}
         value={where}
         most={NAME_MOST}
         onChange={setWhere}
       />
       <TextField
-        label="Booking reference (optional)"
+        label={say("Booking reference (optional)")}
         value={reference}
         most={REFERENCE_MOST}
         onChange={setReference}

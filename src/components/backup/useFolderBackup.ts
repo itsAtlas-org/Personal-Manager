@@ -19,6 +19,7 @@ import {
   restoreFromFolder,
 } from "../../lib/ipc";
 import type { BackupEntry, BackupFolderStatus, RestoreSummary } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 /** The panel-wide sinks these handlers write into, plus the schedule reload a manual backup owes
  *  (it stamps "last backup" too). All owned by `BackupSettings`. */
@@ -100,7 +101,7 @@ export function useFolderBackup({
       setFolderRestorePass("");
       await refreshFolder();
       await refreshSchedule();
-      setMessage(`Your backups go to ${chosen.folder} from now on.`);
+      setMessage(say("Your backups go to {folder} from now on.", { folder: chosen.folder }));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -120,7 +121,8 @@ export function useFolderBackup({
       setFolderRestorePass("");
       await refreshFolder();
       await refreshSchedule();
-      if (was) setMessage(`PM stopped using ${was}. The backups in it are still there.`);
+      if (was)
+        setMessage(say("PM stopped using {was}. The backups in it are still there.", { was }));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -137,7 +139,9 @@ export function useFolderBackup({
       setRunning(true);
       await backupToFolder(passphrase);
       setMessage(
-        "Backup saved to your backup folder. Keep your passphrase safe: you need it to restore.",
+        say(
+          "Backup saved to your backup folder. Keep your passphrase safe: you need it to restore.",
+        ),
       );
       await refreshSchedule(); // a manual backup stamps "last backup" too
     } catch (e) {

@@ -13,6 +13,7 @@ import { CHAT_AREAS, theseOfYours } from "../lib/chatAccess";
 import type { AccessAnswer, AccessAsk } from "../lib/useChatStream";
 import type { ChatArea } from "../lib/types";
 import { Button, Callout, VisuallyHidden } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function ChatAccessCard({
   ask,
@@ -28,7 +29,7 @@ export function ChatAccessCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState("");
-  const title = `Let this chat see ${theseOfYours(ask.areas)}?`;
+  const title = say("Let this chat see {areas}?", { areas: theseOfYours(ask.areas) });
   useEffect(() => setSaid(title), [title]);
   const chosen = ask.areas.filter((a) => !left.includes(a));
 
@@ -60,13 +61,18 @@ export function ChatAccessCard({
             {title}
           </h2>
           <p className="mt-1 text-ink2">
-            Your question seems to need it.{" "}
-            {ask.project ? `Only what belongs to ${ask.project}. ` : ""}
-            What it needs from there goes to the AI model that answers, which may be in the cloud.
+            {ask.project
+              ? say(
+                  "Your question seems to need it. Only what belongs to {project}. What it needs from there goes to the AI model that answers, which may be in the cloud.",
+                  { project: ask.project },
+                )
+              : say(
+                  "Your question seems to need it. What it needs from there goes to the AI model that answers, which may be in the cloud.",
+                )}
           </p>
         </div>
         {ask.areas.length > 1 && (
-          <ul className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="What to allow">
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label={say("What to allow")}>
             {ask.areas.map((area) => (
               <li key={area}>
                 <Tick
@@ -89,13 +95,13 @@ export function ChatAccessCard({
             disabled={busy || chosen.length === 0}
             onClick={() => void answer(true)}
           >
-            {everyChat ? "Allow in every chat" : "Allow in this chat"}
+            {everyChat ? say("Allow in every chat") : say("Allow in this chat")}
           </Button>
           <Button variant="secondary" size="md" disabled={busy} onClick={() => void answer(false)}>
-            {everyChat ? "Never in chats" : "Not in this chat"}
+            {everyChat ? say("Never in chats") : say("Not in this chat")}
           </Button>
           <Tick checked={everyChat} disabled={busy} onChange={setEveryChat}>
-            Same for every chat, don&apos;t ask again
+            {say("Same for every chat, don't ask again")}
           </Tick>
         </div>
         {error && <Callout size="sm">{error}</Callout>}

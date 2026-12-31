@@ -37,6 +37,7 @@
 // quality. That is accepted.
 
 import { principalScores, reduceToUnit, seededRandom } from "./pca";
+import { say } from "../../../src/kit/lib/plainWords";
 
 /** Which route made the picture ("none" and "trivial" are pca.ts's: no documents, three or fewer). */
 export interface TsneReduction {
@@ -47,7 +48,7 @@ export interface TsneReduction {
 /** Raised from a cancel check: the run stopped, and nothing it made is kept. */
 export class TsneCancelled extends Error {
   constructor() {
-    super("the layout was cancelled");
+    super(say("the layout was cancelled"));
     this.name = "TsneCancelled";
   }
 }
@@ -634,11 +635,11 @@ export function tsne(
     dimension < 0 ||
     vectors.length !== count * dimension
   ) {
-    throw new Error("the vectors do not match their count and dimension");
+    throw new Error(say("the vectors do not match their count and dimension"));
   }
   for (let i = 0; i < vectors.length; i++) {
     if (!Number.isFinite(vectors[i]))
-      throw new Error("the vectors hold a value that is not a number");
+      throw new Error(say("the vectors hold a value that is not a number"));
   }
   if (count <= 3) {
     const small = reduceToUnit(vectors, count, dimension);

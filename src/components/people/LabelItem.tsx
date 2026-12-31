@@ -9,6 +9,7 @@
 import type { MouseEvent } from "react";
 import { labelIndent, type LabelRow } from "../../lib/peopleLabels";
 import { Button, cn } from "../ui";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   row: LabelRow;
@@ -43,7 +44,7 @@ export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onM
           data-label-nodrag
           data-help="people-labels"
           aria-expanded={open}
-          aria-label={`Labels under ${label.name}`}
+          aria-label={say("Labels under {name}", { name: label.name })}
           onClick={() => onFold(!open)}
           className="grid min-h-[var(--tap-min,24px)] w-6 shrink-0 place-items-center text-xs text-ink3 hover:text-ink"
         >
@@ -80,7 +81,7 @@ export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onM
         data-label-more
         data-help="people-labels"
         aria-haspopup="menu"
-        aria-label={`Label options for ${label.name}`}
+        aria-label={say("Label options for {name}", { name: label.name })}
         className="shrink-0"
         onClick={onMenu}
       >

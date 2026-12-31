@@ -33,6 +33,7 @@ import {
   type MenuItem,
 } from "../lib/contextMenu";
 import { useTopmostModalDialog } from "../lib/useDialogLayer";
+import { say } from "../lib/words";
 
 /** A shortcut as the menu shows it ("Ctrl+Z", "⌘⇧Z") in the form `aria-keyshortcuts` reads
  *  ("Control+Z", "Meta+Shift+Z"). */
@@ -72,7 +73,7 @@ export function ContextMenuHost({ openUrl }: { openUrl?: (url: string) => void }
     // any surface that asks for `withFallback`.
     const actions = {
       openUrl,
-      copy: (text: string, spoken = "Copied") => {
+      copy: (text: string, spoken = say("Copied")) => {
         // Said only once it has worked: with no clipboard to write to, nothing was copied.
         navigator.clipboard?.writeText(text).then(
           () => {
@@ -93,7 +94,7 @@ export function ContextMenuHost({ openUrl }: { openUrl?: (url: string) => void }
     const onMenu = (e: MouseEvent) => {
       if (e.defaultPrevented || e.shiftKey || inEditable(e.target)) return;
       // With nothing to offer, still no system menu: its Back and Reload would reset PM.
-      openContextMenu(e, "Menu", [], { withFallback: true });
+      openContextMenu(e, say("Menu"), [], { withFallback: true });
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!isMenuKey(e) || e.repeat) return;
@@ -361,7 +362,7 @@ function Menu() {
             {rows}
           </div>
           <p aria-live="polite" className="m-0 px-2 text-ink3">
-            {items.length === 0 ? "Nothing with that name." : ""}
+            {items.length === 0 ? say("Nothing with that name.") : ""}
           </p>
         </>
       ) : (

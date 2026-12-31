@@ -14,11 +14,12 @@ import { readPicked } from "../tickets/picked";
 import { createTravelStore, type StoreEnv } from "../trips/store";
 import { App } from "./App";
 import { frameThemeStore } from "./theme";
+import { say } from "../../../../src/kit/lib/words";
 
-export const STARTING = "Starting Travel…";
+export const STARTING = say("Starting Travel…");
 export const NOT_FRAMED =
   "Travel runs inside PM. Open it from PM's Mods tab; it doesn't open on its own.";
-export const NO_ANSWER = "PM didn't answer. Close this tab and open Travel again.";
+export const NO_ANSWER = say("PM didn't answer. Close this tab and open Travel again.");
 
 export interface BootEnv {
   doc: Document;
@@ -46,19 +47,19 @@ const realEnv = (win: BootEnv["win"]): StoreEnv => ({
 export async function boot(env: BootEnv): Promise<Running | null> {
   const { doc, win } = env;
   const mount = doc.getElementById("root") ?? doc.body;
-  const say = (text: string) => {
+  const saying = (text: string) => {
     const p = doc.createElement("p");
     p.className = "p-4 text-ink3";
     p.textContent = text;
     mount.replaceChildren(p);
   };
 
-  say(STARTING);
+  saying(STARTING);
   let host: ModHost;
   try {
     host = await env.connect();
   } catch (error) {
-    say(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
+    saying(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
     return null;
   }
   connectPm(host);

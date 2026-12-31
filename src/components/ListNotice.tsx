@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Callout, IconButton } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** A line about what a model-list edit did that is information, not a failure (the first edit's
  *  "N other saved models weren't in use"): a neutral strip the person can dismiss, announced politely.
@@ -17,7 +18,7 @@ export function ListNotice({ text, onDismiss }: { text: string; onDismiss: () =>
       data-testid="list-notice"
     >
       <span className="min-w-0 flex-1">{text}</span>
-      <IconButton label="Dismiss" variant="subtle" onClick={onDismiss} className="shrink-0">
+      <IconButton label={say("Dismiss")} variant="subtle" onClick={onDismiss} className="shrink-0">
         ✕
       </IconButton>
     </Callout>

@@ -16,6 +16,7 @@ import { useDepth } from "../theme";
 import { useNowTick } from "../lib/useNowTick";
 import { formatElapsed } from "../lib/format";
 import { Progress } from "./ui";
+import { say } from "../kit/lib/words";
 
 interface Props {
   /** Items finished so far (count mode: done + skipped + failed; percent mode: pass 0–100). */
@@ -66,7 +67,11 @@ export function IngestProgress({
 
   // Spoken value for screen readers: the count (or percent) rather than a bare "%", once known.
   const valueText =
-    frac === null ? undefined : mode === "percent" ? `${pct}%` : `${processed} of ${total}`;
+    frac === null
+      ? undefined
+      : mode === "percent"
+        ? `${pct}%`
+        : say("{processed} of {total}", { processed, total });
 
   return (
     <div className={className}>
@@ -81,7 +86,11 @@ export function IngestProgress({
             {showText
               ? mode === "percent"
                 ? `${pct}%`
-                : `${processed} of ${total}${showPower ? ` · ${pct}%` : ""}`
+                : say("{processed} of {total}{x}", {
+                    processed,
+                    total,
+                    x: showPower ? ` · ${pct}%` : "",
+                  })
               : ""}
           </span>
           {elapsed && <span>{elapsed}</span>}

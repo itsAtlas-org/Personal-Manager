@@ -9,6 +9,7 @@ import { addDays } from "./days";
 import { tidyLine } from "./line";
 import { inOrder, tripName } from "./trip";
 import type { Day, Journey, Means, Trip } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 export interface Entry {
   id: string;
@@ -24,16 +25,16 @@ export const LABEL_MOST = 140;
 const DAYS_BACK = 366;
 
 const MEANS: Readonly<Record<Means, string>> = {
-  flight: "Flight",
-  train: "Train",
-  coach: "Coach",
-  ferry: "Ferry",
-  car: "Drive",
+  flight: say("Flight"),
+  train: say("Train"),
+  coach: say("Coach"),
+  ferry: say("Ferry"),
+  car: say("Drive"),
 };
 
 /** "Flight to Lisbon", or "Drive to Porto". */
 export const journeyName = ({ by, to }: Pick<Journey, "by" | "to">): string =>
-  `${MEANS[by]} to ${to.town}`;
+  say("{by} to {town}", { by: MEANS[by], town: to.town });
 
 export const meansName = (by: Means): string => MEANS[by];
 
@@ -59,8 +60,8 @@ export function calendarEntries(trips: readonly Trip[], today: Day): Entry[] {
       if (!travels(trip.from)) add(`${trip.id}:from`, trip.from, name);
       continue;
     }
-    if (!travels(trip.from)) add(`${trip.id}:from`, trip.from, `${name}: first day`);
-    if (!travels(trip.to)) add(`${trip.id}:to`, trip.to, `${name}: last day`);
+    if (!travels(trip.from)) add(`${trip.id}:from`, trip.from, say("{name}: first day", { name }));
+    if (!travels(trip.to)) add(`${trip.id}:to`, trip.to, say("{name}: last day", { name }));
   }
   // A sort keeps the order of those on one day, so the journeys of a day stay as they are made.
   found.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

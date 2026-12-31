@@ -9,15 +9,16 @@ import { Button, Toggle } from "../../../../src/kit";
 import type { Offer } from "../money/google";
 import type { MoneyStore } from "../money/types";
 import { useMoney } from "./useMoney";
+import { say } from "../../../../src/kit/lib/words";
 
 /** One subscription whose event was changed in Google Calendar. */
 export function Changed({ offer, store }: { offer: Offer; store: MoneyStore }) {
   const { sub, said, draft, over } = offer;
   const what =
     over === "gone"
-      ? ["Its event was deleted there."]
+      ? [say("Its event was deleted there.")]
       : [
-          ...(over === "ends" ? ["Its event has a last day there."] : []),
+          ...(over === "ends" ? [say("Its event has a last day there.")] : []),
           ...said.map((s) => `${s}.`),
         ];
   return (
@@ -35,28 +36,32 @@ export function Changed({ offer, store }: { offer: Offer; store: MoneyStore }) {
           <Button
             size="sm"
             variant="primary"
-            aria-label={`Use this for ${sub.name}`}
+            aria-label={say("Use this for {name}", { name: sub.name })}
             onClick={() => store.takeChange(sub.id, draft)}
           >
-            Use this
+            {say("Use this")}
           </Button>
         )}
         {over !== null && (
           <Button
             size="sm"
-            aria-label={`Mark ${sub.name} as stopped too`}
+            aria-label={say("Mark {name} as stopped too", { name: sub.name })}
             onClick={() => store.stop(sub.id)}
           >
-            Mark stopped
+            {say("Mark stopped")}
           </Button>
         )}
         <Button
           size="sm"
           variant="tertiary"
-          aria-label={over === "gone" ? `Put ${sub.name} back` : `Keep mine for ${sub.name}`}
+          aria-label={
+            over === "gone"
+              ? say("Put {name} back", { name: sub.name })
+              : say("Keep mine for {name}", { name: sub.name })
+          }
           onClick={() => store.keepMine(sub.id)}
         >
-          {over === "gone" ? "Put it back" : "Keep mine"}
+          {over === "gone" ? say("Put it back") : say("Keep mine")}
         </Button>
       </div>
     </li>
@@ -74,21 +79,23 @@ export function WhereTheyAre({ store }: { store: MoneyStore }) {
         id={id}
         className="pm-h2 border-b border-rule pb-2 font-head text-xl font-semibold text-ink"
       >
-        On your calendar
+        {say("On your calendar")}
       </h2>
       <p className="max-w-prose text-sm leading-relaxed text-ink3">
         {google.on
-          ? "These dates are on PM's Calendar, and PM keeps them in Google Calendar for you."
-          : "These dates are on PM's Calendar only. PM can keep them in Google Calendar too, so they are on your phone. It shows you what it would write first."}
+          ? say("These dates are on PM's Calendar, and PM keeps them in Google Calendar for you.")
+          : say(
+              "These dates are on PM's Calendar only. PM can keep them in Google Calendar too, so they are on your phone. It shows you what it would write first.",
+            )}
       </p>
       {google.problem && (
         <p className="text-sm text-st-due">
-          Google Calendar isn't up to date. PM's window says why.
+          {say("Google Calendar isn't up to date. PM's window says why.")}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <Button size="sm" onClick={() => store.openGoogle()}>
-          {google.on ? "Google Calendar" : "Set up Google Calendar"}
+          {google.on ? "Google Calendar" : say("Set up Google Calendar")}
         </Button>
         <div className="flex items-center gap-2 text-sm text-ink2">
           <Toggle
@@ -96,7 +103,7 @@ export function WhereTheyAre({ store }: { store: MoneyStore }) {
             checked={!amounts}
             onChange={(left) => store.setAmounts(!left)}
           />
-          <span id={amountsId}>Leave the amounts out there</span>
+          <span id={amountsId}>{say("Leave the amounts out there")}</span>
         </div>
       </div>
     </section>

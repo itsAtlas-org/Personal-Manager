@@ -32,6 +32,8 @@ import { useReader } from "../lib/reader";
 import type { DuplicatePair, DuplicateReport, Document } from "../lib/types";
 import { DocumentPlaces } from "./DocumentPlaces";
 import { Button, ConfirmDialog, SectionInfo } from "./ui";
+import { say, sayCount, sayWith } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 /** How a pair was found, as a sentence rather than a score. The wording carries the confidence: an
  *  identical opening is a fact about the text, similarity is a judgement with a threshold behind it.
@@ -42,9 +44,9 @@ import { Button, ConfirmDialog, SectionInfo } from "./ui";
  *  restate confidence the reader had no way to act on differently. */
 function whyFlagged(pair: DuplicatePair): string {
   if (pair.same_opening) {
-    return "These start identically — the same opening, ignoring formatting.";
+    return say("These start identically — the same opening, ignoring formatting.");
   }
-  return "These read very alike, though they don't start the same way.";
+  return say("These read very alike, though they don't start the same way.");
 }
 
 /** Why a renamed copy still matches, said once rather than left to be inferred.
@@ -58,22 +60,23 @@ function whyFlagged(pair: DuplicatePair): string {
  *  check works, which is true of the whole panel and identical on every row. Repeated per pair it
  *  read as a note about THAT pair, and pushed the two documents — the only per-row content that
  *  differs — further down every card. */
-const NAMES_ARE_NOT_COMPARED =
-  "PM compares what is inside a document, not what it is called — so a renamed copy still matches, and two files with the same name but different contents do not.";
+const NAMES_ARE_NOT_COMPARED = say(
+  "PM compares what is inside a document, not what it is called — so a renamed copy still matches, and two files with the same name but different contents do not.",
+);
 
 /** A document's origin in the words the rest of the app uses. */
 function originOf(doc: Document): string {
   switch (doc.source_type) {
     case "index_only":
-      return "Not stored here — indexed from a connected account";
+      return say("Not stored here — indexed from a connected account");
     case "chat":
-      return "A saved conversation";
+      return say("A saved conversation");
     case "photo":
-      return "A photo";
+      return say("A photo");
     case "spreadsheet":
-      return "A spreadsheet";
+      return say("A spreadsheet");
     default:
-      return "In your vault";
+      return say("In your vault");
   }
 }
 
@@ -109,7 +112,10 @@ function SideCard({
       <p className="mt-0.5 text-xs text-ink3">
         {/* The full timestamp, not the date: two rows created milliseconds apart in one sync pass
             — exactly what a cross-account duplicate is — render identically under a date. */}
-        {doc.project} · added {formatDateTime(doc.ingested_at)}
+        {say("{project} · added {ingestedAt}", {
+          project: projectName(doc.project),
+          ingestedAt: formatDateTime(doc.ingested_at),
+        })}
       </p>
       {/* What the SOURCE knows (#701) — the thing that actually tells two copies apart when
           everything PM measured about them is identical. A definition list rather than a run-on
@@ -133,12 +139,12 @@ function SideCard({
       <DocumentPlaces docId={doc.id} />
       <div className="mt-2 flex gap-2">
         <Button variant="tertiary" onClick={onOpen}>
-          Open
+          {say("Open")}
         </Button>
         {/* Named, not "remove the duplicate": the button says which document it acts on, so there is
             no way to click the wrong side of a pair. */}
         <Button variant="tertiary" onClick={onRemove} disabled={busy}>
-          Remove this one
+          {say("Remove this one")}
         </Button>
       </div>
     </div>
@@ -224,21 +230,22 @@ export function DuplicatesPanel({
     <div className="mt-4 border-y border-rule py-4" data-help="documents-duplicates">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-60">
-          <h3 className="pm-h2">Duplicate check</h3>
+          <h3 className="pm-h2">{say("Duplicate check")}</h3>
           <p className="mt-1 text-xs text-ink3">
-            Looks for documents you have twice. It shows you both and never removes anything on its
-            own.
+            {say(
+              "Looks for documents you have twice. It shows you both and never removes anything on its own.",
+            )}
           </p>
-          <SectionInfo title="How are duplicates found?">
+          <SectionInfo title={say("How are duplicates found?")}>
             <p>{NAMES_ARE_NOT_COMPARED}</p>
           </SectionInfo>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button variant="secondary" onClick={() => void scan()} disabled={scanning}>
-            {scanning ? "Checking…" : "Check the whole library"}
+            {scanning ? say("Checking…") : say("Check the whole library")}
           </Button>
           <Button variant="tertiary" onClick={onClose}>
-            Close
+            {say("Close")}
           </Button>
         </div>
       </div>
@@ -253,9 +260,16 @@ export function DuplicatesPanel({
         <div className="mt-3">
           <p className="text-xs text-ink3">
             {visible.length === 0
-              ? `Nothing looks duplicated across your ${report.scanned} documents.`
-              : `${visible.length} possible ${visible.length === 1 ? "pair" : "pairs"} across your ${report.scanned} documents.`}{" "}
-            Checked {formatDateTime(report.checked_at)}.
+              ? say(
+                  "Nothing looks duplicated across your {scanned} documents. Checked {checkedAt}.",
+                  { scanned: report.scanned, checkedAt: formatDateTime(report.checked_at) },
+                )
+              : sayCount(
+                  visible.length,
+                  "{n} possible pair across your {scanned} documents. Checked {checkedAt}.",
+                  "{n} possible pairs across your {scanned} documents. Checked {checkedAt}.",
+                  { scanned: report.scanned, checkedAt: formatDateTime(report.checked_at) },
+                )}
           </p>
           {/* A narrower scan reported as a whole one is a clean bill of health PM has not earned —
               the same rule as the skipped-similarity line below. A background check compares what
@@ -263,15 +277,18 @@ export function DuplicatesPanel({
               ran was never asked about. */}
           {report.incremental && (
             <p className="mt-1 text-xs text-ink3">
-              This covers what has arrived since PM last looked. Check the whole library to compare
-              everything against everything.
+              {say(
+                "This covers what has arrived since PM last looked. Check the whole library to compare everything against everything.",
+              )}
             </p>
           )}
           {/* A partial method must never be reported as a clean result. */}
           {report.similarity_skipped && (
             <p className="mt-1 text-xs text-[var(--st-due)]">
-              Your library is past {formatNumber(report.similarity_limit)} documents, so PM compared
-              openings only this time — pairs that differ in wording won&rsquo;t be here.
+              {say(
+                "Your library is past {similarityLimit} documents, so PM compared openings only this time — pairs that differ in wording won’t be here.",
+                { similarityLimit: formatNumber(report.similarity_limit) },
+              )}
             </p>
           )}
         </div>
@@ -279,13 +296,16 @@ export function DuplicatesPanel({
 
       {report !== null && hiddenCount > 0 && (
         <p className="mt-2 text-xs text-ink3">
-          {hiddenCount} pair{hiddenCount === 1 ? "" : "s"} you chose to keep{" "}
-          {hiddenCount === 1 ? "is" : "are"} hidden.{" "}
+          {sayCount(
+            hiddenCount,
+            "{n} pair you chose to keep is hidden.",
+            "{n} pairs you chose to keep are hidden.",
+          )}{" "}
           <button
             className="underline underline-offset-2 hover:text-ink"
             onClick={() => void unhideAll()}
           >
-            Show them again
+            {say("Show them again")}
           </button>
         </p>
       )}
@@ -305,7 +325,7 @@ export function DuplicatesPanel({
                   disabled={removing}
                   onClick={() => void keepBoth(pair)}
                 >
-                  Keep both
+                  {say("Keep both")}
                 </Button>
               </div>
               <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -329,26 +349,29 @@ export function DuplicatesPanel({
 
       <ConfirmDialog
         open={pendingRemove !== null}
-        title="Remove this document?"
-        confirmLabel="Remove"
+        title={say("Remove this document?")}
+        confirmLabel={say("Remove")}
         danger
         busy={removing}
         onConfirm={() => void confirmRemove()}
         onClose={() => setPendingRemove(null)}
       >
         <p>
-          <span className="font-medium">{pendingRemove?.title}</span> will be removed from PM, along
-          with everything it contributes to search.
+          {sayWith(
+            "<span>{title}</span> will be removed from PM, along with everything it contributes to search.",
+            { span: (c) => <span className="font-medium">{c}</span>, title: pendingRemove?.title },
+          )}
         </p>
         {pendingRemove?.source_type === "index_only" ? (
           <p>
-            The file itself stays where it is in your connected account — PM only drops its own
-            pointer to it.
+            {say(
+              "The file itself stays where it is in your connected account — PM only drops its own pointer to it.",
+            )}
           </p>
         ) : (
-          <p>Its file in your vault goes too. This can&rsquo;t be undone.</p>
+          <p>{say("Its file in your vault goes too. This can’t be undone.")}</p>
         )}
-        <p>The other document in the pair is left alone.</p>
+        <p>{say("The other document in the pair is left alone.")}</p>
       </ConfirmDialog>
     </div>
   );

@@ -19,6 +19,7 @@ import type { GuestNotice, Notify } from "../../../lib/types";
 import { Callout, ConfirmDialog } from "../../ui";
 import { NotifyChoice } from "./NotifyChoice";
 import { useService } from "./service";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   notice: GuestNotice;
@@ -36,7 +37,11 @@ interface Props {
   onBack: () => void;
 }
 
-const CONFIRM: Record<NotifyKind, string> = { save: "Save", delete: "Delete", create: "Create" };
+const CONFIRM: Record<NotifyKind, string> = {
+  save: say("Save"),
+  delete: say("Delete"),
+  create: say("Create"),
+};
 
 /** Rendered only while open (the caller mounts it), so every question starts unanswered. */
 export function NotifyPrompt({
@@ -49,7 +54,7 @@ export function NotifyPrompt({
   onSend,
   onBack,
 }: Props) {
-  const { outlook, say } = useService();
+  const { outlook, say: worded } = useService();
   const [value, setValue] = useState<Notify | null>(null);
   // Once: a second press before the caller closes it sends nothing (C12 critique C1).
   const sent = useRef(false);
@@ -57,7 +62,7 @@ export function NotifyPrompt({
     <ConfirmDialog
       open
       title={outlook ? outlookTells(notice, kind) : notifyQuestion(notice, kind)}
-      cancelLabel="Back"
+      cancelLabel={say("Back")}
       confirmLabel={CONFIRM[kind]}
       danger={kind === "delete"}
       confirmDisabled={value === null}
@@ -74,13 +79,13 @@ export function NotifyPrompt({
           this can be the first question. */}
       {again && (
         <Callout tone="warning" size="md" className="mt-1">
-          {say(
+          {worded(
             againText ??
-              "PM checked with Google before saving, and these are the numbers it found.",
+              say("PM checked with Google before saving, and these are the numbers it found."),
           )}
         </Callout>
       )}
-      {note && <p className="mt-1 text-xs leading-relaxed text-ink3">{say(note)}</p>}
+      {note && <p className="mt-1 text-xs leading-relaxed text-ink3">{worded(note)}</p>}
       <NotifyChoice
         notice={notice}
         kind={kind}

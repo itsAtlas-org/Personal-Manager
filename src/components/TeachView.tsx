@@ -37,9 +37,10 @@ import {
   useFieldA11y,
 } from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
+import { say, sayCount, sayWith } from "../kit/lib/words";
+import { projectName, UNSORTED } from "../lib/projectName";
 
 /** The always-present fallback bucket; we don't nudge merges for it. */
-const UNSORTED = "Unsorted";
 
 interface TeachViewProps {
   /** Go to Documents, from a Teach tab with no projects yet. Absent: it offers no button. */
@@ -143,22 +144,23 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
       <header className="pm-screen-head pm-screen-head--column">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <h1 className="pm-h1">Teach</h1>
-            <Explain title="What is Teach?">
-              <p>This is where you tell PM how your projects are named.</p>
+            <h1 className="pm-h1">{say("Teach")}</h1>
+            <Explain title={say("What is Teach?")}>
+              <p>{say("This is where you tell PM how your projects are named.")}</p>
               <p>
-                Merge a second spelling into the real project so it stops coming back. Rename a
-                project everywhere at once. Add another name that means the same project.
+                {say(
+                  "Merge a second spelling into the real project so it stops coming back. Rename a project everywhere at once. Add another name that means the same project.",
+                )}
               </p>
-              <p>Correcting a project under To review in Documents does this too.</p>
+              <p>{say("Correcting a project under To review in Documents does this too.")}</p>
             </Explain>
           </div>
           <p className="mt-1 text-sm text-ink3">
             {entities == null
-              ? "Loading…"
+              ? say("Loading…")
               : entities.length === 0
-                ? "No projects yet"
-                : `${entities.length} project${entities.length === 1 ? "" : "s"}`}
+                ? say("No projects yet")
+                : sayCount(entities.length, "{n} project", "{n} projects")}
           </p>
         </div>
       </header>
@@ -166,7 +168,7 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-6 py-6">
           <p className="mb-5 text-sm text-ink2" data-help="teach-intro">
-            Teach PM how your projects are named.
+            {say("Teach PM how your projects are named.")}
           </p>
 
           {error && (
@@ -188,13 +190,13 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
             </ul>
           ) : entities.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-6 text-center">
-              <h2 className="pm-h2">No projects yet.</h2>
+              <h2 className="pm-h2">{say("No projects yet.")}</h2>
               <p className="max-w-sm text-sm text-ink3">
-                Add documents and sort them. The projects you file them under appear here.
+                {say("Add documents and sort them. The projects you file them under appear here.")}
               </p>
               {onOpenDocuments && (
                 <Button variant="secondary" onClick={onOpenDocuments}>
-                  Add documents
+                  {say("Add documents")}
                 </Button>
               )}
             </div>
@@ -202,7 +204,7 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
             <>
               {suggestions.length > 0 && (
                 <div className="mb-5" data-help="teach-suggestions">
-                  <h2 className="pm-h2 pb-2">These look like the same project</h2>
+                  <h2 className="pm-h2 pb-2">{say("These look like the same project")}</h2>
                   <ul className="flex flex-col gap-2">
                     {suggestions.map(([a, b]) => (
                       <li key={`${a.id}-${b.id}`}>
@@ -223,7 +225,7 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
                               openMerge(from, into.id);
                             }}
                           >
-                            Merge…
+                            {say("Merge…")}
                           </Button>
                         </Card>
                       </li>
@@ -283,29 +285,32 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
         open={mergeSource != null}
         onClose={() => (busy ? undefined : setMergeSource(null))}
         widthClassName="max-w-md"
-        title="Merge projects"
+        title={say("Merge projects")}
       >
         {mergeSource && (
           <>
             <p className="mt-2 text-sm leading-relaxed text-ink3">
-              Fold <span className="font-medium text-ink2">{mergeSource.canonical_name}</span> into
-              another project. Its {docCount(docCounts[mergeSource.canonical_name] ?? 0)} and all
-              its other names move to the project you keep, and{" "}
-              <span className="font-medium text-ink2">{mergeSource.canonical_name}</span>{" "}
-              disappears.
+              {sayWith(
+                "Fold <b>{project}</b> into another project. Its {documents} and all its other names move to the project you keep, and <b>{project}</b> disappears.",
+                {
+                  b: (c) => <span className="font-medium text-ink2">{c}</span>,
+                  project: projectName(mergeSource.canonical_name),
+                  documents: docCount(docCounts[mergeSource.canonical_name] ?? 0),
+                },
+              )}
             </p>
 
             {/* `live={false}`: standing prose about what Unsorted is, not a failure report. */}
             {mergeSource.canonical_name === UNSORTED && (
               <Callout as="p" size="md" live={false} className="mt-3">
-                Unsorted is PM&rsquo;s inbox — it can&rsquo;t be merged into another project.
-                Everything new lands here first, so folding it away would empty your inbox into that
-                project.
+                {say(
+                  "Unsorted is PM’s inbox — it can’t be merged into another project. Everything new lands here first, so folding it away would empty your inbox into that project.",
+                )}
               </Callout>
             )}
 
             <label {...mergeTargetField.labelProps} className="mt-4 block text-xs text-ink3">
-              Keep this project
+              {say("Keep this project")}
             </label>
             <Select
               {...mergeTargetField.controlProps}
@@ -313,19 +318,19 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
               onChange={(e) => setMergeTargetId(e.target.value ? Number(e.target.value) : null)}
               className="mt-1 w-full"
             >
-              <option value="">Choose a project…</option>
+              <option value="">{say("Choose a project…")}</option>
               {entities
                 ?.filter((e) => e.id !== mergeSource.id)
                 .map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.canonical_name}
+                    {projectName(e.canonical_name)}
                   </option>
                 ))}
             </Select>
 
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="tertiary" onClick={() => setMergeSource(null)} disabled={busy}>
-                Cancel
+                {say("Cancel")}
               </Button>
               <Button
                 variant="primary"
@@ -333,10 +338,12 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
                 disabled={busy || mergeTargetId == null || mergeSource.canonical_name === UNSORTED}
               >
                 {busy
-                  ? "Merging…"
+                  ? say("Merging…")
                   : mergeTarget
-                    ? `Merge into ${mergeTarget.canonical_name}`
-                    : "Merge"}
+                    ? say("Merge into {canonicalName}", {
+                        canonicalName: mergeTarget.canonical_name,
+                      })
+                    : say("Merge")}
               </Button>
             </div>
           </>
@@ -406,33 +413,36 @@ function EntityCard({
                     if (e.key === "Escape") onRenameCancel();
                   }}
                   className="w-56"
-                  aria-label="Project name"
+                  aria-label={say("Project name")}
                 />
                 <Button variant="primary" onClick={onRenameCommit} disabled={busy}>
-                  Save
+                  {say("Save")}
                 </Button>
                 <Button variant="tertiary" onClick={onRenameCancel} disabled={busy}>
-                  Cancel
+                  {say("Cancel")}
                 </Button>
               </div>
             ) : (
               <div className="flex items-center gap-1.5">
-                <span className="pm-h2 min-w-0 truncate" title={entity.canonical_name}>
-                  {entity.canonical_name}
+                <span className="pm-h2 min-w-0 truncate" title={projectName(entity.canonical_name)}>
+                  {projectName(entity.canonical_name)}
                 </span>
                 {entity.user_confirmed && (
                   <span
                     className="inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 text-xs text-accent-text"
-                    title="You've confirmed this project"
+                    title={say("You've confirmed this project")}
                   >
-                    ✓ Confirmed
+                    {say("✓ Confirmed")}
                   </span>
                 )}
               </div>
             )}
             <p className="mt-1 font-num text-xs text-ink3">
-              {docCount} document{docCount === 1 ? "" : "s"}
-              {showPower ? ` · id ${entity.id}` : ""}
+              {showPower
+                ? sayCount(docCount, "{n} document · id {id}", "{n} documents · id {id}", {
+                    id: entity.id,
+                  })
+                : sayCount(docCount, "{n} document", "{n} documents")}
             </p>
           </div>
 
@@ -442,9 +452,9 @@ function EntityCard({
                 variant="tertiary"
                 onClick={onRenameStart}
                 disabled={busy || isUnsorted}
-                title={isUnsorted ? "Unsorted is PM's inbox and can't be renamed" : undefined}
+                title={isUnsorted ? say("Unsorted is PM's inbox and can't be renamed") : undefined}
               >
-                Rename
+                {say("Rename")}
               </Button>
               <Button
                 variant="tertiary"
@@ -452,14 +462,14 @@ function EntityCard({
                 disabled={busy || isUnsorted}
                 title={
                   isUnsorted
-                    ? "Unsorted is PM's inbox and can't be merged into another project"
+                    ? say("Unsorted is PM's inbox and can't be merged into another project")
                     : undefined
                 }
               >
-                Merge…
+                {say("Merge…")}
               </Button>
               <Button variant="tertiary" onClick={onAliasStart} disabled={busy}>
-                + Name
+                {say("+ Name")}
               </Button>
             </div>
           )}
@@ -467,29 +477,34 @@ function EntityCard({
 
         {isUnsorted && (
           <p className="mt-1 text-xs text-ink3">
-            PM&rsquo;s inbox, so it can&rsquo;t be renamed or merged.
+            {say("PM’s inbox, so it can’t be renamed or merged.")}
           </p>
         )}
 
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <p className="text-xs font-semibold text-ink3">Also known as</p>
+          <p className="text-xs font-semibold text-ink3">{say("Also known as")}</p>
           <div className="flex flex-wrap items-center gap-1.5">
             {variants.length === 0 && aliasing == null && (
-              <span className="text-xs text-ink3">No other names yet.</span>
+              <span className="text-xs text-ink3">{say("No other names yet.")}</span>
             )}
             {variants.map((alias) => (
               <span
                 key={alias}
                 className="group inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 text-xs text-accent-text"
-                title={`Resolves to ${entity.canonical_name}`}
+                title={say("Resolves to {canonicalName}", {
+                  canonicalName: projectName(entity.canonical_name),
+                })}
               >
                 {alias}
                 <button
                   type="button"
                   onClick={() => onAliasRemove(alias)}
                   disabled={busy}
-                  aria-label={`Remove the name ${alias}`}
-                  title={`Remove “${alias}” — it stops resolving to ${entity.canonical_name}`}
+                  aria-label={say("Remove the name {alias}", { alias })}
+                  title={say("Remove “{alias}” — it stops resolving to {canonicalName}", {
+                    alias,
+                    canonicalName: projectName(entity.canonical_name),
+                  })}
                   // Persistently visible, not hover-revealed. The removal itself works, but a fully
                   // transparent ~10px glyph with no hit padding meant people clicked the chip body
                   // (which has no handler) and reported that removing a name did nothing.
@@ -509,8 +524,10 @@ function EntityCard({
                   if (e.key === "Escape") onAliasCancel();
                 }}
                 onBlur={onAliasCommit}
-                placeholder="another name…"
-                aria-label={`Add a name for ${entity.canonical_name}`}
+                placeholder={say("another name…")}
+                aria-label={say("Add a name for {canonicalName}", {
+                  canonicalName: projectName(entity.canonical_name),
+                })}
                 className={cn("w-32", CHIP_INPUT)}
               />
             )}
@@ -519,7 +536,7 @@ function EntityCard({
 
         {devMode && (
           <DevRaw
-            label="entity"
+            label={say("entity")}
             fields={[
               ["entity_id", entity.id],
               ["confidence", `${Math.round(entity.confidence * 100)}%`],
@@ -535,7 +552,7 @@ function EntityCard({
 
 /** "N documents" with singular/plural — small helper for the merge copy. */
 function docCount(n: number): string {
-  return `${n} document${n === 1 ? "" : "s"}`;
+  return sayCount(n, "{n} document", "{n} documents");
 }
 
 /** Normalise a name for the identical-pair nudge: lowercase, strip everything but a-z0-9. */

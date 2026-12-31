@@ -30,6 +30,7 @@ import { FocusAnswer } from "./FocusAnswer";
 import type { AskedOfCalendar } from "./FocusEvent";
 import type { CalendarAsk } from "../lib/calendarAsk";
 import { Button, Input, Textarea } from "./ui";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** A line that fits several things, to pick from. */
 type Which = {
@@ -84,7 +85,7 @@ async function answer(line: string, send?: Parameters<typeof ask>[1]) {
   set(EMPTY);
   const back = (note: string) => set({ note, text: draft.text || line });
   try {
-    if (!(await ask(line, send))) back("Stopped.");
+    if (!(await ask(line, send))) back(say("Stopped."));
   } catch (e) {
     back(String(e));
   }
@@ -201,7 +202,7 @@ export function FocusBox({
             await onOpenProject(route.project); // the project's view
             set({ text: "" });
           } else {
-            set({ note: "Open the project to edit its milestones." });
+            set({ note: say("Open the project to edit its milestones.") });
           }
           break;
         case "change":
@@ -212,10 +213,14 @@ export function FocusBox({
             set({ text: "" });
             onMail(route.text);
           } else
-            set({ note: "PM's own window can write mail, this small one can't. Ask it there." });
+            set({
+              note: say("PM's own window can write mail, this small one can't. Ask it there."),
+            });
           break;
         case "unclear":
-          set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
+          set({
+            note: say("Not sure what to do with that — try rephrasing, or ask it as a question."),
+          });
           break;
       }
     });
@@ -233,7 +238,11 @@ export function FocusBox({
           pending: { kind: "changes", proposed },
           note:
             left > 0
-              ? `PM left out ${left === 1 ? "one change" : `${left} changes`}: not possible, or like that already.`
+              ? sayCount(
+                  left,
+                  "PM left out one change: not possible, or like that already.",
+                  "PM left out {n} changes: not possible, or like that already.",
+                )
               : null,
         });
         break;
@@ -246,7 +255,9 @@ export function FocusBox({
         if (onCalendar) set({ pending: { kind: "calendar", asked: ordered, said: line } });
         else
           set({
-            note: "PM's own window can change your calendar, this small one can't. Ask it there.",
+            note: say(
+              "PM's own window can change your calendar, this small one can't. Ask it there.",
+            ),
           });
         break;
       case "nothing":
@@ -259,12 +270,12 @@ export function FocusBox({
     run(async () => {
       if (pending?.kind === "resolve") {
         await resolveFlag(pending.flag_id);
-        set({ note: `Marked done: ${pending.label}` });
+        set({ note: say("Marked done: {label}", { label: pending.label }) });
         onResolved(); // regenerate the briefing so the resolved flag drops out of it
       } else if (pending?.kind === "prefer") {
         const { scope, entity_id, condition, value, ends_on } = pending.draft;
         await addPreference(scope, entity_id, condition, value, ends_on);
-        set({ note: "Saved — PM will keep that in mind." });
+        set({ note: say("Saved — PM will keep that in mind.") });
       }
       set({ pending: null, text: "" });
     });
@@ -317,11 +328,11 @@ export function FocusBox({
           }}
           // Not `disabled`, which would take the keyboard out of the box between a question and the next.
           readOnly={busy}
-          aria-label="Tell PM what changed, or ask"
+          aria-label={say("Tell PM what changed, or ask")}
           placeholder={
             compact
-              ? "Mark done, or ask…"
-              : "Mark something done, set a reminder preference, or ask…"
+              ? say("Mark done, or ask…")
+              : say("Mark something done, set a reminder preference, or ask…")
           }
           data-help="focus-box-input"
         />
@@ -330,7 +341,7 @@ export function FocusBox({
           onClick={() => void submit()}
           disabled={busy || answering || !text.trim()}
         >
-          {busy ? "…" : "Go"}
+          {busy ? "…" : say("Go")}
         </Button>
       </div>
 
@@ -338,10 +349,13 @@ export function FocusBox({
         <ConfirmRow
           prompt={
             <>
-              Mark <span className="font-medium text-ink2">{pending.label}</span> as done?
+              {sayWith("Mark <span>{label}</span> as done?", {
+                span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                label: pending.label,
+              })}
             </>
           }
-          yes={{ label: "Mark done" }}
+          yes={{ label: say("Mark done") }}
           onYes={() => void confirmPending()}
           onNo={() => set({ pending: null })}
           busy={busy}
@@ -352,13 +366,72 @@ export function FocusBox({
         <ConfirmRow
           prompt={
             <>
-              Remember: <span className="font-medium text-ink2">“{pending.draft.value}”</span>
-              {pending.draft.project_name ? ` · for ${pending.draft.project_name}` : ""}
-              {pending.draft.condition ? ` · when ${pending.draft.condition}` : ""}
-              {pending.draft.ends_on ? ` · until ${formatDateOnly(pending.draft.ends_on)}` : ""}
+              {pending.draft.project_name
+                ? pending.draft.condition
+                  ? pending.draft.ends_on
+                    ? sayWith(
+                        "Remember: <span>“{value}”</span> · for {projectName} · when {condition} · until {endsOn}",
+                        {
+                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                          value: pending.draft.value,
+                          projectName: pending.draft.project_name,
+                          condition: pending.draft.condition,
+                          endsOn: formatDateOnly(pending.draft.ends_on),
+                        },
+                      )
+                    : sayWith(
+                        "Remember: <span>“{value}”</span> · for {projectName} · when {condition}",
+                        {
+                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                          value: pending.draft.value,
+                          projectName: pending.draft.project_name,
+                          condition: pending.draft.condition,
+                        },
+                      )
+                  : pending.draft.ends_on
+                    ? sayWith(
+                        "Remember: <span>“{value}”</span> · for {projectName} · until {endsOn}",
+                        {
+                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                          value: pending.draft.value,
+                          projectName: pending.draft.project_name,
+                          endsOn: formatDateOnly(pending.draft.ends_on),
+                        },
+                      )
+                    : sayWith("Remember: <span>“{value}”</span> · for {projectName}", {
+                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                        value: pending.draft.value,
+                        projectName: pending.draft.project_name,
+                      })
+                : pending.draft.condition
+                  ? pending.draft.ends_on
+                    ? sayWith(
+                        "Remember: <span>“{value}”</span> · when {condition} · until {endsOn}",
+                        {
+                          span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                          value: pending.draft.value,
+                          condition: pending.draft.condition,
+                          endsOn: formatDateOnly(pending.draft.ends_on),
+                        },
+                      )
+                    : sayWith("Remember: <span>“{value}”</span> · when {condition}", {
+                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                        value: pending.draft.value,
+                        condition: pending.draft.condition,
+                      })
+                  : pending.draft.ends_on
+                    ? sayWith("Remember: <span>“{value}”</span> · until {endsOn}", {
+                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                        value: pending.draft.value,
+                        endsOn: formatDateOnly(pending.draft.ends_on),
+                      })
+                    : sayWith("Remember: <span>“{value}”</span>", {
+                        span: (c) => <span className="font-medium text-ink2">{c}</span>,
+                        value: pending.draft.value,
+                      })}
             </>
           }
-          yes={{ label: "Save" }}
+          yes={{ label: say("Save") }}
           onYes={() => void confirmPending()}
           onNo={() => set({ pending: null })}
           busy={busy}
@@ -366,8 +439,12 @@ export function FocusBox({
         />
       )}
       {pending?.kind === "which" && (
-        <div className="mt-2 text-sm text-ink3" role="group" aria-label="Which one do you mean?">
-          <p role="status">Which one do you mean?</p>
+        <div
+          className="mt-2 text-sm text-ink3"
+          role="group"
+          aria-label={say("Which one do you mean?")}
+        >
+          <p role="status">{say("Which one do you mean?")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {pending.options.map((option, at) => (
               <Button
@@ -390,7 +467,7 @@ export function FocusBox({
               disabled={busy}
               onClick={() => set({ pending: null })}
             >
-              None of these
+              {say("None of these")}
             </Button>
           </div>
         </div>
@@ -421,10 +498,12 @@ export function FocusBox({
         <SearchFirst
           prompt={
             pending.web === "goes_on"
-              ? "Go on searching the web? The search is made from this line and the ones before it, and nothing else."
+              ? say(
+                  "Go on searching the web? The search is made from this line and the ones before it, and nothing else.",
+                )
               : pending.world
-                ? "Search the web for exactly this line?"
-                : "Where should PM look? The web gets exactly this line."
+                ? say("Search the web for exactly this line?")
+                : say("Where should PM look? The web gets exactly this line.")
           }
           onSearch={(always) => void search(pending.text, null, always)}
           onPm={() => void answer(pending.text)}
@@ -436,7 +515,7 @@ export function FocusBox({
       {pending?.kind === "words" && (
         <div className="mt-2 text-sm text-ink3">
           <label>
-            PM would search the web for exactly this. Change it if you like.
+            {say("PM would search the web for exactly this. Change it if you like.")}
             <Textarea
               value={pending.words}
               rows={2}
@@ -452,14 +531,14 @@ export function FocusBox({
               disabled={busy || !pending.words.trim()}
               onClick={() => void search(pending.text, pending.words)}
             >
-              Search
+              {say("Search")}
             </Button>
             <Button
               size="sm"
               disabled={busy || answering}
               onClick={() => void answer(pending.text)}
             >
-              Answer from PM
+              {say("Answer from PM")}
             </Button>
             <Button
               variant="tertiary"
@@ -467,7 +546,7 @@ export function FocusBox({
               disabled={busy}
               onClick={() => set({ pending: null })}
             >
-              Cancel
+              {say("Cancel")}
             </Button>
           </div>
         </div>
@@ -476,11 +555,13 @@ export function FocusBox({
         <ConfirmRow
           prompt={
             pending.world
-              ? "This looks like one for the web. A chat gets exactly this line. With a Brave key in Settings, Search, PM can look it up here."
-              : "Where should PM look? A chat gets exactly this line."
+              ? say(
+                  "This looks like one for the web. A chat gets exactly this line. With a Brave key in Settings, Search, PM can look it up here.",
+                )
+              : say("Where should PM look? A chat gets exactly this line.")
           }
-          yes={{ label: "Ask in Chat" }}
-          no={{ label: "Answer from PM", equal: true }}
+          yes={{ label: say("Ask in Chat") }}
+          no={{ label: say("Answer from PM"), equal: true }}
           onYes={() => void askInChat(pending.text)}
           onNo={() => void answer(pending.text)}
           busy={busy || answering}
@@ -519,8 +600,8 @@ function SearchFirst({
     <>
       <ConfirmRow
         prompt={prompt}
-        yes={{ label: "Search the web" }}
-        no={{ label: "Answer from PM", equal: true, disabled: answering }}
+        yes={{ label: say("Search the web") }}
+        no={{ label: say("Answer from PM"), equal: true, disabled: answering }}
         onYes={() => onSearch(always)}
         onNo={onPm}
         busy={busy}
@@ -534,7 +615,7 @@ function SearchFirst({
           disabled={busy}
           onChange={(e) => setAlways(e.target.checked)}
         />
-        From now on, let PM search without asking, in chats too.
+        {say("From now on, let PM search without asking, in chats too.")}
       </label>
     </>
   );

@@ -25,6 +25,7 @@ import { labelsToGoUnder } from "../../lib/peopleLabels";
 import type { PersonLabel } from "../../lib/types";
 import { edgeScrollStep } from "../calendar/views/useRunwayDrag";
 import { NAV_SLIP_PX, scrollerOf, swallowNextClick } from "../useNavDrag";
+import { say } from "../../kit/lib/words";
 
 /** A drag that never got this far from where it began may have been a click: about two thirds of a row. */
 const CLICK_REACH_PX = 24;
@@ -169,7 +170,10 @@ export function useLabelDrag(
           window.getSelection?.()?.removeAllRanges();
           setDragging(id);
           setSaid(
-            `${name} picked up. Release it on a label to put it under that one, or press Escape.`,
+            say(
+              "{name} picked up. Release it on a label to put it under that one, or press Escape.",
+              { name },
+            ),
           );
         }
         if (phase !== "dragging") return;
@@ -193,14 +197,14 @@ export function useLabelDrag(
           now.current.onPick(label);
           return;
         }
-        if (!at || !label) return setSaid(`${name} put back.`);
+        if (!at || !label) return setSaid(say("{name} put back.", { name }));
         setSaid("");
         now.current.onDrop(label, at.parentId, slipped);
       };
       const onCancel = () => {
         const was = phase;
         end();
-        if (was === "dragging") setSaid(`${name} put back.`);
+        if (was === "dragging") setSaid(say("{name} put back.", { name }));
       };
       const onKey = (ev: KeyboardEvent) => {
         if (ev.key !== "Escape" || phase !== "dragging") return;
@@ -208,7 +212,7 @@ export function useLabelDrag(
         ev.stopPropagation();
         phase = "abandoned";
         clearView();
-        setSaid(`${name} put back.`);
+        setSaid(say("{name} put back.", { name }));
       };
       // The wheel moves another row under a pointer that stays where it is.
       const onScroll = () => {

@@ -7,6 +7,7 @@
 // release never comes on a Mac while Cmd is down, so letting go of any key of the three counts.
 
 import { isLetterKey } from "../lib/letterKey";
+import { say } from "../lib/plainWords";
 
 /** Held this long, letting go means stop. */
 export const HOLD_MS = 500;
@@ -22,11 +23,11 @@ export const isReleaseOf = (e: KeyboardEvent): boolean =>
   e.key === "Control" || e.key === "Meta" || e.key === "Shift" || isLetterKey(e, "d");
 
 const MODIFIERS = new Set([
-  "Shift",
-  "Control",
-  "Alt",
+  say("Shift"),
+  say("Control"),
+  say("Alt"),
   "AltGraph",
-  "Meta",
+  say("Meta"),
   "CapsLock",
   "NumLock",
   "Fn",

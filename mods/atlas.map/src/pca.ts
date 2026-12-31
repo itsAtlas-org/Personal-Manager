@@ -25,6 +25,8 @@
 // Output is rounded to 5 decimals (at 900 pixels a span, 0.01 px) so a coordinate that is stored and
 // read back is the SAME number as the one just computed: a remembered layout is identical to a fresh one.
 
+import { say } from "../../../src/kit/lib/plainWords";
+
 /** The result: `x0, y0, x1, y1, ...` in [0,1], and which route produced it (the old `method`). */
 export interface Reduction {
   coords: Float64Array;
@@ -176,7 +178,7 @@ export function reduceToUnit(
     dimension < 0 ||
     vectors.length !== count * dimension
   ) {
-    throw new Error("the vectors do not match their count and dimension");
+    throw new Error(say("the vectors do not match their count and dimension"));
   }
   if (count === 0) return { coords: new Float64Array(0), method: "none" };
   if (count <= TRIVIAL_MAX) {
@@ -196,7 +198,7 @@ export function reduceToUnit(
   }
   for (let j = 0; j < dimension; j++) mean[j] /= count;
   if (!mean.every(Number.isFinite))
-    throw new Error("the vectors hold a value that is not a number");
+    throw new Error(say("the vectors hold a value that is not a number"));
 
   const q1 = new Float64Array(dimension);
   const q2 = new Float64Array(dimension);
@@ -420,7 +422,7 @@ export function principalScores(
     k < 0 ||
     data.length !== count * dimension
   ) {
-    throw new Error("the vectors do not match their count and dimension");
+    throw new Error(say("the vectors do not match their count and dimension"));
   }
   const axes = Math.min(k, dimension, count);
   if (axes === 0) return { scores: new Float64Array(0), axes: 0, variance: new Float64Array(0) };
@@ -433,7 +435,7 @@ export function principalScores(
   }
   for (let j = 0; j < dimension; j++) mean[j] /= count;
   if (!mean.every(Number.isFinite))
-    throw new Error("the vectors hold a value that is not a number");
+    throw new Error(say("the vectors hold a value that is not a number"));
 
   const rand = seeded(seed);
   const q = new Float64Array(p * dimension);

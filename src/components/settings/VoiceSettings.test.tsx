@@ -303,6 +303,25 @@ describe("Settings → Voice", () => {
     expect(ipc.setVoiceModel).toHaveBeenCalledWith("m-2");
   });
 
+  it("names a model that knows the chosen language better, and says what each is for", async () => {
+    const second: VoiceModel = {
+      ...model,
+      id: "m-2",
+      name: "Small",
+      about: "Best at Polish.",
+      languages: [{ code: "pl-PL", name: "Polish", rough: false }],
+    };
+    const both = { ...here, models: [...here.models, second], language: "pl-PL" };
+    await open(both);
+    expect(screen.getByText(/^Small writes this language down more accurately/)).toBeTruthy();
+    expect(screen.getByText("Best at Polish.")).toBeTruthy();
+    for (const other of [{ language: "auto" }, { language: "en-GB" }, { model: "m-2" }]) {
+      cleanup();
+      await open({ ...both, ...other });
+      expect(screen.queryByText(/more accurately/)).toBeNull();
+    }
+  });
+
   it("says what went wrong, from the job and from a press", async () => {
     await open({ ...nothing, trouble: "Hugging Face is busy.", troubleWith: "m-1" });
     expect(screen.getByRole("alert").textContent).toBe("Hugging Face is busy.");

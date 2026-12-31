@@ -12,6 +12,7 @@ import { formatDateTime } from "../../lib/format";
 import type { AssistantAppTalk } from "../../lib/types";
 import { modBody, modText } from "../mods/modText";
 import { Button, Callout, SectionLabel } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** How many show before "Show all". */
 const FEW = 3;
@@ -57,11 +58,11 @@ export function AssistantApps() {
         id="assistant-apps"
         action={
           <Button variant="tertiary" onClick={() => void clear()}>
-            Clear
+            {say("Clear")}
           </Button>
         }
       >
-        What apps asked it
+        {say("What apps asked it")}
       </SectionLabel>
       {error && <Callout className="mt-3">{error}</Callout>}
       <div className="mt-3">
@@ -73,9 +74,15 @@ export function AssistantApps() {
               </p>
               <p className="mt-1 whitespace-pre-wrap text-sm text-ink2">{modBody(t.answer)}</p>
               <p className="mt-1 text-xs text-ink3">
-                {modText(t.app)} · <span className="font-num">{formatDateTime(t.asked_at)}</span> ·{" "}
-                {modText(t.model)}
-                {t.local && " on your own server"}
+                {modText(t.app)} · <span className="font-num">{formatDateTime(t.asked_at)}</span>{" "}
+                {t.local ? (
+                  ` ${say("· {model} on your own server", { model: modText(t.model) })}`
+                ) : (
+                  <>
+                    {" · "}
+                    {modText(t.model)}
+                  </>
+                )}
               </p>
             </li>
           ))}
@@ -83,7 +90,7 @@ export function AssistantApps() {
       </div>
       {talk.length > FEW && (
         <Button variant="tertiary" className="mt-2" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${talk.length}`}
+          {all ? say("Show fewer") : say("Show all {n}", { n: talk.length })}
         </Button>
       )}
     </section>

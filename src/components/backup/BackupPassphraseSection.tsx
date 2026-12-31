@@ -8,6 +8,7 @@
 import type { PassphraseScore } from "../../lib/types";
 import { Button, Explain, Input, SectionLabel } from "../ui";
 import { PassphraseStrengthMeter } from "../PassphraseStrengthMeter";
+import { say } from "../../kit/lib/words";
 
 export interface BackupPassphraseSectionProps {
   pass: string;
@@ -41,57 +42,60 @@ export function BackupPassphraseSection({
     <div className="mt-5">
       <SectionLabel
         explain={
-          <Explain title="How the backup passphrase works">
-            <p>It locks your backups. It is a separate secret from your app lock.</p>
+          <Explain title={say("How the backup passphrase works")}>
+            <p>{say("It locks your backups. It is a separate secret from your app lock.")}</p>
             <p>
-              Remember on this device stores only the passphrase, in your computer&rsquo;s keychain,
-              never your data, so automatic backups can run without asking.
+              {say(
+                "Remember on this device stores only the passphrase, in your computer’s keychain, never your data, so automatic backups can run without asking.",
+              )}
             </p>
           </Explain>
         }
       >
-        Backup passphrase
+        {say("Backup passphrase")}
       </SectionLabel>
       <p className="mt-1 text-xs text-ink3">
-        Keep it in a password manager. There&rsquo;s no recovery if you lose it.
+        {say("Keep it in a password manager. There’s no recovery if you lose it.")}
       </p>
       <div className="mt-2 flex max-w-md flex-col gap-2">
         <Input
           type="password"
           autoComplete="new-password"
-          placeholder="Backup passphrase"
+          placeholder={say("Backup passphrase")}
           value={pass}
           onChange={(e) => setPass(e.currentTarget.value)}
         />
         <Input
           type="password"
           autoComplete="new-password"
-          placeholder="Confirm passphrase"
+          placeholder={say("Confirm passphrase")}
           value={confirm}
           onChange={(e) => setConfirm(e.currentTarget.value)}
         />
         <PassphraseStrengthMeter passphrase={pass} onScored={setPassScore} />
         {confirm.length > 0 && pass !== confirm && (
-          <span className="text-xs text-st-due">Passphrases don&rsquo;t match</span>
+          <span className="text-xs text-st-due">{say("Passphrases don’t match")}</span>
         )}
 
         {/* "Remember" stores the KEY (not the data) in the OS keychain — the distinction the
             tab has to make unmistakable, since a passphrase and a .pmbackup are different things. */}
         {passphraseStored ? (
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-st-quick">Passphrase remembered on this device</span>
+            <span className="text-st-quick">{say("Passphrase remembered on this device")}</span>
             <Button variant="tertiary" onClick={onForget} disabled={savingSchedule || busy}>
-              Forget
+              {say("Forget")}
             </Button>
           </div>
         ) : (
           <div className="flex flex-col gap-1">
             <div>
               <Button variant="secondary" onClick={onRemember} disabled={!backupValid}>
-                Remember on this device
+                {say("Remember on this device")}
               </Button>
             </div>
-            <p className="text-xs text-ink4">Optional, but needed to turn on a schedule below.</p>
+            <p className="text-xs text-ink4">
+              {say("Optional, but needed to turn on a schedule below.")}
+            </p>
           </div>
         )}
       </div>

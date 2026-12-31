@@ -911,13 +911,13 @@ pub(crate) fn triviality(pair: &TurnPair) -> Triviality {
 /// whitespace dropped), then test it against a tight allow-list of acknowledgements/greetings. Kept
 /// deliberately small: a false *Substantive* only means a trivial pair is indexed (mild), while a false
 /// *Trivial* would drop real content (bad) — so when in doubt this returns false. Using `is_alphanumeric`
-/// (not `is_ascii_alphanumeric`) is what keeps a short non-Latin message — a CJK request, a Cyrillic note
+/// (not `is_ascii_alphanumeric`), and the marks of a Hindi word, is what keeps a short non-Latin message — a CJK request, a Cyrillic note
 /// — from normalising to empty and being misread as chatter, then skipped by both the chat index and the
 /// preference extractor with the cursor advanced past it forever (audit F-31).
 fn is_pure_chatter(text: &str) -> bool {
     let normalized: String = text
         .chars()
-        .filter(|c| c.is_alphanumeric())
+        .filter(|c| crate::lang::is_word_char(*c))
         .flat_map(char::to_lowercase)
         .collect();
     // A message that was punctuation/emoji only (e.g. "👍") normalises to empty — also chatter.
@@ -977,6 +977,32 @@ fn is_pure_chatter(text: &str) -> bool {
             | "cheers"
             | "lol"
             | "haha"
+            | "danke"
+            | "vielendank"
+            | "dankeschön"
+            | "super"
+            | "passt"
+            | "ja"
+            | "nein"
+            | "hallo"
+            | "gutenmorgen"
+            | "gutenacht"
+            | "धन्यवाद"
+            | "शुक्रिया"
+            | "ठीकहै"
+            | "हां"
+            | "हाँ"
+            | "नहीं"
+            | "नमस्ते"
+            | "谢谢"
+            | "谢谢你"
+            | "好"
+            | "好的"
+            | "是的"
+            | "不用了"
+            | "你好"
+            | "早上好"
+            | "晚安"
     )
 }
 
@@ -1458,6 +1484,9 @@ mod tests {
         assert!(trivial("got it", "Great."));
         assert!(trivial("👍", "👍"));
         assert!(trivial("Hey there", "Hello!"));
+        assert!(
+            trivial("Vielen Dank!", "👍") && trivial("धन्यवाद", "👍") && trivial("谢谢！", "👍")
+        );
 
         // F-31: a short non-Latin exchange carrying a real fact must be KEPT. Before the any-script
         // fix these normalised to empty and were misread as chatter — dropped from the index and the

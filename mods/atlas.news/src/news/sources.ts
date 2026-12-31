@@ -11,22 +11,23 @@
 // there (manifest.test.ts holds the three together), and its terms read first.
 
 import { HOUR, type Source, type SourceId, type TopicId } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 /** The topics, in the order the page shows them. */
 export const TOPICS: readonly { readonly id: TopicId; readonly label: string }[] = [
-  { id: "world", label: "World" },
-  { id: "uk", label: "UK" },
-  { id: "india", label: "India" },
-  { id: "tech", label: "Tech" },
-  { id: "ai", label: "AI" },
+  { id: "world", label: say("World") },
+  { id: "uk", label: say("UK") },
+  { id: "india", label: say("India") },
+  { id: "tech", label: say("Tech") },
+  { id: "ai", label: say("AI") },
 ];
 
 export const SOURCES: readonly Source[] = [
   {
     id: "global-voices",
-    name: "Global Voices",
+    name: say("Global Voices"),
     topic: "world",
-    about: "Reporting from writers and translators around the world.",
+    about: say("Reporting from writers and translators around the world."),
     feedUrl: "https://globalvoices.org/feed/",
     linkHosts: ["globalvoices.org"],
     kind: "story",
@@ -35,9 +36,11 @@ export const SOURCES: readonly Source[] = [
     takeMost: 40,
     freshFor: HOUR,
     briefings: true,
-    credit: "By Global Voices and its authors, under CC BY 3.0 unless the story says otherwise.",
+    credit: say(
+      "By Global Voices and its authors, under CC BY 3.0 unless the story says otherwise.",
+    ),
     terms: {
-      label: "Creative Commons Attribution 3.0",
+      label: say("Creative Commons Attribution 3.0"),
       url: "https://creativecommons.org/licenses/by/3.0/",
     },
   },
@@ -45,7 +48,7 @@ export const SOURCES: readonly Source[] = [
     id: "gov-uk",
     name: "GOV.UK",
     topic: "uk",
-    about: "News and announcements from the UK government.",
+    about: say("News and announcements from the UK government."),
     feedUrl: "https://www.gov.uk/search/news-and-communications.atom",
     linkHosts: ["www.gov.uk"],
     kind: "story",
@@ -54,17 +57,19 @@ export const SOURCES: readonly Source[] = [
     takeMost: 40,
     freshFor: HOUR,
     briefings: true,
-    credit: "Contains public sector information licensed under the Open Government Licence v3.0.",
+    credit: say(
+      "Contains public sector information licensed under the Open Government Licence v3.0.",
+    ),
     terms: {
-      label: "Open Government Licence v3.0",
+      label: say("Open Government Licence v3.0"),
       url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
     },
   },
   {
     id: "pib",
-    name: "Press Information Bureau",
+    name: say("Press Information Bureau"),
     topic: "india",
-    about: "Press releases from the Government of India. Headlines only.",
+    about: say("Press releases from the Government of India. Headlines only."),
     feedUrl: "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3&reg=3",
     linkHosts: ["pib.gov.in", "www.pib.gov.in"],
     kind: "story",
@@ -73,17 +78,17 @@ export const SOURCES: readonly Source[] = [
     takeMost: 40,
     freshFor: HOUR,
     briefings: false,
-    credit: "Source: Press Information Bureau, Government of India.",
+    credit: say("Source: Press Information Bureau, Government of India."),
     terms: {
-      label: "PIB copyright policy",
+      label: say("PIB copyright policy"),
       url: "https://www.pib.gov.in/Content/102_2_Copyright-Policy.aspx",
     },
   },
   {
     id: "tldr-tech",
-    name: "TLDR Tech",
+    name: say("TLDR Tech"),
     topic: "tech",
-    about: "A weekday newsletter. Each line is one issue, with its top stories.",
+    about: say("A weekday newsletter. Each line is one issue, with its top stories."),
     feedUrl: "https://tldr.tech/api/rss/tech",
     linkHosts: ["tldr.tech"],
     kind: "issue",
@@ -92,14 +97,14 @@ export const SOURCES: readonly Source[] = [
     takeMost: 10,
     freshFor: 2 * HOUR,
     briefings: false,
-    credit: "Headlines from the TLDR newsletter.",
-    terms: { label: "TLDR terms", url: "https://tldr.tech/terms" },
+    credit: say("Headlines from the TLDR newsletter."),
+    terms: { label: say("TLDR terms"), url: "https://tldr.tech/terms" },
   },
   {
     id: "eff",
     name: "EFF",
     topic: "tech",
-    about: "Digital rights news from the Electronic Frontier Foundation.",
+    about: say("Digital rights news from the Electronic Frontier Foundation."),
     feedUrl: "https://www.eff.org/rss/updates.xml",
     linkHosts: ["www.eff.org"],
     kind: "story",
@@ -108,18 +113,19 @@ export const SOURCES: readonly Source[] = [
     takeMost: 40,
     freshFor: 2 * HOUR,
     briefings: true,
-    credit:
+    credit: say(
       "By the Electronic Frontier Foundation, under CC BY 4.0 unless the story says otherwise.",
+    ),
     terms: {
-      label: "Creative Commons Attribution 4.0",
+      label: say("Creative Commons Attribution 4.0"),
       url: "https://creativecommons.org/licenses/by/4.0/",
     },
   },
   {
     id: "tldr-ai",
-    name: "TLDR AI",
+    name: say("TLDR AI"),
     topic: "ai",
-    about: "A weekday newsletter on AI. Each line is one issue, with its top stories.",
+    about: say("A weekday newsletter on AI. Each line is one issue, with its top stories."),
     feedUrl: "https://tldr.tech/api/rss/ai",
     linkHosts: ["tldr.tech"],
     kind: "issue",
@@ -128,14 +134,14 @@ export const SOURCES: readonly Source[] = [
     takeMost: 10,
     freshFor: 2 * HOUR,
     briefings: false,
-    credit: "Headlines from the TLDR AI newsletter.",
-    terms: { label: "TLDR terms", url: "https://tldr.tech/terms" },
+    credit: say("Headlines from the TLDR AI newsletter."),
+    terms: { label: say("TLDR terms"), url: "https://tldr.tech/terms" },
   },
   {
     id: "arxiv-ai",
     name: "arXiv",
     topic: "ai",
-    about: "New AI papers (cs.AI), up to 25 of each weekday's list.",
+    about: say("New AI papers (cs.AI), up to 25 of each weekday's list."),
     feedUrl: "https://rss.arxiv.org/rss/cs.AI",
     linkHosts: ["arxiv.org"],
     kind: "paper",
@@ -145,8 +151,8 @@ export const SOURCES: readonly Source[] = [
     // arXiv publishes one list a day.
     freshFor: 6 * HOUR,
     briefings: true,
-    credit: "Thank you to arXiv for use of its open access interoperability.",
-    terms: { label: "arXiv API terms", url: "https://info.arxiv.org/help/api/tou.html" },
+    credit: say("Thank you to arXiv for use of its open access interoperability."),
+    terms: { label: say("arXiv API terms"), url: "https://info.arxiv.org/help/api/tou.html" },
   },
 ];
 

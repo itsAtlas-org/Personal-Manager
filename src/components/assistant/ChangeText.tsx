@@ -7,6 +7,7 @@ import { writeDates } from "../../lib/format";
 import { Button, Callout } from "../ui";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
 import { eventFacts, facts, isEvent, isWhole, verb, type Fact } from "./changeWords";
+import { say, sayCommas } from "../../kit/lib/words";
 
 function Facts({ list }: { list: Fact[] }) {
   if (list.length === 0) return null;
@@ -35,7 +36,9 @@ export function ChangeText({ entry, why = false }: { entry: AssistantEntry; why?
       {why && entry.reason && (
         <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
           {writeDates(entry.reason)}
-          {entry.based_on.length > 0 && <> Based on: {entry.based_on.join(", ")}.</>}
+          {entry.based_on.length > 0 && (
+            <> {say("Based on: {join}.", { join: sayCommas(entry.based_on) })}</>
+          )}
         </p>
       )}
     </div>
@@ -60,7 +63,7 @@ export function MovedOn({
 }) {
   return (
     <Callout tone="warning" body="ink" live className="mt-2">
-      <p className="text-ink2">It has changed since. Nothing was done.</p>
+      <p className="text-ink2">{say("It has changed since. Nothing was done.")}</p>
       <Facts list={facts(since, false)} />
       <div className="mt-2 flex flex-wrap gap-2">
         <Button size="sm" disabled={busy} onClick={onGoAhead}>

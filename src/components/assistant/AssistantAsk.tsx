@@ -14,6 +14,7 @@ import type { AssistantEntry, AssistantOutcome, AssistantProposed } from "../../
 import { Button, Callout } from "../ui";
 import { canEdit, ChangeEditor } from "./ChangeEditor";
 import { ChangeText, MovedOn } from "./ChangeText";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
 
@@ -86,7 +87,9 @@ export function AssistantAsk({
       className="mt-2"
       role="group"
       // With its name: several can stand in one list, each with the same buttons.
-      aria-label={`The assistant's change: ${entries.map((e) => e.about).join(", ")}`}
+      aria-label={say("The assistant's change: {join}", {
+        join: sayCommas(entries.map((e) => e.about)),
+      })}
       aria-busy={busy}
     >
       <ul className="flex flex-col gap-2" role="status">
@@ -95,11 +98,11 @@ export function AssistantAsk({
           return (
             <li key={entry.id}>
               <ChangeText entry={entry} why={entry.state === "proposed"} />
-              {entry.state === "undone" && <p className="text-xs text-ink3">Undone.</p>}
+              {entry.state === "undone" && <p className="text-xs text-ink3">{say("Undone.")}</p>}
               {stop?.outcome.result === "changed" && (
                 <MovedOn
                   since={stop.outcome.since}
-                  goAhead={stop.action === "yes" ? "Do it anyway" : "Undo anyway"}
+                  goAhead={stop.action === "yes" ? say("Do it anyway") : say("Undo anyway")}
                   busy={busy}
                   onGoAhead={() => void act(stop.action, [entry.id], true)}
                 />
@@ -132,11 +135,11 @@ export function AssistantAsk({
                 disabled={busy}
                 onClick={() => void act("yes", ids(waits))}
               >
-                {waits.length > 1 ? "Yes, all" : "Yes"}
+                {sayCount(waits.length, "Yes", "Yes, all")}
               </Button>
               {entries.length === 1 && canEdit(entries[0]) && (
                 <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>
-                  Edit
+                  {say("Edit")}
                 </Button>
               )}
               <Button
@@ -150,18 +153,18 @@ export function AssistantAsk({
                   })
                 }
               >
-                No
+                {say("No")}
               </Button>
             </>
           )}
           {waits.length === 0 && made.length > 0 && (
             <Button size="sm" disabled={busy} onClick={() => void act("undo", ids(made))}>
-              Undo
+              {say("Undo")}
             </Button>
           )}
           {waits.length === 0 && (
             <Button variant="tertiary" size="sm" disabled={busy} onClick={onDone}>
-              Close
+              {say("Close")}
             </Button>
           )}
         </div>
@@ -169,10 +172,10 @@ export function AssistantAsk({
 
       {offer && made.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink2">
-          <span>For small things like this, from now on:</span>
+          <span>{say("For small things like this, from now on:")}</span>
           {[
-            { label: "Don't ask again", atOnce: true },
-            { label: "Ask every time", atOnce: false },
+            { label: say("Don't ask again"), atOnce: true },
+            { label: say("Ask every time"), atOnce: false },
           ].map(({ label, atOnce }) => (
             <Button
               key={label}

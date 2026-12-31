@@ -40,6 +40,7 @@ import type { OwedMeeting } from "../../lib/types";
 import { useDepth } from "../../theme";
 import { Button, Callout, Card } from "../ui";
 import { MeetCard } from "./MeetCard";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** How many meetings show before "Show {n} more meetings". */
 export const PANEL_CARDS = 3;
@@ -106,7 +107,7 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
     // Not now: nothing to see, but focus has somewhere to go that a screen reader names.
     return parked ? (
       <section ref={home} tabIndex={-1} role="status" className="sr-only">
-        Hidden for now.
+        {say("Hidden for now.")}
       </section>
     ) : null;
   }
@@ -122,10 +123,10 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
       <Card className="px-4 py-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 id={headingId} className="text-xs font-semibold text-ink3">
-            Who did you meet?
+            {say("Who did you meet?")}
             {many && showMeta && (
               <span className="ml-2 font-normal normal-case tracking-normal text-ink3">
-                {left.length} meetings
+                {say("{n} meetings", { n: left.length })}
               </span>
             )}
           </h2>
@@ -141,7 +142,7 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
                 setDismissedHere(true);
               }}
             >
-              Not now
+              {say("Not now")}
             </Button>
           )}
         </div>
@@ -152,7 +153,7 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
         )}
         {/* In the tree from the first render, so what is put in it is announced. */}
         <p role="status" className={allDone ? "mt-2 text-sm text-ink2" : "sr-only"}>
-          {allDone ? "All answered." : ""}
+          {allDone ? say("All answered.") : ""}
         </p>
         <div className="flex flex-col gap-4">
           {shown.map((m, i) => (
@@ -177,12 +178,12 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
                 disabled={busy}
                 onClick={() => setExpanded(true)}
               >
-                {`Show ${hidden} more ${hidden === 1 ? "meeting" : "meetings"}`}
+                {sayCount(hidden, "Show {n} more meeting", "Show {n} more meetings")}
               </Button>
             )}
             {many && showMeta && (
               <Button variant="tertiary" size="sm" disabled={busy} onClick={() => void skipShown()}>
-                {hidden > 0 ? `Skip these ${shown.length}` : "Skip all"}
+                {hidden > 0 ? say("Skip these {n}", { n: shown.length }) : say("Skip all")}
               </Button>
             )}
           </div>

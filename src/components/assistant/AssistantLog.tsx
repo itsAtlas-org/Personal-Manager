@@ -19,6 +19,7 @@ import type { AssistantEntry, AssistantLog as Log, AssistantOutcome } from "../.
 import { Button, Callout, SectionLabel } from "../ui";
 import { ChangeText, MovedOn } from "./ChangeText";
 import { isEvent, origin, verb } from "./changeWords";
+import { say } from "../../kit/lib/words";
 
 const PAGE = 20;
 /** The most the backend gives in one read. */
@@ -110,7 +111,7 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
             <div className="flex gap-2">
               {chosen.length > 0 && (
                 <Button variant="tertiary" disabled={busy} onClick={() => setPicked(new Set())}>
-                  Clear selection
+                  {say("Clear selection")}
                 </Button>
               )}
               <Button
@@ -121,18 +122,20 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
                   )
                 }
               >
-                {chosen.length ? `Undo ${chosen.length} selected` : "Undo last"}
+                {chosen.length ? say("Undo {n} selected", { n: chosen.length }) : say("Undo last")}
               </Button>
             </div>
           )
         }
       >
-        What it changed
+        {say("What it changed")}
       </SectionLabel>
       {error && <Callout className="mt-3">{error}</Callout>}
       {log && entries.length === 0 && (
         <p className="mt-2 text-sm text-ink3">
-          Nothing yet. Everything it changes is listed here, and you can undo it at any time.
+          {say(
+            "Nothing yet. Everything it changes is listed here, and you can undo it at any time.",
+          )}
         </p>
       )}
       {entries.length > 0 && (
@@ -148,7 +151,10 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
                       type="checkbox"
                       // An event goes back by itself, so it can't be ticked with others.
                       className={`mt-1 accent-accent ${isEvent(entry) ? "invisible" : ""}`}
-                      aria-label={`Select: ${verb(entry)} ${entry.about}`}
+                      aria-label={say("Select: {entry} {about}", {
+                        entry: verb(entry),
+                        about: entry.about,
+                      })}
                       checked={stands && picked.has(entry.id)}
                       disabled={!stands || busy || isEvent(entry)}
                       onChange={(e) => pick(entry.id, e.target.checked)}
@@ -161,7 +167,7 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
                         {entry.undone_at && (
                           <>
                             {" "}
-                            · Undone{" "}
+                            {say("· Undone")}{" "}
                             <span className="font-num">{formatDateTime(entry.undone_at)}</span>
                           </>
                         )}
@@ -172,18 +178,28 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
                         size="sm"
                         variant="tertiary"
                         disabled={busy}
-                        aria-label={`${isEvent(entry) ? "Undo in the Calendar" : "Undo"}: ${verb(entry)} ${entry.about}`}
+                        aria-label={
+                          isEvent(entry)
+                            ? say("Undo in the Calendar: {entry} {about}", {
+                                entry: verb(entry),
+                                about: entry.about,
+                              })
+                            : say("Undo: {entry} {about}", {
+                                entry: verb(entry),
+                                about: entry.about,
+                              })
+                        }
                         onClick={() => void undo(undoAssistantChanges([entry.id]))}
                       >
-                        {isEvent(entry) ? "Undo in the Calendar" : "Undo"}
+                        {isEvent(entry) ? say("Undo in the Calendar") : say("Undo")}
                       </Button>
                     )}
                   </div>
                   {stands && stop?.result === "changed" && (
                     <MovedOn
                       since={stop.since}
-                      goAhead="Undo anyway"
-                      leave="Leave it"
+                      goAhead={say("Undo anyway")}
+                      leave={say("Leave it")}
                       busy={busy}
                       onGoAhead={() => void undo(undoAssistantChanges([entry.id], true))}
                       onLeave={() => setHeld({})}
@@ -208,7 +224,7 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
             void read();
           }}
         >
-          Show more
+          {say("Show more")}
         </Button>
       )}
     </section>

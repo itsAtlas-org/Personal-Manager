@@ -8,6 +8,7 @@
 // by giving them the colour of the page. A highlight is drawn as it is, with black or white words on it.
 
 import { hexLuminance, lchHex, oklabLCH } from "../kit/design/oklab";
+import { say } from "../kit/lib/words";
 
 /** `#rrggbb`, whichever of the two lengths it was written in; null for anything else. */
 export function hexColour(value: string): string | null {
@@ -21,26 +22,26 @@ export const HIGHLIGHT = "#fff176";
 
 /** The colours the editor offers. Any other a document has is kept and drawn. */
 export const TEXT_COLOURS: readonly { name: string; hex: string }[] = [
-  { name: "Grey", hex: "#5f6368" },
-  { name: "Red", hex: "#c5221f" },
-  { name: "Orange", hex: "#c26401" },
-  { name: "Gold", hex: "#947600" },
-  { name: "Green", hex: "#188038" },
-  { name: "Teal", hex: "#007b83" },
-  { name: "Blue", hex: "#1967d2" },
-  { name: "Purple", hex: "#8430ce" },
-  { name: "Pink", hex: "#b80672" },
+  { name: say("Grey"), hex: "#5f6368" },
+  { name: say("Red"), hex: "#c5221f" },
+  { name: say("Orange"), hex: "#c26401" },
+  { name: say("Gold"), hex: "#947600" },
+  { name: say("Green"), hex: "#188038" },
+  { name: say("Teal"), hex: "#007b83" },
+  { name: say("Blue"), hex: "#1967d2" },
+  { name: say("Purple"), hex: "#8430ce" },
+  { name: say("Pink"), hex: "#b80672" },
 ];
 export const HIGHLIGHTS: readonly { name: string; hex: string | null }[] = [
-  { name: "Yellow", hex: null },
-  { name: "Orange", hex: "#fdc69c" },
-  { name: "Red", hex: "#f6aea9" },
-  { name: "Pink", hex: "#fba9d6" },
-  { name: "Purple", hex: "#d7aefb" },
-  { name: "Blue", hex: "#aecbfa" },
-  { name: "Teal", hex: "#a1e4f2" },
-  { name: "Green", hex: "#a8dab5" },
-  { name: "Grey", hex: "#dadce0" },
+  { name: say("Yellow"), hex: null },
+  { name: say("Orange"), hex: "#fdc69c" },
+  { name: say("Red"), hex: "#f6aea9" },
+  { name: say("Pink"), hex: "#fba9d6" },
+  { name: say("Purple"), hex: "#d7aefb" },
+  { name: say("Blue"), hex: "#aecbfa" },
+  { name: say("Teal"), hex: "#a1e4f2" },
+  { name: say("Green"), hex: "#a8dab5" },
+  { name: say("Grey"), hex: "#dadce0" },
 ];
 
 /** The middle: as far from a white page as from a black one. */

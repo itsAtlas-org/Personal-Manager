@@ -16,6 +16,7 @@ import type { VaultLockStatus } from "../lib/types";
 import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout } from "./ui";
+import { say, sayQuoted } from "../kit/lib/words";
 
 /** A check takes 25 seconds or so (`CONFIRM_SECS` in vault/lock.rs). One that takes longer isn't getting
  *  anywhere, and pressing the button says why. */
@@ -91,7 +92,7 @@ export function VaultCurtain({
     (button.current?.querySelector("button") ?? heading.current)?.focus();
   }, [action, busy]);
 
-  const where = status.other_profile ? `“${status.other_profile}”` : "another profile";
+  const where = status.other_profile ? sayQuoted(status.other_profile) : say("another profile");
   const free = !status.contended && !status.checking;
 
   return (
@@ -124,49 +125,62 @@ export function VaultCurtain({
         <div ref={heading} tabIndex={-1}>
           <h1 className="pm-h1">
             {status.unseen
-              ? "PM can't see who has the vault"
+              ? say("PM can't see who has the vault")
               : status.checking
-                ? "Checking whether the vault is free"
+                ? say("Checking whether the vault is free")
                 : free
-                  ? "The vault isn't open anywhere right now"
+                  ? say("The vault isn't open anywhere right now")
                   : reason === "handed-off"
-                    ? "Now active in another profile"
-                    : "PM is open in another profile"}
+                    ? say("Now active in another profile")
+                    : say("PM is open in another profile")}
           </h1>
         </div>
         <p className="mt-1 text-sm text-ink3">
           {status.unseen ? (
-            "The shared folder isn't answering. PM keeps looking. Continue here to try to open it."
+            say(
+              "The shared folder isn't answering. PM keeps looking. Continue here to try to open it.",
+            )
           ) : status.checking ? (
             <>
-              PM in {where} had it last and didn&apos;t say that it was finished. This can take half
-              a minute. If it isn&apos;t open there any more, PM opens it here.
+              {say(
+                "PM in {where} had it last and didn't say that it was finished. This can take half a minute. If it isn't open there any more, PM opens it here.",
+                { where },
+              )}
             </>
           ) : free ? (
-            "Your vault is safe. Continue here to open it."
+            say("Your vault is safe. Continue here to open it.")
           ) : (
             <>
-              PM is the active writer in {where}. Your vault is safe — only one profile writes at a
-              time.{!status.half_changed && !status.requesting && " Continue here to take over."}
+              {!status.half_changed && !status.requesting
+                ? say(
+                    "PM is the active writer in {where}. Your vault is safe — only one profile writes at a time. Continue here to take over.",
+                    { where },
+                  )
+                : say(
+                    "PM is the active writer in {where}. Your vault is safe — only one profile writes at a time.",
+                    { where },
+                  )}
             </>
           )}
         </p>
         {status.half_changed ? (
           <Callout as="p" tone="warning" className="mt-4">
-            PM in {where} is part-way through changing this vault. If PM isn&apos;t open there, open
-            it: it puts the vault right, and you can continue here after that. If you can&apos;t,
-            restart PM here, and it offers to look through the vault itself.
+            {say(
+              "PM in {where} is part-way through changing this vault. If PM isn't open there, open it: it puts the vault right, and you can continue here after that. If you can't, restart PM here, and it offers to look through the vault itself.",
+              { where },
+            )}
           </Callout>
         ) : action === "take" ? (
           <Callout as="p" className="mt-4">
-            The other instance may not have saved its last change.
+            {say("The other instance may not have saved its last change.")}
           </Callout>
         ) : (
           action === "stop" && (
             // An older PM that got the vault back can't open it, and never lets go of it by itself.
             <p className="mt-4 text-sm text-ink3">
-              Waiting for the other profile to hand over… If it doesn&apos;t within a minute or so,
-              close PM there. An older version of PM has to be updated first.
+              {say(
+                "Waiting for the other profile to hand over… If it doesn't within a minute or so, close PM there. An older version of PM has to be updated first.",
+              )}
             </p>
           )
         )}
@@ -177,16 +191,16 @@ export function VaultCurtain({
       <div ref={button} className="empty:hidden">
         {action === "take" ? (
           <Button variant="primary" disabled={busy} onClick={() => run(forceTakeVault)}>
-            {busy ? "Taking over…" : "Take over here"}
+            {busy ? say("Taking over…") : say("Take over here")}
           </Button>
         ) : action === "stop" ? (
           <Button variant="secondary" disabled={busy} onClick={() => run(stopWaitingForVault)}>
-            Stop waiting
+            {say("Stop waiting")}
           </Button>
         ) : (
           action === "continue" && (
             <Button variant="primary" disabled={busy} onClick={() => run(continueHere)}>
-              {busy ? "Working…" : "Continue here"}
+              {busy ? say("Working…") : say("Continue here")}
             </Button>
           )
         )}

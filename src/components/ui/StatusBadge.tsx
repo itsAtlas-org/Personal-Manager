@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import type { StatusKey } from "../../theme";
 import type { ProjectStatus } from "../../lib/types";
 import { cn } from "./cn";
+import { say } from "../../kit/lib/words";
 
 const STATUS_KEY: Record<ProjectStatus, StatusKey> = {
   due_soon: "due",
@@ -20,11 +21,11 @@ const STATUS_KEY: Record<ProjectStatus, StatusKey> = {
 };
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {
-  due_soon: "Due soon",
-  blocked: "Blocked",
-  quick_win: "Quick win",
-  take_a_look: "Take a look",
-  on_track: "On track",
+  due_soon: say("Due soon"),
+  blocked: say("Blocked"),
+  quick_win: say("Quick win"),
+  take_a_look: say("Take a look"),
+  on_track: say("On track"),
 };
 
 const OPEN = { fill: "none", stroke: "currentColor", strokeWidth: 2 } as const;

@@ -29,19 +29,20 @@ import {
 } from "prosemirror-tables";
 
 import { docSchema as S } from "./schema";
+import { say } from "../../kit/lib/words";
 
 export type TableAction =
   "rowAbove" | "rowBelow" | "colLeft" | "colRight" | "deleteRow" | "deleteCol" | "deleteTable";
 
 /** The table menu, in order. The deletes come last, as a group. */
 export const TABLE_ACTIONS: { action: TableAction; label: string }[] = [
-  { action: "rowAbove", label: "Insert row above" },
-  { action: "rowBelow", label: "Insert row below" },
-  { action: "colLeft", label: "Insert column left" },
-  { action: "colRight", label: "Insert column right" },
-  { action: "deleteRow", label: "Delete row" },
-  { action: "deleteCol", label: "Delete column" },
-  { action: "deleteTable", label: "Delete table" },
+  { action: "rowAbove", label: say("Insert row above") },
+  { action: "rowBelow", label: say("Insert row below") },
+  { action: "colLeft", label: say("Insert column left") },
+  { action: "colRight", label: say("Insert column right") },
+  { action: "deleteRow", label: say("Delete row") },
+  { action: "deleteCol", label: say("Delete column") },
+  { action: "deleteTable", label: say("Delete table") },
 ];
 
 /** Tab in a table: the next cell, and a new row from the last one. */

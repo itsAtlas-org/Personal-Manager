@@ -321,6 +321,8 @@ fn a_page_made_to_hurt_gives_little_and_ends_soon() {
     assert_eq!(read(&deep), []);
     let words = format!("{}{}", "<b itemprop=x>".repeat(300), "a<".repeat(200_000));
     assert_eq!(read(&words), []);
+    // Tags with quotes that never end, each with a `>` after it.
+    assert_eq!(read(&"<a \">\"".repeat(80_000)), []);
     assert_eq!(read(&script(&json!({"a": "\u{1F600}<".repeat(1000)}))), []);
 }
 

@@ -69,6 +69,7 @@ import {
 } from "../lib/pinboard/game";
 import { TINT_PALETTE } from "../lib/pinboard/palette";
 import type { GameKind, Widget } from "../lib/pinboard/types";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 /** How long each game's theatre runs, in ms. Collapsed to 0 when motion is reduced, and when there
  *  is only one card left — a wheel turning four times to land on the only wedge there is would be
@@ -394,7 +395,12 @@ function DrawGame({
       {/* Mounted with the surface, not with the result — see the note at the top of this file. */}
       <VisuallyHidden role="status" aria-live="polite">
         {settled && winner
-          ? `${info.label} chose ${cardLabel(winner)}.${stillHere ? "" : " It moved out to your board."}`
+          ? stillHere
+            ? say("{label} chose {winner}.", { label: info.label, winner: cardLabel(winner) })
+            : say("{label} chose {winner}. It moved out to your board.", {
+                label: info.label,
+                winner: cardLabel(winner),
+              })
           : ""}
       </VisuallyHidden>
 
@@ -577,11 +583,13 @@ function VerdictGame({
   const settled = phase === "done";
   const announcement =
     settled && result === "do"
-      ? `That one is yours: ${offered ? cardLabel(offered) : "your card"}.`
+      ? offered
+        ? say("That one is yours: {offered}.", { offered: cardLabel(offered) })
+        : say("That one is yours: your card.")
       : settled && result === "dodge"
-        ? "You won. You're off the hook for that one."
+        ? say("You won. You're off the hook for that one.")
         : settled && result === "tie"
-          ? "A tie. Throw again."
+          ? say("A tie. Throw again.")
           : "";
 
   return (
@@ -595,13 +603,13 @@ function VerdictGame({
           <div className="flex flex-col items-center gap-2 text-center">
             <p className="max-w-sm text-xs text-ink4">{info.blurb}</p>
             <Button size="sm" onClick={offer}>
-              {inPlay.length === 0 ? "Start the round over" : "Offer me one"}
+              {inPlay.length === 0 ? say("Start the round over") : say("Offer me one")}
             </Button>
           </div>
         ) : (
           <>
             <div className="max-w-md text-center">
-              <p className="text-[0.6875rem] text-ink3">On the table</p>
+              <p className="text-[0.6875rem] text-ink3">{say("On the table")}</p>
               <p className={`mt-1 font-medium text-ink ${m.answer}`}>{cardLabel(offered)}</p>
             </div>
 
@@ -612,36 +620,38 @@ function VerdictGame({
             )}
 
             {busy ? (
-              <p className="text-xs text-ink4">{info.verb}ing&hellip;</p>
+              <p className="text-xs text-ink4">{info.busy}</p>
             ) : settled ? (
               <div className="flex flex-col items-center gap-2 text-center">
                 <p className={`max-w-md font-medium text-ink ${m.answer}`}>
                   {result === "do"
-                    ? "That one's yours."
+                    ? say("That one's yours.")
                     : result === "dodge"
-                      ? "You're off the hook."
-                      : "A tie. Go again."}
+                      ? say("You're off the hook.")
+                      : say("A tie. Go again.")}
                 </p>
                 <div className="flex items-center gap-2">
                   {result === "do" && cards.some((c) => c.id === offered.id) && (
                     <Button variant="secondary" size="sm" onClick={() => onPopOut(offered.id)}>
-                      Move out to the board
+                      {say("Move out to the board")}
                     </Button>
                   )}
                   {result === "tie" ? (
                     <Button size="sm" onClick={() => setPhase("idle")}>
-                      Throw again
+                      {say("Throw again")}
                     </Button>
                   ) : (
                     <Button variant="tertiary" size="sm" onClick={offer}>
-                      {inPlay.length === 0 ? "That was the last one. Go again" : "Offer me another"}
+                      {inPlay.length === 0
+                        ? say("That was the last one. Go again")
+                        : say("Offer me another")}
                     </Button>
                   )}
                 </div>
               </div>
             ) : game === "coin" ? (
               <Button size="sm" onClick={flip}>
-                Flip for it
+                {say("Flip for it")}
               </Button>
             ) : (
               <div className="flex items-center gap-2">
@@ -695,7 +705,7 @@ function Coin({
   return (
     <div
       role="img"
-      aria-label={shown ? (heads ? "Heads" : "Tails") : "A coin, not yet flipped"}
+      aria-label={shown ? (heads ? say("Heads") : say("Tails")) : say("A coin, not yet flipped")}
       className="flex items-center justify-center"
       style={{ height: m.stage, width: m.stage, perspective: `${m.coin * 7}px` }}
     >
@@ -720,8 +730,8 @@ function Coin({
             transitionTimingFunction: "cubic-bezier(0.25, 0.6, 0.2, 1)",
           }}
         >
-          <CoinFace label="Heads" size={m.coin} />
-          <CoinFace label="Tails" size={m.coin} back />
+          <CoinFace label={say("Heads")} size={m.coin} />
+          <CoinFace label={say("Tails")} size={m.coin} back />
         </div>
       </div>
     </div>
@@ -766,9 +776,9 @@ function Hands({
   const props = { shaking, beat, m };
   return (
     <div className="flex items-center justify-center gap-5" style={{ height: m.stage }}>
-      <HandFace label="You" hand={shaking ? "rock" : mine} {...props} />
+      <HandFace label={say("You")} hand={shaking ? "rock" : mine} {...props} />
       <span aria-hidden="true" className="text-xs text-ink4">
-        vs
+        {say("vs")}
       </span>
       <HandFace label="PM" hand={shaking ? "rock" : theirs} {...props} />
     </div>
@@ -864,11 +874,11 @@ function ThrowGlyph({ hand, className, size }: { hand: Throw; className: string;
 function EmptyGame() {
   return (
     <div className="max-w-xs text-center">
-      <p className="text-sm text-ink3">Nothing to gamble with yet.</p>
+      <p className="text-sm text-ink3">{say("Nothing to gamble with yet.")}</p>
       <p className="mt-1 text-xs text-ink4">
-        Drag a note onto this folder&rsquo;s tile to file it here, then come back and spin.
-        Timelines can live in here too, but they&rsquo;re never drawn, because a dated track
-        isn&rsquo;t a task.
+        {say(
+          "Drag a note onto this folder’s tile to file it here, then come back and spin. Timelines can live in here too, but they’re never drawn, because a dated track isn’t a task.",
+        )}
       </p>
     </div>
   );
@@ -887,7 +897,7 @@ function Verdict({
   onAgain,
   onPopOut,
 }: {
-  info: { label: string; blurb: string; verb: string };
+  info: { label: string; blurb: string; verb: string; busy: string };
   m: Metrics;
   settled: boolean;
   spinning: boolean;
@@ -900,25 +910,25 @@ function Verdict({
   onPopOut: (childId: string) => void;
 }) {
   if (spinning) {
-    return <p className="text-xs text-ink4">{info.verb}ning&hellip;</p>;
+    return <p className="text-xs text-ink4">{info.busy}</p>;
   }
   if (settled) {
     return (
       <div className="flex flex-col items-center gap-2 text-center">
-        <p className="text-[0.6875rem] text-ink3">Do this next</p>
+        <p className="text-[0.6875rem] text-ink3">{say("Do this next")}</p>
         <p className={`max-w-md font-medium text-ink ${m.answer}`}>
-          {winner ? cardLabel(winner) : "It moved out to your board."}
+          {winner ? cardLabel(winner) : say("It moved out to your board.")}
         </p>
         <div className="flex items-center gap-2">
           {winner && stillHere && (
             <Button variant="secondary" size="sm" onClick={() => onPopOut(winner.id)}>
-              Move out to the board
+              {say("Move out to the board")}
             </Button>
           )}
           {/* Never disabled: with nothing left in play this is the button that starts the round
               over, which is exactly what somebody who just took the last card wants next. */}
           <Button variant="tertiary" size="sm" onClick={onAgain}>
-            {remaining === 0 ? "Start the round over" : "Go again"}
+            {remaining === 0 ? say("Start the round over") : say("Go again")}
           </Button>
         </div>
       </div>
@@ -930,10 +940,10 @@ function Verdict({
   return (
     <div className="flex flex-col items-center gap-2 text-center">
       <p className="max-w-sm text-xs text-ink4">
-        {sole ? "One card in here, so there's nothing to gamble on." : info.blurb}
+        {sole ? say("One card in here, so there's nothing to gamble on.") : info.blurb}
       </p>
       <Button size="sm" onClick={onPlay} disabled={remaining === 0}>
-        {remaining === 0 ? "Nothing left to draw" : sole ? "Take it" : info.verb}
+        {remaining === 0 ? say("Nothing left to draw") : sole ? say("Take it") : info.verb}
       </Button>
     </div>
   );
@@ -1001,7 +1011,7 @@ function Wheel({ cards, m, winnerId, settled, weighted, angle, ms }: StageProps)
       <svg
         viewBox={`0 0 ${WHEEL} ${WHEEL}`}
         role="img"
-        aria-label={`A wheel with ${cards.length} wedge${cards.length === 1 ? "" : "s"}`}
+        aria-label={sayCount(cards.length, "A wheel with {n} wedge", "A wheel with {n} wedges")}
         className="absolute bottom-0"
         style={{
           width: m.wheel,
@@ -1075,7 +1085,7 @@ function Straws({ cards, m, winnerId, spinning, settled, ms }: StageProps) {
   return (
     <div
       role="img"
-      aria-label={`${cards.length} straw${cards.length === 1 ? "" : "s"} in a fist`}
+      aria-label={sayCount(cards.length, "{n} straw in a fist", "{n} straws in a fist")}
       className="relative flex items-end justify-center"
       style={{ height: m.stage, gap: m.strawGap }}
     >
@@ -1142,7 +1152,7 @@ function Box({ cards, m, winnerId, spinning, settled, ms }: StageProps) {
   return (
     <div
       role="img"
-      aria-label={`A box of ${cards.length} folded slip${cards.length === 1 ? "" : "s"}`}
+      aria-label={sayCount(cards.length, "A box of {n} folded slip", "A box of {n} folded slips")}
       className="relative flex items-end justify-center"
       style={{ height: m.stage, width: m.stage }}
     >
@@ -1254,37 +1264,39 @@ function Legend({
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="text-[0.6875rem] text-ink3">
           {!round
-            ? `${cards.length} in, every time`
+            ? say("{n} in, every time", { n: cards.length })
             : drawn > 0
-              ? `${cards.length - drawn} of ${cards.length} still in`
-              : `${cards.length} in`}
+              ? say("{x} of {n} still in", { x: cards.length - drawn, n: cards.length })
+              : say("{n} in", { n: cards.length })}
         </p>
         <div className="flex items-center gap-3">
           <label
             className="flex items-center gap-1.5 text-[0.6875rem] text-ink3"
-            title="On, a card waits its turn once it has been picked. Off, every card is in every play and the same one can come up twice running."
+            title={say(
+              "On, a card waits its turn once it has been picked. Off, every card is in every play and the same one can come up twice running.",
+            )}
           >
-            <span>Grey out what it picks</span>
+            <span>{say("Grey out what it picks")}</span>
             <Toggle
-              ariaLabel="Grey out a card once it has been picked"
+              ariaLabel={say("Grey out a card once it has been picked")}
               checked={round}
               onChange={(next) => onRepeat(!next)}
             />
           </label>
           <label
             className="flex items-center gap-1.5 text-[0.6875rem] text-ink3"
-            title="A drawn card goes straight to the board instead of staying here, greyed."
+            title={say("A drawn card goes straight to the board instead of staying here, greyed.")}
           >
-            <span>Move the winner out</span>
+            <span>{say("Move the winner out")}</span>
             <Toggle
-              ariaLabel="Move a drawn card out to the board"
+              ariaLabel={say("Move a drawn card out to the board")}
               checked={folder.autoPopOut === true}
               onChange={onAutoPopOut}
             />
           </label>
           {drawn > 0 && (
             <Button variant="tertiary" size="sm" onClick={onReset}>
-              Start the round over
+              {say("Start the round over")}
             </Button>
           )}
         </div>
@@ -1312,9 +1324,9 @@ function Legend({
           // Colour alone can't carry "already drawn" — the text says it too, for anyone who can't
           // see the dimming.
           const said = spent
-            ? `${cardLabel(c)}, already drawn this round`
+            ? say("{name}, already drawn this round", { name: cardLabel(c) })
             : c.id === winnerId
-              ? `${cardLabel(c)}, just drawn`
+              ? say("{name}, just drawn", { name: cardLabel(c) })
               : cardLabel(c);
           return (
             <li key={c.id}>
@@ -1324,9 +1336,9 @@ function Legend({
                 <label
                   className={shell}
                   style={tint}
-                  title={`How big a share ${cardLabel(c)} gets`}
+                  title={say("How big a share {c} gets", { c: cardLabel(c) })}
                 >
-                  <span className="sr-only">{said}, share of the wheel</span>
+                  <span className="sr-only">{say("{said}, share of the wheel", { said })}</span>
                   {chip}
                   <Select
                     compact
@@ -1336,7 +1348,7 @@ function Legend({
                   >
                     {WEIGHT_CHOICES.map((w) => (
                       <option key={w} value={String(w)}>
-                        {w === 1 ? "even" : `${w}×`}
+                        {sayCount(w, "even", "{n}×")}
                       </option>
                     ))}
                   </Select>
@@ -1382,7 +1394,7 @@ export function GameMenu({
     <Popover
       align="right"
       escapeClipping
-      ariaLabel="Folder games"
+      ariaLabel={say("Folder games")}
       panelClassName="w-64"
       rootClassName="shrink-0"
       trigger={({ open, toggle }) => (
@@ -1392,8 +1404,8 @@ export function GameMenu({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={toggle}
           aria-expanded={open}
-          title="Gamble your next task"
-          aria-label="Gamble your next task"
+          title={say("Gamble your next task")}
+          aria-label={say("Gamble your next task")}
           className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-ink4 hover:bg-surface hover:text-ink2"
         >
           <DiceGlyph />
@@ -1402,7 +1414,7 @@ export function GameMenu({
     >
       {({ close }) => (
         <div className="flex flex-col gap-2 p-2">
-          <p className="px-1 text-[0.6875rem] text-ink3">Let the folder pick</p>
+          <p className="px-1 text-[0.6875rem] text-ink3">{say("Let the folder pick")}</p>
           <ul className="flex flex-col gap-0.5">
             <li>
               <button
@@ -1418,12 +1430,12 @@ export function GameMenu({
               >
                 <span className="flex items-center gap-2 text-xs font-medium">
                   <FolderFaceGlyph />
-                  Just a folder
+                  {say("Just a folder")}
                 </span>
                 <span
                   className={`mt-0.5 block text-[0.6875rem] ${!on ? "text-accent-ink" : "text-ink4"}`}
                 >
-                  No game. The tile opens the cards, the way every other folder does.
+                  {say("No game. The tile opens the cards, the way every other folder does.")}
                 </span>
               </button>
             </li>
@@ -1556,8 +1568,8 @@ export function PopOutButton({ onClick }: { onClick: () => void }) {
       type="button"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onClick}
-      title="Move out to the board"
-      aria-label="Move out to the board"
+      title={say("Move out to the board")}
+      aria-label={say("Move out to the board")}
       className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-xs text-ink4 hover:bg-surface hover:text-ink2"
     >
       ⤴

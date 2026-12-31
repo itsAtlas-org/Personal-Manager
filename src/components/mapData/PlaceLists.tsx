@@ -21,6 +21,7 @@ import {
   type PlaceListRow,
 } from "./placeWords";
 import { useHold } from "./useHold";
+import { say, sayWith } from "../../kit/lib/words";
 
 const LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
@@ -34,7 +35,7 @@ function endedWords(was: readonly string[], info: MapDataInfo): string {
     .map((name) => {
       const missed = info.listsMissed.find((list) => list.name === name);
       const here = info.lists.some((list) => list.name === name);
-      return `${listTitle(name)}: ${missed ? missed.why : here ? "downloaded." : "stopped."}`;
+      return `${listTitle(name)}: ${missed ? missed.why : here ? say("downloaded.") : say("stopped.")}`;
     })
     .join(" ");
 }
@@ -143,27 +144,29 @@ export function PlaceLists({
     // It isn't ticked again by itself.
     tick(name, false);
     if (coming) await change(() => stopPlaceList(name));
-    else if (await change(() => deletePlaceList(name))) setSaid(`${title}: deleted.`);
+    else if (await change(() => deletePlaceList(name)))
+      setSaid(say("{title}: deleted.", { title }));
   }
 
   return (
     // Focusable, for the window to begin at it.
     <section ref={section} tabIndex={-1} className="focus:outline-none">
-      <SectionLabel as="h3">Postcode lists</SectionLabel>
+      <SectionLabel as="h3">{say("Postcode lists")}</SectionLabel>
       <p className="mt-2 text-xs text-ink3">
-        A postcode list isn&apos;t a map. PM needs it to put people&apos;s pins on the map, also
-        while you stream the map. Once it&apos;s here, placing people works without the internet,
-        but it brings no map to look at.
+        {say(
+          "A postcode list isn't a map. PM needs it to put people's pins on the map, also while you stream the map. Once it's here, placing people works without the internet, but it brings no map to look at.",
+        )}
       </p>
       <p className="mt-2 text-xs text-ink3">
-        PM works out where an address is on this computer, by these lists, and sends the address to
-        nobody. A list places someone by their postcode or their town, not at the door. Someone PM
-        can&apos;t place by these lists isn&apos;t on the map, unless PM already knew where their
-        address is.
+        {say(
+          "PM works out where an address is on this computer, by these lists, and sends the address to nobody. A list places someone by their postcode or their town, not at the door. Someone PM can't place by these lists isn't on the map, unless PM already knew where their address is.",
+        )}
       </p>
       {counts === null && (
         <Callout size="md" className="mt-2">
-          PM couldn&apos;t count which countries people are in. Close this window and open it again.
+          {say(
+            "PM couldn't count which countries people are in. Close this window and open it again.",
+          )}
         </Callout>
       )}
       <ul className="mt-2 divide-y divide-border rounded-[var(--radius)] border border-border">
@@ -180,14 +183,16 @@ export function PlaceLists({
         ))}
       </ul>
       <Field
-        label="Another country"
+        label={say("Another country")}
         className="mt-3"
-        description="For a country that isn't on the list above. Its list helps once somebody has an address there."
+        description={say(
+          "For a country that isn't on the list above. Its list helps once somebody has an address there.",
+        )}
       >
         {(a11y) => (
           <span className="flex items-center gap-2">
             <Select {...a11y} compact value={other} onChange={(e) => setOther(e.target.value)}>
-              <option value="">Choose a country…</option>
+              <option value="">{say("Choose a country…")}</option>
               {otherCountries(rows, info).map(({ code, name }) => (
                 <option key={code} value={code}>
                   {name}
@@ -196,19 +201,20 @@ export function PlaceLists({
             </Select>
             <Button
               size="sm"
-              aria-label="Add the country"
+              aria-label={say("Add the country")}
               aria-disabled={other === "" || undefined}
               className="shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               onClick={add}
             >
-              Add
+              {say("Add")}
             </Button>
           </span>
         )}
       </Field>
       <p className="mt-3 text-xs text-ink3">
-        The lists come from GeoNames. It can see your internet address and which countries&apos;
-        lists you ask for, and it publishes nothing about what it keeps of that.
+        {say(
+          "The lists come from GeoNames. It can see your internet address and which countries' lists you ask for, and it publishes nothing about what it keeps of that.",
+        )}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         {/* `aria-disabled`, so whoever pressed it keeps the focus when nothing is ticked any more. */}
@@ -218,7 +224,7 @@ export function PlaceLists({
           className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           onClick={() => void download()}
         >
-          Download selected
+          {say("Download selected")}
         </Button>
         <span role="status" className="min-w-0 flex-1 basis-40 text-xs text-ink3">
           {totalWords(chosen)}
@@ -235,21 +241,26 @@ export function PlaceLists({
         </span>
       </VisuallyHidden>
       <p className="mt-2 text-xs text-ink3">
-        PM counted the people on this computer. Every vault here can use the lists, and they&apos;re
-        in no backup.
+        {say(
+          "PM counted the people on this computer. Every vault here can use the lists, and they're in no backup.",
+        )}
       </p>
       <p className="mt-2 text-xs text-ink4">
-        Lists: GeoNames,{" "}
-        <a
-          href={LICENCE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="underline hover:text-ink2"
-        >
-          CC BY 4.0
-        </a>
-        . The one for the United Kingdom contains Royal Mail data © Royal Mail copyright and
-        database right 2026.
+        {sayWith(
+          "Lists: GeoNames, <link>CC BY 4.0</link>. The one for the United Kingdom contains Royal Mail data © Royal Mail copyright and database right 2026.",
+          {
+            link: (c) => (
+              <a
+                href={LICENCE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-ink2"
+              >
+                {c}
+              </a>
+            ),
+          },
+        )}
       </p>
     </section>
   );
@@ -279,16 +290,16 @@ function Row({
   const cant = busy || (row.coming === null && toDelete);
   const [does, label] =
     row.coming === "now"
-      ? ["Stop", `Stop downloading. ${row.title}`]
+      ? [say("Stop"), say("Stop downloading. {title}", { title: row.title })]
       : row.coming === "waiting"
-        ? ["Cancel", `Cancel the download. ${row.title}`]
-        : ["Delete", `Delete. ${row.title}`];
+        ? [say("Cancel"), say("Cancel the download. {title}", { title: row.title })]
+        : [say("Delete"), say("Delete. {title}", { title: row.title })];
 
   const words = (
     <>
       <span className="block break-words text-sm text-ink2">{row.title}</span>
       <span id={`${id}-words`} className="mt-0.5 block text-xs text-ink3">
-        {row.coming === "now" ? "Downloading…" : row.coming ? "Waiting" : rowWords(row)}
+        {row.coming === "now" ? say("Downloading…") : row.coming ? say("Waiting") : rowWords(row)}
         {isToGet(row) && row.missed !== null && (
           <span className="mt-0.5 block text-st-due">{row.missed}</span>
         )}

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ReactNode } from "react";
+
 import { formatGib } from "../../lib/format";
 import type { PowerView } from "../../lib/types";
 import { Button, Callout, Collapsible, SectionInfo, SectionLabel, Select, SettingRow } from "../ui";
@@ -9,23 +11,30 @@ import { minutes, QUIET_MINUTES } from "./quietPeriods";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import { useReleaseSettings, type ReleaseSettings } from "./useReleaseSettings";
+import { say, sayCommas, sayCount, sayWith } from "../../kit/lib/words";
 
 /** How the three policies are worded, and — the part users actually need — when each one suits. */
 const POLICIES: ReadonlyArray<{ value: string; label: string; when: string }> = [
   {
     value: "server",
-    label: "Leave it to my server",
-    when: "PM changes nothing. Your server decides how long to keep a model in memory, exactly as it does now. The right choice if you have already configured that yourself, or if the machine is a desktop that is not short of memory.",
+    label: say("Leave it to my server"),
+    when: say(
+      "PM changes nothing. Your server decides how long to keep a model in memory, exactly as it does now. The right choice if you have already configured that yourself, or if the machine is a desktop that is not short of memory.",
+    ),
   },
   {
     value: "on-exit",
-    label: "When I quit PM",
-    when: "The model stays loaded the whole time PM is open — no reloading between messages — and the memory comes back when you quit. With the tray icon on, closing the window does not quit PM, so the model stays: the session ends when the app does, not when the window does. This needs a normal quit; if the machine shuts PM down for you, as it does when you log out, there is no chance to hand anything back.",
+    label: say("When I quit PM"),
+    when: say(
+      "The model stays loaded the whole time PM is open — no reloading between messages — and the memory comes back when you quit. With the tray icon on, closing the window does not quit PM, so the model stays: the session ends when the app does, not when the window does. This needs a normal quit; if the machine shuts PM down for you, as it does when you log out, there is no chance to hand anything back.",
+    ),
   },
   {
     value: "idle",
-    label: "After a quiet period",
-    when: "The model is released once nothing has used it for a while, and again when you quit. Best on a laptop, or any machine where something else wants the graphics card. The cost is a few seconds the next time you use it, while the model loads again.",
+    label: say("After a quiet period"),
+    when: say(
+      "The model is released once nothing has used it for a while, and again when you quit. Best on a laptop, or any machine where something else wants the graphics card. The cost is a few seconds the next time you use it, while the model loads again.",
+    ),
   },
 ];
 
@@ -91,6 +100,10 @@ export function LocalAiLifecycle({
   const chosen = policy == null ? null : (POLICIES.find((p) => p.value === policy) ?? POLICIES[0]);
   const resident = residency?.resident ?? null;
   const releasable = (resident ?? []).filter((m) => m.pm_loaded);
+  const held = {
+    b: (c: ReactNode) => <span className="text-ink2">{c}</span>,
+    models: sayCommas((resident ?? []).map((m) => m.model)),
+  };
 
   return (
     <div
@@ -103,41 +116,42 @@ export function LocalAiLifecycle({
       {error && <Callout className="mt-2">{error}</Callout>}
       {!configured ? (
         <p className="mt-2 text-xs text-ink4">
-          Once your model server is connected (under <SectionLink to="sec-localai-endpoint" />
-          ), PM can tell you what it's holding and hand the memory back when you're not using it.
+          {sayWith(
+            "Once your model server is connected (under <sectionlink/>), PM can tell you what it's holding and hand the memory back when you're not using it.",
+            { sectionlink: <SectionLink to="sec-localai-endpoint" /> },
+          )}
         </p>
       ) : (
         <>
           {/* Unfolded: this is a status readout, and the doctrine folds prose but never those. */}
           <p className="mt-2 text-xs text-ink4">
             {resident === null ? (
-              "PM couldn't ask your server what it has loaded — either it isn't answering, or it doesn't report that."
+              say(
+                "PM couldn't ask your server what it has loaded — either it isn't answering, or it doesn't report that.",
+              )
             ) : resident.length === 0 ? (
               hasDiscreteGpu ? (
-                "Nothing is loaded right now, so the graphics card is free."
+                say("Nothing is loaded right now, so the graphics card is free.")
               ) : (
-                "Nothing is loaded right now, so its memory is free."
+                say("Nothing is loaded right now, so its memory is free.")
               )
             ) : (
               <>
-                Your server is holding{" "}
-                <span className="text-ink2">{resident.map((m) => m.model).join(", ")}</span>
-                {!hasDiscreteGpu && " in memory"}
-                {hasDiscreteGpu && residency?.vram_gb != null && (
-                  <>
-                    {" "}
-                    — at least{" "}
-                    <span className="text-ink2">
-                      {formatGib(resident.reduce((n, m) => n + m.size_vram_gb, 0))}
-                    </span>{" "}
-                    of your {formatGib(residency.vram_gb)} card, and in practice somewhat more,
-                    since a server doesn&rsquo;t count its own working memory
-                  </>
-                )}
-                .{" "}
+                {!hasDiscreteGpu
+                  ? sayWith("Your server is holding <b>{models}</b> in memory.", held)
+                  : residency?.vram_gb == null
+                    ? sayWith("Your server is holding <b>{models}</b>.", held)
+                    : sayWith(
+                        "Your server is holding <b>{models}</b> — at least <b>{size}</b> of your {card} card, and in practice somewhat more, since a server doesn’t count its own working memory.",
+                        {
+                          ...held,
+                          size: formatGib(resident.reduce((n, m) => n + m.size_vram_gb, 0)),
+                          card: formatGib(residency.vram_gb),
+                        },
+                      )}{" "}
                 {releasable.length === 0
-                  ? "PM didn't load it, so PM won't unload it — that one is yours to manage."
-                  : "PM loaded it, so PM can hand it back."}
+                  ? say("PM didn't load it, so PM won't unload it — that one is yours to manage.")
+                  : say("PM loaded it, so PM can hand it back.")}
               </>
             )}
           </p>
@@ -151,10 +165,10 @@ export function LocalAiLifecycle({
             // stops — so the copy says how to get the memory back on each, rather than that it can't
             // be done.
             <p className="mt-1 text-xs text-st-due">
-              PM can only unload a model through Ollama, so the options below can't do anything with
-              this server and are switched off. To get the memory back yourself: in LM Studio, eject
-              the model (or run <span className="font-mono">lms unload</span>); llama-server holds
-              the model it was started with until you stop it.
+              {sayWith(
+                "PM can only unload a model through Ollama, so the options below can't do anything with this server and are switched off. To get the memory back yourself: in LM Studio, eject the model (or run <span>lms unload</span>); llama-server holds the model it was started with until you stop it.",
+                { span: (c) => <span className="font-mono">{c}</span> },
+              )}
             </p>
           )}
 
@@ -163,29 +177,30 @@ export function LocalAiLifecycle({
             // to work — releasing their model at that exact moment would be a scheduler acting on a
             // signal nobody agreed to.
             <p className="mt-1 text-xs text-ink4">
-              An external display ({residency.dgpu_displays.join(", ")}) is also using this card. PM
-              won&rsquo;t change anything because of that — it&rsquo;s usually a few hundred
-              megabytes, and plugging in a screen normally means you are about to do more, not less.
+              {say(
+                "An external display ({join}) is also using this card. PM won’t change anything because of that — it’s usually a few hundred megabytes, and plugging in a screen normally means you are about to do more, not less.",
+                { join: sayCommas(residency.dgpu_displays) },
+              )}
             </p>
           )}
 
           {saveError?.field === "policy" && (
             <p className="mt-2 text-xs text-st-due">
               {saveError.kind === "restored"
-                ? "Couldn't save that. This shows what PM has stored."
-                : "Couldn't save that, and PM couldn't read back what is stored."}
+                ? say("Couldn't save that. This shows what PM has stored.")
+                : say("Couldn't save that, and PM couldn't read back what is stored.")}
             </p>
           )}
 
           <Collapsible
-            title="Change when memory is freed"
+            title={say("Change when memory is freed")}
             defaultOpen={false}
             open={open}
             onOpenChange={onOpenChange}
             className="mt-3"
           >
             <div className="mt-3 space-y-3">
-              <SettingRow label="Give the memory back" helpId="settings-localai-lifecycle">
+              <SettingRow label={say("Give the memory back")} helpId="settings-localai-lifecycle">
                 {(a11y) => (
                   <Select
                     {...a11y}
@@ -209,14 +224,18 @@ export function LocalAiLifecycle({
                 battery row doing something on battery. */}
               {batteryIdle != null && batteryIdle > 0 && !desktop && (
                 <p className="text-xs text-ink4">
-                  Except on battery: there, PM also hands the memory back after{" "}
-                  {minutes(batteryIdle)} without use, as set under{" "}
-                  {sectionLabel("sec-localai-power")}.
+                  {say(
+                    "Except on battery: there, PM also hands the memory back after {batteryIdle} without use, as set under {sectionLabel}.",
+                    {
+                      batteryIdle: minutes(batteryIdle),
+                      sectionLabel: sectionLabel("sec-localai-power"),
+                    },
+                  )}
                 </p>
               )}
 
               {policy === "idle" && (
-                <SettingRow label="Quiet period" helpId="settings-localai-lifecycle">
+                <SettingRow label={say("Quiet period")} helpId="settings-localai-lifecycle">
                   {(a11y) => (
                     <Select
                       {...a11y}
@@ -238,8 +257,9 @@ export function LocalAiLifecycle({
               {/* The tray decides what "quit" means, so it belongs beside the policy that turns on it
                 rather than one tab away. */}
               <p className="text-xs text-ink4">
-                With this on, closing the window leaves PM running in the background — so a model
-                stays loaded until you actually quit.
+                {say(
+                  "With this on, closing the window leaves PM running in the background — so a model stays loaded until you actually quit.",
+                )}
               </p>
             </div>
           </Collapsible>
@@ -252,15 +272,13 @@ export function LocalAiLifecycle({
                 onClick={() => void release()}
                 disabled={releasing || releasable.length === 0}
               >
-                {releasing ? "Releasing…" : "Release now"}
+                {releasing ? say("Releasing…") : say("Release now")}
               </Button>
               {freed != null && (
                 <span className="text-xs text-ink4">
                   {freed === 0
-                    ? "Nothing to release."
-                    : freed === 1
-                      ? "Released one model."
-                      : `Released ${freed} models.`}
+                    ? say("Nothing to release.")
+                    : sayCount(freed, "Released one model.", "Released {n} models.")}
                 </span>
               )}
             </div>
@@ -268,19 +286,22 @@ export function LocalAiLifecycle({
         </>
       )}
 
-      <SectionInfo title="What PM does, and what it leaves alone">
+      <SectionInfo title={say("What PM does, and what it leaves alone")}>
         <p>
-          PM only ever unloads a model <span className="text-ink2">it</span> loaded. One you started
-          yourself in a terminal stays exactly where you put it.
+          {sayWith(
+            "PM only ever unloads a model <span>it</span> loaded. One you started yourself in a terminal stays exactly where you put it.",
+            { span: (c) => <span className="text-ink2">{c}</span> },
+          )}
         </p>
         <p>
-          It also never changes how long your server keeps models by itself. Asking for that once
-          would reprogram the server for the rest of its life — every later request from every
-          program would inherit it — so PM runs its own timer and sends a plain unload instead.
+          {say(
+            "It also never changes how long your server keeps models by itself. Asking for that once would reprogram the server for the rest of its life — every later request from every program would inherit it — so PM runs its own timer and sends a plain unload instead.",
+          )}
         </p>
         <p>
-          Releasing is never treated as a sign your server is healthy or broken. It is housekeeping,
-          and it stays out of the reliability picture in both directions.
+          {say(
+            "Releasing is never treated as a sign your server is healthy or broken. It is housekeeping, and it stays out of the reliability picture in both directions.",
+          )}
         </p>
       </SectionInfo>
     </div>

@@ -6,6 +6,7 @@
 // text is PM's own sentence, ready to be shown.
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
+import { say } from "../../../../src/kit/lib/words";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
 export class PmError extends Error {
@@ -34,12 +35,12 @@ export function connectPm(host: ModHost | null): void {
 }
 
 async function call(method: string, args: unknown): Promise<unknown> {
-  if (!current) throw new PmError("Daily quote isn't connected to PM.");
+  if (!current) throw new PmError(say("Daily quote isn't connected to PM."));
   try {
     return await current.call(method, args);
   } catch (error) {
     if (error instanceof ModCallError) throw new PmError(error.message, error.code);
-    throw new PmError(error instanceof Error ? error.message : "PM didn't answer.");
+    throw new PmError(error instanceof Error ? error.message : say("PM didn't answer."));
   }
 }
 
@@ -49,7 +50,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 /** Note the revision in PM's answer to a storage call, and give the answer back. */
 function revised(reply: unknown): Record<string, unknown> {
   if (!isRecord(reply) || !Number.isSafeInteger(reply.revision)) {
-    throw new PmError("PM's answer wasn't what Daily quote expected.");
+    throw new PmError(say("PM's answer wasn't what Daily quote expected."));
   }
   revision = reply.revision as number;
   return reply;
@@ -62,7 +63,7 @@ export async function getStored(): Promise<unknown> {
 
 /** Keep `value` over what was read. `PmError.code` is `STALE_REVISION` when that changed since. */
 export async function setStored(value: unknown): Promise<void> {
-  if (revision === null) throw new PmError("That was never read, so it won't be saved over.");
+  if (revision === null) throw new PmError(say("That was never read, so it won't be saved over."));
   revised(await call("storage.set", { key: "quotes", value, expectedRevision: revision }));
 }
 

@@ -68,6 +68,7 @@ import { createStage } from "./stage";
 import { applyTheme, canvasColors, DEFAULT_THEME, readTheme, type MapTheme } from "./theme";
 import { wearFonts } from "../../look";
 import type { MapDoc } from "./types";
+import { say } from "../../../src/kit/lib/plainWords";
 
 export interface MapAppOptions {
   doc: Document;
@@ -174,7 +175,7 @@ export function mountMap(options: MapAppOptions): MapApp {
   };
 
   /** Write a live region's words, only when they differ (so it speaks once per change, not per render). */
-  const say = (region: HTMLElement, words: string) => {
+  const saying = (region: HTMLElement, words: string) => {
     if (region.textContent !== words) region.textContent = words;
   };
 
@@ -182,8 +183,8 @@ export function mountMap(options: MapAppOptions): MapApp {
     shell.computing.hidden = phase === null;
     // The strip's text, and the live region that says it (always in the page, so it is announced even when
     // the strip was hidden a moment ago). Both are written only when they differ.
-    say(shell.computingText, phase ?? "");
-    say(shell.announcePhase, phase ?? "");
+    saying(shell.computingText, phase ?? "");
+    saying(shell.announcePhase, phase ?? "");
     shell.progress.hidden = phaseKind !== "sharpening";
     shell.cancel.hidden =
       !cancellable ||
@@ -194,17 +195,17 @@ export function mountMap(options: MapAppOptions): MapApp {
     }
     shell.held.hidden = heldNote === null;
     const heldWords = heldNote ? stoppedNote(heldNote) : "";
-    say(shell.heldText, heldWords);
-    say(shell.announceHeld, heldWords);
+    saying(shell.heldText, heldWords);
+    saying(shell.announceHeld, heldWords);
     shell.sharpen.hidden = !heldBack;
     shell.notice.hidden = notice === null;
     const noticeWords = notice ? noticeText(notice) : "";
-    say(shell.noticeText, noticeWords);
-    say(shell.announceNotice, noticeWords);
+    saying(shell.noticeText, noticeWords);
+    saying(shell.announceNotice, noticeWords);
     shell.error.hidden = problem === null;
-    say(shell.errorText, problem?.text ?? "");
-    say(shell.announceError, problem?.text ?? "");
-    shell.retry.textContent = problem?.retry ? "Try again" : "Dismiss";
+    saying(shell.errorText, problem?.text ?? "");
+    saying(shell.announceError, problem?.text ?? "");
+    shell.retry.textContent = problem?.retry ? say("Try again") : say("Dismiss");
   };
 
   const renderControls = () => {
@@ -217,7 +218,7 @@ export function mountMap(options: MapAppOptions): MapApp {
     shell.cohesion.value = String(nearestCohesion(settings.cohesion));
     shell.names.setAttribute("aria-pressed", String(settings.labels));
     shell.names.classList.toggle("active", settings.labels);
-    shell.names.title = settings.labels ? "Hide file names" : "Show file names";
+    shell.names.title = settings.labels ? say("Hide file names") : say("Show file names");
     shell.enhanced.checked = settings.enhanced;
     // Not while it is being typed in: the box would jump under the cursor.
     if (doc.activeElement !== shell.nodeCap) shell.nodeCap.value = String(settings.nodeCap);
@@ -235,7 +236,7 @@ export function mountMap(options: MapAppOptions): MapApp {
         )
       : "";
     shell.subtitle.textContent = text;
-    shell.canvas.setAttribute("aria-label", text ? `Map: ${text}` : "Map");
+    shell.canvas.setAttribute("aria-label", text ? say("Map: {text}", { text }) : say("Map"));
   };
 
   const render = () => {

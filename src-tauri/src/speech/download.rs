@@ -102,10 +102,11 @@ impl Source {
     }
 
     fn url(&self, model: &Weights, file: &ModelFile) -> String {
-        format!(
-            "{}/{}/resolve/{}/{}",
-            self.base, model.repo, model.revision, file.path
-        )
+        let (repo, revision) = match &file.from {
+            Some(from) => (&from.repo, &from.revision),
+            None => (&model.repo, &model.revision),
+        };
+        format!("{}/{repo}/resolve/{revision}/{}", self.base, file.path)
     }
 
     /// Encrypted all the way, and sent on only to Hugging Face's own hosts.

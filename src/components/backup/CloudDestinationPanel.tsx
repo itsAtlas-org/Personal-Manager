@@ -17,6 +17,7 @@ import { archiveStampIso } from "../../lib/backup";
 import { formatBytes, formatDateTime } from "../../lib/format";
 import { Button, Input } from "../ui";
 import { BackupRunProgress } from "./BackupRunProgress";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface CloudDestinationPanelProps {
   /** "Proton Drive" / "Google Drive" / "your backup folder" — also spoken in the archive-list head and
@@ -58,7 +59,7 @@ export interface CloudDestinationPanelProps {
 export function CloudDestinationPanel({
   destinationName,
   account,
-  words = { connected: "Connected", disconnect: "Disconnect" },
+  words = { connected: say("Connected"), disconnect: say("Disconnect") },
   away = null,
   actions = null,
   onDisconnect,
@@ -105,7 +106,9 @@ export function CloudDestinationPanel({
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-ink4">
-              Backs up with your remembered passphrase and keeps the last {keepN}.
+              {say("Backs up with your remembered passphrase and keeps the last {keepN}.", {
+                keepN,
+              })}
             </p>
             <Button
               variant="secondary"
@@ -113,7 +116,7 @@ export function CloudDestinationPanel({
               disabled={busy || away !== null}
               className="shrink-0"
             >
-              {running ? "Backing up…" : "Back up now"}
+              {running ? say("Backing up…") : say("Back up now")}
             </Button>
           </div>
           {/* Stop lives on the tab-level instance only — two would be ambiguous to a reader and
@@ -130,27 +133,30 @@ export function CloudDestinationPanel({
         </div>
       ) : (
         <p className="text-xs text-ink4">
-          Enter a passphrase under &ldquo;Backup passphrase&rdquo; above, then choose{" "}
-          <span className="font-medium">Save to {destinationName}</span> — or set up automatic
-          backups below.
+          {sayWith(
+            "Enter a passphrase under “Backup passphrase” above, then choose <span>Save to {destinationName}</span> — or set up automatic backups below.",
+            { span: (c) => <span className="font-medium">{c}</span>, destinationName },
+          )}
         </p>
       )}
 
       <div>
-        <p className="text-xs font-medium text-ink2">{words.list ?? `On ${destinationName}`}</p>
+        <p className="text-xs font-medium text-ink2">
+          {words.list ?? say("On {destinationName}", { destinationName })}
+        </p>
         {away ? (
           <p className="mt-1 text-xs text-ink4">{away.list}</p>
         ) : listError ? (
           <div className="mt-1 flex items-center gap-2">
-            <span className="text-xs text-st-due">Couldn&rsquo;t load your backups.</span>
+            <span className="text-xs text-st-due">{say("Couldn’t load your backups.")}</span>
             <Button variant="tertiary" onClick={onRetryList} disabled={busy}>
-              Retry
+              {say("Retry")}
             </Button>
           </div>
         ) : backups === null ? (
-          <p className="mt-1 text-xs text-ink4">Loading&hellip;</p>
+          <p className="mt-1 text-xs text-ink4">{say("Loading…")}</p>
         ) : backups.length === 0 ? (
-          <p className="mt-1 text-xs text-ink4">No backups yet.</p>
+          <p className="mt-1 text-xs text-ink4">{say("No backups yet.")}</p>
         ) : (
           <ul className="mt-1 flex flex-col gap-1">
             {backups.map((b) => {
@@ -195,7 +201,7 @@ export function CloudDestinationPanel({
                     }}
                     disabled={busy}
                   >
-                    Restore
+                    {say("Restore")}
                   </Button>
                 </li>
               );
@@ -207,14 +213,15 @@ export function CloudDestinationPanel({
       {restoreName && !away && (
         <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
           <p className="text-xs text-ink4">
-            Restore <span className="break-all font-medium">{restoreName}</span> — enter its
-            passphrase. It unpacks into a new folder; your current vault is untouched until you
-            switch.
+            {sayWith(
+              "Restore <span>{restoreName}</span> — enter its passphrase. It unpacks into a new folder; your current vault is untouched until you switch.",
+              { span: (c) => <span className="break-all font-medium">{c}</span>, restoreName },
+            )}
           </p>
           <Input
             type="password"
             autoComplete="off"
-            placeholder="Backup passphrase"
+            placeholder={say("Backup passphrase")}
             value={restorePass}
             onChange={(e) => setRestorePass(e.currentTarget.value)}
           />
@@ -224,7 +231,7 @@ export function CloudDestinationPanel({
               onClick={onRestore}
               disabled={busy || restorePass.length === 0}
             >
-              Restore&hellip;
+              {say("Restore…")}
             </Button>
             <Button
               variant="tertiary"
@@ -233,7 +240,7 @@ export function CloudDestinationPanel({
                 setRestorePass("");
               }}
             >
-              Cancel
+              {say("Cancel")}
             </Button>
           </div>
         </div>

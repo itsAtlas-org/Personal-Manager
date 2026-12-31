@@ -6,6 +6,8 @@
 // which knows more.
 
 import type { MailBooking, ModBooking } from "../../lib/modsTypes";
+import { say } from "../../kit/lib/words";
+import { said } from "../../lib/said";
 
 export interface Line {
   /** Every id that a tick on it means, its own first. */
@@ -42,14 +44,16 @@ export function linesOf(events: readonly ModBooking[], mails: readonly MailBooki
     const { id, kind, title, place, from, to, account } = mail;
     return {
       keys: [`mail ${id}`, ...(same ? [`calendar ${same.id}`] : [])],
-      ...{ id, of: "mail", kind, title, place, from, to },
-      source: `Mail to ${account}`,
+      ...{ id, of: "mail", kind, place, from, to },
+      // A stay's is the hotel's own name.
+      title: kind === "stay" ? title : said(title),
+      source: say("Mail to {account}", { account }),
     };
   });
   const own = [...left].map(({ id, kind, title, place, from, to, gmail, calendar }): Line => ({
     keys: [`calendar ${id}`],
     ...{ id, of: "calendar", kind, title, place, from, to },
-    source: gmail ? `${calendar}, from Gmail` : calendar,
+    source: gmail ? say("{calendar}, from Gmail", { calendar }) : calendar,
   }));
   const begins = ({ from }: Line) => `${from.day} ${from.time ?? ""}`;
   return [...mailed, ...own].sort((a, b) =>

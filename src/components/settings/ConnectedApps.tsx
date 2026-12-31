@@ -53,6 +53,7 @@ import {
   WARN_PROVIDER,
 } from "./connectedAppsWords";
 import { MCP_SECTION_ID } from "./registry";
+import { say, sayCommas } from "../../kit/lib/words";
 
 export function ConnectedApps() {
   const offered = useMcpOffered();
@@ -97,7 +98,7 @@ function Section() {
         if (alive) take(s);
       })
       .catch((e) => {
-        if (alive) setError(failureText(e, "PM couldn't read the connected apps."));
+        if (alive) setError(failureText(e, say("PM couldn't read the connected apps.")));
       });
     return () => {
       alive = false;
@@ -110,7 +111,7 @@ function Section() {
     try {
       take(await mcpSetOn(next));
     } catch (e) {
-      setError(failureText(e, "PM couldn't change this."));
+      setError(failureText(e, say("PM couldn't change this.")));
     } finally {
       setBusy(false);
     }
@@ -124,7 +125,7 @@ function Section() {
       setCreated(made);
       setCopy("idle");
     } catch (e) {
-      setError(failureText(e, "PM couldn't connect the app."));
+      setError(failureText(e, say("PM couldn't connect the app.")));
       setBusy(false);
       return;
     }
@@ -162,7 +163,7 @@ function Section() {
     try {
       take(await mcpRevoke(c.id));
     } catch (e) {
-      setError(failureText(e, "PM couldn't revoke the app."));
+      setError(failureText(e, say("PM couldn't revoke the app.")));
     } finally {
       setBusy(false);
       setConfirming(null);
@@ -207,37 +208,40 @@ function Section() {
   return (
     <div id={MCP_SECTION_ID} data-settings-section data-help="settings-connected-apps">
       <SettingRow
-        label="Let apps on this computer use PM"
+        label={say("Let apps on this computer use PM")}
         spacing="none"
         explain={
-          <Explain title="How does connecting an app work?">
+          <Explain title={say("How does connecting an app work?")}>
             <p>
-              PM listens on a private connection point that only your account on this computer can
-              reach. An app&apos;s MCP client starts PM with a key from the configuration you paste,
-              and PM answers only what you ticked for that app.
+              {say(
+                "PM listens on a private connection point that only your account on this computer can reach. An app's MCP client starts PM with a key from the configuration you paste, and PM answers only what you ticked for that app.",
+              )}
             </p>
             <p>
-              The key is shown once. PM keeps only a fingerprint of it, so if you lose it, revoke
-              the app and connect it again. That is also how you give an app more or less.
+              {say(
+                "The key is shown once. PM keeps only a fingerprint of it, so if you lose it, revoke the app and connect it again. That is also how you give an app more or less.",
+              )}
             </p>
             <p>
-              An app only reads, unless you tick more. It can ask PM&apos;s assistant, which then
-              sees only what that app may read, and leave a suggestion that waits for your yes. The
-              assistant has to be on for both.
+              {say(
+                "An app only reads, unless you tick more. It can ask PM's assistant, which then sees only what that app may read, and leave a suggestion that waits for your yes. The assistant has to be on for both.",
+              )}
             </p>
             <p>
-              It can also add and change tasks or milestones itself. PM makes such a change right
-              away, lists it in Settings, under Assistant, with the app&apos;s name, and can undo it
-              there. An app can&apos;t delete anything or change your calendar, and it can make 200
-              changes a day at most.
+              {say(
+                "It can also add and change tasks or milestones itself. PM makes such a change right away, lists it in Settings, under Assistant, with the app's name, and can undo it there. An app can't delete anything or change your calendar, and it can make 200 changes a day at most.",
+              )}
             </p>
             <p>
-              The switch and the pairing belong to this computer. A restored backup or a shared
-              vault never turns it on somewhere else.
+              {say(
+                "The switch and the pairing belong to this computer. A restored backup or a shared vault never turns it on somewhere else.",
+              )}
             </p>
           </Explain>
         }
-        description="Off until you turn it on, and on this computer only. An app changes something only if you tick that for it."
+        description={say(
+          "Off until you turn it on, and on this computer only. An app changes something only if you tick that for it.",
+        )}
       >
         {(a11y) => <Toggle {...a11y} checked={on} disabled={busy || !loaded} onChange={change} />}
       </SettingRow>
@@ -255,55 +259,62 @@ function Section() {
       )}
       {on && !listening && (
         <Callout size="md" className="mt-3">
-          {problem ?? "PM isn't accepting connections right now. Try switching it off and on."}
+          {problem ?? say("PM isn't accepting connections right now. Try switching it off and on.")}
         </Callout>
       )}
 
       {/* What is connected stands before connecting one more. */}
       {clients.length > 0 && (
-        <ul aria-label="Connected apps" className="mt-4 divide-y divide-rule">
+        <ul aria-label={say("Connected apps")} className="mt-4 divide-y divide-rule">
           {clients.map((c) => (
             <li key={c.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
               <div className="min-w-0 flex-1 basis-60">
                 <p className="break-words text-sm text-ink2">{modText(c.name)}</p>
                 <p className="break-words text-xs text-ink3">
                   {c.scopes.length > 0
-                    ? c.scopes.map((s) => SCOPE_LABEL[s] ?? s).join(", ")
-                    : "Nothing it may read"}
+                    ? sayCommas(c.scopes.map((s) => SCOPE_LABEL[s] ?? s))
+                    : say("Nothing it may read")}
                 </p>
                 <p className="text-xs text-ink3">
-                  Added {formatDate(c.createdAt)}
-                  {" · "}
-                  {c.lastUsedAt ? `Last used ${formatDate(c.lastUsedAt)}` : "Not used yet"}
+                  {c.lastUsedAt
+                    ? say("Added {createdAt} · Last used {lastUsedAt}", {
+                        createdAt: formatDate(c.createdAt),
+                        lastUsedAt: formatDate(c.lastUsedAt),
+                      })
+                    : say("Added {createdAt} · Not used yet", {
+                        createdAt: formatDate(c.createdAt),
+                      })}
                 </p>
                 {!c.paired && (
                   <p className="text-xs text-st-due">
-                    Needs re-pairing on this device. It was connected on another computer, or its
-                    pairing here was lost. Revoke it and connect it again to use it here.
+                    {say(
+                      "Needs re-pairing on this device. It was connected on another computer, or its pairing here was lost. Revoke it and connect it again to use it here.",
+                    )}
                   </p>
                 )}
               </div>
               <Button
                 variant="secondary"
                 disabled={busy}
-                aria-label={`Revoke ${modText(c.name)}`}
+                aria-label={say("Revoke {name}", { name: modText(c.name) })}
                 onClick={() => (c.paired ? void revoke(c) : setConfirming(c))}
               >
-                Revoke
+                {say("Revoke")}
               </Button>
             </li>
           ))}
         </ul>
       )}
       {loaded && clients.length === 0 && (
-        <p className="mt-4 text-xs text-ink3">No apps are connected.</p>
+        <p className="mt-4 text-xs text-ink3">{say("No apps are connected.")}</p>
       )}
 
       {on && created && (
         <div className="mt-4 space-y-2 rounded-[var(--radius)] border border-border px-4 py-3">
           <p className="text-sm text-ink2">
-            Paste this into the app&apos;s MCP settings. It holds the app&apos;s key, and PM
-            can&apos;t show it again.
+            {say(
+              "Paste this into the app's MCP settings. It holds the app's key, and PM can't show it again.",
+            )}
           </p>
           <pre
             aria-label="Configuration to paste into the app"
@@ -313,14 +324,14 @@ function Section() {
           </pre>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => void copySnippet()}>
-              Copy
+              {say("Copy")}
             </Button>
             <Button variant="primary" onClick={dismiss}>
-              Done, I&apos;ve saved it
+              {say("Done, I've saved it")}
             </Button>
             {copy === "copied" && (
               <span role="status" className="text-xs text-ink3">
-                Copied.
+                {say("Copied.")}
               </span>
             )}
             {copy === "failed" && (
@@ -335,47 +346,49 @@ function Section() {
       {on && !created && (
         <form
           className="mt-4 space-y-3"
-          aria-label="Connect an app"
+          aria-label={say("Connect an app")}
           onSubmit={(e) => {
             e.preventDefault();
             if (canCreate) void create();
           }}
         >
-          <SectionLabel as="h3">Connect an app</SectionLabel>
-          <Field label="App name" description="So you can tell it apart later.">
+          <SectionLabel as="h3">{say("Connect an app")}</SectionLabel>
+          <Field label={say("App name")} description={say("So you can tell it apart later.")}>
             {(a11y) => (
               <Input
                 {...a11y}
                 value={name}
                 maxLength={NAME_MAX}
-                placeholder="For example: My assistant"
+                placeholder={say("For example: My assistant")}
                 onChange={(e) => setName(e.target.value)}
                 disabled={busy}
               />
             )}
           </Field>
           {ticks(
-            "What it may read",
+            say("What it may read"),
             SCOPE_CHOICES,
             readsNothing && (
-              <p className="text-xs text-ink3">Choose at least one thing the app may read.</p>
+              <p className="text-xs text-ink3">
+                {say("Choose at least one thing the app may read.")}
+              </p>
             ),
           )}
           {ticks(
-            "What it may do",
+            say("What it may do"),
             DO_CHOICES,
             needsProjects && <p className="text-xs text-ink3">{NEEDS_PROJECTS}</p>,
           )}
           <Button type="submit" variant="primary" disabled={!canCreate}>
-            {busy ? "Connecting…" : "Connect"}
+            {busy ? say("Connecting…") : say("Connect")}
           </Button>
         </form>
       )}
 
       <ConfirmDialog
         open={confirming !== null}
-        title="Revoke this app?"
-        confirmLabel="Revoke"
+        title={say("Revoke this app?")}
+        confirmLabel={say("Revoke")}
         danger
         busy={busy}
         initialFocus="cancel"
@@ -383,8 +396,9 @@ function Section() {
         onClose={() => setConfirming(null)}
       >
         <p className="text-sm text-ink2">
-          This app isn&apos;t connected on this computer. Revoking it removes it from the vault,
-          which may also disconnect it on another computer that shares this vault.
+          {say(
+            "This app isn't connected on this computer. Revoking it removes it from the vault, which may also disconnect it on another computer that shares this vault.",
+          )}
         </p>
       </ConfirmDialog>
     </div>

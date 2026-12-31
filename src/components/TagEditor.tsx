@@ -7,11 +7,12 @@
 import { useState } from "react";
 import { cn } from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
+import { say } from "../kit/lib/words";
 
 export function TagEditor({
   tags,
   onChange,
-  label = "Add a tag",
+  label = say("Add a tag"),
 }: {
   tags: string[];
   onChange: (tags: string[]) => void;
@@ -39,8 +40,8 @@ export function TagEditor({
           <button
             onClick={() => onChange(tags.filter((t) => t !== tag))}
             className="text-ink4 hover:text-ink"
-            title="Remove tag"
-            aria-label={`Remove tag ${tag}`}
+            title={say("Remove tag")}
+            aria-label={say("Remove tag {tag}", { tag })}
           >
             ×
           </button>
@@ -57,7 +58,7 @@ export function TagEditor({
         }}
         onBlur={add}
         aria-label={label}
-        placeholder="add tag…"
+        placeholder={say("add tag…")}
         className={cn("w-24", CHIP_INPUT)}
       />
     </div>

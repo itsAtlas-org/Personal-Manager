@@ -19,6 +19,7 @@ import { NOT_NOW_WORDS, turnOnSendingWords, waitingWords } from "../lib/contacts
 import type { ContactsAccount, ContactsListsMode } from "../lib/types";
 import { useContactsWrites } from "./people/useContactsWrites";
 import { Button, ConfirmDialog, Dialog } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** What the question before sending holds while it is open. */
 interface SendingAsk {
@@ -66,7 +67,7 @@ export function useContactsAsks({
   // Apple's is PM's own switch either way.
   const sendOn = (email: string, paused: boolean) =>
     run(`sending:${email}`, async () => {
-      const now = `PM sends your changes to ${email} now.`;
+      const now = say("PM sends your changes to {email} now.", { email });
       if (apple) {
         await switchIcloudContactsSending(email, true);
         setNote(now);
@@ -77,7 +78,10 @@ export function useContactsAsks({
         setNote(
           out.sending === "on"
             ? now
-            : `Google didn't give PM permission to change contacts (that box was left unticked), so ${email} stays read-only.`,
+            : say(
+                "Google didn't give PM permission to change contacts (that box was left unticked), so {email} stays read-only.",
+                { email },
+              ),
         );
       }
       reload();
@@ -161,7 +165,7 @@ export function useContactsAsks({
           as it was. */}
       <Dialog
         open={resuming !== null}
-        title="Send your waiting changes?"
+        title={say("Send your waiting changes?")}
         widthClassName="max-w-md"
         helpId={helpId}
         onClose={() => setResuming(null)}
@@ -176,7 +180,7 @@ export function useContactsAsks({
                 if (ask) void goOn(ask.what, ask.email, true);
               }}
             >
-              Not now
+              {say("Not now")}
             </Button>
             <Button
               onClick={() => {
@@ -185,7 +189,7 @@ export function useContactsAsks({
                 if (ask) void goOn(ask.what, ask.email, false);
               }}
             >
-              Send them now
+              {say("Send them now")}
             </Button>
           </>
         }
@@ -198,10 +202,10 @@ export function useContactsAsks({
         open={asking !== null}
         title={
           asking && !asking.waiting
-            ? `Send your changes to ${providerName(provider)}?`
-            : "Send your waiting changes?"
+            ? say("Send your changes to {provider}?", { provider: providerName(provider) })
+            : say("Send your waiting changes?")
         }
-        confirmLabel={asking && !asking.waiting ? "Turn on" : "Send them now"}
+        confirmLabel={asking && !asking.waiting ? say("Turn on") : say("Send them now")}
         initialFocus="cancel"
         helpId={helpId}
         onConfirm={() => {
