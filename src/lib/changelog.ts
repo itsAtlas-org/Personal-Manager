@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.376.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Voice: the small sign that shows PM is listening can be dragged by its dots, and Settings shows ElevenLabs as chosen while it asks for the key.",
+    ],
+  },
+  {
     version: "3.375.0-alpha",
     date: "2026-12-31",
     highlights: [
