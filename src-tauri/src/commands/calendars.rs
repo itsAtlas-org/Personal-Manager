@@ -773,7 +773,7 @@ async fn migrate_legacy_google_calendar(app: &AppHandle) -> Result<()> {
 
 /// Connect an Outlook / Microsoft 365 calendar account: consent (Graph `Calendars.Read`), learn the
 /// account via `/me`, store the token, and register the account + its calendars (all selected). `adding`
-/// refuses an account that is linked already.
+/// refuses an account that is linked already; `reconnect` signs a linked one in again, and no other.
 #[tauri::command]
 pub async fn connect_outlook_calendar(
     app: AppHandle,

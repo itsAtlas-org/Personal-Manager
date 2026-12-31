@@ -454,8 +454,9 @@ pub(super) fn temp_db() -> (tempfile::TempDir, Connection) {
     (dir, conn)
 }
 
-/// For the tests of the connects: `function` refuses an account PM has before anything of the new sign-in is
-/// kept, the account's own project included.
+/// For the tests of the connects: `function` refuses an account PM has ([`only_new`]), and another account
+/// than the one to sign in again ([`wrong_account`]), before anything of the new sign-in is kept, the
+/// account's own project included.
 #[cfg(test)]
 pub(super) fn asks_before_it_saves(source: &str, function: &str) {
     let body = &source[source.find(function).unwrap()..];
@@ -463,11 +464,9 @@ pub(super) fn asks_before_it_saves(source: &str, function: &str) {
     let asked = body
         .find("only_new(")
         .unwrap_or_else(|| panic!("{function}"));
-    // So does the one for signing in as another account than the one to sign in again.
+    // Mail's `link` asks that in a function of its own, which has its own tests.
     let checked = body.find("Err(wrong_").unwrap_or(0);
-    if function.contains("do_connect") {
-        assert!(checked > 0, "{function}");
-    }
+    assert!(checked > 0 || function == "async fn link(", "{function}");
     for kept in ["set_google_client_for_account(", "NewSignIn::before_save("] {
         let first = body.find(kept).unwrap_or(usize::MAX);
         assert!(first > asked && first > checked, "{function}");
