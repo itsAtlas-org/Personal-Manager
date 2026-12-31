@@ -353,6 +353,17 @@ describe("Settings → Voice", () => {
     await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
     expect(document.activeElement).toBe(field());
     expect([screen.queryByRole("dialog"), ipc.setVoiceBy.mock.calls.length]).toEqual([null, 0]);
+    // It shows as the one that was pressed, and says who it is until there is a key.
+    const isOn = (name: RegExp) => screen.getByLabelText<HTMLInputElement>(name).checked;
+    expect([isOn(/^ElevenLabs\s*Your/), isOn(/^This computer/)]).toEqual([true, false]);
+    expect(words()).toContain("Until then, this computer writes down what you say.");
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    expect([field(), isOn(/^This computer/), ipc.setVoiceBy.mock.calls.length]).toEqual([
+      null,
+      true,
+      0,
+    ]);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
 
     // A key that was refused stays in the field.
     ipc.saveVoiceKey.mockRejectedValueOnce("Not saved. ElevenLabs doesn't accept your key.");
@@ -372,6 +383,34 @@ describe("Settings → Voice", () => {
     await press("Send it there");
     expect(ipc.setVoiceBy).toHaveBeenCalledWith("elevenlabs");
     expect(screen.getByLabelText<HTMLInputElement>(/^ElevenLabs\s*Your/).checked).toBe(true);
+  });
+
+  it("asks when the keychain says late that there is a key", async () => {
+    let tell!: (key: VoiceKeyState) => void;
+    ipc.voiceKey.mockReturnValue(new Promise((done) => (tell = done)));
+    await open(here);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs\s*Your/)));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => tell(aKey));
+    expect(screen.getByRole("dialog").textContent).toContain("Send your voice to ElevenLabs?");
+    expect(words()).not.toContain("Save a key below");
+    await press("Cancel");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+  });
+
+  it("doesn't ask about ElevenLabs once the user went back while its key was looked at", async () => {
+    let saved!: () => void;
+    ipc.saveVoiceKey.mockReturnValue(new Promise<void>((done) => (saved = done)));
+    await open(here);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs\s*Your/)));
+    fireEvent.change(screen.getByLabelText(/ElevenLabs API key/), { target: { value: "sk_1" } });
+    await press("Save key");
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    ipc.voiceKey.mockResolvedValue(aKey);
+    await act(async () => saved());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
   });
 
   it("is back on this computer when ElevenLabs' key goes", async () => {

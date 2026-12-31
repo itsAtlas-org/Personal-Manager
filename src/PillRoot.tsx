@@ -14,6 +14,7 @@ import { useState } from "react";
 
 import { Button, ErrorBoundary, IconButton, VisuallyHidden } from "./components/ui";
 import { WordsIcon } from "./components/ui/ActionIcons";
+import { GripIcon } from "./kit/ui/GripIcon";
 import { showInMainWindow, stopMeeting } from "./lib/ipc";
 import { useMeetingPill } from "./lib/meetingPill";
 import { clock, showMeeting, useFollowMeeting, useMeeting } from "./lib/recording";
@@ -42,10 +43,17 @@ function Pill({ meeting }: { meeting: Meeting }) {
       data-tauri-drag-region="deep"
       // The browser's menu (Back, Reload) has no business here, and no room.
       onContextMenu={(e) => e.preventDefault()}
-      className="pm-pill flex h-full cursor-default select-none flex-col overflow-hidden rounded-[24px] border border-border2 bg-panel text-ink"
+      className="pm-pill group relative flex h-full cursor-default select-none flex-col overflow-hidden rounded-[24px] border border-border2 bg-panel text-ink"
     >
       <VisuallyHidden role="status">PM is recording a meeting</VisuallyHidden>
-      <div className="flex h-[46px] shrink-0 items-center gap-[10px] pl-[16px] pr-[8px]">
+      <span
+        aria-hidden
+        title="Drag to move this"
+        className="absolute left-0 top-0 grid h-[46px] w-[18px] cursor-grab place-items-center pl-[4px] text-ink3 opacity-0 group-hover:opacity-100"
+      >
+        <GripIcon />
+      </span>
+      <div className="flex h-[46px] shrink-0 items-center gap-[10px] pl-[20px] pr-[8px]">
         <span
           aria-hidden
           className="h-[10px] w-[10px] shrink-0 rounded-full bg-st-due motion-safe:animate-pulse"
