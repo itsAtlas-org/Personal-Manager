@@ -9,13 +9,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 import type { SignInCompany } from "../../lib/everything";
 import { Button, Skeleton } from "../ui";
 import { AccountCard, type ServiceTile } from "./AccountCard";
-import {
-  EverythingOutcome,
-  NewEverything,
-  RestOfAccount,
-  useAccountsLeft,
-  useEverything,
-} from "./Everything";
+import { EverythingOutcome, NewEverything, RestOfAccount } from "./Everything";
+import { useAccountsLeft, useEverything } from "./useEverything";
 import { BoardContext, sameAccount, type Board, type PartState } from "./board";
 import { useLocated, useWaited } from "./located";
 

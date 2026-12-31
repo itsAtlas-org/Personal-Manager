@@ -6,16 +6,23 @@
 // making the steps above it vanish; the next guide of the same provider is then the short one.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { calendarApiDisabled } from "../../lib/calendarApiDisabled";
-import { contactsApiDisabled } from "../../lib/contactsApiDisabled";
 import { isIcloudAddress, modeWords } from "../../lib/contactsWords";
-import { gmailApiOff } from "../../lib/mail";
+import {
+  ACCOUNT_SERVICES,
+  GOOGLE_APIS,
+  SERVICE_NAMES,
+  googleApiPage,
+  outcomeWords,
+} from "../../lib/everything";
+import { listed } from "../../lib/labelChangeWords";
 import {
   APPLE_ACCOUNT_URL,
   AZURE_FREE_URL,
   GOOGLE_PAGES,
   MICROSOFT_REGISTER_URL,
 } from "../../lib/providerPages";
+import { AboutEverything } from "../connectors/Everything";
+import { EverythingTick } from "../mail/WholeMail";
 import { SharedDrivesManager } from "../DriveSharedDrives";
 import { OneDriveFolders } from "../OneDriveFolders";
 import {
@@ -34,6 +41,8 @@ import {
   guideSteps,
   heldFor,
   isShort,
+  isWhole,
+  partsOf,
   siblings,
   type Service,
   type StepId,
@@ -88,21 +97,9 @@ function Labelled({
   );
 }
 
-/** "Drive, Sheets and Docs". */
-const listed = (names: string[]): string =>
-  [names.slice(0, -1).join(", "), names.slice(-1)[0]].filter(Boolean).join(" and ");
-
-/** The Google APIs a service reads through, each turned on in the person's own project. */
-const GOOGLE_APIS: Partial<Record<Service, { name: string; url: string }[]>> = {
-  "google-calendar": [{ name: "Google Calendar API", url: GOOGLE_PAGES.calendarApi }],
-  "google-contacts": [{ name: "Google People API", url: GOOGLE_PAGES.peopleApi }],
-  "google-mail": [{ name: "Gmail API", url: GOOGLE_PAGES.gmailApi }],
-  "google-drive": [
-    { name: "Google Drive API", url: GOOGLE_PAGES.driveApi },
-    { name: "Google Sheets API", url: GOOGLE_PAGES.sheetsApi },
-    { name: "Google Docs API", url: GOOGLE_PAGES.docsApi },
-  ],
-};
+/** The Google APIs a service works through, each turned on in the person's own project. */
+const apisOf = (service: Service) =>
+  SERVICES[service].provider === "google" ? partsOf(service).flatMap((s) => GOOGLE_APIS[s]) : [];
 
 /** How a service of Microsoft's comes into PM with no app registered, where there is a way. */
 const MICROSOFT_WITHOUT: Partial<Record<Service, string>> = {
@@ -113,14 +110,12 @@ const MICROSOFT_WITHOUT: Partial<Record<Service, string>> = {
 };
 
 /** The page that turns on the API a failed sign-in or read was missing, or null for any other error. */
-function apiPage(service: Service, message: string | null | undefined) {
-  const own = GOOGLE_APIS[service]?.[0];
-  if (!own || !message) return null;
-  if (gmailApiOff(message)) return own;
-  const off = calendarApiDisabled(message) ?? contactsApiDisabled(message);
-  if (!off) return null;
-  return { name: own.name, url: /https?:\/\//.test(message) ? off.enableUrl : own.url };
-}
+const apiPage = (service: Service, message: string | null | undefined) => {
+  const parts = partsOf(service);
+  return SERVICES[service].provider === "google" && parts.length === 1
+    ? googleApiPage(parts[0], message)
+    : null;
+};
 
 function ApiOff({ page, after }: { page: { name: string; url: string }; after: string }) {
   return (
@@ -191,6 +186,9 @@ export function SignInGuide({
         return state.microsoftReady;
       case "sign-in":
         return linked.length > 0;
+      case "api":
+        // Those of everything are all of them.
+        return ticked.has(keyOf(id)) || ticked.has(`${provider}-everything:api`);
       default:
         return ticked.has(keyOf(id));
     }
@@ -215,7 +213,8 @@ export function SignInGuide({
   const held = askApple ? null : heldFor(service, state);
   const linking = busy === service;
   const failed = error?.from === service ? error.message : null;
-  const apis = GOOGLE_APIS[service] ?? [];
+  const apis = apisOf(service);
+  const whole = isWhole(service);
 
   const did = (id: StepId, label = "Done, next") => (
     <Button
@@ -353,20 +352,50 @@ export function SignInGuide({
       ),
     }),
     api: () => ({
-      title: `Turn on the ${listed(apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, "")))} ${apis.length === 1 ? "API" : "APIs"}`,
+      title: whole
+        ? "Turn on what PM uses at Google"
+        : `Turn on the ${listed(apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, "")))} ${apis.length === 1 ? "API" : "APIs"}`,
       body: (
         <>
           <p>
             Check that your project is picked at the top, then press{" "}
             <span className={strong}>Enable</span>.{short && " Already on? Go to the next step."}
           </p>
-          {apis.map((a) => (
-            <div key={a.url}>
-              <PageLink href={a.url}>{`Open the ${a.name}`}</PageLink>
+          {(whole || !short) && (
+            <div>
+              <PageLink href={GOOGLE_PAGES.allApis}>
+                {whole ? "Open all six APIs" : "Open all six APIs PM can use"}
+              </PageLink>
+              <span className="block text-ink3">
+                {whole
+                  ? "Calendar, People, Gmail, Drive, Docs and Sheets, on one page."
+                  : "One page for calendar, contacts, mail and files, so you won’t need this step again."}
+              </span>
             </div>
-          ))}
+          )}
+          {whole ? (
+            <SectionInfo title="Turn them on one by one">
+              {apis.map((a) => (
+                <p key={a.url}>
+                  <PageLink href={a.url}>{`Open the ${a.name}`}</PageLink>
+                </p>
+              ))}
+            </SectionInfo>
+          ) : (
+            <>
+              {!short && <p>Or only what this needs:</p>}
+              {apis.map((a) => (
+                <div key={a.url}>
+                  <PageLink href={a.url}>{`Open the ${a.name}`}</PageLink>
+                </div>
+              ))}
+            </>
+          )}
           {service === "google-drive" && (
-            <p>Sheets lets PM read a spreadsheet&rsquo;s tabs and column headers.</p>
+            <p>
+              Sheets lets PM read a spreadsheet&rsquo;s tabs and column headers. Docs lets you edit
+              a Google Doc in PM.
+            </p>
           )}
           <div>{did("api")}</div>
         </>
@@ -521,14 +550,57 @@ export function SignInGuide({
                   its test users. Give another account its own project in Settings → Connectors.
                 </p>
               )}
-              {service === "google-mail" && (
-                <p>Leave both boxes ticked: they let PM see your messages and your labels.</p>
+              {whole && (
+                <>
+                  <fieldset disabled={busy !== null}>
+                    <legend className="flex items-center gap-1 text-ink3">
+                      What should PM get?
+                      <AboutEverything company={provider === "google" ? "Google" : "Microsoft"} />
+                    </legend>
+                    <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1.5">
+                      {ACCOUNT_SERVICES.map((s) => (
+                        <label key={s} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={!signIns.without.has(s)}
+                            onChange={(e) => {
+                              const next = new Set(signIns.without);
+                              if (e.currentTarget.checked) next.delete(s);
+                              else next.add(s);
+                              signIns.setWithout(next);
+                            }}
+                          />
+                          {SERVICE_NAMES[provider === "google" ? "Google" : "Microsoft"][s]}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  {provider === "google" && <p>Leave every box Google shows ticked.</p>}
+                </>
+              )}
+              {mail && (
+                <EverythingTick
+                  checked={signIns.wholeMail}
+                  disabled={busy !== null}
+                  onChange={signIns.setWholeMail}
+                  otherwise={
+                    provider === "google"
+                      ? "PM only reads it. Leave both of Google’s boxes ticked."
+                      : "PM only reads it."
+                  }
+                  ticked={
+                    provider === "google"
+                      ? "Filing, sending and rules too. Leave every box Google shows ticked."
+                      : "Sending and rules too, asked for together."
+                  }
+                />
               )}
               <div>
                 <Button
                   variant="primary"
                   disabled={
                     busy !== null ||
+                    (whole && signIns.without.size === ACCOUNT_SERVICES.length) ||
                     !(provider === "google" ? state.googleReady : state.microsoftReady)
                   }
                   onClick={() => void signIns.link(service)}
@@ -710,6 +782,9 @@ function Linked({
   const { provider, name } = SERVICES[service];
   const more = siblings(service, state);
   const files = service === "google-drive" || service === "onedrive";
+  const whole = isWhole(service);
+  const came = whole ? signIns.came[service] : undefined;
+  const company = provider === "google" ? "Google" : "Microsoft";
   const emails = state.linked[service].map((a) => a.name);
   const reading =
     service === "google-contacts"
@@ -733,21 +808,47 @@ function Linked({
           ✓ {emails.join(", ")} {emails.length === 1 ? "is" : "are"} linked.
         </p>
         <p className="mt-1 text-sm text-ink3">
-          {files
+          {whole
             ? again
-              ? "PM starts reading it at its next check, within 15 minutes."
-              : "PM starts reading it when you finish setup."
-            : service.endsWith("-contacts")
-              ? "PM is reading your contacts now. You can go on."
-              : service.endsWith("-mail")
-                ? "PM is copying your mail now, the newest first. You can go on."
-                : "PM is reading your events now. You can go on."}{" "}
+              ? "PM is reading it now, and your files at its next check, within 15 minutes."
+              : "PM is reading it now, and your files when you finish setup."
+            : files
+              ? again
+                ? "PM starts reading it at its next check, within 15 minutes."
+                : "PM starts reading it when you finish setup."
+              : service.endsWith("-contacts")
+                ? "PM is reading your contacts now. You can go on."
+                : service.endsWith("-mail")
+                  ? "PM is copying your mail now, the newest first. You can go on."
+                  : "PM is reading your events now. You can go on."}{" "}
           The rest of its choices are in Settings → Connectors.
         </p>
       </div>
+      {came && (
+        <div className="space-y-2 text-sm text-ink2">
+          {outcomeWords(company, came).on && (
+            <p>Everything is on for {outcomeWords(company, came).on}.</p>
+          )}
+          {outcomeWords(company, came).rest.map(({ service: part, text }) => {
+            const page =
+              provider === "google"
+                ? googleApiPage(part, came.services.find((s) => s.service === part)?.says)
+                : null;
+            return page ? (
+              <ApiOff key={part} page={page} after={`link ${SERVICE_NAMES[company][part]} below`} />
+            ) : (
+              <p key={part}>{text}</p>
+            );
+          })}
+        </div>
+      )}
       {another && (
         <Button disabled={busy !== null} onClick={() => void signIns.link(service)}>
-          {busy === service ? "Waiting for Google…" : `Link another account's ${name}`}
+          {busy === service
+            ? "Waiting for Google…"
+            : whole
+              ? "Link another Google account"
+              : `Link another account's ${name}`}
         </Button>
       )}
       {off ? (

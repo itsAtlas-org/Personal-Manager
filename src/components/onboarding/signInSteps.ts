@@ -10,8 +10,15 @@
 // project of Google's Personal kind takes one step, but only the account that made it can ever sign in
 // through it, and it can't be changed later. Several accounts need an ordinary project, published.
 
+import { ACCOUNT_SERVICES } from "../../lib/everything";
+import type { AccountService } from "../../lib/types";
+
 export type Provider = "google" | "microsoft" | "apple";
+/** All that one sign-in can open, with the right to change things there. Each thing it links is one of the
+ *  services below afterwards. Apple needs none: its one password opens everything already. */
+export type Whole = "google-everything" | "microsoft-everything";
 export type Service =
+  | Whole
   | "google-calendar"
   | "outlook-calendar"
   | "apple-calendar"
@@ -24,6 +31,9 @@ export type Service =
   | "google-drive"
   | "onedrive";
 
+export const WHOLES: Whole[] = ["google-everything", "microsoft-everything"];
+export const isWhole = (s: Service): s is Whole => (WHOLES as Service[]).includes(s);
+
 export interface ServiceInfo {
   provider: Provider;
   name: string;
@@ -32,6 +42,16 @@ export interface ServiceInfo {
 }
 
 export const SERVICES: Record<Service, ServiceInfo> = {
+  "google-everything": {
+    provider: "google",
+    name: "Everything from Google",
+    brings: "Calendar, contacts, files and mail in one sign-in, with nothing to turn on later.",
+  },
+  "microsoft-everything": {
+    provider: "microsoft",
+    name: "Everything from Microsoft",
+    brings: "Calendar, contacts, files and mail in one sign-in, with nothing to turn on later.",
+  },
   "google-calendar": {
     provider: "google",
     name: "Google Calendar",
@@ -103,6 +123,36 @@ export const GROUPS: { title: string; services: Service[] }[] = [
   { title: "Mail", services: ["google-mail", "outlook-mail", "apple-mail"] },
   { title: "Files", services: ["google-drive", "onedrive"] },
 ];
+
+/** What each thing of an account is called here. */
+export const PART_OF: Record<Whole, Record<AccountService, Service>> = {
+  "google-everything": {
+    calendar: "google-calendar",
+    contacts: "google-contacts",
+    files: "google-drive",
+    mail: "google-mail",
+  },
+  "microsoft-everything": {
+    calendar: "outlook-calendar",
+    contacts: "outlook-contacts",
+    files: "onedrive",
+    mail: "outlook-mail",
+  },
+};
+
+/** The services that can be linked one at a time. */
+export const SINGLES = (Object.keys(SERVICES) as Service[]).filter((s) => !isWhole(s));
+
+/** What a service is of an account; every one for all of it, none for Apple's. */
+export const partsOf = (service: Service): AccountService[] =>
+  isWhole(service)
+    ? [...ACCOUNT_SERVICES]
+    : ACCOUNT_SERVICES.filter((s) => WHOLES.some((w) => PART_OF[w][s] === service));
+
+/** Whether all of a company can still be linked in one go: none of it is yet. Asking an account that is
+ *  linked for the rest of it is Settings' to do, where its choices are. */
+export const canLinkWhole = (whole: Whole, state: SignInState): boolean =>
+  Object.values(PART_OF[whole]).every((s) => state.linked[s].length === 0);
 
 /** One account a service is linked to. `ok` is false when it has to be signed in to again. */
 export interface LinkedAccount {
@@ -196,7 +246,7 @@ export function effortLine(service: Service, state: SignInState): string {
 
 /** The provider's other services that aren't linked yet: what is quick to add next. */
 export const siblings = (service: Service, state: SignInState): Service[] =>
-  (Object.keys(SERVICES) as Service[]).filter(
+  SINGLES.filter(
     (s) =>
       s !== service &&
       SERVICES[s].provider === SERVICES[service].provider &&

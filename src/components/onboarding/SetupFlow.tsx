@@ -50,7 +50,7 @@ import { AddStep } from "./AddStep";
 import { foundProjects } from "./foundProjects";
 import { ProjectsStep } from "./ProjectsStep";
 import { SignInGuide } from "./SignInGuide";
-import { SERVICES, type Service } from "./signInSteps";
+import { SERVICES, SINGLES, type Service } from "./signInSteps";
 import { ThinkStep, type Thinker } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
@@ -341,17 +341,17 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
         : linking === "link"
           ? "Add a calendar link"
           : signIns.state.linked[linking].length > 0
-            ? `${SERVICES[linking].name} is linked`
-            : `Link ${SERVICES[linking].name}`,
+            ? `${SERVICES[linking].name.replace("Everything from ", "")} is linked`
+            : `Link ${SERVICES[linking].name.replace(/^Everything/, "everything")}`,
     projects: found > 0 ? "What PM has found" : "Your projects",
     think: "Who should do the thinking?",
     vault: joinedVault ? "What is yours alone here?" : "How should PM keep your files?",
     done: again ? "That's everything" : "You're set",
   };
 
-  const linkedNames = (Object.keys(SERVICES) as Service[])
-    .filter((s) => signIns.state.linked[s].length > 0)
-    .map((s) => SERVICES[s].name);
+  const linkedNames = SINGLES.filter((s) => signIns.state.linked[s].length > 0).map(
+    (s) => SERVICES[s].name,
+  );
   const nothingAdded = pending.length + folders.length + feeds.length + linkedNames.length === 0;
 
   const recap: { step: Step; name: string; value: string }[] = [

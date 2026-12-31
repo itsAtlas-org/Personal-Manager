@@ -129,6 +129,23 @@ vi.mock("@tauri-apps/api/core", () => ({
         world.mail.push(mailbox("outlook", "sam@outlook.example"));
         return "sam@outlook.example";
       },
+      link_google_everything: () => {
+        const email = "sam@example.com";
+        const services = args.services as string[];
+        const came = services.map((service) => ({
+          service,
+          came: service === "mail" ? "not" : "on",
+          says:
+            service === "mail"
+              ? "The Gmail API isn't turned on in your Google Cloud project."
+              : null,
+        }));
+        if (services.includes("calendar"))
+          world.calendars.push({ id: `gcal:${email}`, email, state: "ok" });
+        if (services.includes("contacts")) world.contacts.push(person("google", email, "live"));
+        if (services.includes("files")) world.drive.push({ id: "d", email, state: "ok" });
+        return { email, services: came };
+      },
       link_icloud_account: () =>
         apple({
           ...(args.mail ? { mail: true } : {}),
@@ -213,6 +230,10 @@ describe("the list", () => {
       ),
     }));
     expect(groups).toEqual([
+      {
+        title: "Everything at once",
+        offers: ["Link everything from Google", "Link everything from Microsoft"],
+      },
       {
         title: "Calendar",
         offers: [
@@ -373,6 +394,55 @@ describe("Google", () => {
     await signIn();
     expect(heading()).toBe("Gmail is linked");
     expect(screen.queryByRole("button", { name: /another account/ })).toBeNull();
+  });
+
+  it("links everything in one sign-in, says what didn't come, and offers that alone", async () => {
+    await openList();
+    await press("Link everything from Google");
+    await press("One");
+    expect(steps()).toEqual([
+      "✓How many Google accounts will you link?",
+      "Make your own Google sign-in and paste it here",
+      "Turn on what PM uses at Google",
+      "Sign in with Google",
+    ]);
+    type("Client ID", "made-up.apps.googleusercontent.com");
+    type("Client secret", "made-up-secret");
+    await press("Save");
+    const all = screen.getByRole("link", { name: "Open all six APIs" }).getAttribute("href")!;
+    for (const api of ["calendar-json", "people", "gmail", "drive", "docs", "sheets"])
+      expect(all).toContain(`${api}.googleapis.com`);
+    await press("Done, next");
+    await signIn();
+    expect(called("link_google_everything").map((c) => c.args.services)).toEqual([
+      ["calendar", "contacts", "files", "mail"],
+    ]);
+    expect(called("sync_calendar")).toHaveLength(1);
+    expect(heading()).toBe("Google is linked");
+    expect(screen.getByText("Everything is on for Calendar, Contacts and Drive.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Turn it on" }).getAttribute("href")).toContain(
+      "gmail.googleapis.com",
+    );
+    await press("Link Gmail");
+    // The APIs are on already.
+    expect(steps()[0]).toBe("✓Turn on the Gmail API");
+    await press("Back to the list");
+    expect(screen.queryByRole("button", { name: "Link everything from Google" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Link everything from Microsoft" })).toBeTruthy();
+  });
+
+  it("links mail with everything on when that is ticked", async () => {
+    world.google = true;
+    await openList();
+    await press("Link Gmail");
+    await press("Done, next");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Turn on everything" }));
+    await signIn();
+    expect(called("link_google_mail")[0].args).toEqual({
+      filing: true,
+      sending: true,
+      rules: true,
+    });
   });
 
   it("links several accounts one after the other", async () => {
