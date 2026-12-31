@@ -3,7 +3,7 @@
 
 // The page: the trips to come, and where somebody has been, year by year.
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button, Callout, ConfirmDialog, Select } from "../../../../src/kit";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { formatNumber } from "../../../../src/kit/lib/format";
@@ -20,7 +20,7 @@ import { Section } from "./Section";
 import { TicketsDialog } from "./TicketsDialog";
 import { TripRow, type Opened } from "./TripRow";
 import { useTravel } from "./useTravel";
-import { countText, dayText, distanceText } from "./words";
+import { countText, dayText, distanceText, endText, hoursText } from "./words";
 import { WorldPicture } from "./WorldPicture";
 
 const LOCKED =
@@ -267,6 +267,7 @@ function WhereYouHaveBeen({
     ["Nights away", formatNumber(found.nights)],
     ["Flights", formatNumber(found.flights)],
     ["Flown", distanceText(found.flown)],
+    ["In the air", hoursText(found.hours)],
   ];
   return (
     <Section
@@ -321,6 +322,27 @@ function WhereYouHaveBeen({
           )}
         </Field>
       </div>
+      {found.flights > 0 && (
+        // Another year's lists begin short again.
+        <div
+          key={year ?? ALL}
+          className="mt-4 flex flex-wrap gap-x-10 gap-y-4 border-t border-rule pt-4"
+        >
+          <Most
+            one="airport"
+            rows={found.airports.map(({ what, flights }) => [endText(what), flights])}
+          />
+          <Most
+            one="airline"
+            rows={found.airlines.map(({ what, flights }) => [what, flights])}
+            note={
+              found.unnamed > 0
+                ? `${countText(found.unnamed, "flight")} without a flight number.`
+                : undefined
+            }
+          />
+        </div>
+      )}
       {seen.size > 0 && <Kept seen={seen} store={store} />}
       {past.length > 0 && (
         <ul aria-label="Past trips" className="mt-4 divide-y divide-rule border-t border-rule">
@@ -330,6 +352,45 @@ function WhereYouHaveBeen({
         </ul>
       )}
     </Section>
+  );
+}
+
+/** How many of a list show before the person asks for the rest. */
+const FIRST = 5;
+
+/** The airports or the airlines, by how many flights they had. */
+function Most({
+  one,
+  rows,
+  note,
+}: {
+  one: "airport" | "airline";
+  rows: readonly (readonly [string, number])[];
+  note?: string;
+}) {
+  const [all, setAll] = useState(false);
+  const id = useId();
+  if (rows.length === 0 && note === undefined) return null;
+  return (
+    <div className="min-w-0 flex-1 basis-64">
+      <h3 id={id} className="text-xs text-ink3">
+        {rows.length === 0 ? "Airlines" : countText(rows.length, one)}
+      </h3>
+      <ul aria-labelledby={id} className="mt-1 text-sm">
+        {(all ? rows : rows.slice(0, FIRST)).map(([name, flights]) => (
+          <li key={name} className="flex items-baseline justify-between gap-4 py-0.5">
+            <span className="min-w-0 break-words text-ink">{name}</span>
+            <span className="shrink-0 text-ink3">{countText(flights, "flight")}</span>
+          </li>
+        ))}
+      </ul>
+      {rows.length > FIRST && (
+        <Button size="sm" variant="tertiary" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${formatNumber(rows.length)}`}
+        </Button>
+      )}
+      {note !== undefined && <p className="mt-1 text-xs text-ink3">{note}</p>}
+    </div>
   );
 }
 

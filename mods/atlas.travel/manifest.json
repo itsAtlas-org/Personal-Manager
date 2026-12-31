@@ -2,7 +2,7 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places and booking references, on PM's Calendar, and where you have been each year, also from your calendar, mail, Google Photos and Timeline.",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "apiVersion": {
     "min": "1.13",
     "target": "1.13"
@@ -53,7 +53,7 @@
       {
         "id": "travel-been",
         "title": "Where you've been",
-        "body": "Choose a year, or all of them. Only what has begun counts, so a trip you have booked isn't in it yet.\nCountries leaves out the one you live in, which you can change under the map. Places with a country code of their own, such as Hong Kong or Puerto Rico, count by themselves. The places you wrote down for a trip say where you were; without any, Travel takes where your journeys ended, but not where you only changed.\nA night away belongs to the day it begins on. Flown is the shortest way between the airports, so the real flights were a little longer.\nThe map comes with the mod and shows no more than the list under it. The countries are from Natural Earth (https://www.naturalearthdata.com) and the airports from OurAirports (https://ourairports.com), both in the public domain.\nWorld Map can show your flights as lines, and the places you've been as hotspots: turn on Plane routes or Hotspots there."
+        "body": "Choose a year, or all of them. Only what has begun counts, so a trip you have booked isn't in it yet.\nCountries leaves out the one you live in, which you can change under the map. Places with a country code of their own, such as Hong Kong or Puerto Rico, count by themselves. The places you wrote down for a trip say where you were; without any, Travel takes where your journeys ended, but not where you only changed.\nA night away belongs to the day it begins on. Flown is the shortest way between the airports, so the real flights were a little longer. In the air is worked out from that distance, so it is a guess: a flight is half an hour, and an hour for every 850 km.\nUnder the map are the airports and airlines you flew with most. The airline comes from the letters in the flight number, such as BA in BA 117, so a flight without its number has none. A code that went from one airline to another shows both names, and an airline Travel doesn't know goes by its letters.\nThe map comes with the mod and shows no more than the list under it. The countries are from Natural Earth (https://www.naturalearthdata.com) and the airports from OurAirports (https://ourairports.com), both in the public domain.\nWorld Map can show your flights as lines, and the places you've been as hotspots: turn on Plane routes or Hotspots there."
       },
       {
         "id": "travel-google",

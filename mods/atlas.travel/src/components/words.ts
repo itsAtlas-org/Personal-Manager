@@ -48,3 +48,7 @@ export function distanceText(km: number): string {
     ? `${formatNumber(Math.round(km / KM_A_MILE))} miles`
     : `${formatNumber(Math.round(km))} km`;
 }
+
+/** "about 43 hours": it is worked out, not known. */
+export const hoursText = (hours: number): string =>
+  hours === 0 ? "0 hours" : `about ${countText(Math.round(hours), "hour")}`;
