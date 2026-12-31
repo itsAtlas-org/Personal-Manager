@@ -3,6 +3,7 @@
 
 // Presses, switches and what is typed. An element says in its data- attributes what it stands for.
 import { S, app, keepNote, noteById, remember, remindAll, watchThem } from "./store.js";
+import { DO } from "./parts.js";
 import { keepDraft, lookPeople } from "./mail.js";
 import { searchSoon } from "./settings.js";
 import { tickTask } from "./focus.js";
@@ -95,9 +96,13 @@ export function typing(root, { press, grow }) {
     } else if (path) typed(path, e.target.value);
     if (e.target.dataset.grow !== undefined) grow(root);
   });
+  root.addEventListener("click", (e) => {
+    if (e.target.dataset?.project !== undefined) S.picking = 1;
+  });
+  root.addEventListener("cancel", () => (S.picking = 0), true);
   root.addEventListener("change", (e) => {
     const t = e.target;
-    const { tg, bar, task, tick, time, remat } = t.dataset;
+    const { tg, bar, task, tick, time, remat, project } = t.dataset;
     if (tg) turned(tg, t.checked ? 1 : 0);
     else if (bar) press(`!bartick:${bar}`);
     else if (task) tickTask(+task, t.checked);
@@ -108,6 +113,10 @@ export function typing(root, { press, grow }) {
       n.items[i][1] = t.checked ? 1 : 0;
       keepNote(n, true);
       setTimeout(app.draw, 260);
+    } else if (project !== undefined) {
+      S.picking = 0;
+      t.files[0]?.text().then(DO.projectfile);
+      t.value = "";
     } else if (time) {
       if (t.value) typedTime(time, t.value);
     } else if (remat !== undefined && t.value) press(`!noterem:${new Date(t.value).getTime()}`);

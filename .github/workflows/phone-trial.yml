@@ -28,6 +28,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: The page in a browser
+        working-directory: phone
+        run: |
+          npm ci
+          for t in test test:page; do
+            npm run "$t" > ../test.log 2>&1 || { grep -E "not ok|error|[+] " ../test.log | head -40 | sed 's/^/::error::/'; exit 1; }
+          done
       - name: Android toolkit
         run: |
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "emulator" "platform-tools" "system-images;android-36;google_apis;x86_64" > sdk.log 2>&1 || { tail -c 600 sdk.log; exit 1; }
@@ -38,9 +45,6 @@ jobs:
       - name: Build
         working-directory: phone
         run: |
-          npm ci
-          npm test 2>&1 | tail -40 > ../test.log || true
-          grep -q "^# fail 0" ../test.log || { grep -E "not ok|error|[+] " ../test.log | sed 's/^/::error::/'; exit 1; }
           npx tauri android build --apk --target x86_64 --features try --ci > ../build.log 2>&1 || { grep -E "error|FAILED|wrong|> " ../build.log | head -20 | sed 's/^/::error::/'; exit 1; }
       - name: Start a phone
         timeout-minutes: 10

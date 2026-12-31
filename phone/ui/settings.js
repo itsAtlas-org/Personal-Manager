@@ -675,7 +675,7 @@ V.Google = (L, S) => {
           d(
             `margin: 12px 0; padding: 12px 14px; ${L.fill}; font-size: 15px`,
             p("font-weight: 600", "Where to find it") +
-              `<ol style="margin: 6px 0 0; padding-left: 20px"><li>Open Google Cloud, then Clients.</li><li>Open the client of the kind “Desktop app”.</li><li>Copy the client ID and the secret, or the whole downloaded file.</li></ol>` +
+              `<ol style="margin: 6px 0 0; padding-left: 20px"><li>Open Google Cloud, then Clients.</li><li>Open the client of the kind “Desktop app”.</li><li>Copy the client ID. Google shows a secret only when it is made, so press “Add secret” there for a new one. The laptop keeps its own.</li></ol><p style="margin: 8px 0 0">Or choose the file you downloaded from Google back then.</p>` +
               act(
                 L,
                 "!cloud",
@@ -683,6 +683,7 @@ V.Google = (L, S) => {
                 "Open Google Cloud" + ic("right", 17, 2.2),
               ),
           ) +
+          `<label style="position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; margin-bottom: 14px; ${L.fill}; font-weight: 600">${ic("doc", 20)}Choose the file<input type="file" data-project accept="application/json,.json" aria-label="Choose the file from Google" style="position: absolute; inset: 0; width: 100%; box-sizing: border-box; opacity: 0"></label>` +
           `<label style="display: block"><span style="font-size: 14px; font-weight: 600">Client ID, or everything in the file</span><textarea id="gid" data-in="form.id" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" style="display: block; width: 100%; box-sizing: border-box; margin-top: 5px; padding: 11px 13px; border: 1.5px solid ${t.ink4}; border-radius: ${L.r14}; background: ${L.fc.bg}; color: ${L.fc.ink}; font: inherit; font-size: 15px; resize: none">${esc(F.id)}</textarea></label>` +
           d("height: 12px") +
           `<label style="display: block"><span style="font-size: 14px; font-weight: 600">Client secret</span><input id="gse" data-in="form.secret" type="password" autocomplete="off" style="display: block; width: 100%; height: 50px; box-sizing: border-box; margin-top: 5px; padding: 0 13px; border: 1.5px solid ${t.ink4}; border-radius: ${L.r14}; background: ${L.fc.bg}; color: ${L.fc.ink}; font: inherit" value="${esc(F.secret)}"></label>` +
@@ -848,6 +849,13 @@ Object.assign(DO, {
     phone("open", { url: "https://account.apple.com/account/manage" }).catch((e) =>
       app.say(why(e), { icon: "x" }),
     );
+  },
+  /** The file was chosen: the fields show what is in it. */
+  async projectfile(text) {
+    const { id, secret } = project({ id: text, secret: "" });
+    if (!id || !secret) return app.say("That isn’t the file of a Google client", { icon: "x" });
+    Object.assign(S.form, { id, secret });
+    app.draw();
   },
   async project() {
     const { id, secret } = project(S.form);

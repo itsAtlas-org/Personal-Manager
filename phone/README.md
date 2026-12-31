@@ -1,33 +1,36 @@
-# PM on Android: the trial
+# PM on Android
 
-A small app that answers one question in a week on one phone: does PM on Android feel good enough with
-Tauri, or does it need Android's own screens?
+PM's own engine (`src-tauri`, the same code as the desktop's) with a page made for a phone. Mail, calendar,
+tasks and quick notes; the accounts are signed in on the phone, and nothing goes through a server of PM's.
+It lives on the branch `phone-app`.
 
-It is a trial, not the start of the real app. Everything in the calendar and the mail list is made up, and
-only one thing is real: the open connection to an iCloud inbox, which tells new mail within seconds.
-It lives on the branch `phone-app` and isn't meant to be merged.
+| Folder | What it is |
+|---|---|
+| `ui/` | The page: plain modules, bundled by Vite. `app.js` runs it, `store.js` holds what it shows, `engine.js` asks the engine |
+| `src-tauri/` | A small crate that joins the engine, the page and Android |
+| `src-tauri/gen/android/app/src/main/java/` | Android's side, in Kotlin |
+| `../src-tauri/src/phone/` | What the engine does differently on a phone |
+| `try/` | The checks |
 
-| Question | Where | What it writes down |
-|---|---|---|
-| Does swiping and scrolling feel right? | Calendar, Mail | Your answers under Trial, and how many pictures came late |
-| How fast is new mail told? | Trial | Delay from the mail server's time to the notification, screen on and off |
-| What does the connection cost? | Trial | Battery with the screen off, with the connection and without it |
-| Is the phone's own speech recognition enough? | Notes | Wrong words, next to the keyboard's |
+## Android's side
 
-"Send the results" shares numbers only: no names, subjects or notes.
+- `WatchService` stays connected to the inboxes that should ring, in a process of its own (`:mail`), so that
+  it lives on when the app is swiped away. It opens them read-only.
+- `Reminders` rings before events with Android's own alarm.
+- `Keys` and `Native` keep the store's key and the accounts' secrets encrypted, with a key in the phone's
+  secure hardware.
+- `Ears` listens with the phone's own recognition. Words never leave the phone.
+- `PhonePlugin` answers the page and the engine (`ASKS` in `phone/ask.rs`).
 
-## How it is built
+## Signing in to Google
 
-- `ui/`: the page, plain modules without a build step.
-- `src-tauri/src/watch.rs`: the mail connection. It opens the inbox read-only and never marks a mail as read.
-- `src-tauri/gen/android/app/src/main/java/`: Android's side. `WatchService` is the standing notification,
-  `Vault` keeps the account encrypted with a key in the phone's secure hardware, `TrialLog` is what is
-  measured, `PhonePlugin` answers the page.
+As on the desktop: with a Google Cloud project of the person's own and its "Desktop app" client. The sign-in
+opens in the browser and comes back to `127.0.0.1`.
 
 ## Building
 
 Needs Java 21, Rust with `aarch64-linux-android`, and the Android toolkit: platforms 36 and 37, build tools
-36, NDK 29.
+36, NDK 29. The engine takes about 10 GB of memory to compile.
 
 ```sh
 export ANDROID_HOME=… NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865
@@ -36,7 +39,13 @@ npm run android
 ```
 
 The result isn't signed. Sign it with `zipalign` and `apksigner` from the build tools, and always with the
-same key, or the phone won't take it as an update. The key is never in this repository.
+same key, or the phone won't take it as an update. The key is never in this repository. The version in
+`src-tauri/tauri.conf.json` goes up with every build that is handed out.
 
-The connection's tests run on any computer: `cargo test` in `src-tauri` (on Linux that needs Tauri's own
-packages, WebKitGTK among them).
+## Checking
+
+- `npm test`: reading words and speech, and that the engine has every request the page makes.
+- `npm run test:page`: the page in a browser with a made-up engine, with fingers, in every look and size.
+  Needs Chrome, or another Chromium that `CHROMIUM` names.
+- `.github/workflows/phone-trial.yml`: the app on a simulated phone, on every push to `phone-app`.
+- `npm run dev` with `try/made-up.js` loaded first shows the page in any browser.

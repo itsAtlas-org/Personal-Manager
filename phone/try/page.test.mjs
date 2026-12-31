@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Goes through the page in a browser, with the engine of made-up.js: `npm run test:page` after a build.
+// Goes through the page in a browser, with the engine of made-up.js: `npm run test:page`, with Chrome, or with another one
+// that CHROMIUM names.
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
+import { chromium } from "playwright-core";
 import { preview } from "vite";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 let server;
 let browser;
@@ -22,7 +22,9 @@ before(async () => {
     logLevel: "error",
   });
   url = server.resolvedUrls.local[0];
-  browser = await chromium.launch();
+  browser = await chromium.launch(
+    process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: "chrome" },
+  );
 });
 after(async () => {
   await browser?.close();
@@ -120,6 +122,24 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(ui.look, "front");
     assert.equal(ui.ready, 1);
     assert.equal(await p.S(() => window.pm.S.scr), "Focus");
+  });
+
+  it("takes Google's file, and refuses another one", async (t) => {
+    const p = await open(t, { made: { empty: true } });
+    await p.press("Google");
+    const give = (text) =>
+      p.setInputFiles("[data-project]", {
+        name: "client.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(text),
+      });
+    await give('{"some":"thing"}');
+    await p.waitForSelector("text=That isn’t the file of a Google client");
+    await give(
+      '{"installed":{"client_id":"1-a.apps.googleusercontent.com","client_secret":"made-up"}}',
+    );
+    await p.waitForFunction(() => document.querySelector("#gse").value === "made-up");
+    assert.equal(await p.inputValue("#gid"), "1-a.apps.googleusercontent.com");
   });
 
   it("files, archives and takes back with a swipe", async (t) => {

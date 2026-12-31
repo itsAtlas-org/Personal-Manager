@@ -163,6 +163,7 @@ const COLLECTED = [
   { re: /^src\/.+\.test\.tsx?$/, by: "vitest (src/**/*.test.{ts,tsx})" },
   { re: /^mods\/.+\.test\.tsx?$/, by: "vitest (mods/**/*.test.{ts,tsx})" },
   { re: /^scripts\/(?!provider-checks\/).+\.test\.mjs$/, by: "vitest (scripts/**/*.test.mjs)" },
+  { re: /^phone\/try\/.+\.test\.mjs$/, by: "phone-trial.yml (npm test and npm run test:page)" },
   {
     re: /^scripts\/provider-checks\/.+\.test\.mjs$/,
     by: "just provider-checks-offline (node --test, excluded from vitest)",
