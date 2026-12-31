@@ -81,7 +81,7 @@ release remain the open post-v1 work.
     convention: `no-restricted-imports` in `eslint.config.js` bans `@tauri-apps/api/core`
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
-  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
+  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Documents /
     Calendar / Mail / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
@@ -91,7 +91,8 @@ release remain the open post-v1 work.
     assistant, whichever were asked for; the words for them are in `src/lib/panelParts.ts` and
     `open_anywhere/panel.rs`, held together by a Rust test), `ProjectView`
     (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
-    `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
+    `RetrievalExplainPanel`), `DocumentsView` (All files, Folders, Projects and `ReviewQueue`, the files that
+    wait for a yes) + `DocumentReader`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
     `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
@@ -173,7 +174,7 @@ release remain the open post-v1 work.
     or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
     gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
     `assistant/entry_filing.rs` files new entries in projects, as the Archivist does documents: `commands/entry_filing.rs`
-    asks the background model a few at a time, only when one is new, and they wait in Review
+    asks the background model a few at a time, only when one is new, and they wait under To review in Documents
     (`src/components/EntriesToFile.tsx`) unless the person lets that watch file by itself. It also knows which
     project a name in the work log is, with no model.
     Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is

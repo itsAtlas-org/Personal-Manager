@@ -1247,7 +1247,7 @@ export interface Document {
   source_id: string | null;
   /** The immediate parent folder of a connector-synced item — `_id` is the connector-unique key and
    *  `_name` the leaf name for display; both null for a vault / chat / photo document. Drives the
-   *  Review "apply this filing to the rest of the folder" action. */
+   *  "Approve this and N more from this folder" action. */
   source_parent_folder_id: string | null;
   source_parent_folder_name: string | null;
   /** The folders ABOVE the item, root-most first — the breadcrumb (#736), mirroring the anchor
@@ -1411,7 +1411,7 @@ export interface ImageData {
   mime: string;
 }
 
-/** The AI's proposed organisation for a document, shown in the Review view. */
+/** The AI's proposed organisation for a document, shown under To review in Documents. */
 export interface MetadataProposal {
   project: string;
   tags: string[];
@@ -1434,6 +1434,16 @@ export interface ReviewDecision {
    *  values, so there is nothing to correct and the backend logs nothing. */
   had_proposal: boolean;
 }
+
+/** What approving one document changed: its filing before and after, for the list, and beside it what
+ *  `undo_review` needs, which is Rust's alone (`commands/review_undo.rs`) and goes back as it came. */
+export interface FiledDocument {
+  document_id: number;
+  before: DocumentFiling;
+  after: DocumentFiling;
+}
+
+export type DocumentFiling = Pick<Document, "project" | "linked_projects" | "tags" | "importance">;
 
 /** Streamed as proposals come back from `propose_metadata`. */
 export type ReviewEvent =
@@ -2292,6 +2302,8 @@ export interface MailRow {
   answered: boolean;
   /** How many files it has. */
   files: number;
+  /** In a stacked list, the older mails of its conversation that the list has too, the newest first. */
+  rest?: MailRow[];
 }
 
 export interface MailPage {
@@ -2368,6 +2380,8 @@ export interface MailFiled {
 }
 export interface OpenedMail {
   mail: MailMessage;
+  /** Its whole conversation, the oldest first, with what the person sent. Left out when it is alone. */
+  talk?: MailRow[];
   no_text: string | null;
 }
 
@@ -6670,7 +6684,7 @@ export interface WorkName {
   lines: string[];
 }
 
-/** What waits in Review out of the watched documents and the work log. */
+/** What waits for the user out of the watched documents and the work log. */
 export interface EntriesWaiting {
   entries: EntryFiling[];
   names: WorkName[];

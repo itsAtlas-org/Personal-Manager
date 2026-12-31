@@ -21,12 +21,12 @@
 //   - `requires` is a capability, not a default. Dev exists only in developer mode and Meetings only
 //     while its mod runs, and no pin can bring back a tab whose capability is off.
 //   - A HIDDEN tab stays reachable from Ctrl K, but a tab its Depth leaves out by default does not.
-//     That is today's Glance: no Teach, Review or Map anywhere until you ask for them, and asking
+//     That is today's Glance: no Teach or Map anywhere until you ask for them, and asking
 //     ("Show" in the right-click menu) pins them, the only thing the rule lets override a default.
 //
-// Review and Teach are one feature, the "learning tools", and have been since they shared a single
-// Settings switch: `group` makes them pin, hide and show together, so hiding either keeps that
-// switch's meaning, including the inline review controls (`useLearningToolsVisible`).
+// Teach stands for the "learning tools": hiding it also takes away the number on Documents and the
+// controls that file a document from a row (`useLearningToolsVisible`). Documents' "To review" view,
+// which was a tab of its own once, is there either way.
 
 import { useMemo, useSyncExternalStore } from "react";
 import { useTheme, type Depth } from "../theme";
@@ -49,7 +49,6 @@ export type CoreView =
   | "people"
   | "documents"
   | "meetings"
-  | "review"
   | "teach"
   | "mods"
   | "dev";
@@ -84,8 +83,6 @@ export interface NavEntryDef {
   /** A mod whose files aren't on this computer: nowhere to be seen, like a capability that is off,
    *  but still counted when an order is written, so its place is there when it comes back. */
   absent?: boolean;
-  /** Entries in one group pin, hide and show as one. */
-  group?: string;
   /** Other views that light this entry, as an open project lights Focus. */
   alsoActiveOn?: readonly View[];
 }
@@ -118,9 +115,6 @@ export interface ResolvedNav {
   /** Left out by default at this Depth: only the menu's tick (which pins) brings one back. */
   dormant: NavEntryDef[];
 }
-
-/** The learning tools' group: Review and Teach. */
-export const LEARNING_GROUP = "learning";
 
 const always = () => true;
 // The optional reveals: hidden on Glance, shown on Day and Everything (what `teachVisible` and
@@ -191,22 +185,12 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     requires: "meetings",
   },
   {
-    id: "review",
-    label: "Review",
-    source: "core",
-    helpId: "nav-review",
-    hideable: true,
-    defaultShown: notMinimal,
-    group: LEARNING_GROUP,
-  },
-  {
     id: "teach",
     label: "Teach",
     source: "core",
     helpId: "nav-teach",
     hideable: true,
     defaultShown: notMinimal,
-    group: LEARNING_GROUP,
   },
   // The Mods tab (spec §1.13): a core entry, never hideable, shown at every Depth. Mods' own tabs
   // are not listed here; `useNav` appends them (`source: "mod"`, `id: "mod:<id>"`).
@@ -382,36 +366,29 @@ export function isModsRoute(view: string): boolean {
   return view === "mods" || view.startsWith("mod:");
 }
 
-/** Whether the learning tools show: what `teachVisible` meant. It also governs the review controls
- *  inline in Documents and a project's files, and Documents' jump to Review. */
+/** Whether the learning tools show: what `teachVisible` meant. It also governs the number on Documents
+ *  and the controls that file a document, on its rows there and in a project's files. */
 export function learningToolsShown(resolved: ResolvedNav): boolean {
-  return resolved.shown.some((e) => e.group === LEARNING_GROUP);
+  return resolved.shown.some((e) => e.id === "teach");
 }
 
 // --- placement changes (pure) --------------------------------------------------------------------
 
-/** `id`'s entry and its group mates, in canonical order; empty for an unknown id. */
-function unitOf(entries: readonly NavEntryDef[], id: string): NavEntryDef[] {
-  const entry = entries.find((e) => e.id === id);
-  if (!entry) return [];
-  return entry.group ? entries.filter((e) => e.group === entry.group) : [entry];
-}
+const without = (list: readonly string[], id: string) => list.filter((x) => x !== id);
+const withId = (list: readonly string[], id: string) => (list.includes(id) ? list : [...list, id]);
 
-const without = (list: readonly string[], ids: readonly string[]) =>
-  list.filter((x) => !ids.includes(x));
-
-/** Pin `id` (and its group) after anything already pinned. Pinning un-hides. */
+/** Pin `id` after anything already pinned. Pinning un-hides. An unknown id changes nothing, here and
+ *  below. */
 export function pinEntry(
   placement: NavPlacement,
   id: string,
   entries: readonly NavEntryDef[],
 ): NavPlacement {
-  const ids = unitOf(entries, id).map((e) => e.id as string);
-  if (ids.length === 0) return placement;
+  if (!entries.some((e) => e.id === id)) return placement;
   return {
     ...placement,
-    hidden: without(placement.hidden, ids),
-    pinned: [...placement.pinned, ...ids.filter((x) => !placement.pinned.includes(x))],
+    hidden: without(placement.hidden, id),
+    pinned: withId(placement.pinned, id),
   };
 }
 
@@ -420,52 +397,47 @@ export function unpinEntry(
   id: string,
   entries: readonly NavEntryDef[],
 ): NavPlacement {
-  const ids = unitOf(entries, id).map((e) => e.id as string);
-  if (ids.length === 0) return placement;
-  return { ...placement, pinned: without(placement.pinned, ids) };
+  if (!entries.some((e) => e.id === id)) return placement;
+  return { ...placement, pinned: without(placement.pinned, id) };
 }
 
-/** Hide `id` (and its group). Hiding unpins too, or the pin would keep it showing. An entry that
- *  can't hide is left as it is. */
+/** Hide `id`. Hiding unpins too, or the pin would keep it showing. An entry that can't hide is left as
+ *  it is. */
 export function hideEntry(
   placement: NavPlacement,
   id: string,
   entries: readonly NavEntryDef[],
 ): NavPlacement {
-  const unit = unitOf(entries, id).filter((e) => e.hideable);
-  if (unit.length === 0) return placement;
-  const ids = unit.map((e) => e.id as string);
+  if (!entries.some((e) => e.id === id && e.hideable)) return placement;
   return {
     ...placement,
-    hidden: [...placement.hidden, ...ids.filter((x) => !placement.hidden.includes(x))],
-    pinned: without(placement.pinned, ids),
+    hidden: withId(placement.hidden, id),
+    pinned: without(placement.pinned, id),
   };
 }
 
-/** Bring `id` (and its group) back into the sidebar: un-hide it, and pin whatever this Depth would
- *  still leave out, because a pin is the only thing that overrides a default. */
+/** Bring `id` back into the sidebar: un-hide it, and pin it where this Depth would still leave it out,
+ *  because a pin is the only thing that overrides a default. */
 export function showEntry(
   placement: NavPlacement,
   id: string,
   entries: readonly NavEntryDef[],
   ctx: NavContext,
 ): NavPlacement {
-  const unit = unitOf(entries, id);
-  if (unit.length === 0) return placement;
-  const ids = unit.map((e) => e.id as string);
-  const pinned = [...placement.pinned];
-  for (const e of unit) {
-    if (!e.defaultShown(ctx.depth) && !pinned.includes(e.id)) pinned.push(e.id);
-  }
-  return { ...placement, hidden: without(placement.hidden, ids), pinned };
+  const entry = entries.find((e) => e.id === id);
+  if (!entry) return placement;
+  return {
+    ...placement,
+    hidden: without(placement.hidden, id),
+    pinned: entry.defaultShown(ctx.depth) ? placement.pinned : withId(placement.pinned, id),
+  };
 }
 
 // --- moving a tab (pure) -------------------------------------------------------------------------
 
 /** Where a moved tab lands: in the pinned group (`pinned`) or below it, before the `index`-th tab of
- *  that group that stays. Counted with the moved tab and its group mates taken out, so a slot never
- *  counts the tab itself, and there is no slot between Review and Teach: they move as one, and no
- *  other tab lands between them either (`clampSlot`). */
+ *  that group that stays. Counted with the moved tab taken out, so a slot never counts the tab
+ *  itself. */
 export interface NavSlot {
   readonly pinned: boolean;
   readonly index: number;
@@ -473,9 +445,8 @@ export interface NavSlot {
 
 /** What moving one shown tab works with. */
 export interface NavMoveFrame {
-  /** The tab and its group mates, in canonical order: they move as one, as they pin and hide. */
-  readonly unit: readonly NavEntryDef[];
-  /** "Review and Teach"; "Calendar". */
+  readonly tab: NavEntryDef;
+  /** Its name, in a sentence: "Calendar"; "“News” (mod)". */
   readonly name: string;
   /** The shown tabs that stay, in the pinned group and below it, in order. */
   readonly pinned: readonly NavEntryDef[];
@@ -483,8 +454,8 @@ export interface NavMoveFrame {
   /** Whether there is a pinned group to drop into: something is pinned, the tab itself included.
    *  With nothing pinned a move only reorders; "Pin to the top" is what starts the group. */
   readonly pinGroup: boolean;
-  /** Whether the tab may leave the pinned group. Not when this Depth would then leave it out (the
-   *  learning tools on Glance show BECAUSE they are pinned): a drop must never make a tab vanish. */
+  /** Whether the tab may leave the pinned group. Not when this Depth would then leave it out
+   *  (Teach on Glance shows BECAUSE it is pinned): a drop must never make a tab vanish. */
   readonly canUnpin: boolean;
   /** Where the tab is now. */
   readonly from: NavSlot;
@@ -500,59 +471,32 @@ export function navMoveFrame(
   const { shown } = resolveNav(entries, placement, ctx);
   const at = shown.findIndex((e) => e.id === id);
   if (at < 0) return null;
-  const unit = unitOf(entries, id).filter((e) => available(e, ctx));
+  const tab = shown[at];
   const isPinned = (e: NavEntryDef) => placement.pinned.includes(e.id);
-  const stays = (e: NavEntryDef) => !unit.includes(e);
+  const stays = (e: NavEntryDef) => e !== tab;
   const pinned = shown.filter((e) => stays(e) && isPinned(e));
   const rest = shown.filter((e) => stays(e) && !isPinned(e));
-  const fromPinned = isPinned(shown[at]);
-  const before = shown.slice(0, at).filter((e) => stays(e) && isPinned(e) === fromPinned);
+  const fromPinned = isPinned(tab);
+  const before = shown.slice(0, at).filter((e) => isPinned(e) === fromPinned);
   return {
-    unit,
-    name: names(unit),
+    tab,
+    name: nameOf(tab),
     pinned,
     rest,
     pinGroup: fromPinned || pinned.length > 0,
-    canUnpin: unit.every((e) => e.defaultShown(ctx.depth)),
+    canUnpin: tab.defaultShown(ctx.depth),
     from: { pinned: fromPinned, index: before.length },
   };
 }
 
 /** `slot` made one the frame can take: no pinned group means no pinning by a drop, a tab that can't
  *  leave the pinned group is put back where it was when dropped below the line (a drop that misses
- *  the group is no move, not a move to its end), the index is held to the group's length, and a
- *  slot between two group mates (Review and Teach) goes past the pair. */
+ *  the group is no move, not a move to its end), and the index is held to the group's length. */
 function clampSlot(frame: NavMoveFrame, slot: NavSlot): NavSlot {
-  if (!frame.pinGroup) {
-    return outsideUnits(frame, {
-      pinned: false,
-      index: clampIndex(slot.index, frame.rest.length),
-    });
-  }
-  if (!slot.pinned && !frame.canUnpin) return frame.from;
-  const max = (slot.pinned ? frame.pinned : frame.rest).length;
-  return outsideUnits(frame, { pinned: slot.pinned, index: clampIndex(slot.index, max) });
-}
-
-/** `slot` moved off the inside of a group whose mates sit side by side: they pin, hide and move as
- *  one, so a tab put between them would split what is one block everywhere else (a drop could: a
- *  live test left the Pinboard's tab between them). It goes past the pair, away from where the tab
- *  came from, so the menu's Move down from above the pair lands below it and Move up from below
- *  lands above. (A drag aims at the nearer end already: its marks for the pair sit at the pair's
- *  middle.) */
-function outsideUnits(frame: NavMoveFrame, slot: NavSlot): NavSlot {
-  // Where the tab already is stays where it is, even between the pair (a placement from before this
-  // rule): a put-back is no move, and `clampSlot` gives the same slot however often it runs.
-  if (slot.pinned === frame.from.pinned && slot.index === frame.from.index) return slot;
-  const list = slot.pinned ? frame.pinned : frame.rest;
-  const group = list[slot.index]?.group;
-  if (group === undefined || list[slot.index - 1]?.group !== group) return slot;
-  const { from } = frame;
-  const down = slot.pinned === from.pinned ? slot.index > from.index : from.pinned;
-  let index = slot.index;
-  if (down) while (list[index]?.group === group) index++;
-  else while (list[index - 1]?.group === group) index--;
-  return { pinned: slot.pinned, index };
+  const pinned = slot.pinned && frame.pinGroup;
+  if (!pinned && frame.pinGroup && !frame.canUnpin) return frame.from;
+  const max = (pinned ? frame.pinned : frame.rest).length;
+  return { pinned, index: clampIndex(slot.index, max) };
 }
 
 function clampIndex(index: number, max: number): number {
@@ -580,32 +524,30 @@ export function dropSlot(marks: readonly number[], y: number): number {
   return above;
 }
 
-/** `list` with `ids` taken out and put back together before the `index`-th of `visible`, or after
- *  the last of them for an index past the end. Ids in `list` that aren't visible (a hidden tab, Dev
- *  with developer mode off, a mod not installed now) keep their places among the rest, so each
- *  comes back where it was. With nothing visible to place against, the ids go back where the first
- *  of them was, or at the end. */
+/** `list` with `id` taken out and put back before the `index`-th of `visible`, or after the last of
+ *  them for an index past the end. Ids in `list` that aren't visible (a hidden tab, Dev with developer
+ *  mode off, a mod not installed now) keep their places among the rest, so each comes back where it
+ *  was. With nothing visible to place against, `id` goes back where it was, or at the end. */
 function placeIn(
   list: readonly string[],
-  ids: readonly string[],
+  id: string,
   visible: readonly NavEntryDef[],
   index: number,
 ): string[] {
-  const was = list.findIndex((x) => ids.includes(x));
-  const out = without(list, ids);
+  const was = list.indexOf(id);
+  const out = without(list, id);
   const next = visible[index];
   const prev = visible[index - 1];
   let at = next ? out.indexOf(next.id) : prev ? out.indexOf(prev.id) + 1 : was;
   if (at < 0) at = out.length;
-  out.splice(at, 0, ...ids);
+  out.splice(at, 0, id);
   return out;
 }
 
-/** Move `id` (and its group) to `slot`. Into the pinned group pins it there; out of it unpins it, so
+/** Move `id` to `slot`. Into the pinned group pins it there; out of it unpins it, so
  *  a drag and the menu's Pin are one idea, not two orderings. A tab put in the sidebar is un-hidden
  *  (only a hand-edited value can have a shown tab hidden too). A move to where the tab already is
- *  returns `placement` itself, so the caller can tell nothing changed, unless the move joins a group
- *  that another tab had parted. */
+ *  returns `placement` itself, so the caller can tell nothing changed. */
 export function moveEntry(
   placement: NavPlacement,
   entries: readonly NavEntryDef[],
@@ -616,33 +558,16 @@ export function moveEntry(
   const frame = navMoveFrame(entries, placement, ctx, id);
   if (!frame) return placement;
   const to = clampSlot(frame, slot);
-  // Where the tab already is: no move, unless its group mates are apart (another tab dropped between
-  // Review and Teach before that was refused). Then the same place still joins them, so the drop the
-  // line showed isn't put back.
-  const unchanged = to.pinned === frame.from.pinned && to.index === frame.from.index;
-  if (unchanged && unitTogether(resolveNav(entries, placement, ctx).shown, frame.unit)) {
-    return placement;
-  }
-  const ids = frame.unit.map((e) => e.id as string);
-  const hidden = without(placement.hidden, ids);
+  if (to.pinned === frame.from.pinned && to.index === frame.from.index) return placement;
+  const hidden = without(placement.hidden, id);
   if (to.pinned) {
-    return { ...placement, hidden, pinned: placeIn(placement.pinned, ids, frame.pinned, to.index) };
+    return { ...placement, hidden, pinned: placeIn(placement.pinned, id, frame.pinned, to.index) };
   }
   // Spliced into the order already stored, never rebuilt from what shows now: a tab that is
   // hidden or can't show at the moment (Dev, a mod not installed here) keeps its own slot.
-  const order = placeIn(fullOrder(placement.order, entries), ids, frame.rest, to.index);
-  const next: NavPlacement = { hidden, pinned: without(placement.pinned, ids) };
+  const order = placeIn(fullOrder(placement.order, entries), id, frame.rest, to.index);
+  const next: NavPlacement = { hidden, pinned: without(placement.pinned, id) };
   return orderChangesAnything(order, entries) ? { ...next, order } : next;
-}
-
-/** Whether the tabs of `unit` that show sit side by side in the sidebar (a hidden tab between them
- *  doesn't part them: it isn't drawn). */
-function unitTogether(shown: readonly NavEntryDef[], unit: readonly NavEntryDef[]): boolean {
-  const at = unit
-    .map((u) => shown.findIndex((e) => e.id === u.id))
-    .filter((i) => i >= 0)
-    .sort((a, b) => a - b);
-  return at.every((i, k) => k === 0 || i === at[k - 1] + 1);
 }
 
 /** The stored order with every entry it doesn't list after it, in canonical order: what the
@@ -666,15 +591,10 @@ function orderChangesAnything(order: readonly string[], entries: readonly NavEnt
   return listed.some((id, i) => id !== entries[i]?.id);
 }
 
-/** "Review and Teach"; "Map". */
-function names(unit: readonly NavEntryDef[]): string {
-  // A mod chose its tab's name, so in a menu item it is quoted and marked (the sidebar and Ctrl K
-  // mark it too): "Hide “Review” (mod)" can't be taken for PM's own Review tab.
-  const labels = unit.map((e) => (e.source === "mod" ? `${quoteName(e.label)} (mod)` : e.label));
-  return labels.length <= 1
-    ? (labels[0] ?? "")
-    : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
-}
+/** A tab's name in a sentence. A mod chose its own, so it is quoted and marked (the sidebar and Ctrl K
+ *  mark it too): "“Documents” (mod)" can't be taken for PM's own tab. */
+const nameOf = (entry: NavEntryDef): string =>
+  entry.source === "mod" ? `${quoteName(entry.label)} (mod)` : entry.label;
 
 /** Why a tab can't be moved yet, or null when it can: the installed mods have to be read first, so
  *  an order is never written that keeps no slot for a tab that merely hasn't loaded. Said in the
@@ -710,18 +630,15 @@ export function navMenuItems(
   const target = usable.find((e) => e.id === targetId);
   if (target) {
     const gone = !isShown(target);
-    // Only the mates that exist here: a group never names a tab the user can't have.
-    const unit = unitOf(entries, target.id).filter((e) => available(e, ctx));
-    const both = unit.length > 1 ? ` ${names(unit)}` : "";
     if (placement.pinned.includes(target.id)) {
       items.push({
-        label: `Unpin${both}`,
+        label: "Unpin",
         disabled: gone,
         onSelect: () => apply(unpinEntry(placement, target.id, entries)),
       });
     } else {
       items.push({
-        label: `Pin${both} to the top`,
+        label: "Pin to the top",
         disabled: gone,
         onSelect: () => apply(pinEntry(placement, target.id, entries)),
       });
@@ -731,7 +648,7 @@ export function navMenuItems(
     const frame = navMoveFrame(entries, placement, ctx, target.id);
     if (!frame) {
       const row = (way: string) => ({
-        label: `Move${both} ${way}`,
+        label: `Move ${way}`,
         disabled: true,
         onSelect: () => {},
       });
@@ -745,8 +662,8 @@ export function navMenuItems(
           target.id,
         );
       items.push(
-        { label: `Move${both} up`, disabled: !canMove || index === 0, onSelect: step(-1) },
-        { label: `Move${both} down`, disabled: !canMove || index >= size, onSelect: step(1) },
+        { label: "Move up", disabled: !canMove || index === 0, onSelect: step(-1) },
+        { label: "Move down", disabled: !canMove || index >= size, onSelect: step(1) },
       );
     }
     // A greyed Move with no word on why reads as broken: say what it waits for.
@@ -754,24 +671,19 @@ export function navMenuItems(
       items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     if (target.hideable) {
       items.push({
-        label: `Hide${both}`,
+        label: "Hide",
         disabled: gone,
         onSelect: () => apply(hideEntry(placement, target.id, entries)),
       });
     }
   }
-  // One row per unit, so the learning tools go and come back together. In the user's order without the
-  // pins, which a tick can change: a row must not move while its neighbours are ticked.
-  const listed = new Set<string>();
+  // In the user's order without the pins, which a tick can change: a row must not move while its
+  // neighbours are ticked.
   items.push({ kind: "separator" });
   for (const entry of inOrder(usable, placement.order)) {
-    const key = entry.group ?? entry.id;
-    if (listed.has(key)) continue;
-    listed.add(key);
-    const unit = unitOf(entries, entry.id).filter((e) => available(e, ctx));
-    const on = unit.every(isShown);
+    const on = isShown(entry);
     items.push({
-      label: names(unit),
+      label: nameOf(entry),
       toggle: true,
       checked: on,
       disabled: on && !entry.hideable,
@@ -978,23 +890,14 @@ export function placementAfterPilotLanded(
 export function adoptLegacy(teach: string | null, map: string | null, depth: Depth): NavPlacement {
   const hidden: string[] = [];
   const pinned: string[] = [];
-  const adopt = (pref: string | null, ids: NavId[], shown: (id: NavId) => boolean) => {
-    if (pref === "hide") hidden.push(...ids);
-    if (pref === "show") {
-      for (const id of ids) {
-        if (!shown(id)) pinned.push(id);
-      }
-    }
+  const adopt = (pref: string | null, id: NavId, shown: boolean) => {
+    if (pref === "hide") hidden.push(id);
+    if (pref === "show" && !shown) pinned.push(id);
   };
-  adopt(
-    teach,
-    ["review", "teach"],
-    (id) => CORE_NAV.find((e) => e.id === id)?.defaultShown(depth) ?? false,
-  );
+  adopt(teach, "teach", notMinimal(depth));
   // The Map is a mod now: its old switch lands on the mod's tab, by the old tab's Depth rule (kept in
   // PILOT_CORE_TAB), not by a `graph` entry that is no longer in CORE_NAV.
-  const mapMod = PILOT_CORE_TAB.get("atlas.map");
-  adopt(map, ["mod:atlas.map"], () => mapMod?.shown(depth) ?? false);
+  adopt(map, "mod:atlas.map", PILOT_CORE_TAB.get("atlas.map")?.shown(depth) ?? false);
   return { hidden, pinned };
 }
 

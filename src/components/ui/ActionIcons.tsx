@@ -46,23 +46,8 @@ export function PopOutIcon() {
   );
 }
 
-/** A small downward chevron: this button opens something under it. */
-export function ChevronDownIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="h-3 w-3"
-    >
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  );
-}
+// In the mod kit, for the split button there.
+export { ChevronDownIcon } from "../../kit/ui/ChevronDownIcon";
 
 /** A closed envelope with a dot on its corner: mark a mail unread. */
 export function UnreadIcon() {
@@ -80,6 +65,45 @@ export function UnreadIcon() {
       <path d="M14 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6" />
       <path d="m2.5 7.5 9.5 6 5-3.2" />
       <circle cx="19.5" cy="5.5" r="2.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** An open envelope: mark a mail read. */
+export function ReadIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M3 9.5 12 3l9 6.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="m3.5 10 8.5 5.5 8.5-5.5" />
+    </svg>
+  );
+}
+
+/** Sheets on top of each other: the mails of one conversation in one row. */
+export function StackIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="m12 3 9 5-9 5-9-5Z" />
+      <path d="m3 12.5 9 5 9-5" />
+      <path d="m3 17 9 5 9-5" />
     </svg>
   );
 }

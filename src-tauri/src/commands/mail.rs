@@ -14,10 +14,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
-use crate::mail::store::{self, FolderRow, Lists, Mail, Page, Provider, Tag, Wanted};
+use crate::mail::store::{self, FolderRow, Lists, Mail, MailRow, Page, Provider, Tag, Wanted};
 use crate::mail::{self, filed, Live};
 use crate::AppState;
 
+use super::mail_filing::not_too_many;
 use super::shared::main_window_ok;
 use super::vaults::owns_vault;
 
@@ -150,19 +151,24 @@ pub fn make_mail_tag(window: tauri::Window, app: AppHandle, name: String) -> Res
     store::make_tag(&conn, &name)
 }
 
-/// Put a tag on a mail, or take it off.
+/// Put a tag on mails, or take it off.
 #[tauri::command(async)]
 pub fn put_mail_tag(
     window: tauri::Window,
     app: AppHandle,
-    id: i64,
+    ids: Vec<i64>,
     tag: i64,
     on: bool,
 ) -> Result<()> {
     require_own_mail(&window, &app)?;
+    not_too_many(ids.len())?;
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    store::put_tag(&conn, id, tag, on)
+    let all = conn.unchecked_transaction()?;
+    for id in ids {
+        store::put_tag(&all, id, tag, on)?;
+    }
+    Ok(all.commit()?)
 }
 
 #[tauri::command(async)]
@@ -192,6 +198,9 @@ pub fn delete_mail_tag(window: tauri::Window, app: AppHandle, tag: i64) -> Resul
 #[derive(Serialize)]
 pub struct OpenedMail {
     pub mail: Mail,
+    /// Its whole conversation, the oldest first, with what the person sent. Empty when it is alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub talk: Vec<MailRow>,
     pub no_text: Option<String>,
 }
 
@@ -199,11 +208,12 @@ pub struct OpenedMail {
 pub async fn open_mail(window: tauri::Window, app: AppHandle, id: i64) -> Result<OpenedMail> {
     require_own_mail(&window, &app)?;
     let state = app.state::<AppState>();
-    let (mut mail, at) = {
+    let ((mut mail, at), talk) = {
         let conn = state.conn()?;
         store::put_opened(&conn, id, true)?;
-        store::mail(&conn, id)?
-            .ok_or_else(|| Error::Other("This mail isn't in PM any more.".into()))?
+        let mail = store::mail(&conn, id)?
+            .ok_or_else(|| Error::Other("This mail isn't in PM any more.".into()))?;
+        (mail, store::talk(&conn, id)?)
     };
     let mut no_text = None;
     if let (None, Some(at)) = (&mail.text, at) {
@@ -219,21 +229,30 @@ pub async fn open_mail(window: tauri::Window, app: AppHandle, id: i64) -> Result
             Err(e) => no_text = Some(e.words().to_string()),
         }
     }
-    Ok(OpenedMail { mail, no_text })
+    Ok(OpenedMail {
+        mail,
+        talk,
+        no_text,
+    })
 }
 
-/// Say that a mail was read in PM, or wasn't. The mailbox isn't told.
+/// Say that mails were read in PM, or weren't. The mailbox isn't told.
 #[tauri::command(async)]
 pub fn mark_mail_opened(
     window: tauri::Window,
     app: AppHandle,
-    id: i64,
+    ids: Vec<i64>,
     opened: bool,
 ) -> Result<()> {
     require_own_mail(&window, &app)?;
+    not_too_many(ids.len())?;
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    store::put_opened(&conn, id, opened)
+    let all = conn.unchecked_transaction()?;
+    for id in ids {
+        store::put_opened(&all, id, opened)?;
+    }
+    Ok(all.commit()?)
 }
 
 /// Look for new mail now, in the background, in every mailbox. Answers at once.

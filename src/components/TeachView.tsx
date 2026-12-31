@@ -150,7 +150,7 @@ export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
                 Merge a second spelling into the real project so it stops coming back. Rename a
                 project everywhere at once. Add another name that means the same project.
               </p>
-              <p>Correcting a project in Review does this too.</p>
+              <p>Correcting a project under To review in Documents does this too.</p>
             </Explain>
           </div>
           <p className="mt-1 text-sm text-ink3">

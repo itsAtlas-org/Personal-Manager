@@ -680,7 +680,7 @@ export function FocusView({
       ) : projects.length === 0 ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-ink3">
-            No projects yet. Add some documents, then sort them in Review.
+            No projects yet. Add some documents, then sort them there under To review.
           </p>
           {onOpenDocuments && (
             <Button variant="secondary" size="sm" onClick={onOpenDocuments}>

@@ -312,6 +312,7 @@ import type {
   SignInPage,
   SizedVault,
   StoredWhere,
+  FiledDocument,
   ReviewDecision,
   RetagEvent,
   RetagScope,
@@ -1164,7 +1165,7 @@ export const saveDocumentText = (
 ) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
- *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
+ *  tags and importance). An empty `project` leaves it Unsorted, where PM proposes a filing. An empty
  *  `title` is taken from the text's first line. */
 export const createDocument = (
   title: string,
@@ -1307,7 +1308,7 @@ export const reviewQueue = () => invoke<Document[]>("review_queue");
 /** Just the review-queue length for the sidebar badge (F-47) — avoids materialising the whole queue. */
 export const reviewQueueCount = () => invoke<number>("review_queue_count");
 
-/** The AI proposals persisted for documents still in the review queue. The Review tab hydrates its
+/** The AI proposals persisted for documents still in the review queue. Documents hydrates its
  *  in-memory cache from this on load, so re-opening the app repaints proposals the model already
  *  produced instead of re-billing for them. */
 export const cachedProposals = () =>
@@ -1324,9 +1325,14 @@ export function proposeMetadata(
   return invoke<void>("propose_metadata", { documentIds: documentIds ?? null, onEvent: channel });
 }
 
-/** Confirm a review pass — writes the metadata and logs every correction. */
+/** Confirm a review pass — writes the metadata and logs every correction. Answers with what
+ *  `undoReview` needs to take it back. */
 export const commitReview = (decisions: ReviewDecision[]) =>
-  invoke<void>("commit_review", { decisions });
+  invoke<FiledDocument[]>("commit_review", { decisions });
+
+/** Take an approval back: the documents wait again as they did. Answers with the ones that do; one that
+ *  was changed since is left as it is. */
+export const undoReview = (filed: FiledDocument[]) => invoke<number[]>("undo_review", { filed });
 
 // --- Whole-library re-tag (#580) ---
 
@@ -2171,6 +2177,8 @@ export const listMail = (wanted: {
   scope: MailScope;
   words?: string;
   unread_only?: boolean;
+  /** The mails of one conversation in one row. */
+  stacked?: boolean;
   after?: MailAfter | null;
 }) => invoke<MailPage>("list_mail", { wanted });
 
@@ -2204,9 +2212,9 @@ export const putMailWaiting = (id: number, waiting: boolean) =>
 /** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
 export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
 
-/** Put a tag on a mail, or take it off. */
-export const putMailTag = (id: number, tag: number, on: boolean) =>
-  invoke<void>("put_mail_tag", { id, tag, on });
+/** Put a tag on mails, or take it off. */
+export const putMailTag = (ids: number[], tag: number, on: boolean) =>
+  invoke<void>("put_mail_tag", { ids, tag, on });
 
 export const renameMailTag = (tag: number, name: string) =>
   invoke<void>("rename_mail_tag", { tag, name });
@@ -2259,9 +2267,9 @@ export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail
 /** Forget a rule. The mail it moved stays where it is. */
 export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
-/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
-export const markMailOpened = (id: number, opened: boolean) =>
-  invoke<void>("mark_mail_opened", { id, opened });
+/** Mark mails as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (ids: number[], opened: boolean) =>
+  invoke<void>("mark_mail_opened", { ids, opened });
 
 // Filing: each is a press of the person's.
 
@@ -4300,7 +4308,7 @@ export const watchedEntries = (watch: number) =>
 /** Whether one watch's new entries are filed in projects, and whether PM asks first. */
 export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
   invoke<void>("set_watch_sorting", { watch, sorting });
-/** The new entries, and the names in the work log, that wait in Review. */
+/** The new entries, and the names in the work log, that wait for a yes. */
 export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
 /** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
 export const fileEntries = (decisions: EntryDecision[]) =>

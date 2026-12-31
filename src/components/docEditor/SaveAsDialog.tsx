@@ -48,8 +48,8 @@ export function SaveAsDialog({ session, onClose }: Props) {
   const place = !unsorted
     ? (note ?? "Empty it to leave the document Unsorted.")
     : readReviewAiEnabled()
-      ? "Empty means Unsorted: it goes to Review, where PM suggests a project."
-      : "Empty means Unsorted: it waits in Review for you to file it.";
+      ? "Empty means Unsorted: it waits under To review in Documents, where PM suggests a project."
+      : "Empty means Unsorted: it waits under To review in Documents for you to file it.";
 
   const titleField = useFieldA11y({
     error: titleOver ? TITLE_TOO_LONG : undefined,

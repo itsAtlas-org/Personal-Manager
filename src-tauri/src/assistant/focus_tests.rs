@@ -474,3 +474,59 @@ fn a_link_stands_behind_what_it_is_about() {
         assert_eq!(ids_behind(written, &refs), wanted);
     }
 }
+
+/// "You have one task due and one planned" was all "and on Thursday?" got (Atlas, 30-12-2026).
+#[test]
+fn an_answer_that_only_counts_gets_the_names() {
+    let (_dir, conn) = store();
+    a_vault(&conn);
+    conn.execute_batch(
+        "INSERT INTO tasks(id, title, deadline, do_start, do_end, created_at, updated_at) VALUES
+           (8, 'Call the plumber', '2026-12-31', NULL, NULL, '2026-12-01', '2026-12-01'),
+           (9, 'Paint the shed', '2027-02-01', '2026-12-31', NULL, '2026-12-01', '2026-12-01');",
+    )
+    .unwrap();
+    say(&conn, "whats on this week", "The dentist.", 0);
+    let after = |typed: &str, written: &str| {
+        let earlier = earlier(&conn, now()).unwrap();
+        let sees = seen_by(EVERYTHING);
+        let found = look_up(&conn, sees, typed, &earlier, &[], now(), Tz::UTC).unwrap();
+        let part = found.cited(Vec::new(), 0, Room::of(i64::MAX));
+        let written = ids_behind(written, &part.refs);
+        let all = cite::link(
+            &names_what_it_counts(&written, &found.then, &part.refs),
+            &part.refs,
+        );
+        cite::unlinked(&all)
+    };
+    let tasks = "- Call the plumber, due\n- Paint the shed, planned";
+    assert_eq!(
+        after("and on Thursday?", "You have one task due and one planned."),
+        format!("You have one task due and one planned.\n\n{tasks}")
+    );
+    assert_eq!(
+        after("and on thursday", "One event, one task due, one planned."),
+        format!("One event, one task due, one planned.\n\n- Dentist, 09:00–09:30\n{tasks}")
+    );
+    // What it names stays as it is, and what it doesn't speak of is not brought up.
+    for (typed, written) in [
+        (
+            "and on Thursday?",
+            "Call the plumber is due, and Paint the shed is planned.",
+        ),
+        ("and on Thursday?", "The dentist is at 09:00."),
+        // It asks for less than all of the day.
+        (
+            "what is due for the budget on Thursday?",
+            "No task is due for that.",
+        ),
+    ] {
+        assert_eq!(after(typed, written), written);
+    }
+    // The rest of a list, with the day where several were asked for.
+    assert_eq!(
+        after("whats on this week", "- Send the budget is due tomorrow"),
+        "- Send the budget is due tomorrow\n- Call the plumber, due 2026-12-31\n\
+         - Paint the shed, planned 2026-12-31"
+    );
+}

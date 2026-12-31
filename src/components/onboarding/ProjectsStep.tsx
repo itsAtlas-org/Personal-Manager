@@ -31,7 +31,7 @@ export function ProjectsStep({ projects }: { projects: ProjectOverview[] }) {
     <div className="space-y-4">
       {found.length === 0 ? (
         <p className="text-sm text-ink2">
-          No projects yet. PM suggests one for each file it reads, and you confirm it in Review.
+          No projects yet. PM suggests one for each file it reads, and you confirm it in Documents.
         </p>
       ) : (
         <>
@@ -59,7 +59,7 @@ export function ProjectsStep({ projects }: { projects: ProjectOverview[] }) {
       {unsorted > 0 && (
         <p className="text-sm text-ink3">
           {files(unsorted)} {unsorted === 1 ? "is" : "are"} not in a project yet. Sort them in
-          Review.
+          Documents, under To review.
         </p>
       )}
       {archived > 0 && (

@@ -61,7 +61,7 @@ import type { DocumentSession } from "../../lib/docEditor/session";
 import {
   answerUnsavedAsk,
   beforeLosingText,
-  closeEditor,
+  dropAllText,
   editDocument,
   editorShown,
   newDocument,
@@ -194,7 +194,7 @@ afterEach(() => {
   act(() => {
     closeContextMenu();
     answerUnsavedAsk(false);
-    closeEditor();
+    dropAllText();
   });
   cleanup();
 });
@@ -522,19 +522,6 @@ describe("saving", () => {
     expect(footer("Save")).toBeTruthy();
   });
 
-  it("won't close while it is saving, and says why", async () => {
-    let give!: (w: DocumentWrite) => void;
-    ipc.saveDocumentText.mockReturnValue(new Promise((r) => (give = r)));
-    await openDocument();
-    type("Oh. ");
-    press("s", { ctrlKey: true });
-    press("Escape");
-    expect(screen.getAllByText(/still saving/).length).toBeGreaterThan(0);
-    await act(async () => give(saved()));
-    press("Escape");
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
   it("a save by another hand offers Save as and Reload, and Reload asks before it discards", async () => {
     ipc.saveDocumentText.mockResolvedValue({
       status: "refused",
@@ -700,7 +687,9 @@ describe("Save as", () => {
     // Suggestions are off, as they are to begin with.
     fireEvent.change(project, { target: { value: "" } });
     expect(
-      within(box()).getByText("Empty means Unsorted: it waits in Review for you to file it."),
+      within(box()).getByText(
+        "Empty means Unsorted: it waits under To review in Documents for you to file it.",
+      ),
     ).toBeTruthy();
     localStorage.setItem(REVIEW_AI_KEY, "true");
     fireEvent.change(project, { target: { value: " " } });

@@ -141,7 +141,7 @@ export function DeleteProjectDialog({
               current={files}
               onSelect={setFiles}
               label="Move to Unsorted"
-              detail="Kept and still searchable; they return to the review queue's inbox."
+              detail="Kept and still searchable; they wait under To review in Documents."
               disabled={busy}
             />
             <RadioChoice

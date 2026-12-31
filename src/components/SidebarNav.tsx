@@ -3,7 +3,7 @@
 
 // The sidebar's tab list, drawn from lib/nav: the entries, their order and which ones show all come
 // from there, so this file only says how a tab LOOKS. Some tabs carry something extra: Chats has its
-// "+ New" beside it, Review its count of documents waiting, People its count of meetings
+// "+ New" beside it, Documents its count of files to review, People its count of meetings
 // waiting for a "who did you meet?" answer, Focus a dot when something its box looked up on the web
 // came back while another tab was open, and Assistant one while another app's suggestion waits.
 //
@@ -25,6 +25,7 @@ import { useLookedUpElsewhere } from "../lib/focusTalk";
 import { useModRows } from "../lib/modRows";
 import {
   isActiveEntry,
+  learningToolsShown,
   navMenuItems,
   navMovesBlocked,
   readNavPlacement,
@@ -44,6 +45,7 @@ const HOLD_FILL = { "--pm-nav-hold": `${NAV_HOLD_MS - NAV_HOLD_HINT_MS}ms` } as 
 interface Props {
   view: View;
   onNavigate: (view: View) => void;
+  /** Files and entries that wait to be reviewed: the count on the Documents row. */
   reviewCount: number;
   /** Meetings waiting for a "who did you meet?" answer: the count on the People row. */
   peopleCount?: number;
@@ -84,8 +86,8 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
     notReady: blocked,
     onMove: apply,
   });
-  const lifted = (id: string) => drag.dragging.includes(id);
-  const held = (id: string) => drag.pressing.includes(id);
+  const lifted = (id: string) => drag.dragging === id;
+  const held = (id: string) => drag.pressing === id;
 
   function onMenu(e: ReactMouseEvent) {
     if (!wantsAppMenu(e)) return;
@@ -109,7 +111,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
       // While a tab is carried, every row under the pointer shows the grabbing hand, not its own.
       className={cn(
         "relative flex flex-col gap-1 px-2 pb-2",
-        drag.dragging.length > 0 && "cursor-grabbing select-none [&_*]:cursor-grabbing",
+        drag.dragging !== null && "cursor-grabbing select-none [&_*]:cursor-grabbing",
       )}
       style={HOLD_FILL}
       onContextMenu={onMenu}
@@ -122,7 +124,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
             onClick={() => onNavigate(entry.id)}
             helpId={entry.helpId}
             trailing={
-              entry.id === "review" ? (
+              entry.id === "documents" && learningToolsShown(resolved) ? (
                 <CountBadge count={reviewCount} />
               ) : entry.id === "people" ? (
                 <CountBadge count={peopleCount} />
@@ -215,7 +217,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
 function CountBadge({ count }: { count?: number }) {
   if (count == null || count <= 0) return null;
   return (
-    <span className="ml-2 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 font-num text-xs font-medium text-accent-text">
+    <span className="pm-count ml-2 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 font-num text-xs font-medium text-accent-text">
       {count}
     </span>
   );

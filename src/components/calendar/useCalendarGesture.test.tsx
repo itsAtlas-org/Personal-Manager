@@ -1381,3 +1381,87 @@ describe("overlayShown", () => {
     expect(overlayShown(false)).toBe(true);
   });
 });
+
+// Shift+C (Atlas, 30-12-2026): a new event where the mouse rests, as a click there would make.
+describe("useCalendarGesture: creating where the mouse rests", () => {
+  const editable = { createIn: () => "cal" };
+  let under: Element | null = null;
+  beforeEach(() => {
+    under = null;
+    Object.assign(document, { elementFromPoint: () => under });
+  });
+  afterEach(() => {
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+  });
+  const rest = (testId: string, x: number, y: number, more: object = {}) => {
+    under = screen.getByTestId(testId);
+    fireEvent.pointerMove(under, at(x, y, { buttons: 0, ...more }));
+  };
+  const here = (views: CalendarGesture[]) => {
+    let made = false;
+    act(() => {
+      made = views[views.length - 1].createHere();
+    });
+    return made;
+  };
+
+  it("takes the quarter under it in the hours, and says where the slot is", () => {
+    const { onCreate, views } = mount(editable);
+    // 11:20 on the second day: 40 px an hour from y 100.
+    rest("col2", 600, 100 + 40 * (11 + 20 / 60));
+    expect(here(views)).toBe(true);
+    const [made, anchor] = onCreate.mock.calls[0];
+    expect(made).toEqual({
+      effect: "create",
+      drag: false,
+      timing: {
+        kind: "timed",
+        start: { day: D2, min: 11 * 60 + 15 },
+        end: { day: D2, min: 12 * 60 + 15 },
+      },
+    });
+    expect(anchor?.top).toBe(550);
+  });
+
+  it("creates over an event too, and all day over the all-day row", () => {
+    const { onCreate, views } = mount(editable);
+    rest("card", 200, 480);
+    expect(here(views)).toBe(true);
+    expect(onCreate.mock.calls[0][0].timing).toMatchObject({ start: { day: D1, min: 570 } });
+    rest("band", 600, 70);
+    expect(here(views)).toBe(true);
+    expect(onCreate.mock.calls[1][0].timing).toEqual({ kind: "all_day", first: D2, last: D2 });
+  });
+
+  it("leaves it to the next quarter off the grid, once the mouse has gone, or for a finger", () => {
+    const { onCreate, views } = mount(editable);
+    expect(here(views)).toBe(false);
+    rest("gutter", 20, 300);
+    expect(here(views)).toBe(false);
+    // Something drawn over the grid.
+    rest("col2", 600, 300);
+    under = document.body;
+    expect(here(views)).toBe(false);
+    rest("col2", 600, 300);
+    fireEvent.pointerLeave(document.documentElement);
+    expect(here(views)).toBe(false);
+    rest("col2", 600, 300, { pointerType: "touch" });
+    expect(here(views)).toBe(false);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("does nothing where nothing may be created", () => {
+    const { onCreate, views } = mount();
+    rest("col2", 600, 300);
+    expect(here(views)).toBe(false);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("stands down while an event is being dragged", () => {
+    const { onCreate, views } = mount(editable);
+    dragGymOver();
+    under = screen.getByTestId("col2");
+    expect(here(views)).toBe(true);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+});

@@ -2163,7 +2163,7 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
-  worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
+  worst it can do is stand on the wrong project's page. It still waits to be reviewed, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
 - **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
   and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
@@ -2183,7 +2183,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 
 - **Reading changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
-  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
+  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM, or marked read there, is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
   sync's tests talk to panics on anything that isn't reading.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
