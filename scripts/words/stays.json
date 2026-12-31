@@ -39,6 +39,7 @@
   "mods/atlas.travel/src/places/world.data.ts": [
     "AD:2,43 AE:55,23 AF:66,34 AG:-62,17 AI:-63,18 AL:20,41 AM:45,40 AO:18,-12 AQ:36,-80 AR:-64"
   ],
+  "mods/atlas.travel/src/trips/stored.ts": ["Untitled"],
   "mods/atlas.voice/src/main.ts": ["Voice input is part of PM. This mod switches it on."],
   "mods/atlas.world-map/src/frame/boot.tsx": [
     "World Map runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."

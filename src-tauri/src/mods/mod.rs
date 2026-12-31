@@ -792,6 +792,41 @@ pub async fn mod_hand_bookings(
     .map_err(|e| Error::Other(e.to_string()))
 }
 
+/// The person's documents, for PM's own list to tick from (`ui.pickDocuments`): the ones that go with what the mod
+/// wants them for first. Async and off the runtime: it reads all the titles and asks the index of words.
+#[tauri::command]
+pub async fn mod_documents(
+    webview: Webview,
+    wanted: crate::document_picks::Wanted,
+) -> Result<Vec<crate::document_picks::ToPick>> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<crate::AppState>();
+        let conn = state.conn()?;
+        crate::document_picks::to_pick(&conn, &wanted)
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+}
+
+/// The person ticked the documents of `keys` in that list and pressed the button: hand them to `session`'s frame,
+/// which asked for the list (`documents.picked`). Answers whether it was told, as [`mod_hand_events`] does.
+#[tauri::command]
+pub async fn mod_hand_documents(
+    webview: Webview,
+    session: String,
+    keys: Vec<String>,
+) -> Result<bool> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        api::hand_documents(&app, &session, &keys).sent > 0
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
 /// End a frame's session (its frame unmounted, or navigated). Ending an ended one is fine.
 #[tauri::command]
 pub fn mod_frame_close(

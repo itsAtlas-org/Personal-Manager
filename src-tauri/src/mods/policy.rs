@@ -28,7 +28,8 @@ use super::store;
 /// on `ai.complete`, and `ai.kept`), 1.11 having spoken words tidied up (`tidy` on `voice.stop`, and the
 /// tidied-up text in `voice.heard`), 1.12 what one mod of Atlas's puts on the map of another
 /// (`map.layer.set`, `map.layers` and `map.layersDone`), 1.13 the person's own pick of their flights, trains and
-/// stays (`ui.pickBookings` and `bookings.picked`).
+/// stays (`ui.pickBookings` and `bookings.picked`) and of documents (`ui.pickDocuments`, `documents.picked` and
+/// `ui.openPickedDocument`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 13);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.

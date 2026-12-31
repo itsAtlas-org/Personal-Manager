@@ -87,7 +87,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           ) : (
             <ul className="divide-y divide-rule">
               {ahead.map((trip) => (
-                <TripRow key={trip.id} trip={trip} today={today} onOpen={setOpen} />
+                <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={setOpen} />
               ))}
             </ul>
           )}
@@ -224,7 +224,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           setDeleting(null);
         }}
       >
-        {say("The trip goes for good, with its journeys and places.")}
+        {say("The trip goes for good, with its journeys and places. Its documents stay in PM.")}
       </ConfirmDialog>
     </main>
   );
@@ -331,7 +331,7 @@ function WhereYouHaveBeen({
           className="mt-4 divide-y divide-rule border-t border-rule"
         >
           {past.map((trip) => (
-            <TripRow key={trip.id} trip={trip} today={today} onOpen={onOpen} />
+            <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={onOpen} />
           ))}
         </ul>
       )}

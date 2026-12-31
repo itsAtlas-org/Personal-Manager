@@ -86,6 +86,7 @@ const WORDS: Record<string, string> = {
   "map.share": say("Give the World Map the places and flights it keeps"),
   "map.layers": say("Read the places and flights your other mods give it"),
   "bookings.pick": say("Ask you to pick flights, trains and stays that PM finds"),
+  "documents.pick": say("Ask you to pick documents, and open those in PM"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -114,6 +115,9 @@ const NOTES: Record<string, string> = {
   ),
   "bookings.pick": say(
     "PM lists the ones in your calendars, and in your mail when you ask it to. The mod gets only what you tick there: what it is called, its place, days and times, and out of a mail the flight or train number and the booking reference. It never gets the mail.",
+  ),
+  "documents.pick": say(
+    "PM shows you the list. The mod gets only the titles of the documents you tick. It can't read what is in them, and it can't see your other documents.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

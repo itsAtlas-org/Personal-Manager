@@ -2,6 +2,12 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.5.0
+
+- Add a document to a trip: a ticket, a boarding pass or an insurance that PM has, also from Google Drive. PM lists
+  your documents with the likely ones first, you tick, and a press opens one in PM's reader. Travel gets only
+  their titles.
+
 ## 1.4.0
 
 - Bring in tickets, which was called Bring in from your calendar, also brings in the bookings that PM finds in

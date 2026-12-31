@@ -23,6 +23,7 @@
 //! | `voice.heard` | `voice.words` | `{id, event}`, the event as PM's own page gets it | [`super::voice_calls::tell_heard`]: PM listens to what the person says into a box of this frame; to that one frame (experimental, API 1.9) |
 //! | `voice.changed` | `voice.words` | `{}` | [`super::voice_calls::voice_changed`]: the Voice mod may have come, gone or been paused (experimental, API 1.9) |
 //! | `bookings.picked` | `bookings.pick` | `{bookings: [{uid, kind, title, place, from, to, booked}], last}` | [`super::booking_calls::hand_bookings`]: the person ticked flights, trains and stays in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.13) |
+//! | `documents.picked` | `documents.pick` | `{documents: [{key, title}]}` | [`super::document_calls::hand_documents`]: the person ticked documents in PM's own list and pressed the button; to the one frame that asked for the list (experimental, API 1.13) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For
@@ -116,6 +117,7 @@ pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
 pub const MAP_SHOW_PLACE: &str = "map.showPlace";
 pub const CALENDAR_PICKED: &str = "calendar.picked";
 pub const BOOKINGS_PICKED: &str = "bookings.picked";
+pub const DOCUMENTS_PICKED: &str = "documents.picked";
 pub const CALENDAR_SYNC_CHANGED: &str = "calendar.syncChanged";
 pub const VOICE_HEARD: &str = "voice.heard";
 /// `VOICE_CHANGED` is PM's own event, to its windows (`mods::voice`).
@@ -142,6 +144,7 @@ pub const EVENTS: &[&str] = &[
     MAP_SHOW_PLACE,
     CALENDAR_PICKED,
     BOOKINGS_PICKED,
+    DOCUMENTS_PICKED,
     CALENDAR_SYNC_CHANGED,
     VOICE_HEARD,
     VOICE_STATUS_CHANGED,

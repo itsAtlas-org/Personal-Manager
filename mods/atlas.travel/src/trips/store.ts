@@ -19,12 +19,23 @@ import {
   type Seen,
 } from "../exports/seen";
 import { homes } from "../exports/suggest";
-import { askForBookings, PERMISSION_OFF, PmError, setCalendar, setMapLayer } from "../lib/pm";
+import {
+  askForBookings,
+  askForDocuments,
+  NOT_THERE,
+  openDocument,
+  PERMISSION_OFF,
+  PmError,
+  setCalendar,
+  setMapLayer,
+} from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue, type Shelf } from "../lib/shelf";
 import type { Picked } from "../tickets/picked";
 import { calendarEntries } from "./calendar";
 import { mapLayer } from "./mapLayer";
+import { wantedFor, withPapers } from "./papers";
 import {
+  PAPERS_MOST,
   PARTS_MOST,
   readJourney,
   readSettings,
@@ -63,6 +74,14 @@ const PARTS_FULL = say(
   { partsmost: PARTS_MOST },
 );
 
+const PAPERS_FULL = say(
+  "A trip has room for {papersmost} documents. Take one off to add another.",
+  { papersmost: PAPERS_MOST },
+);
+const PAPER_GONE = say(
+  "That document isn't in PM any more, or it has another place there. Remove it from the trip, and add it again if you still have it.",
+);
+
 export function createTravelStore(env: StoreEnv): TravelStore {
   const listeners = new Set<() => void>();
   let state: TravelState = {
@@ -80,6 +99,8 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   let leaving = false;
   /** What came of PM's list, until the last of it is here. */
   let coming: readonly Picked[] = [];
+  /** The trip that PM's list of documents was opened for. */
+  let papersFor: string | null = null;
 
   /** Every write, one after the other. */
   let writes: Promise<unknown> = Promise.resolve();
@@ -268,6 +289,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         ...good,
         stays: [{ id: env.newId(), ...stay }],
         journeys: [],
+        papers: [],
       };
       change((trips) => [...trips, trip]);
     },
@@ -299,7 +321,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       if (!hasRoom()) return;
       const { day } = good;
       const fresh = { id: env.newId(), name: "", from: day, to: day, note: "" };
-      change((trips) => [...trips, { ...fresh, stays: [], journeys: [journey] }]);
+      change((trips) => [...trips, { ...fresh, stays: [], journeys: [journey], papers: [] }]);
     },
     changeJourney(id, journey, draft) {
       const good = checked(readJourney(draft));
@@ -347,6 +369,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
           to,
           stays: stays.map((stay) => ({ id: env.newId(), ...stay })),
           journeys: journeys.map((journey) => ({ id: env.newId(), ...journey })),
+          papers: [],
         }));
       if (fresh.length > 0) change((trips) => [...trips, ...fresh]);
       // The earliest first, so that a flight back finds the trip that the flight out began.
@@ -386,6 +409,37 @@ export function createTravelStore(env: StoreEnv): TravelStore {
           }
         }
       }
+    },
+    askForPapers(id) {
+      const trip = state.trips.find((t) => t.id === id);
+      if (!trip) return;
+      set({ notice: null });
+      askForDocuments(wantedFor(trip)).then(
+        // Not before the list is there: the one that is open may still be another trip's.
+        () => void (papersFor = id),
+        (error: unknown) => {
+          if (!closed) set({ notice: reasonOf(error) });
+        },
+      );
+    },
+    takePapers(papers) {
+      const trip = state.trips.find((t) => t.id === papersFor);
+      if (!trip || papers.length === 0) return;
+      if (withPapers(trip.papers, papers).length > PAPERS_MOST) {
+        set({ notice: PAPERS_FULL });
+        return;
+      }
+      each(trip.id, (t) => ({ ...t, papers: withPapers(t.papers, papers) }));
+    },
+    removePaper: (id, key) =>
+      each(id, (trip) => ({ ...trip, papers: trip.papers.filter((p) => p.key !== key) })),
+    openPaper(key) {
+      set({ notice: null });
+      void openDocument(key).catch((error: unknown) => {
+        if (closed) return;
+        const gone = error instanceof PmError && error.code === NOT_THERE;
+        set({ notice: gone ? PAPER_GONE : reasonOf(error) });
+      });
     },
     forgetSpots: () =>
       changeDays(

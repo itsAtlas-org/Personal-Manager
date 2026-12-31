@@ -321,6 +321,28 @@ export interface MailBookingsLook {
   has_mail: boolean;
 }
 
+/** What a mod wants documents for (`ui.pickDocuments`), so that PM can put the likely ones first. */
+export interface DocumentsWanted {
+  /** Words that hardly stand anywhere else, such as a booking reference. */
+  sure: string[];
+  /** Words that may, such as a town. */
+  words: string[];
+}
+
+/** One of the person's documents, for a mod's pick. */
+export interface ModDocument {
+  /** What the mod knows it by once it is ticked. */
+  key: string;
+  title: string;
+  source_type: string;
+  source_id: string | null;
+  folder: string | null;
+  /** When it was last changed, or else when PM got it (`YYYY-MM-DD`). */
+  day: string;
+  /** The wanted word that it has, or null. */
+  has: string | null;
+}
+
 /** One event as PM will write it in Google Calendar for a mod (#1405). */
 export interface ModCalendarSyncItem {
   key: string;

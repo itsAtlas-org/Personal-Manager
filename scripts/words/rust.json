@@ -104,6 +104,10 @@
     "mods/api/doc_storage.rs": [
       "A per-document key is cache: declare it as a cache key, or keep it with storage.set."
     ],
+    "mods/api/document_calls.rs": [
+      "A word is at most {WORD_MAX_CHARS} characters.",
+      "At most {WORDS_MAX} words of each kind."
+    ],
     "mods/api/documents.rs": [
       "Name the fields to list: id, title, homeProject, importance, chunkCount, reviewed, sourceType, tags, ingestedAt."
     ],

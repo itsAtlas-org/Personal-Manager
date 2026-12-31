@@ -2,7 +2,7 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places and booking references, on PM's Calendar, and where you have been each year, also from your calendar, mail, Google Photos and Timeline.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "apiVersion": {
     "min": "1.13",
     "target": "1.13"
@@ -31,6 +31,10 @@
     {
       "id": "bookings.pick",
       "why": "Opens PM's list of the flights, trains and stays in your calendars, and in your mail if you ask for that there. Travel gets only the ones you tick."
+    },
+    {
+      "id": "documents.pick",
+      "why": "Opens PM's list of your documents, so you can put a ticket with its trip. Travel gets only the titles of the ones you tick."
     }
   ],
   "contributions": {
@@ -60,6 +64,11 @@
         "id": "travel-tickets",
         "title": "Tickets from your calendar and mail",
         "body": "Gmail can put a flight, train or hotel in your Google Calendar when the booking comes by mail. Bring in tickets has PM look for them in every calendar it shows, past ones too, and for titles you wrote yourself, such as Flight to Rome. PM lists them in its own window, and Travel gets only the ones you tick there.\nLook in your mail too, in that window, has PM go through the mails in your connected mailboxes that look like a booking. Many airlines, hotels and booking sites write the flight or the stay into the mail a second time, for machines, and PM reads only that. No AI is asked, nothing in your mailbox changes, and Travel never gets the mail itself. A mail without that part isn't found, so type that one in.\nThen Travel shows how it understood them: the airports, the day and time, and the flight number. Edit puts one right. Where a ticket doesn't say where a flight goes from or to, fill that in, or it is left out.\nA town such as London has several airports. If neither the ticket nor your other flights say which it was, Travel keeps the town, and Edit lets you choose the airport. Only a flight between two known airports is on the map and counts in the distance.\nEach goes in the trip it belongs to by its day, or begins a new one. What Travel has already isn't added twice. A change in the calendar or a new mail later on doesn't change it here."
+      },
+      {
+        "id": "travel-documents",
+        "title": "Documents of a trip",
+        "body": "Add a document, at a trip, opens PM's list of your documents: files you added, photos, and what PM knows from Google Drive and your other connected places. Tick the tickets, boarding passes or insurance that go with the trip.\nThe ones that may be right come first. PM looks for the trip's booking references and flight numbers, and for its places in a title or beside a word such as ticket or booking. A boarding pass with only a flight number on it is found too, once PM has read the file. Everything else is under them, and you can search by title.\nA press on a document opens it in PM's own reader. Travel keeps only its title and can't read what is in it, so the flight on a ticket isn't filled in for you.\nRemove takes it off the trip. The document itself stays in PM. If you move or rename the file, Travel may not find it again: remove it and add it anew."
       }
     ]
   },

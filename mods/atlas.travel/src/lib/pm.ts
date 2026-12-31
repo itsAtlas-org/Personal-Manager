@@ -12,6 +12,7 @@
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import type { MapLayer } from "../../../../src/kit/mapData";
 import type { Entry } from "../trips/calendar";
+import type { Wanted } from "../trips/papers";
 import { say } from "../../../../src/kit/lib/words";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
@@ -38,6 +39,7 @@ export class PmAnswerError extends PmError {
  *  PM's words. */
 export const STALE_REVISION = "MOD-4001";
 export const PERMISSION_OFF = "MOD-2001";
+export const NOT_THERE = "MOD-4002";
 
 let current: ModHost | null = null;
 
@@ -92,6 +94,16 @@ export async function setStored(key: string, value: unknown): Promise<void> {
  *  pick comes as `bookings.picked`; nothing comes when they close it. */
 export async function askForBookings(): Promise<void> {
   await call("ui.pickBookings", {});
+}
+
+/** The same with their documents, those that have one of the wanted words first. They come as `documents.picked`. */
+export async function askForDocuments(wanted: Wanted): Promise<void> {
+  await call("ui.pickDocuments", wanted);
+}
+
+/** Open a document they picked in PM's own reader. PM refuses one that is gone (`NOT_THERE`). */
+export async function openDocument(key: string): Promise<void> {
+  await call("ui.openPickedDocument", { key });
 }
 
 /** Put these dates on PM's Calendar, in place of the ones sent before. */

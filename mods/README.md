@@ -106,9 +106,10 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
 | `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
 | `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
+| `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `map.share`, `map.layers`, `bookings.pick` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
@@ -234,7 +235,8 @@ This PM serves mod API 1.13.
 - **1.12** added where the person was and flew on the map (`map.layer.set`, `map.layers` and `map.layersDone`,
   [below](#the-map)), for PM's own mods.
 - **1.13** added the person's own pick of the flights, trains and stays in their calendars and mail (`ui.pickBookings` and
-  `bookings.picked`, [below](#picking-flights-trains-and-stays)), for PM's own mods.
+  `bookings.picked`, [below](#picking-flights-trains-and-stays)), and of documents (`ui.pickDocuments`, `documents.picked` and
+  `ui.openPickedDocument`, [below](#picking-documents)), for PM's own mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -401,6 +403,9 @@ lasting on them yet:
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
 | `ui.pickBookings` | `bookings.pick` | Open PM's own list of the flights, trains and stays in the calendars and the mail, for the person to tick some. |
 | `bookings.picked` (event) | `bookings.pick` | The ones the person ticked there. |
+| `ui.pickDocuments` | `documents.pick` | Open PM's own list of the person's documents, for them to tick some. |
+| `documents.picked` (event) | `documents.pick` | The ones the person ticked there. |
+| `ui.openPickedDocument` | `documents.pick` | Open one of those in PM's own reader. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -522,6 +527,32 @@ first:
 - `start` and `end` are a journey's, and `code` is an airport's three letters. `hotel`, `town` and `country` are
   a stay's; the country is a name or two letters, as the sender wrote it.
 - `uid` is as in `calendar.picked`, and `null` for one out of the mail. Titles and places are cut at 200 characters and are untrusted, as above.
+
+### Picking documents
+
+`ui.pickDocuments({ sure, words })` opens PM's own list of the person's documents, without chats and archived ones. It
+answers and is refused as `ui.pickCalendarEvents` is. Both arguments are optional lists of at most 60 words of at
+most 100 characters, and say what the documents are for, so that PM can put the likely ones first:
+
+- `sure` is for words that hardly stand anywhere else, such as a booking reference or a flight number. A document
+  that has one in its title or its text comes first. One that is too short to mean anything is passed over.
+- `words` is for words that can, such as a town. They count in a title, or in a text beside a word such as
+  "ticket" or "booking".
+
+The person sees which word a document was put first for. You aren't told that, nor whether any document had one.
+
+What they ticked, at most 50, comes to the page that asked as `documents.picked`:
+
+```
+{ documents: [{ key, title }] }
+```
+
+- `key` is what to keep. It says nothing by itself, and still finds the document after PM has rebuilt its index. After a
+  file was moved or renamed it may not.
+- `title` is cut at 200 characters and is untrusted, as above.
+
+`ui.openPickedDocument({ key })` shows that document in PM's own reader. You get nothing of what is in it.
+`MOD-4002` says that the key finds nothing any more.
 
 ### A list in Google Calendar
 

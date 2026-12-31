@@ -12,6 +12,7 @@
 import { createContext } from "react";
 
 import { isCountryCode, isMapBounds } from "../../kit/mapData";
+import type { DocumentsWanted } from "../../lib/modsTypes";
 import type { MapAreaBounds } from "../../lib/types";
 
 /** An area of the map as a mod showed it, to fill in the "Map data" window's form with. */
@@ -56,6 +57,9 @@ export const PICK_MAX = 200;
 /** The same of the flights, trains and stays (the backend's `BOOKINGS_MAX`). */
 export const BOOKINGS_MAX = 300;
 
+/** The same of documents (the backend's `DOCUMENTS_MAX`). */
+export const DOCUMENTS_MAX = 50;
+
 /** What `ui.openTaskEditor` opens: an existing task by id, or a new one starting from text the mod
  *  prefilled (title, project, date) that the editor shows as the value of its own fields. */
 export type TaskEditorRequest =
@@ -83,6 +87,8 @@ export interface ModPageHooks {
   pickCalendarEvents?: (from: ModSource, session: string) => boolean;
   /** Open PM's own list of the flights, trains and stays it finds, for the same and by the same rules. */
   pickBookings?: (from: ModSource, session: string) => boolean;
+  /** Open PM's own list of the person's documents, likewise, with the ones that go with `wanted` first. */
+  pickDocuments?: (from: ModSource, session: string, wanted: DocumentsWanted) => boolean;
   /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
    *  off. Returns false while another of PM's dialogs is open. */
   openCalendarSync?: (from: ModSource) => boolean;
@@ -168,6 +174,18 @@ export function readPerson(args: unknown): string {
     throw new Error("ui.openPerson: not a person");
   }
   return person;
+}
+
+/** The backend's `ui.pickDocuments` arguments, read as untrusted: the words the documents are wanted for. */
+export function readDocumentsWanted(args: unknown): DocumentsWanted {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const words = (v: unknown): string[] => {
+    if (!Array.isArray(v) || !v.every((word) => typeof word === "string")) {
+      throw new Error("ui.pickDocuments: not words to look for");
+    }
+    return v as string[];
+  };
+  return { sure: words(a.sure), words: words(a.words) };
 }
 
 /** The backend's `ui.openTaskEditor` arguments, read as untrusted. */

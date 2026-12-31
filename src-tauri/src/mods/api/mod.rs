@@ -76,6 +76,9 @@ pub mod confirm;
 #[cfg(test)]
 mod confirm_tests;
 mod doc_storage;
+mod document_calls;
+#[cfg(test)]
+mod document_tests;
 mod documents;
 mod embeddings;
 pub mod error;
@@ -156,6 +159,7 @@ use tauri::ipc::InvokeResponseBody;
 use tauri::{AppHandle, Manager};
 
 pub use booking_calls::{hand_bookings, Booked, BookedAbout, BookedStop};
+pub use document_calls::hand_documents;
 pub use error::{Code, ModError};
 pub use limits::Calls;
 pub use pick_calls::hand_events;
@@ -426,6 +430,10 @@ pub enum PageAction {
     /// ticked comes as `bookings.picked`.
     #[serde(rename = "ui.pickBookings")]
     UiPickBookings,
+    /// PM's own list of the person's documents (`ui.pickDocuments`), as the two above; what was ticked comes as
+    /// `documents.picked`.
+    #[serde(rename = "ui.pickDocuments")]
+    UiPickDocuments,
     /// PM's own window where the person turns the sync with Google Calendar on or off
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
@@ -441,7 +449,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 12] = [
+    pub const ALL: [PageAction; 13] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -451,6 +459,7 @@ impl PageAction {
         Self::UiOpenPerson,
         Self::UiPickCalendarEvents,
         Self::UiPickBookings,
+        Self::UiPickDocuments,
         Self::UiOpenCalendarSync,
         Self::VoiceStart,
         Self::VoiceStop,
@@ -468,6 +477,7 @@ impl PageAction {
             Self::UiOpenPerson => "ui.openPerson",
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
             Self::UiPickBookings => "ui.pickBookings",
+            Self::UiPickDocuments => "ui.pickDocuments",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",

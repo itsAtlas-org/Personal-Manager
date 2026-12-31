@@ -74,6 +74,7 @@ describe("permissionWords", () => {
       "map.share",
       "map.layers",
       "bookings.pick",
+      "documents.pick",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });

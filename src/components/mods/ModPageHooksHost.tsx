@@ -3,7 +3,7 @@
 
 // What the main window adds to the page hooks a mod's page actions use (`modPageHooks.ts`; PR C, K5): PM's
 // own task editor for `ui.openTaskEditor`, the "Map data" window for `ui.openMapData`, the list of
-// repeating events for `ui.pickCalendarEvents`, that of flights and stays for `ui.pickBookings`, the Google Calendar window for `ui.openCalendarSync`, the
+// repeating events for `ui.pickCalendarEvents`, that of flights and stays for `ui.pickBookings`, that of documents for `ui.pickDocuments`, the Google Calendar window for `ui.openCalendarSync`, the
 // way to the People tab for `ui.openPerson`, and to the document engine's setup for MOD-5007's "Set it up".
 // It sits in App beside the document reader, which is where every surface a frame can be on already reaches
 // PM's own views from, so what is opened here stays when the mod's tab is left.
@@ -21,11 +21,13 @@
 import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { listTasks } from "../../lib/ipc";
+import type { DocumentsWanted } from "../../lib/modsTypes";
 import type { Task, TaskInput } from "../../lib/types";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { MapDataWindow } from "../mapData/MapDataWindow";
 import { TaskEditor } from "../tasks/TaskEditor";
 import { PickBookingsWindow } from "./PickBookingsWindow";
+import { PickDocumentsWindow } from "./PickDocumentsWindow";
 import { PickEventsWindow } from "./PickEventsWindow";
 import { SyncCalendarWindow } from "./SyncCalendarWindow";
 import {
@@ -40,11 +42,9 @@ import {
 type Editing = { task: Task } | { defaults: Partial<TaskInput> };
 
 /** Which list is open, and for whom. */
-interface Picking {
-  of: "events" | "bookings";
-  from: ModSource;
-  session: string;
-}
+type Picking = { from: ModSource; session: string } & (
+  { of: "events" | "bookings" } | { of: "documents"; wanted: DocumentsWanted }
+);
 
 export function ModPageHooksHost({
   children,
@@ -134,6 +134,11 @@ export function ModPageHooksHost({
     (from: ModSource, session: string) => pick({ of: "bookings", from, session }),
     [pick],
   );
+  const pickDocuments = useCallback(
+    (from: ModSource, session: string, wanted: DocumentsWanted) =>
+      pick({ of: "documents", from, session, wanted }),
+    [pick],
+  );
   const closePicking = useCallback(() => {
     pickingFor.current = null;
     setPicking(null);
@@ -162,6 +167,7 @@ export function ModPageHooksHost({
       openMapData,
       pickCalendarEvents,
       pickBookings,
+      pickDocuments,
       openCalendarSync,
       openPerson: onOpenPerson,
     }),
@@ -172,6 +178,7 @@ export function ModPageHooksHost({
       openMapData,
       pickCalendarEvents,
       pickBookings,
+      pickDocuments,
       openCalendarSync,
       onOpenPerson,
     ],
@@ -194,6 +201,14 @@ export function ModPageHooksHost({
       )}
       {picking?.of === "bookings" && (
         <PickBookingsWindow from={picking.from} session={picking.session} onClose={closePicking} />
+      )}
+      {picking?.of === "documents" && (
+        <PickDocumentsWindow
+          from={picking.from}
+          session={picking.session}
+          wanted={picking.wanted}
+          onClose={closePicking}
+        />
       )}
       {syncing && <SyncCalendarWindow from={syncing} onClose={closeSyncing} />}
     </ModPageHooksContext.Provider>

@@ -10,8 +10,9 @@ import { connectPm } from "../lib/pm";
 import { asDraft, at, flight, memoryPm, refuse, stay, trip, type MemoryPm } from "../testing";
 import type { Picked } from "../tickets/picked";
 import type { Entry } from "./calendar";
+import { readPicked, wantedFor } from "./papers";
 import { createTravelStore } from "./store";
-import type { TravelStore } from "./types";
+import type { Paper, TravelStore } from "./types";
 
 let store: TravelStore;
 
@@ -250,5 +251,83 @@ describe("tickets from the calendar", () => {
     store.addTickets([{ journey: out }]);
     store.addTickets([{ stay: night("2026-05-31", "2026-06-01", "Patras") }]);
     expect(inTrips()).toEqual([["2026-05-31", "2026-06-01", 1, ["Patras"]]]);
+  });
+});
+
+describe("the documents of a trip", () => {
+  const paper = (n: number, title = `Ticket ${n}`): Paper => ({
+    key: n.toString(16).padStart(32, "0"),
+    title,
+  });
+  const spring = trip({
+    name: "Spring",
+    stays: [stay({ where: "Hotel Sol", reference: "HS-99812" }), stay({ id: "s2" })],
+    journeys: [flight({ number: "XY 304", reference: "QX7RTZ" })],
+  });
+  const seed = { trips: { v: 1, items: [trip({ id: "t2" }), spring] } };
+  const papers = () => store.get().trips.map((t) => t.papers.map((p) => p.title));
+
+  it("asks PM for them by what is on a ticket, and keeps the ticked ones with that trip", async () => {
+    const pm = await open(seed);
+    // Not asked for.
+    store.takePapers([paper(1)]);
+    store.askForPapers("t1");
+    await settled(pm);
+    expect(pm.of("ui.pickDocuments").map((c) => c.args)).toEqual([
+      { sure: ["QX7RTZ", "HS-99812", "XY 304"], words: ["Hotel Sol", "Lisbon", "Spring"] },
+    ]);
+    store.takePapers([paper(1), paper(2)]);
+    store.takePapers([paper(2, "Ticket two"), paper(3)]);
+    expect(papers()).toEqual([[], ["Ticket 1", "Ticket two", "Ticket 3"]]);
+    store.removePaper("t1", paper(1).key);
+    await settled(pm);
+    expect(kept(pm)?.items[1]).toMatchObject({ papers: [paper(2, "Ticket two"), paper(3)] });
+  });
+
+  it("says when a trip is full of them", async () => {
+    const pm = await open(seed);
+    store.askForPapers("t1");
+    await settled(pm);
+    store.takePapers(Array.from({ length: 100 }, (_, n) => paper(n)));
+    store.takePapers([paper(7)]);
+    expect(store.get().notice).toBeNull();
+    store.takePapers([paper(100)]);
+    expect(store.get().notice).toMatch(/^A trip has room for 100 documents/);
+    expect(papers()[1]).toHaveLength(100);
+  });
+
+  it("opens one in PM, and says when it is gone or PM can't", async () => {
+    const pm = await open(seed);
+    store.openPaper(paper(1).key);
+    await settled(pm);
+    expect(pm.of("ui.openPickedDocument").map((c) => c.args)).toEqual([{ key: paper(1).key }]);
+    expect(store.get().notice).toBeNull();
+    pm.answer("ui.openPickedDocument", refuse("MOD-4002", "There is no such document."));
+    store.openPaper(paper(1).key);
+    await settled(pm);
+    expect(store.get().notice).toMatch(/^That document isn't in PM any more/);
+    pm.answer("ui.pickDocuments", refuse("MOD-3001", "Something else is open."));
+    store.askForPapers("t1");
+    await settled(pm);
+    expect(store.get().notice).toBe("Something else is open.");
+  });
+
+  it("reads PM's message, and leaves out what isn't a document", () => {
+    const documents = [
+      paper(1, " Boarding pass\n"),
+      { key: "../x", title: "X" },
+      null,
+      paper(2, ""),
+    ];
+    expect(readPicked({ documents })).toEqual([paper(1, "Boarding pass"), paper(2, "Untitled")]);
+    expect(readPicked(null)).toEqual([]);
+  });
+
+  it("asks for no more words than PM takes", () => {
+    const journeys = Array.from({ length: 80 }, (_, n) =>
+      flight({ id: `f${n}`, reference: `QX${n}` }),
+    );
+    const { sure } = wantedFor(trip({ journeys }));
+    expect(sure).toHaveLength(60);
   });
 });

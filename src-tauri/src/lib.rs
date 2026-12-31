@@ -85,6 +85,7 @@ mod db;
 mod direct_models;
 mod direct_providers;
 mod doc_vectors;
+mod document_picks;
 mod document_shapes;
 mod drive;
 mod duplicates;
@@ -3341,6 +3342,8 @@ pub fn run() {
             mods::mod_hand_events,
             mods::mod_bookings,
             mods::mod_hand_bookings,
+            mods::mod_documents,
+            mods::mod_hand_documents,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

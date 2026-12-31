@@ -94,6 +94,10 @@ export async function memoryPm(
       result = { count: routes.length + spots.length };
     } else if (method === "ui.pickBookings" && !(method in table)) {
       result = { opened: true };
+    } else if (method === "ui.pickDocuments" && !(method in table)) {
+      result = { opened: true };
+    } else if (method === "ui.openPickedDocument" && !(method in table)) {
+      result = null;
     } else if (method in table) {
       const answer = table[method];
       result = typeof answer === "function" ? await answer(args) : answer;
@@ -171,6 +175,7 @@ export const trip = (change: Partial<Trip> = {}): Trip => ({
   note: "",
   stays: [],
   journeys: [],
+  papers: [],
   ...change,
 });
 

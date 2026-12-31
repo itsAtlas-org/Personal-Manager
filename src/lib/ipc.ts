@@ -111,7 +111,9 @@ import type {
   Reloaded,
   Repaired,
   MailBookingsLook,
+  DocumentsWanted,
   ModBooking,
+  ModDocument,
   RepeatingEvent,
   TestModStatus,
   UninstallPreview,
@@ -4156,6 +4158,16 @@ export const modBookings = () => invoke<ModBooking[]>("mod_bookings");
  *  when the frame wasn't told, as `modHandEvents`. */
 export const modHandBookings = (session: string, ids: string[]) =>
   invoke<boolean>("mod_hand_bookings", { session, ids });
+
+/** The person's documents, for PM's own list to tick from (PickDocumentsWindow.tsx): the ones that have one of the
+ *  wanted words first, and of each the newest first. */
+export const modDocuments = (wanted: DocumentsWanted) =>
+  invoke<ModDocument[]>("mod_documents", { wanted });
+
+/** Hand the ones of that list by those keys to `session`'s frame, which asked for it (`documents.picked`). False
+ *  when the frame wasn't told, as `modHandEvents`. */
+export const modHandDocuments = (session: string, keys: string[]) =>
+  invoke<boolean>("mod_hand_documents", { session, keys });
 
 /** Look for bookings in the next few mails that may hold one, when the person asked for it. It leaves out the
  *  accounts of `without`, which didn't answer before. */

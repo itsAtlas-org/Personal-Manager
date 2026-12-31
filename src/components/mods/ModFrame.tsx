@@ -110,6 +110,7 @@ import {
   readNotice,
   readPerson,
   readSecretAsk,
+  readDocumentsWanted,
   readTaskEditorRequest,
   type ModPageHooks,
   type ModSource,
@@ -370,6 +371,19 @@ function performPageAction(
         throw new PageRefusal(
           "rateLimited",
           say("PM can't open the list of flights and stays now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "ui.pickDocuments": {
+      // The same for documents. What they are wanted for goes to PM's list alone.
+      if (!ctx.hooks.pickDocuments) {
+        throw new Error("ui.pickDocuments: nothing to open the list with");
+      }
+      if (!ctx.hooks.pickDocuments(ctx.source, session, readDocumentsWanted(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of your documents now: something else is open."),
         );
       }
       return { opened: true };
