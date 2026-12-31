@@ -89,6 +89,9 @@ export async function memoryPm(
       }
     } else if (method === "calendar.overlay.set" && !(method in table)) {
       result = { count: (args as { entries: unknown[] }).entries.length };
+    } else if (method === "map.layer.set" && !(method in table)) {
+      const { routes, spots } = args as { routes: unknown[]; spots: unknown[] };
+      result = { count: routes.length + spots.length };
     } else if (method in table) {
       const answer = table[method];
       result = typeof answer === "function" ? await answer(args) : answer;

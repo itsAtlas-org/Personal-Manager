@@ -1603,7 +1603,7 @@ export const HELP: Record<string, HelpEntry> = {
   "map-data": {
     title: say("Map data"),
     body: say(
-      "What PM may fetch and keep of the map. 'Stream the map' is off until you turn it on, on this computer only; OpenFreeMap and Cloudflare can then see your internet address and the parts you view (their error log may keep them). Fetched parts are encrypted and kept 30 days; 'Clear' deletes them. Downloaded areas work offline but aren't encrypted, so take a whole town, not the streets round a home. 'Show people at town level only while streaming' is on by default, so OpenFreeMap can't tell where people live. Postcode lists come from GeoNames, which sees your internet address and countries; addresses are looked up on this computer. Closing PM drops waiting downloads. Mods can't start downloads or turn streaming on.",
+      "What PM may fetch and keep of the map. 'Stream the map' is off until you turn it on, on this computer only; OpenFreeMap and Cloudflare can then see your internet address and the parts you view (their error log may keep them). Fetched parts are encrypted and kept 30 days; 'Clear' deletes them. Downloaded areas work offline but aren't encrypted, so take a whole town, not the streets round a home. 'Show people and your places at town level only while streaming' is on by default, so OpenFreeMap can't tell where people, or you, live. Postcode lists come from GeoNames, which sees your internet address and countries; addresses are looked up on this computer. Closing PM drops waiting downloads. Mods can't start downloads or turn streaming on.",
     ),
   },
   "settings-storage-mods": {

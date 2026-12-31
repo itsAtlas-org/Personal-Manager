@@ -108,6 +108,13 @@
       "Name the fields to list: id, title, homeProject, importance, chunkCount, reviewed, sourceType, tags, ingestedAt."
     ],
     "mods/api/handlers.rs": ["A call's arguments are an object.", "This call takes no arguments."],
+    "mods/api/layer_calls.rs": [
+      "A map layer is its places, its routes and its spots.",
+      "A place of a map layer has one line for a name, and is on Earth.",
+      "A route goes from one place of its layer to another, in a year.",
+      "A spot is on Earth, in a place of its layer, in a year.",
+      "That is more than one layer of the map may have."
+    ],
     "mods/api/map_calls.rs": [
       "A square of the map is three whole numbers: z, and an x and a y inside the world.",
       "Name an area by its bounds, or a country by its two capital letters, or neither."

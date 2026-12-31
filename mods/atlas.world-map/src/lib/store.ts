@@ -9,6 +9,9 @@
 // goes when they are turned off; then PM is told that nobody is shown any more. From the first time they are
 // asked for until the tab is opened again, the place of the map is stored as a town and no closer: the map may
 // have been taken to somebody's door.
+//
+// Where the person was and flew (travels.ts) is held to all of that too: it shows where they live as well as an
+// address does. "Private" here is either of the two.
 
 import type { HostEvent, ModHost } from "../../../../src/kit/host";
 import { TileDesk, type Clock } from "../map/tiles";
@@ -16,17 +19,19 @@ import { FIRST_VIEW, clipBounds, readView, squaresIn, townView, type View } from
 import { Keeper } from "./keep";
 import { findSpot, KINDS, Numbering, readPlaces, type Kind, type Spot } from "./people";
 import {
+  mapLayers,
   mapStatus,
   mapTile,
+  nothingPrivate,
   openMapData,
   openPerson,
-  peopleDone,
   PmError,
   readShowPlace,
   TOWN_ZOOM,
   type Bounds,
   type MapStatus,
   type PlaceKey,
+  type SharedLayer,
 } from "./pm";
 import { say } from "../../../../src/kit/lib/words";
 
@@ -59,22 +64,40 @@ export interface Shown {
   look: Look;
   showAreas: boolean;
   showPeople: boolean;
+  /** The ways the person flew, as lines. */
+  showRoutes: boolean;
+  /** Where they were, the warmer the more often. */
+  showSpots: boolean;
   /** The kinds of place that are left out while people are shown. */
   hidden: readonly Kind[];
 }
 
-/** People are off the first time, and stay so until the person turns them on. */
+/** What only the person's own eyes are for. */
+type Private = Pick<Shown, "showPeople" | "showRoutes" | "showSpots">;
+
+export const showsTravels = ({
+  showRoutes,
+  showSpots,
+}: Pick<Private, "showRoutes" | "showSpots">): boolean => showRoutes || showSpots;
+const isPrivate = (shown: Private): boolean => shown.showPeople || showsTravels(shown);
+
+/** All that is private is off the first time, and stays so until the person turns it on. */
 export const FIRST_SHOWN: Shown = {
   look: "plain",
-  ...{ showAreas: true, showPeople: false, hidden: [] },
+  ...{ showAreas: true, showPeople: false, showRoutes: false, showSpots: false, hidden: [] },
 };
 
 function readShown(raw: unknown): Shown {
-  const { look, showAreas, showPeople, hidden } = (raw ?? {}) as Record<string, unknown>;
+  const { look, showAreas, showPeople, showRoutes, showSpots, hidden } = (raw ?? {}) as Record<
+    string,
+    unknown
+  >;
   return {
     look: look === "streets" ? "streets" : "plain",
     showAreas: showAreas !== false,
     showPeople: showPeople === true,
+    showRoutes: showRoutes === true,
+    showSpots: showSpots === true,
     hidden: Array.isArray(hidden) ? KINDS.filter((kind) => hidden.includes(kind)) : [],
   };
 }
@@ -108,6 +131,12 @@ export interface MapState extends Shown {
   spots: readonly Spot[] | null;
   /** Why PM couldn't say, the last time it was asked. */
   peopleProblem: PmError | null;
+  /** Where the person was and flew, by each mod that says. Null while neither is shown, and until PM has said. */
+  travels: readonly SharedLayer[] | null;
+  /** Why PM couldn't say, the last time it was asked. */
+  travelsProblem: PmError | null;
+  /** The one year of them that is shown, or null for all. */
+  year: number | null;
   /** The place the person asked PM to show here, until it is in front of them, has turned out to be gone, or
    *  they went on to something else. */
   asked: Asked | null;
@@ -172,6 +201,9 @@ export class MapStore {
     wantsArea: null,
     spots: null,
     peopleProblem: null,
+    travels: null,
+    travelsProblem: null,
+    year: null,
     asked: null,
     round: 0,
   };
@@ -181,15 +213,18 @@ export class MapStore {
   private readonly numbering = new Numbering();
   private isAskingPeople = false;
   private askPeopleAgain = false;
-  /** This page has asked for people, so the map may have been anywhere. */
-  private hasAskedPeople = false;
-  /** PM takes it that this mod shows people. It remembers that from one time the tab is open to the next. */
+  /** What PM said about the person's travels isn't all there is to know any more. */
+  private hasOldTravels = true;
+  /** This page has asked for something private, so the map may have been anywhere. */
+  private hasBeenPrivate = false;
+  /** PM takes it that this mod shows something private. It remembers that from one time the tab is open to the next. */
   private isMarked = false;
-  /** PM has answered about people since they were last turned on, so it goes by them now. */
+  /** PM has answered about something private since the first of it was turned on, so it goes by that now. */
   private isNoted = false;
-  /** PM was told that nobody is shown any more, so what it held back is worth asking for again. */
+  /** PM was told that nothing private is shown any more, so what it held back is worth asking for again. */
   private isFreed = false;
-  /** The start goes on to the map: PM has answered about people once, or nobody wants them any more. */
+  /** The start goes on to the map: PM has answered about something private once, or nobody wants any of it any
+   *  more. */
   private goOn: () => void = () => {};
 
   constructor(host: ModHost, clock: Clock) {
@@ -222,15 +257,15 @@ export class MapStore {
     this.set({ isReady: true, view: readView(view) ?? FIRST_VIEW, ...readShown(settings) });
     // Pressed before this tab was open: PM said so as soon as the page could hear it.
     if (this.state.asked && !this.state.showPeople) this.choose({ showPeople: true });
-    // PM holds streets back from the start when people were shown the last time. If it doesn't know that any
-    // more, it does once they are asked for: so they come first, and nothing closer than a town is fetched
-    // before that.
-    if (this.state.showPeople) {
+    // PM holds streets back from the start when people or travels were shown the last time. If it doesn't know
+    // that any more, it does once they are asked for: so they come first, and nothing closer than a town is
+    // fetched before that.
+    if (isPrivate(this.state)) {
       const hasAnswer = new Promise<void>((done) => (this.goOn = done));
       void this.refreshPeople();
       await hasAnswer;
     } else {
-      // PM may have said already that it holds streets back, before it was known that nobody is to be shown.
+      // PM may have said already that it holds streets back, before it was known that nothing private is shown.
       void this.refreshPeople();
     }
     await this.refresh();
@@ -241,6 +276,7 @@ export class MapStore {
     const isAnything = missed !== undefined || name === "grants.changed";
     // The lists that people are placed by have a credit, which is in what PM says about the map.
     if (isAnything || name === "map.changed" || name === "people.changed") void this.refresh();
+    if (isAnything) this.hasOldTravels = true;
     if (isAnything || name === "people.changed") void this.refreshPeople();
     if (name === "map.showPlace") {
       const place = readShowPlace(payload);
@@ -323,12 +359,12 @@ export class MapStore {
     });
     if (status.streamMaxZoom !== TOWN_ZOOM) return;
     this.isMarked = true;
-    // Nobody is shown, and PM doesn't know. It is told once: more often is no use by itself.
-    if (before?.streamMaxZoom !== TOWN_ZOOM && !this.state.showPeople) void this.refreshPeople();
+    // Nothing private is shown, and PM doesn't know. It is told once: more often is no use by itself.
+    if (before?.streamMaxZoom !== TOWN_ZOOM && !isPrivate(this.state)) void this.refreshPeople();
   }
 
-  /** Ask PM whose places there are, from the start, and replace all of them; or, once nobody is to be shown, say
-   *  so to PM. One thing at a time: PM goes by the last it heard, and two calls at once can end either way. Asked
+  /** Ask PM whose places there are, from the start, and replace all of them, and where the person was, unless
+   *  that is known; or, once nothing private is to be shown, say so to PM. One thing at a time: PM goes by the last it heard, and two calls at once can end either way. Asked
    *  again meanwhile, it starts over. */
   private async refreshPeople(): Promise<void> {
     // Whether they are to be shown isn't known yet. The start sees to it.
@@ -338,30 +374,58 @@ export class MapStore {
     this.isAskingPeople = true;
     while (this.askPeopleAgain) {
       this.askPeopleAgain = false;
-      await (this.state.showPeople ? this.askPeople() : this.sayDone());
+      if (!isPrivate(this.state)) {
+        await this.sayDone();
+        continue;
+      }
+      if (showsTravels(this.state) && this.hasOldTravels) await this.askTravels();
+      if (this.state.showPeople) await this.askPeople();
+      // Also when PM could answer neither.
+      if (!this.askPeopleAgain) this.goOn();
     }
     this.isAskingPeople = false;
   }
 
+  /** Something private is about to be asked for: PM marks this mod by that. */
+  private mark(): void {
+    this.isMarked = true;
+    if (this.hasBeenPrivate) return;
+    this.hasBeenPrivate = true;
+    // The view that is stored by now, or is about to be, may be of somebody's door.
+    const town = townView(this.state.view);
+    if (!isSameView(town, this.state.view)) this.viewKeeper.put(town);
+  }
+
+  /** PM has answered about something private, so it goes by that from now on. */
+  private noted(): void {
+    if (!this.isNoted) {
+      this.isNoted = true;
+      // How close it streams from now on, it says when it is asked. At the start it still has to be.
+      if (this.state.status) void this.refresh();
+    }
+    this.goOn();
+  }
+
+  private async askTravels(): Promise<void> {
+    this.mark();
+    this.hasOldTravels = false;
+    try {
+      const travels = await mapLayers();
+      if (!showsTravels(this.state)) return;
+      this.set({ travels, travelsProblem: null });
+      this.noted();
+    } catch (error) {
+      if (!showsTravels(this.state)) return;
+      this.hasOldTravels = true;
+      this.set({ travels: null, travelsProblem: pmError(error) });
+    }
+  }
+
   private async askPeople(): Promise<void> {
     const isWanted = () => this.state.showPeople && !this.askPeopleAgain;
-    this.isMarked = true;
-    if (!this.hasAskedPeople) {
-      this.hasAskedPeople = true;
-      // The view that is stored by now, or is about to be, may be of somebody's door.
-      const town = townView(this.state.view);
-      if (!isSameView(town, this.state.view)) this.viewKeeper.put(town);
-    }
-    const onFirst = () => {
-      if (!this.isNoted) {
-        this.isNoted = true;
-        // How close it streams from now on, it says when it is asked. At the start it still has to be.
-        if (this.state.status) void this.refresh();
-      }
-      this.goOn();
-    };
+    this.mark();
     try {
-      const places = await readPlaces(isWanted, this.clock, onFirst);
+      const places = await readPlaces(isWanted, this.clock, () => this.noted());
       if (places) {
         this.set({ spots: this.numbering.give(places), peopleProblem: null });
         this.reveal();
@@ -369,20 +433,19 @@ export class MapStore {
     } catch (error) {
       // Somebody in the last answer may be gone by now: nobody is shown rather than them.
       if (isWanted()) this.set({ spots: null, peopleProblem: pmError(error) });
-      this.goOn();
     }
   }
 
-  /** Nobody is shown any more, so PM may stream streets again. If it can't be told, it goes on holding them
+  /** Nothing private is shown any more, so PM may stream streets again. If it can't be told, it goes on holding them
    *  back until the person tries again. */
   private async sayDone(): Promise<void> {
     if (!this.isMarked) return;
     // PM looks at the rule only once it has seen that it doesn't have the square: one that is on its way now
     // would still be streamed.
     await this.desk.noneCloser(TOWN_ZOOM);
-    if (this.state.showPeople) return;
+    if (isPrivate(this.state)) return;
     try {
-      await peopleDone();
+      await nothingPrivate();
     } catch {
       // Too little is streamed then, never too much.
       return;
@@ -397,7 +460,7 @@ export class MapStore {
     if (isSameView(view, this.state.view)) return;
     // Whoever looks on is done with a window that didn't open: the line is free for the map again.
     this.set({ view, windowProblem: null });
-    this.viewKeeper.put(this.hasAskedPeople ? townView(view) : view);
+    this.viewKeeper.put(this.hasBeenPrivate ? townView(view) : view);
   }
 
   /** Something in `bounds` is final, or all of it is: see what is missing. `zoom` is the map's own, to the
@@ -429,8 +492,16 @@ export class MapStore {
 
   private choose(change: Partial<Shown>): void {
     this.set(change);
-    const { look, showAreas, showPeople, hidden } = this.state;
-    this.settingsKeeper.put({ look, showAreas, showPeople, hidden: [...hidden] } satisfies Shown);
+    const { look, showAreas, showPeople, showRoutes, showSpots, hidden } = this.state;
+    const shown: Shown = {
+      look,
+      showAreas,
+      showPeople,
+      showRoutes,
+      showSpots,
+      hidden: [...hidden],
+    };
+    this.settingsKeeper.put(shown);
   }
 
   setLook(look: Look): void {
@@ -441,21 +512,26 @@ export class MapStore {
     this.choose({ showAreas });
   }
 
-  /** The last status can be gone by while people are shown. PM is asked for a new one as soon as it has answered
-   *  about them; while one is on its way, or when it failed, the last is only what was. */
+  /** The last status can be gone by while something private is shown. PM is asked for a new one as soon as it has answered
+   *  about it; while one is on its way, or when it failed, the last is only what was. */
   private get isStatusKnown(): boolean {
     const { status, statusProblem } = this.state;
     return status !== null && statusProblem === null && this.isNoted && !this.isAsking;
   }
 
-  /** Whether PM streams no streets because people are shown. As long as that isn't known, it counts as so. */
+  /** Whether PM streams no streets because something private is shown. As long as that isn't known, it counts as so. */
   get isTownOnly(): boolean {
-    const { showPeople, status } = this.state;
-    return showPeople && (!this.isStatusKnown || status?.streamMaxZoom === TOWN_ZOOM);
+    const { status } = this.state;
+    return isPrivate(this.state) && (!this.isStatusKnown || status?.streamMaxZoom === TOWN_ZOOM);
   }
 
-  /** Whether PM would stream any of this part as soon as nobody is shown any more, but not before. It may be the
-   *  street somebody lives in: so the map goes back to the town first. */
+  /** Whether turning this on or off leaves nothing private on the map that was there. */
+  endsPrivate(change: Partial<Private>): boolean {
+    return isPrivate(this.state) && !isPrivate({ ...this.state, ...change });
+  }
+
+  /** Whether PM would stream any of this part as soon as nothing private is shown any more, but not before. It may
+   *  be the street somebody lives in: so the map goes back to the town first. */
   isHeldBack(bounds?: Bounds): boolean {
     const { status, view } = this.state;
     if (Math.floor(view.zoom) <= TOWN_ZOOM) return false;
@@ -483,17 +559,37 @@ export class MapStore {
 
   /** Show the people, or let go of all that is known of them. */
   setShowPeople(showPeople: boolean): void {
-    this.isNoted = false;
-    this.choose({ showPeople });
-    // What was held back for them isn't any more, a moment from now.
-    const missing = { ...this.state.missing, held: false };
-    this.set({ spots: null, peopleProblem: null, ...(showPeople ? {} : { missing }) });
+    this.setPrivate({ showPeople });
+    this.set({ spots: null, peopleProblem: null });
     this.numbering.forget();
-    if (!showPeople) {
-      this.doneAsking();
-      this.goOn();
-    }
+    if (!showPeople) this.doneAsking();
     void this.refreshPeople();
+  }
+
+  /** Show the ways they flew or where they were. With neither, let go of all that is known of it. */
+  setShowTravels(change: Partial<Pick<Shown, "showRoutes" | "showSpots">>): void {
+    const did = showsTravels(this.state);
+    this.setPrivate(change);
+    if (did === showsTravels(this.state)) return;
+    this.hasOldTravels = true;
+    this.set({ travels: null, travelsProblem: null, year: null });
+    void this.refreshPeople();
+  }
+
+  private setPrivate(change: Partial<Private>): void {
+    const did = isPrivate(this.state);
+    this.choose(change);
+    const does = isPrivate(this.state);
+    if (!did || !does) this.isNoted = false;
+    if (does) return;
+    // What was held back for it isn't any more, a moment from now.
+    this.set({ missing: { ...this.state.missing, held: false } });
+    this.goOn();
+  }
+
+  /** Show one year of their travels, or all of them. */
+  setYear(year: number | null): void {
+    this.set({ year });
   }
 
   setKindShown(kind: Kind, isShown: boolean): void {
@@ -548,16 +644,17 @@ export class MapStore {
   /** Try whatever failed once more, the one the page speaks of first (notice.ts). A window that didn't open is
    *  the person's to open again. */
   retry(): void {
-    const { statusProblem, windowProblem, peopleProblem, showPeople, missing, round } = this.state;
+    const { statusProblem, windowProblem, peopleProblem, travelsProblem, missing, round } =
+      this.state;
     if (statusProblem || windowProblem) {
       this.set({ statusProblem: null, windowProblem: null });
       void this.refresh();
-    } else if (peopleProblem) {
-      this.set({ peopleProblem: null });
+    } else if (peopleProblem || travelsProblem) {
+      this.set({ peopleProblem: null, travelsProblem: null });
       void this.refreshPeople();
     } else {
       this.set({ round: round + 1, missing: NOTHING_MISSING, drawProblem: null });
-      if (missing.held && !showPeople) {
+      if (missing.held && !isPrivate(this.state)) {
         void this.refreshPeople();
         void this.refresh();
       }

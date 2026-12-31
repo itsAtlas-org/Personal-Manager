@@ -1563,7 +1563,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles` or `people.places`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -2050,7 +2050,17 @@ nobody is. From then on a nearer square is `held` for it, one that is on its way
 (`mods/api/map_calls.rs`), and so it is from the start for a page of that mod opened again, which goes back
 to where it was before it has asked for anyone. The page ends that by saying it shows nobody any more
 (`people.done`); one that never says so stays at town level. The mark goes with the mod, and with the
-permission when the person takes it away. The person can lift the rule itself, by a switch in the same
+permission when the person takes it away.
+
+**Where the person was is held to the same**, since it shows where they live. A mod of Atlas's that may
+(`map.share`, which Travel has) leaves it with PM as a layer, and one that may read layers (`map.layers`, which
+World Map has) is marked by that before one is read, with the one mark: it goes when the page says that it shows
+neither, and with a permission only when the mod doesn't have the other. A layer is in the vault's store alone,
+never in a backup, a log or what the assistant reads (`mods/api/layer_calls.rs`), and goes with the mod that left
+it or when the person takes `map.share` from it. `map.share` can't stand beside `people.places`: what a mod knows
+of other people's homes would go to another mod by it.
+
+ The person can lift the rule itself, by a switch in the same
 window; a computer where nobody did, or whose `map.json` can't be read, keeps to towns. What is already
 here, an area or a kept square, is drawn at any zoom.
 
@@ -2096,10 +2106,10 @@ from lying about in a log.
 **Co-signers.** Whatever PM fetches or keeps of the map next goes out through `source.rs`, or through a
 door of its own that is held to the same: nothing before the person asked for it. Tests that count at the
 network edge (`map_data/tests.rs`, `map_data/download_tests.rs`, `map_data/lists_tests.rs`,
-`mods/api/map_tests.rs`, `mods/api/place_tests.rs`), one that reads every source for anything that starts
+`mods/api/map_tests.rs`, `mods/api/place_tests.rs`, `mods/api/layer_tests.rs`), one that reads every source for anything that starts
 a part or fetches a list (`commands/map_data.rs`), one that reads the map's for anything that prints, and
 one in `backup/pack.rs` keep this true. A new call that shows a mod where people are marks its session and
-the mod first, as `people.places` does.
+the mod first, as `people.places` and `map.layers` do.
 
 ### I-45 · In a backup folder PM touches only its own vault's backups — **Enforced**
 

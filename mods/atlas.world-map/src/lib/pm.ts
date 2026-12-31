@@ -17,6 +17,7 @@ import {
   MAX_ZOOM,
   TOWN_ZOOM,
   MapAnswerError,
+  readLayers,
   readMapStatus,
   readPlacesPage,
   readShowPlace,
@@ -27,6 +28,7 @@ import {
   type Place,
   type PlaceKey,
   type PlacesPage,
+  type SharedLayer,
   type TileAddress,
 } from "../../../../src/kit/mapData";
 import { say } from "../../../../src/kit/lib/words";
@@ -124,7 +126,7 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 // --- the map --------------------------------------------------------------------------------------
 
 export { TOWN_ZOOM, readShowPlace };
-export type { MapStatus, Place, PlaceKey };
+export type { MapStatus, Place, PlaceKey, SharedLayer };
 export type Bounds = MapBounds;
 export type Area = MapArea;
 export type TileId = TileAddress;
@@ -201,10 +203,25 @@ export async function peoplePlaces(cursor: string | null): Promise<PlacesPage> {
   return read("people.places", readPlacesPage, reply);
 }
 
-/** Tell PM that this page shows nobody any more, so that it may stream streets again. */
-export async function peopleDone(): Promise<void> {
-  const reply = await ask((host) => host.call("people.done"));
-  if (!isRecord(reply) || reply.done !== true) throw new PmAnswerError("people.done");
+/** Where the person was and which way they flew, as their other mods left it. It can show where they live, so
+ *  PM streams no closer than a town from here on, as after `peoplePlaces`. */
+export async function mapLayers(): Promise<SharedLayer[]> {
+  const reply = await ask((host) => host.call("map.layers"));
+  return read("map.layers", readLayers, reply);
+}
+
+/** Tell PM that this page shows neither anybody nor where the person was any more, so that it may stream streets
+ *  again. PM has one mark for both, and takes this from whoever may show either. */
+export async function nothingPrivate(): Promise<void> {
+  const read = (call: string, reply: unknown) => {
+    if (!isRecord(reply) || reply.done !== true) throw new PmAnswerError(call);
+  };
+  try {
+    read("people.done", await ask((host) => host.call("people.done")));
+  } catch (error) {
+    if (!(error instanceof PmError) || error.code !== CODE.permissionOff) throw error;
+    read("map.layersDone", await ask((host) => host.call("map.layersDone")));
+  }
 }
 
 /** Open PM's People tab, on that person. */

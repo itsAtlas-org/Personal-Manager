@@ -8,7 +8,8 @@
 //! `package::PERMISSIONS` (what a manifest may declare) is pinned to the ids here by a test in both
 //! directions. The first sixteen are API 1.0's. Then two, `map.tiles` and `people.places`, are
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
-//! `calendar.sync` with it, first party's alone, as is 1.9's `voice.words`.
+//! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words` and 1.12's `map.share`
+//! and `map.layers`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -217,6 +218,10 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 /// **`voice.words` is first party's alone for now** (#1268). What is said into a mod's box is what would have
 /// been typed there, so it reaches nothing of PM's. Whether PM listens at all is the Voice mod's switch, and
 /// each time it is the person who begins it.
+///
+/// **`map.share` and `map.layers` are first party's alone.** With the first a mod leaves places for a map of
+/// Atlas's, with the second that map reads them. They can say where the person lives, so whoever reads them is
+/// held to town level as by `people.places` (`layer_calls`).
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -245,6 +250,8 @@ pub const POLICIES: &[Policy] = &[
     row("calendar.pick", Read, Install, Install, AskEach),
     row("calendar.sync", Write, Install, Never, Never),
     row("voice.words", Local, Install, Never, Never),
+    row("map.share", Local, Install, Never, Never),
+    row("map.layers", Read, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {

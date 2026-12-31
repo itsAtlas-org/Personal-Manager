@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A stand-in for PM's half of the map contract (src/kit/mapData.ts), so a map mod can be built and
-// tested before PM serves all of it, and without the desktop app after (#1269). It answers the six
+// tested before PM serves all of it, and without the desktop app after (#1269). It answers its nine
 // calls and sends the three events by the rules PM will hold them to, and a test turns the switches a
 // person or the network would: streaming on or off, the town-level rule, an area that is ready, half
 // here or gone, a square that fails or is slow, a person who changed or went. Its map is an invented
@@ -22,6 +22,7 @@
 import { ModCallError } from "./host";
 import { TOWN_BOUNDS, TOWN_NAME, tileBounds, townPosition, townTile } from "./fakeTown";
 import {
+  LAYERS_PERMISSION,
   MAP_CALL,
   MAP_ERROR,
   MAP_EVENT,
@@ -31,12 +32,14 @@ import {
   MIN_ZOOM,
   PLACES_PERMISSION,
   PLACES_PER_PAGE,
+  SHARE_PERMISSION,
   TILES_PER_SECOND,
   TILE_BURST,
   TOWN_ZOOM,
   isCountryCode,
   isMapBounds,
   isTileAddress,
+  readLayer,
   type AreaState,
   type MapArea,
   type MapHost,
@@ -46,6 +49,7 @@ import {
   type Place,
   type PlaceKey,
   type PlacesPage,
+  type SharedLayer,
   type TileAddress,
 } from "./mapData";
 
@@ -68,10 +72,19 @@ export interface FakeMapOptions {
   areas?: MapArea[];
   /** The address book's places. `FAKE_PLACES` unless given. */
   places?: Place[];
+  /** What the person's other mods left for the map. */
+  layers?: SharedLayer[];
   /** Answers every call that isn't this contract's (`storage.get` and the like). Without it they are
    *  refused as unknown. */
   other?: (method: string, args: unknown) => unknown;
 }
+
+/** The four permissions of the contract. */
+export type MapPermission =
+  | typeof MAP_PERMISSION
+  | typeof PLACES_PERMISSION
+  | typeof SHARE_PERMISSION
+  | typeof LAYERS_PERMISSION;
 
 /** One call as the mod made it. */
 export interface FakeCall {
@@ -177,6 +190,7 @@ export class FakeMapData {
   private townRule: boolean;
   private areas: MapArea[];
   private places: Place[];
+  private layers: SharedLayer[];
   private readonly other: FakeMapOptions["other"];
   private readonly off = new Set<string>();
   /** Squares fetched once: PM keeps them, so they need no second fetch. */
@@ -199,6 +213,7 @@ export class FakeMapData {
     this.townRule = options.townRule ?? true;
     this.areas = structuredClone(options.areas ?? []);
     this.places = structuredClone([...(options.places ?? FAKE_PLACES)]);
+    this.layers = structuredClone(options.layers ?? []);
     this.showsPeople = options.showedPeople ?? false;
     this.other = options.other;
     this.host = {
@@ -246,7 +261,7 @@ export class FakeMapData {
   }
 
   /** The person turns a permission off or on again in the Mods tab. */
-  setPermission(permission: typeof MAP_PERMISSION | typeof PLACES_PERMISSION, on: boolean) {
+  setPermission(permission: MapPermission, on: boolean) {
     if (on) this.off.delete(permission);
     else this.off.add(permission);
   }
@@ -342,6 +357,19 @@ export class FakeMapData {
         // Opened for a person who has gone too: PM's People tab, on nobody.
         return { opened: true };
       }
+      case MAP_CALL.setLayer:
+        this.allowed(SHARE_PERMISSION);
+        return this.takeLayer(given);
+      case MAP_CALL.layers:
+        this.allowed(LAYERS_PERMISSION);
+        this.fields(given, []);
+        this.setShowsPeople(true);
+        return { layers: structuredClone(this.layers) };
+      case MAP_CALL.layersDone:
+        this.allowed(LAYERS_PERMISSION);
+        this.fields(given, []);
+        this.setShowsPeople(false);
+        return { done: true };
       default:
         if (this.other) return structuredClone(await this.other(method, given));
         throw refused(MAP_ERROR.unknownMethod, "PM has no call by that name.");
@@ -435,6 +463,17 @@ export class FakeMapData {
     const before = this.streamMaxZoom;
     this.showsPeople = on;
     if (this.streamMaxZoom !== before) this.mapChanged();
+  }
+
+  /** The mod under test stands for Travel here. */
+  private takeLayer(args: unknown): { count: number } {
+    const layer = readLayer(this.fields(args, ["places", "routes", "spots"]));
+    if (!layer) throw badArgs();
+    const mod = "atlas.travel";
+    const count = layer.routes.length + layer.spots.length;
+    this.layers = this.layers.filter((l) => l.mod !== mod);
+    if (count > 0) this.layers.push({ mod, name: "Travel", ...structuredClone(layer) });
+    return { count };
   }
 
   private page(args: unknown): PlacesPage {

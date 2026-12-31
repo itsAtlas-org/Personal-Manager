@@ -222,10 +222,10 @@ export function MapDataWindow({
       {wentWrong("stream")}
       <div className="mt-4">
         <SettingRow
-          label={say("Show people at town level only while streaming")}
+          label={say("Show people and your places at town level only while streaming")}
           spacing="none"
           description={say(
-            "Going close to somebody's home on the map would tell OpenFreeMap roughly where that is. While a map shows your people, PM fetches nothing closer than a town for it, also when you open it again. An area you downloaded still shows its streets.",
+            "Going close to a home on the map would tell OpenFreeMap roughly where that is. While a map shows your people or where you've been, PM fetches nothing closer than a town for it, also when you open it again. An area you downloaded still shows its streets.",
           )}
         >
           {(a11y) => (

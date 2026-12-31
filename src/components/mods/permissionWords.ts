@@ -83,6 +83,8 @@ const WORDS: Record<string, string> = {
   "calendar.pick": say("Ask you to pick repeating events from your calendar"),
   "calendar.sync": say("Give PM a list to keep in your Google Calendar, if you turn that on"),
   "voice.words": say("Take the words you speak into its text boxes"),
+  "map.share": say("Give the World Map the places and flights it keeps"),
+  "map.layers": say("Read the places and flights your other mods give it"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -105,6 +107,12 @@ const NOTES: Record<string, string> = {
   ),
   "voice.words": say(
     "Only while the Voice mod is on, and only after you press its microphone or the shortcut. PM listens, and the mod gets the words, never the sound.",
+  ),
+  "map.share": say(
+    "Only a map that Atlas made can read them, and only if you allow that map to. PM keeps them on this computer and leaves them out of backups.",
+  ),
+  "map.layers": say(
+    "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",
   ),
 };
 

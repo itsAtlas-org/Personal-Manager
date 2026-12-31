@@ -13,10 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{
-    ai, calendar_calls, doc_storage, documents, embeddings, focus_calls, limits, link_calls,
-    map_calls, milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls, place_calls,
-    project_calls, search_calls, storage, surface, sync_calls, task_calls, voice_calls, Authorised,
-    Host, ModError, PageAction, Reply,
+    ai, calendar_calls, doc_storage, documents, embeddings, focus_calls, layer_calls, limits,
+    link_calls, map_calls, milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls,
+    place_calls, project_calls, search_calls, storage, surface, sync_calls, task_calls,
+    voice_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +77,10 @@ pub enum Method {
     VoiceStatus,
     VoiceStart,
     VoiceStop,
+    // What one mod of Atlas's puts on the map of another, API 1.12.
+    MapLayerSet,
+    MapLayers,
+    MapLayersDone,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -84,7 +88,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 49] = [
+    pub const ALL: [Method; 52] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -134,6 +138,9 @@ impl Method {
         Self::VoiceStatus,
         Self::VoiceStart,
         Self::VoiceStop,
+        Self::MapLayerSet,
+        Self::MapLayers,
+        Self::MapLayersDone,
     ];
 
     pub fn name(self) -> &'static str {
@@ -187,6 +194,9 @@ impl Method {
             Self::VoiceStatus => "voice.status",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",
+            Self::MapLayerSet => "map.layer.set",
+            Self::MapLayers => "map.layers",
+            Self::MapLayersDone => "map.layersDone",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -264,6 +274,10 @@ pub(super) async fn run<H: Host>(
         Method::VoiceStatus => voice_calls::status(host, auth, args).await,
         Method::VoiceStart => voice_calls::start(args),
         Method::VoiceStop => voice_calls::stop(args),
+        Method::MapLayerSet => layer_calls::set(host, auth, args).await,
+        Method::MapLayers => layer_calls::all(host, auth, args).await,
+        // One mark for people and for layers: the page says it when it shows neither.
+        Method::MapLayersDone => place_calls::done(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

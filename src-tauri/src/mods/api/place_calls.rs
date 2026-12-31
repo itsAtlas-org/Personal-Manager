@@ -63,7 +63,11 @@ fn read_cursor(args: &Value) -> Result<Option<Cursor>, ModError> {
 
 /// Mark the call's page as one that shows people, or as one that doesn't any more, and tell the frames when
 /// how near PM streams to it changes with that: the status it read before is out of date then.
-fn note<H: Host>(host: &H, auth: &Authorised, shows_people: bool) -> Result<(), ModError> {
+pub(super) fn note<H: Host>(
+    host: &H,
+    auth: &Authorised,
+    shows_people: bool,
+) -> Result<(), ModError> {
     let changed = host
         .runtime()
         .note_shows_people(&auth.ticket, shows_people)

@@ -4,7 +4,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FAKE_PLACES, fakeMapData, townArea } from "../../../../src/kit/fakeMapData";
 import { TOWN_BOUNDS } from "../../../../src/kit/fakeTown";
-import { area, memoryPm, place, refuse, status, testClock, type MemoryPm } from "../testing";
+import {
+  area,
+  memoryPm,
+  place,
+  refuse,
+  status,
+  testClock,
+  travels,
+  type MemoryPm,
+} from "../testing";
 import { MOST_OUT } from "../map/tiles";
 import { FIRST_VIEW, squaresIn, type View } from "../map/view";
 import { connectPm, type Bounds, type Place, type TileId } from "./pm";
@@ -983,6 +992,7 @@ describe("the people", () => {
     const map = fakeMapData({ streaming: true });
     const { pm, store, said, want } = await started({ map, seed: ON });
     map.setPermission("people.places", false);
+    map.setPermission("map.layers", false);
     store.setShowPeople(false);
     await pm.quiet();
     const [STREET] = squaresIn([...TOWN_BOUNDS], 14);
@@ -1103,7 +1113,7 @@ describe("the people", () => {
     for (const { key, value } of kept.filter((write) => write.key !== "view")) {
       expect([key, Object.keys(value as object).sort()]).toEqual([
         "settings",
-        ["hidden", "look", "showAreas", "showPeople"],
+        ["hidden", "look", "showAreas", "showPeople", "showRoutes", "showSpots"],
       ]);
     }
     const written = JSON.stringify(kept);
@@ -1136,6 +1146,7 @@ describe("the people", () => {
     await pm.quiet();
     expect(pm.storage.get("settings")?.value).toEqual({
       ...{ look: "plain", showAreas: true, showPeople: true },
+      ...{ showRoutes: false, showSpots: false },
       hidden: ["now"],
     });
     const odd = await started({
@@ -1272,5 +1283,101 @@ describe("a place that PM is asked to show here", () => {
     pm.tell("map.showPlace", { payload: { person: HOME.person, kind: "secret", id: HOME.id } });
     await pm.quiet();
     expect(said()).toMatchObject({ asked: null, showPeople: false });
+  });
+});
+
+describe("the person's travels", () => {
+  const STREET = squaresIn([...TOWN_BOUNDS], 14)[0];
+  const withTravels = (seed?: Record<string, unknown>) => {
+    const map = fakeMapData({ streaming: true, layers: [travels()] });
+    return started({ map, seed }).then((page) => ({ map, ...page }));
+  };
+
+  it("are asked for only once the person turns either on, and once for both", async () => {
+    const { pm, store, said } = await withTravels();
+    expect([pm.of("map.layers"), said().travels]).toEqual([[], null]);
+    store.setShowTravels({ showRoutes: true });
+    store.setShowTravels({ showSpots: true });
+    await pm.quiet();
+    expect(said()).toMatchObject({ showRoutes: true, showSpots: true, travels: [travels()] });
+    expect(pm.of("map.layers")).toHaveLength(1);
+    expect(pm.of("people.places")).toEqual([]);
+  });
+
+  it("hold streets back as people do, until neither is shown", async () => {
+    const { pm, store, said, want } = await withTravels();
+    store.setShowTravels({ showSpots: true });
+    await pm.quiet();
+    expect(said().status?.streamMaxZoom).toBe(10);
+    expect(store.isTownOnly).toBe(true);
+    expect(await want(STREET)).toEqual({ kind: "miss", why: "held" });
+    store.setShowPeople(true);
+    await pm.quiet();
+    expect(store.endsPrivate({ showSpots: false })).toBe(false);
+    store.setShowTravels({ showSpots: false });
+    await pm.quiet();
+    expect([said().travels, pm.of("people.done")]).toEqual([null, []]);
+    expect(store.isTownOnly).toBe(true);
+    expect(store.endsPrivate({ showPeople: false })).toBe(true);
+    store.setShowPeople(false);
+    await pm.quiet();
+    expect(pm.of("people.done")).toHaveLength(1);
+    expect(said().status?.streamMaxZoom).toBe(14);
+    expect(await want(STREET)).toMatchObject({ kind: "data" });
+  });
+
+  it("come before the map when they were left on, so that no street is fetched first", async () => {
+    const { pm, said } = await withTravels({ settings: { showRoutes: true } });
+    expect(said()).toMatchObject({ showRoutes: true, showSpots: false, travels: [travels()] });
+    const calls = pm.calls.map(({ method }) => method);
+    expect(calls.indexOf("map.layers")).toBeLessThan(calls.indexOf("map.status"));
+  });
+
+  it("the map comes all the same when PM can't say, and Try again asks once more", async () => {
+    const map = fakeMapData({ streaming: true, layers: [travels()] });
+    map.setPermission("map.layers", false);
+    const { pm, store, said } = await started({ map, seed: { settings: { showSpots: true } } });
+    expect(said()).toMatchObject({ travels: null, travelsProblem: { code: "MOD-2001" } });
+    expect(said().status).not.toBeNull();
+    map.setPermission("map.layers", true);
+    store.retry();
+    await pm.quiet();
+    expect(said()).toMatchObject({ travels: [travels()], travelsProblem: null });
+  });
+
+  it("are asked for anew only when a right changed, and not when a person did", async () => {
+    const { pm, store } = await withTravels();
+    store.setShowTravels({ showSpots: true });
+    await pm.quiet();
+    pm.tell("people.changed");
+    await pm.quiet();
+    expect(pm.of("map.layers")).toHaveLength(1);
+    pm.tell("grants.changed");
+    await pm.quiet();
+    expect(pm.of("map.layers")).toHaveLength(2);
+  });
+
+  it("the place of the map is stored as a town once they were shown", async () => {
+    const { pm, store, advance } = await withTravels({ view: HERE });
+    store.setShowTravels({ showSpots: true });
+    await pm.quiet();
+    store.moved({ ...HERE, lng: -30.01234, lat: 35.01234, zoom: 15 });
+    advance(VIEW_SAVE_MS);
+    await pm.quiet();
+    expect((pm.storage.get("view")?.value as View).zoom).toBeLessThanOrEqual(10);
+  });
+
+  it("are gone, with the year that was chosen, once both are off", async () => {
+    const { pm, store, said } = await withTravels();
+    store.setShowTravels({ showSpots: true });
+    await pm.quiet();
+    store.setYear(2025);
+    store.setShowTravels({ showRoutes: true });
+    expect(said()).toMatchObject({ year: 2025, travels: [travels()] });
+    store.setShowTravels({ showSpots: false });
+    store.setShowTravels({ showRoutes: false });
+    expect(said()).toMatchObject({ year: null, travels: null });
+    await pm.quiet();
+    expect(JSON.stringify([...pm.storage.values()])).not.toMatch(/Fernwick|2025/);
   });
 });

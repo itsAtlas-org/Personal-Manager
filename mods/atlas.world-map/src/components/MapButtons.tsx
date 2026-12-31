@@ -5,9 +5,10 @@
 // everything they are the first to give way, and scroll.
 
 import type { ReactNode } from "react";
-import { Button, SegmentedControl } from "../../../../src/kit";
-import type { Look, MapState, MapStore } from "../lib/store";
+import { Button, SegmentedControl, Select } from "../../../../src/kit";
+import { showsTravels, type Look, type MapState, type MapStore } from "../lib/store";
 import type { MapEngine } from "../map/engine";
+import { yearsOf } from "../map/travels";
 import { CLOSEST_ZOOM } from "../map/view";
 import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
 import { Passing } from "./keyboard";
@@ -31,8 +32,58 @@ function OnMap({ children }: { children: ReactNode }) {
   );
 }
 
+/** The ways they flew and where they were, and which year of them. */
+function Travels({
+  state,
+  onShow,
+  onYear,
+}: {
+  state: MapState;
+  onShow: (change: { showRoutes?: boolean; showSpots?: boolean }) => void;
+  onYear: (year: number | null) => void;
+}) {
+  const { showRoutes, showSpots, travels, year } = state;
+  const years = travels ? yearsOf(travels, state) : [];
+  // The year they chose stays to be chosen, also while nothing of what is shown is in it.
+  if (year !== null && !years.includes(year)) years.push(year);
+  return (
+    <OnMap>
+      <div
+        data-help="world-map-travels"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-0.5"
+      >
+        <Switch
+          label={say("Plane routes")}
+          checked={showRoutes}
+          onChange={(on) => onShow({ showRoutes: on })}
+        />
+        <Switch
+          label={say("Hotspots")}
+          checked={showSpots}
+          onChange={(on) => onShow({ showSpots: on })}
+        />
+        {showsTravels(state) && years.length > 1 && (
+          <Select
+            compact
+            aria-label={say("Which year of your travels")}
+            value={year ?? ""}
+            onChange={(event) => onYear(event.target.value ? Number(event.target.value) : null)}
+          >
+            <option value="">{say("All years")}</option>
+            {years.map((one) => (
+              <option key={one} value={one}>
+                {one}
+              </option>
+            ))}
+          </Select>
+        )}
+      </div>
+    </OnMap>
+  );
+}
+
 export function MapButtons({
-  state: { isReady, view, look, showAreas, showPeople },
+  state,
   store,
   engine,
   hasMap,
@@ -42,6 +93,7 @@ export function MapButtons({
   onOpenPlain,
   onOpenHere,
   onShowPeople,
+  onShowTravels,
   onShowList,
 }: {
   state: MapState;
@@ -57,9 +109,11 @@ export function MapButtons({
   onOpenPlain: () => void;
   onOpenHere: () => void;
   onShowPeople: (on: boolean) => void;
+  onShowTravels: (change: { showRoutes?: boolean; showSpots?: boolean }) => void;
   /** There while the list of people could be shown and isn't. */
   onShowList?: () => void;
 }) {
+  const { isReady, view, look, showAreas, showPeople } = state;
   return (
     <div className="pm-scrollbars flex min-h-0 shrink-[4] items-start justify-between gap-2 overflow-y-auto p-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -111,6 +165,9 @@ export function MapButtons({
               <Switch label={say("Show people")} checked={showPeople} onChange={onShowPeople} />
             </div>
           </OnMap>
+        )}
+        {isReady && (
+          <Travels state={state} onShow={onShowTravels} onYear={(year) => store.setYear(year)} />
         )}
         {onShowList && (
           <Passing engine={engine}>

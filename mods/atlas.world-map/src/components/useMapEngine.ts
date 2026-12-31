@@ -8,13 +8,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { prefersReducedMotion } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
-import { downloaded, type MapState, type MapStore } from "../lib/store";
+import { downloaded, showsTravels, type MapState, type MapStore } from "../lib/store";
 import type { Spot } from "../lib/people";
 import { palette } from "../map/colors";
 import type { MapEngine, StartEngine } from "../map/engine";
 import { Pins, type Pin } from "../map/pins";
 import { streetPalette } from "../map/streetColors";
 import type { Scene } from "../map/style";
+import { drawTravels } from "../map/travels";
 import { giveKeyboard, holdsKeyboard } from "./keyboard";
 
 export const useMapState = (store: MapStore): MapState =>
@@ -58,7 +59,9 @@ export function useMapEngine(
   startEngine: StartEngine,
   { spots, chosen, onPicked }: People,
 ) {
-  const { isReady, status, showAreas, look: drawnAs, round } = useMapState(store);
+  const state = useMapState(store);
+  const { isReady, status, showAreas, look: drawnAs, round } = state;
+  const { travels: known, showRoutes, showSpots, year } = state;
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
   const isSystemCalm = useSyncExternalStore(systemCalm.subscribe, systemCalm.get);
   // PM's setting from PM's theme, not from the mark the kit leaves on the page (`prefersReducedMotion`): the
@@ -94,16 +97,24 @@ export function useMapEngine(
         : { colors: palette(look?.vars ?? {}), streets: null },
     [look, drawnAs],
   );
+  const travels = useMemo(
+    () =>
+      known && showsTravels({ showRoutes, showSpots })
+        ? drawTravels(known, { showRoutes, showSpots, year }, step)
+        : null,
+    [known, showRoutes, showSpots, year, step],
+  );
   const scene = useMemo<Scene>(
     () => ({
       ...colors,
       textScale,
       hasData: status !== null,
       areas: status && showAreas ? downloaded(status) : [],
+      travels,
       pins: pins.at(step),
       chosen,
     }),
-    [colors, textScale, status, showAreas, pins, step, chosen],
+    [colors, textScale, status, showAreas, travels, pins, step, chosen],
   );
   const latest = useRef(scene);
 

@@ -69,6 +69,17 @@ describe.each(THEMES)("in $system, $mode, $accent, contrast $contrast", (theme) 
     }
   });
 
+  it("a way that was flown stands out, and so does a spot, the more the warmer it is", () => {
+    for (const ground of [c.land, c.sea]) {
+      expect(contrast(c.route, ground)).toBeGreaterThanOrEqual(3);
+    }
+    const [low, middle, high] = c.heat.map((warm) => contrast(warm, c.land));
+    expect(high).toBeGreaterThanOrEqual(3);
+    expect(high).toBeGreaterThan(middle);
+    expect(middle).toBeGreaterThan(low);
+    expect(low).toBeGreaterThan(1.2);
+  });
+
   it("borders and the edges of downloaded areas stand out", () => {
     for (const line of [c.border, c.area]) {
       expect(contrast(line, c.land)).toBeGreaterThanOrEqual(3);

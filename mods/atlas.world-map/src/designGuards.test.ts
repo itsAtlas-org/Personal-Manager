@@ -86,8 +86,8 @@ describe("the words", () => {
   it("have no jargon in them", () => {
     const jargon = /\b(?:tiles?|vectors?|geocod\w*|zoom|cache|render\w*|layers?|API)\b/i;
     expect(strings.filter((text) => jargon.test(text))).toEqual([]);
-    // `map.tiles` is a permission's name, and OpenMapTiles is one.
-    expect(help.replace(/map\.tiles|"cache"/g, "")).not.toMatch(jargon);
+    // `map.tiles` and `map.layers` are permissions' names, and OpenMapTiles is one.
+    expect(help.replace(/map\.(?:tiles|layers)|"cache"/g, "")).not.toMatch(jargon);
   });
 
   it("have no en or em dash or arrow in them", () => {

@@ -2,6 +2,12 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.0
+
+- World Map can show your flights as lines and the places you've been as hotspots. Turn on Plane routes or
+  Hotspots there. If you kept only towns, it shows only towns.
+- It needs a PM that passes them on (mod API 1.12).
+
 ## 1.1.1
 
 - In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows

@@ -111,11 +111,11 @@ describe("MapDataWindow", () => {
     render(<MapDataWindow onClose={onClose} />);
     await wait(0);
     const town = screen.getByRole("switch", {
-      name: "Show people at town level only while streaming",
+      name: "Show people and your places at town level only while streaming",
     });
     expect(town.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("dialog").textContent).toContain(
-      "While a map shows your people, PM fetches nothing closer than a town for it, also when you open it again.",
+      "While a map shows your people or where you've been, PM fetches nothing closer than a town for it, also when you open it again.",
     );
     // Turning it off is what lets a map of people go nearer, so that one waits.
     await press(town);
@@ -129,7 +129,9 @@ describe("MapDataWindow", () => {
     render(<MapDataWindow onClose={onClose} />);
     await wait(0);
     await press(
-      screen.getByRole("switch", { name: "Show people at town level only while streaming" }),
+      screen.getByRole("switch", {
+        name: "Show people and your places at town level only while streaming",
+      }),
     );
     expect(ipc.setMapTownLevel).toHaveBeenLastCalledWith(true);
   });

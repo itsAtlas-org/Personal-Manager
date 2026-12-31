@@ -62,7 +62,7 @@ describe("permissionWords", () => {
     // The promise is package.rs's list: what may stand beside it, with nothing on it that sends.
     const beside = /pub const BESIDE_PEOPLE_PLACES: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(may).toEqual(["storage", "ui.tab", "map.tiles"]);
+    expect(may).toEqual(["storage", "ui.tab", "map.tiles", "map.layers"]);
     // Everything else is one line, an id that is a property of every object included.
     const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
     expect(noted).toEqual([
@@ -71,6 +71,8 @@ describe("permissionWords", () => {
       "calendar.pick",
       "calendar.sync",
       "voice.words",
+      "map.share",
+      "map.layers",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });

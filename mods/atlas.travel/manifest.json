@@ -2,10 +2,10 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places and booking references, on PM's Calendar, and where you have been each year, also from your Google Photos and Timeline.",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "apiVersion": {
-    "min": "1.6",
-    "target": "1.6"
+    "min": "1.12",
+    "target": "1.12"
   },
   "publisher": {
     "tier": "first",
@@ -23,6 +23,10 @@
     {
       "id": "ui.tab",
       "why": "Shows your trips in a tab of their own."
+    },
+    {
+      "id": "map.share",
+      "why": "Lets World Map draw your flights and the places you've been, when you turn that on there."
     }
   ],
   "contributions": {
@@ -41,12 +45,12 @@
       {
         "id": "travel-been",
         "title": "Where you've been",
-        "body": "Choose a year, or all of them. Only what has begun counts, so a trip you have booked isn't in it yet.\nCountries leaves out the one you live in, which you can change under the map. Places with a country code of their own, such as Hong Kong or Puerto Rico, count by themselves. The places you wrote down for a trip say where you were; without any, Travel takes where your journeys ended, but not where you only changed.\nA night away belongs to the day it begins on. Flown is the shortest way between the airports, so the real flights were a little longer.\nThe map comes with the mod and shows no more than the list under it. The countries are from Natural Earth (https://www.naturalearthdata.com) and the airports from OurAirports (https://ourairports.com), both in the public domain."
+        "body": "Choose a year, or all of them. Only what has begun counts, so a trip you have booked isn't in it yet.\nCountries leaves out the one you live in, which you can change under the map. Places with a country code of their own, such as Hong Kong or Puerto Rico, count by themselves. The places you wrote down for a trip say where you were; without any, Travel takes where your journeys ended, but not where you only changed.\nA night away belongs to the day it begins on. Flown is the shortest way between the airports, so the real flights were a little longer.\nThe map comes with the mod and shows no more than the list under it. The countries are from Natural Earth (https://www.naturalearthdata.com) and the airports from OurAirports (https://ourairports.com), both in the public domain.\nWorld Map can show your flights as lines, and the places you've been as hotspots: turn on Plane routes or Hotspots there."
       },
       {
         "id": "travel-google",
         "title": "Google Photos and Timeline",
-        "body": "Bring in from Google reads two kinds of files that Google gives you, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights more than 60 km from home, and home is the town you were in or near in the most months. Untick what isn't right. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
+        "body": "Bring in from Google reads two kinds of files that Google gives you, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights more than 60 km from home, and home is the town you were in or near in the most months. Untick what isn't right. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those; nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
       }
     ]
   },

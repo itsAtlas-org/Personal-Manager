@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.389.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The World Map shows your plane routes and the places you've been, from Travel. Update both mods in the Mods tab.",
+    ],
+  },
+  {
     version: "3.388.0-alpha",
     date: "2026-12-31",
     highlights: [

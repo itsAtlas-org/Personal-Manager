@@ -1,5 +1,5 @@
 {
-  "about": "The map contract (#1269) by example: what each call takes and answers, what it refuses, and the limits. src/components/mods/mapDataContract.test.ts holds the mod kit to it (src/kit/mapData.ts and fakeMapData.ts). PM's Rust side reads the same file for the calls it serves (src-tauri/src/mods/api/map_tests.rs): map.* since mod API 1.2, people.* from 1.3, map.showPlace from 1.4. The people and the town are invented. A square's bytes can't be written in JSON, so an answer of map.tile says how many there were: byteLength, in place of data.",
+  "about": "The map contract (#1269) by example: what each call takes and answers, what it refuses, and the limits. src/components/mods/mapDataContract.test.ts holds the mod kit to it (src/kit/mapData.ts and fakeMapData.ts). PM's Rust side reads the same file for the calls it serves (src-tauri/src/mods/api/map_tests.rs): map.* since mod API 1.2, people.* from 1.3, map.showPlace from 1.4, map.layer.set, map.layers and map.layersDone from 1.12 (layer_tests.rs). The people and the town are invented. A square's bytes can't be written in JSON, so an answer of map.tile says how many there were: byteLength, in place of data.",
   "limits": {
     "minZoom": 0,
     "maxZoom": 14,
@@ -9,6 +9,7 @@
     "tileBurst": 80,
     "placesPerPage": 500
   },
+  "layerLimits": { "places": 5000, "routes": 5000, "spots": 20000, "nameChars": 120 },
   "events": {
     "map.changed": { "permission": "map.tiles", "payload": {} },
     "people.changed": { "permission": "people.places", "payload": {} },
@@ -34,6 +35,456 @@
     }
   },
   "calls": {
+    "map.layer.set": {
+      "permission": "map.share",
+      "args": {
+        "accepted": [
+          {
+            "places": [],
+            "routes": [],
+            "spots": []
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 34],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          }
+        ],
+        "refused": [
+          {},
+          {
+            "places": [],
+            "routes": []
+          },
+          {
+            "places": [],
+            "routes": [],
+            "spots": [],
+            "name": "First Street"
+          },
+          {
+            "places": [
+              {
+                "name": "",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 34],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-181, 48]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 34],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 2,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 34],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 0,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 34],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 26,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 34],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 98.71, 1, 2026, 1],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1, 2026, 0],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          },
+          {
+            "places": [
+              {
+                "name": "Exampleton (EXA)",
+                "at": [-12.01, 48.02]
+              },
+              {
+                "name": "Elsewhere, Portugal",
+                "at": [-9.13, 38.77]
+              }
+            ],
+            "routes": [
+              {
+                "from": 0,
+                "to": 1,
+                "year": 2026,
+                "count": 2
+              }
+            ],
+            "spots": [
+              [-9.14, 38.71, 1.5, 2026, 1],
+              [-12.02, 48.01, 0, 2025, 1]
+            ]
+          }
+        ]
+      },
+      "replies": {
+        "accepted": [
+          {
+            "count": 3
+          }
+        ],
+        "refused": []
+      }
+    },
+    "map.layers": {
+      "permission": "map.layers",
+      "args": {
+        "accepted": [{}],
+        "refused": [
+          {
+            "mod": "atlas.travel"
+          }
+        ]
+      },
+      "replies": {
+        "accepted": [
+          {
+            "layers": []
+          },
+          {
+            "layers": [
+              {
+                "mod": "atlas.travel",
+                "name": "Travel",
+                "places": [
+                  {
+                    "name": "Exampleton (EXA)",
+                    "at": [-12.01, 48.02]
+                  },
+                  {
+                    "name": "Elsewhere, Portugal",
+                    "at": [-9.13, 38.77]
+                  }
+                ],
+                "routes": [
+                  {
+                    "from": 0,
+                    "to": 1,
+                    "year": 2026,
+                    "count": 2
+                  }
+                ],
+                "spots": [
+                  [-9.14, 38.71, 1, 2026, 34],
+                  [-12.02, 48.01, 0, 2025, 1]
+                ]
+              }
+            ]
+          }
+        ],
+        "refused": [
+          {
+            "why": "nothing at all",
+            "reply": null
+          },
+          {
+            "why": "no list",
+            "reply": {
+              "layers": {}
+            }
+          },
+          {
+            "why": "a layer without its mod",
+            "reply": {
+              "layers": [
+                {
+                  "name": "Travel",
+                  "places": [
+                    {
+                      "name": "Exampleton (EXA)",
+                      "at": [-12.01, 48.02]
+                    },
+                    {
+                      "name": "Elsewhere, Portugal",
+                      "at": [-9.13, 38.77]
+                    }
+                  ],
+                  "routes": [
+                    {
+                      "from": 0,
+                      "to": 1,
+                      "year": 2026,
+                      "count": 2
+                    }
+                  ],
+                  "spots": [
+                    [-9.14, 38.71, 1, 2026, 34],
+                    [-12.02, 48.01, 0, 2025, 1]
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "why": "a route to a place that isn't there",
+            "reply": {
+              "layers": [
+                {
+                  "mod": "atlas.travel",
+                  "name": "Travel",
+                  "places": [
+                    {
+                      "name": "Exampleton (EXA)",
+                      "at": [-12.01, 48.02]
+                    },
+                    {
+                      "name": "Elsewhere, Portugal",
+                      "at": [-9.13, 38.77]
+                    }
+                  ],
+                  "routes": [
+                    {
+                      "from": 0,
+                      "to": 5,
+                      "year": 2026,
+                      "count": 2
+                    }
+                  ],
+                  "spots": [
+                    [-9.14, 38.71, 1, 2026, 34],
+                    [-12.02, 48.01, 0, 2025, 1]
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "why": "a spot that isn't on Earth",
+            "reply": {
+              "layers": [
+                {
+                  "mod": "atlas.travel",
+                  "name": "Travel",
+                  "places": [
+                    {
+                      "name": "Exampleton (EXA)",
+                      "at": [-12.01, 48.02]
+                    },
+                    {
+                      "name": "Elsewhere, Portugal",
+                      "at": [-9.13, 38.77]
+                    }
+                  ],
+                  "routes": [
+                    {
+                      "from": 0,
+                      "to": 1,
+                      "year": 2026,
+                      "count": 2
+                    }
+                  ],
+                  "spots": [
+                    [-9.14, 98.71, 1, 2026, 1],
+                    [-12.02, 48.01, 0, 2025, 1]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "map.layersDone": {
+      "permission": "map.layers",
+      "args": {
+        "accepted": [{}],
+        "refused": [
+          {
+            "mod": "atlas.travel"
+          }
+        ]
+      },
+      "replies": {
+        "accepted": [
+          {
+            "done": true
+          }
+        ],
+        "refused": []
+      }
+    },
     "map.status": {
       "permission": "map.tiles",
       "args": {

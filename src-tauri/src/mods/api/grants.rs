@@ -31,11 +31,13 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::error::{Code, ModError};
-use super::people_mark;
 use super::permissions::{self, Class, Origin, Policy, PolicyTier, When};
+use super::{layer_calls, people_mark};
 use crate::mods::ids::ModId;
 use crate::mods::own_key;
-use crate::mods::package::{not_beside_people_places, DataClass, PEOPLE_PLACES};
+use crate::mods::package::{
+    not_beside_people_places, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES,
+};
 use crate::mods::store;
 
 /// A stored decision.
@@ -573,9 +575,20 @@ pub fn set_decision(
             // A later yes to the AI must not bring back a yes to the person's own key.
             own_key::forget_mod(conn, id.as_str()).map_err(|e| GrantError::Db(e.to_string()))?;
         }
-        if decision == Decision::Denied && policy.id == PEOPLE_PLACES {
-            // A map that may show nobody isn't held to towns the next time it is opened.
-            people_mark::drop_it(conn, id)?;
+        if decision == Decision::Denied && [PEOPLE_PLACES, MAP_LAYERS].contains(&policy.id) {
+            // A map that may show nobody, and no layer, isn't held to towns the next time it is opened. One that
+            // may still show the other says itself when it does no more.
+            let other = if policy.id == MAP_LAYERS {
+                PEOPLE_PLACES
+            } else {
+                MAP_LAYERS
+            };
+            if read_decision(conn, id, other)? != Some(Decision::Granted) {
+                people_mark::drop_it(conn, id)?;
+            }
+        }
+        if decision == Decision::Denied && policy.id == MAP_SHARE {
+            layer_calls::drop_it(conn, id)?;
         }
         Ok(())
     })
@@ -757,12 +770,14 @@ mod tests {
             "people.places",
             "calendar.sync",
             "voice.words",
+            "map.share",
+            "map.layers",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
         // `people.places` stands beside a short list only, so no one mod may hold all of them.
-        let map_asks = ["storage", "map.tiles", "people.places"];
-        let list_asks = ["storage", "calendar.sync", "voice.words"];
+        let map_asks = ["storage", "map.tiles", "people.places", "map.layers"];
+        let list_asks = ["storage", "calendar.sync", "voice.words", "map.share"];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.world-map", "first", &map_asks),

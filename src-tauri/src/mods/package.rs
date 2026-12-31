@@ -64,7 +64,7 @@ pub const SIGNATURE: &str = "pmmod/signature.minisig";
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
-/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), and 1.9's `voice.words`
+/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, and 1.12's `map.share` and `map.layers`
 /// (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
@@ -89,6 +89,8 @@ pub const PERMISSIONS: &[&str] = &[
     "calendar.pick",
     "calendar.sync",
     "voice.words",
+    "map.share",
+    "map.layers",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -107,18 +109,28 @@ pub fn is_permission_id(s: &str) -> bool {
 /// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next two, its test
 /// and `scripts/check-mods.mjs` hold them equal, and `tests/mod-permission-rules.json` is read by both
 /// sides' tests.
-pub const FIRST_PARTY_PERMISSIONS: &[&str] =
-    &["map.tiles", "people.places", "calendar.sync", "voice.words"];
+pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
+    "map.tiles",
+    "people.places",
+    "calendar.sync",
+    "voice.words",
+    "map.share",
+    "map.layers",
+];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
 pub const PEOPLE_PLACES: &str = "people.places";
+
+/// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
+pub const MAP_SHARE: &str = "map.share";
+pub const MAP_LAYERS: &str = "map.layers";
 
 /// The repeating events of a calendar that the person hands it.
 pub const CALENDAR_PICK: &str = "calendar.pick";
 
 /// All a manifest that asks for [`PEOPLE_PLACES`] may ask for beside it. A list of what may, not of
 /// what may not: a permission added later is shut out until someone puts it here on purpose.
-pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];
+pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "map.layers"];
 
 /// The contributions such a manifest may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
@@ -3490,7 +3502,7 @@ pub(crate) mod tests {
         }
         let may: BTreeSet<&str> = BESIDE_PEOPLE_PLACES.iter().copied().collect();
         assert_eq!(stay.iter().copied().collect::<BTreeSet<_>>(), may);
-        assert_eq!(stay.len(), 3);
+        assert_eq!(stay.len(), 4);
 
         let table: Value =
             serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();

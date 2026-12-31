@@ -23,7 +23,14 @@ import type { FakeMapData } from "../../../src/kit/fakeMapData";
 import { FakeClock, fakePm, type FakePm, type Handler } from "../../../src/kit/fakePm";
 import { MAP_CALL } from "../../../src/kit/mapData";
 import type { Spot } from "./lib/people";
-import { connectPm, type Area, type Bounds, type MapStatus, type Place } from "./lib/pm";
+import {
+  connectPm,
+  type Area,
+  type Bounds,
+  type MapStatus,
+  type Place,
+  type SharedLayer,
+} from "./lib/pm";
 import type { EngineOptions, MapEngine, StartEngine } from "./map/engine";
 import type { Scene } from "./map/style";
 import type { Clock } from "./map/tiles";
@@ -118,6 +125,27 @@ export const spot = (over: Partial<Spot> = {}): Spot => ({
   ...place(),
   n: 1,
   group: "home",
+  ...over,
+});
+
+/** What Travel left: two flights between invented places, and three spots in one of them. */
+export const travels = (over: Partial<SharedLayer> = {}): SharedLayer => ({
+  mod: "atlas.travel",
+  name: "Travel",
+  places: [
+    { name: "Larkhaven (LKH)", at: [-30, 35] },
+    { name: "Fernwick (FWK)", at: [10, 50] },
+    { name: "Fernwick", at: [10.1, 50.1] },
+  ],
+  routes: [
+    { from: 0, to: 1, year: 2026, count: 2 },
+    { from: 1, to: 0, year: 2025, count: 1 },
+  ],
+  spots: [
+    [10.1, 50.1, 2, 2026, 40],
+    [10.1, 50.1, 2, 2025, 60],
+    [10.2, 50.2, 2, 2024, 1],
+  ],
   ...over,
 });
 

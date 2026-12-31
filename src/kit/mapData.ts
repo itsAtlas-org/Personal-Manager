@@ -7,6 +7,8 @@
 // `map.*` and `ui.openMapData` came with mod API 1.2, where `streamMaxZoom` is always 14 and a country
 // `ui.openMapData` is asked to open on is checked and not used. `people.*` and `ui.openPerson` came with
 // 1.3 and answer MOD-1001 before it. `map.showPlace` came with 1.4, and an older PM simply never sends it.
+// `map.layer.set`, `map.layers` and `map.layersDone` came with 1.12: what one mod of Atlas's, Travel, leaves for
+// the map of another.
 // An area or a country only fills in PM's window: downloading is the
 // person's own press there. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
 // and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
@@ -24,10 +26,12 @@
 import type { ModHost } from "./host";
 import { say } from "./lib/plainWords";
 
-/** The two permissions these calls need. Only a first-party mod may ask for either, and one that asks
- *  for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside it and nothing else. */
+/** The permissions these calls need. Only a first-party mod may ask for any of them, and one that asks
+ *  for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers` beside it and nothing else. */
 export const MAP_PERMISSION = "map.tiles";
 export const PLACES_PERMISSION = "people.places";
+export const SHARE_PERMISSION = "map.share";
+export const LAYERS_PERMISSION = "map.layers";
 
 /** Every call and event, by name. */
 export const MAP_CALL = {
@@ -39,6 +43,14 @@ export const MAP_CALL = {
    *  off: until then PM streams this mod's map to town level only, also when it is opened again. */
   placesDone: "people.done",
   openPerson: "ui.openPerson",
+  /** Leave a layer for the map, in place of the one before ([`MapLayer`]). An empty one takes it away. */
+  setLayer: "map.layer.set",
+  /** What the person's other mods left. It can show where the person lives, so from here on PM streams this
+   *  mod's map to town level only, as after `people.places`. */
+  layers: "map.layers",
+  /** `people.done` under this permission: the page shows no layer and nobody any more. There is one mark for
+   *  both, so say either only when neither is on the map. */
+  layersDone: "map.layersDone",
 } as const;
 /** `map.changed`: read `map.status` again. The person changed a setting or an area changed, or this page
  *  asked for people, or said it shows none any more, and how close PM streams changed with that
@@ -66,6 +78,10 @@ export const TILES_PER_SECOND = 40;
 export const TILE_BURST = 80;
 /** The most rows one `people.places` answer carries. */
 export const PLACES_PER_PAGE = 500;
+
+/** The most one layer has, and how long a place's name may be. All of it fits one call's 1 MiB with room for
+ *  names of an ordinary length; a mod with more leaves out what says the least. */
+export const LAYER_LIMITS = { places: 5000, routes: 5000, spots: 20_000, nameChars: 120 } as const;
 
 /** PM's stable codes these calls can fail with (ERROR_CODES.md): what a mod branches on. */
 export const MAP_ERROR = {
@@ -184,6 +200,46 @@ export interface PlacesPage {
   places: Place[];
   /** Send it back as `cursor` for the next page; null on the last one. */
   next: string | null;
+}
+
+/** Longitude, then latitude, in degrees. */
+export type LayerPosition = readonly [lon: number, lat: number];
+
+export interface LayerPlace {
+  /** One line, drawn as plain text. */
+  name: string;
+  at: LayerPosition;
+}
+
+/** A way that was flown `count` times in `year`. `from` and `to` are numbers of the layer's `places`. */
+export interface LayerRoute {
+  from: number;
+  to: number;
+  year: number;
+  count: number;
+}
+
+/** Where the person was: the number of the place it is in, the year, and how many photos or visits it stands
+ *  for. */
+export type LayerSpot = readonly [
+  lon: number,
+  lat: number,
+  place: number,
+  year: number,
+  count: number,
+];
+
+/** `map.layer.set`: where somebody was, and which way they flew. */
+export interface MapLayer {
+  places: readonly LayerPlace[];
+  routes: readonly LayerRoute[];
+  spots: readonly LayerSpot[];
+}
+
+/** One of `map.layers`: which mod left it, and what that is called. */
+export interface SharedLayer extends MapLayer {
+  mod: string;
+  name: string;
 }
 
 /** An event as this contract needs it. `map.changed` and `people.changed` carry `{}`: "ask again".
@@ -337,6 +393,60 @@ function readPosition(v: unknown): PlacePosition | null {
     return null;
   }
   return { lat, lon, precision };
+}
+
+const isCount = (v: unknown, below: number): v is number =>
+  Number.isInteger(v) && isWithin(v, 0, below - 1);
+const isYear = (v: unknown): v is number => Number.isInteger(v) && isWithin(v, 1900, 2200);
+const isTimes = (v: unknown): v is number => Number.isInteger(v) && isWithin(v, 1, 1_000_000);
+const isLonLat = (lon: unknown, lat: unknown): boolean =>
+  isWithin(lon, -180, 180) && isWithin(lat, -90, 90);
+
+/** A layer by PM's rules, or null. */
+export function readLayer(v: unknown): MapLayer | null {
+  if (!isRecord(v)) return null;
+  const { places, routes, spots } = v;
+  if (!Array.isArray(places) || !Array.isArray(routes) || !Array.isArray(spots)) return null;
+  const { places: most, routes: mostRoutes, spots: mostSpots, nameChars } = LAYER_LIMITS;
+  if (places.length > most || routes.length > mostRoutes || spots.length > mostSpots) return null;
+  const isPlace = (p: unknown): p is LayerPlace =>
+    isRecord(p) &&
+    isId(p.name) &&
+    [...p.name].length <= nameChars &&
+    Array.isArray(p.at) &&
+    p.at.length === 2 &&
+    isLonLat(p.at[0], p.at[1]);
+  const isRoute = (r: unknown): r is LayerRoute =>
+    isRecord(r) &&
+    isCount(r.from, places.length) &&
+    isCount(r.to, places.length) &&
+    r.from !== r.to &&
+    isYear(r.year) &&
+    isTimes(r.count);
+  const isSpot = (s: unknown): s is LayerSpot =>
+    Array.isArray(s) &&
+    s.length === 5 &&
+    isLonLat(s[0], s[1]) &&
+    isCount(s[2], places.length) &&
+    isYear(s[3]) &&
+    isTimes(s[4]);
+  if (!places.every(isPlace) || !routes.every(isRoute) || !spots.every(isSpot)) return null;
+  return {
+    places: places.map(({ name, at }) => ({ name, at: [at[0], at[1]] })),
+    routes: routes.map(({ from, to, year, count }) => ({ from, to, year, count })),
+    spots,
+  };
+}
+
+/** `map.layers`'s answer. */
+export function readLayers(value: unknown): SharedLayer[] {
+  const broken = () => new MapAnswerError(MAP_CALL.layers);
+  if (!isRecord(value) || !Array.isArray(value.layers)) throw broken();
+  return value.layers.map((raw: unknown) => {
+    const layer = readLayer(raw);
+    if (!layer || !isRecord(raw) || !isId(raw.mod) || !isId(raw.name)) throw broken();
+    return { mod: raw.mod, name: raw.name, ...layer };
+  });
 }
 
 const SINCE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
