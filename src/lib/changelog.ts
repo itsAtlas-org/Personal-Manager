@@ -24,6 +24,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.372.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Close a document while it is still being saved: PM goes on saving, and tells you if it couldn't.",
+    ],
+  },
+  {
+    version: "3.371.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Shift+C on the Calendar makes the event where your mouse is, or an hour from the next quarter when it isn't over the calendar.",
+      "Options on the Calendar sets how many days a side scroll moves, and the ← and → keys now go the same distance. The ‹ and › buttons still move everything on screen.",
+      "The Pinboard has one + Note button, with timelines, folders and task lists behind its arrow (Pinboard 1.6.0).",
+    ],
+  },
+  {
+    version: "3.370.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Atlas's own mods have pictures: in the Mods tab, and in the sidebar in Skylight and Poster.",
+    ],
+  },
+  {
+    version: "3.369.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Meetings: a floating pill above your other windows can show that PM is recording. It moves when PM hears something, and shows the words as they are said if you like.",
+    ],
+  },
+  {
     version: "3.368.0-alpha",
     date: "2026-12-30",
     highlights: [
