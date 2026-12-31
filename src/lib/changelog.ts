@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.370.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Atlas's own mods have pictures: in the Mods tab, and in the sidebar in Skylight and Poster.",
+    ],
+  },
+  {
     version: "3.369.0-alpha",
     date: "2026-12-31",
     highlights: [
