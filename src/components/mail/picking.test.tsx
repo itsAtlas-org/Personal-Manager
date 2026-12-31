@@ -231,6 +231,15 @@ describe("several mails", () => {
     expect(ipc.putMailTag).toHaveBeenLastCalledWith([2], 5, true);
     await choose("Boat");
     expect(ipc.putMailTag).toHaveBeenLastCalledWith([1, 2], 5, false);
+    // They stay picked for the next tag, and Undo is there too: only what each press changed.
+    expect(bar().getByRole("button", { name: "Undo" }).title).toBe(
+      "Took Boat off 2 mails. Undo (Ctrl+Z)",
+    );
+    await press("Undo", bar());
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([1, 2], 5, true);
+    await undoKey();
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([2], 5, false);
+    expect(bar().queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("of two accounts are archived, each into its own, but moved only one account at a time", async () => {

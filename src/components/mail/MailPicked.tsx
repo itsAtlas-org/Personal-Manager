@@ -32,6 +32,8 @@ interface Props {
   onTag: (tag: MailTag, on: boolean) => void;
   onMakeTag: (name: string) => Promise<number>;
   onRead: (read: boolean) => void;
+  /** Take back the last press. A tag leaves the mails picked, so its note has no room over the list. */
+  undo?: { of: string; key: string; press: () => void };
 }
 
 /** The folders PM expects these in, the one it expects most of them in first. */
@@ -82,6 +84,18 @@ export function MailPicked(p: Props) {
           onClick={p.onAll}
         >
           {say("All")}
+        </Button>
+      )}
+      {p.undo && (
+        <Button
+          size="xs"
+          variant="tertiary"
+          title={`${p.undo.of} ${say("Undo ({undokey})", { undokey: p.undo.key })}`}
+          aria-keyshortcuts="Control+Z Meta+Z"
+          className="underline"
+          onClick={p.undo.press}
+        >
+          {say("Undo")}
         </Button>
       )}
       <span className="ml-auto flex items-center gap-1">
